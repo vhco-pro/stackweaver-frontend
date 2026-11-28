@@ -32,7 +32,8 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
     setNotifications((prev) => [...prev, notification]);
     console.log(`[NotificationContext] Added notification: ${title}`, notification);
 
-    // Show browser notification if permission is granted
+    // Show a browser notification only when the permission is already granted. It is never asked for
+    // here: browsers allow that only from a user action, so the notification bell asks when opened.
     if ('Notification' in window && window.Notification.permission === 'granted') {
       try {
         const browserNotification = new window.Notification(title, {
@@ -56,11 +57,6 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
       } catch (err) {
         console.warn('Failed to show browser notification:', err);
       }
-    } else if ('Notification' in window && window.Notification.permission === 'default') {
-      // Request permission asynchronously (don't wait for it)
-      window.Notification.requestPermission().catch(err => {
-        console.warn('Failed to request notification permission:', err);
-      });
     }
   }, []);
 

@@ -3522,5 +3522,28 @@
       "api"
     ],
     "availability": []
+  },
+  {
+    "id": "notification-permission-on-bell",
+    "title": "Browser notifications are requested only when you open the notification bell",
+    "area": "Frontend",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Everyone who uses the web app, especially in Firefox and Firefox-based browsers.",
+    "before": "The app asked for permission to show browser notifications as soon as a page with recent activity loaded, and again when new activity arrived. Firefox refused those requests and logged a JavaScript error, and other browsers could show the permission prompt without any action from you.",
+    "after": "The app asks for permission to show browser notifications only when you open the notification bell. In-page activity toasts are unchanged, and browser notifications appear only after you have allowed them.",
+    "action": "No action is required.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Read the dashboard",
+        "path": "/docs/user-guides/reading-the-dashboard"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "frontend"
+    ],
+    "availability": []
   }
 ]

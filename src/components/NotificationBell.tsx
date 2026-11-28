@@ -42,6 +42,13 @@ export function NotificationBell() {
 
   const handleOpenChange = (open: boolean) => {
     if (open) {
+      // Opening the bell is the user action browsers require before asking for the notification
+      // permission; nothing else in the app asks for it.
+      if ('Notification' in window && window.Notification.permission === 'default') {
+        window.Notification.requestPermission().catch((err: unknown) => {
+          console.warn('Failed to request notification permission:', err);
+        });
+      }
       void refetchActivities();
     } else if (recentActivities.length > 0) {
       // Mark all as seen when dropdown closes

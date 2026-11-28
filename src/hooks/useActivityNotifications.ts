@@ -4,7 +4,6 @@
 // hook has not seen. (`**/hooks/**` is exempt from the useEffect import ban - see eslint.config.js.)
 import { useEffect, useRef } from 'react';
 import { useNotifications } from '@/contexts/NotificationContext';
-import { useMountEffect } from '@/hooks/useMountEffect';
 import { useRecentActivity } from '@/pages/Dashboard/useDashboardData';
 import { formatActivityNotification } from '@/utils/activityFormat';
 
@@ -16,21 +15,13 @@ const RECENT_ACTIVITY_LIMIT = 5;
  * The rows come from the same React Query entry the dashboard's Recent Activity card reads, so the
  * two share one request instead of each running their own timer against the same endpoint. The
  * first response only seeds the seen-set: everything already in the feed at mount is history, not
- * news.
+ * news. It never asks for the browser's notification permission: browsers allow that only from a
+ * user action, so the notification bell asks when it is opened.
  */
 export function useActivityNotifications(enabled: boolean = true, pollInterval: number = 30000) {
   const { showNotification } = useNotifications();
   const seenActivityIdsRef = useRef<Set<string>>(new Set());
   const isInitializedRef = useRef<boolean>(false);
-
-  useMountEffect(() => {
-    if (!enabled) return;
-    if ('Notification' in window && window.Notification.permission === 'default') {
-      void window.Notification.requestPermission().catch(err => {
-        console.warn('Failed to request notification permission:', err);
-      });
-    }
-  });
 
   const { data } = useRecentActivity(RECENT_ACTIVITY_LIMIT, {
     enabled,
