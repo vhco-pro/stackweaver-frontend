@@ -1,5 +1,9 @@
 [
   {
+    "id": "local-docs-audit",
+    "reason": "Internal developer tooling. Run the documentation scanner through Make and save its report locally. Keep the hosted setup for future use and remove the manual CI trial entry."
+  },
+  {
     "commit": "98b9c0d6586490191ff8ef37f8a80876f690dc13",
     "reason": "Internal GitHub Actions time allowance for the existing database integration suite."
   },

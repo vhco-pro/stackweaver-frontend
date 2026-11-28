@@ -63,8 +63,9 @@ Automation uses `tfe-` API tokens; a Zitadel access token is not an API credenti
 
 For Kubernetes, the first-release procedure uses Recreate on every API upgrade, including
 intermediate hops. It stops the source API before the target migrates the database and causes
-an API outage during image pull and startup. An older executor whose job finishes then can
-lose its completion report. Keep the quiet maintenance window until acceptance checks pass.
+an API outage during image pull and startup. A job running on an earlier release can lose
+its completion report if it finishes during the outage. Keep the quiet maintenance window
+until acceptance checks pass.
 
 > [!WARNING]
 > Upgrades are forward-only. Changing image tags back does not reverse database migrations
