@@ -99,8 +99,8 @@ hosted capacity, so a job never clones from your VCS provider, and a launcher of
 needs neither a route to it nor a VCS credential. If a cached playbook has no verified snapshot,
 its launch requests a sync and the job waits for it. Each job uses the capture assigned to
 that launch. If the sync fails or a newer capture replaces the assigned archive before the
-executor can finish acquiring it, the job reports that a new run is required. Start a new
-run once a capture succeeds.
+job finishes retrieving it, Stackweaver reports that a new run is required. Start a new run
+once a capture succeeds.
 
 </details>
 

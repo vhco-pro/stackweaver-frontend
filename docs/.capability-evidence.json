@@ -180,7 +180,7 @@
     {
       "id": "ansible-playbooks",
       "guide": "user-guides/ansible/managing-ansible-playbooks.md",
-      "guideHash": "966d462bf5eab05b73b3cc078e3f3f60fdd89f5faaf140aae2db96eb24e20eea",
+      "guideHash": "55bfd456c88122da5a823ea50bc6c3f0a224b658f40261ec0ed31b9f3c25431a",
       "metadataHash": "d8d844453864216b22b7e90fa3fa3b7407ffdb2860d8083275eed278a68b1742",
       "evidence": [
         {

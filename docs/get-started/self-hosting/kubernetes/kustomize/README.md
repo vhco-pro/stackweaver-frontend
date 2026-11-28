@@ -184,7 +184,8 @@ The first-release procedure requires Recreate for every API upgrade, including i
 hops. Prepare it at the unchanged source version, keep it through the target revision, and
 restore the recorded strategy after readiness or completed recovery. The API is unavailable
 while its old pods stop and the target starts. Pause incoming work and let active jobs finish
-first. An older executor finishing during that outage can lose its completion report.
+first. A job running on an earlier release can lose its completion report if it finishes
+during the outage.
 Prepare the [maintenance window and matching recovery set](../../upgrading.md) before a sync.
 Retrieve the [database inventory checks](../../upgrading.md#retrieve-the-database-inventory-checks)
 from the verified target chart package for the selected upgrade procedure.
