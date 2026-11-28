@@ -3568,5 +3568,28 @@
       "frontend"
     ],
     "availability": []
+  },
+  {
+    "id": "organization-update-keeps-stored-vcs-setting",
+    "title": "Updating organization settings keeps Allow stored VCS credentials on agent pools as stored",
+    "area": "Organizations",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Organization owners and automation that update organization settings through the web app, the API or the Terraform provider.",
+    "before": "An update of other organization settings also wrote Allow stored VCS credentials on agent pools with the value the update read at its start, so a change another update made to that setting in the meantime could be reverted.",
+    "after": "Allow stored VCS credentials on agent pools changes only when an update supplies it. An update of other organization settings leaves it as stored.",
+    "action": "No action is required.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Organization settings",
+        "path": "/docs/user-guides/administration/organization-settings"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
   }
 ]
