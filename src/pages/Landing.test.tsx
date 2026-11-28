@@ -172,6 +172,11 @@ describe('Landing: structure', () => {
     expect(offenders).toEqual([]);
   });
 
+  it('marks the stage the application renders as live', () => {
+    const { container } = renderPage();
+    expect(container.querySelector('[data-stage]')?.hasAttribute('data-stage-live')).toBe(true);
+  });
+
   it('keeps the anchors the navigation links to', () => {
     const { container } = renderPage();
     for (const id of ['overview', 'compat', 'install', 'features']) {

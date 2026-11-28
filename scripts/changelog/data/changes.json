@@ -3545,5 +3545,28 @@
       "frontend"
     ],
     "availability": []
+  },
+  {
+    "id": "landing-startup-continuity",
+    "title": "The landing page stays visible while it loads",
+    "area": "Platform",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Visitors opening the public landing page, especially on slower phones and computers.",
+    "before": "The landing page could briefly replace its content with a loading screen while its interactive tour downloaded.",
+    "after": "The landing page content stays visible while the interactive tour downloads.",
+    "action": "Update the frontend image. No configuration change is required.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Public pages and search indexing",
+        "path": "/docs/get-started/self-hosting/public-site"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "frontend"
+    ],
+    "availability": []
   }
 ]
