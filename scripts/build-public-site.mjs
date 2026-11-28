@@ -64,7 +64,11 @@ try {
   const markup=renderPublicPage(page,{index,content,articles,files});
   if(!markup.includes('<h1')||markup.includes('<!--$!-->')) throw new Error(`Incomplete public output: ${page.path}`);
   const target=join(output,page.path==='/'?'index.html':page.path.slice(1)+'.html'); mkdirSync(dirname(target),{recursive:true});
-  const readingPath = page.kind === 'blog' || page.kind === 'article' || page.kind === 'contact'
+  // These pages stay on screen until their route has loaded (src/main.tsx); without it, mounting
+  // the app swaps the page for a loading state, which a slow device shows for seconds. Only pages
+  // whose generated markup matches the route's are listed: privacy, terms and ansible get a
+  // navigation bar and footer here that their routes do not render.
+  const readingPath = ['home', 'blog', 'article', 'contact'].includes(page.kind)
    ? `<meta name="sw-public-reading-path" content="__SW_BASE_PATH__${escapeHtml(page.path)}">`
    : '';
   writeFileSync(target,html(markup,pageMetadata(page)+readingPath,page.kind,publicDocsBootstrapMarkup(page,{index,content})));

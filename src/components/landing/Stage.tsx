@@ -71,6 +71,17 @@ function useMediaQuery(query: string): boolean {
   );
 }
 
+const noSubscription = () => () => {};
+
+/**
+ * True once the application renders the stage, false in the public site's generated HTML. The
+ * generated stage stays on screen until the app replaces it, so `data-stage-live` tells a reader
+ * (and a test) which of the two it is looking at.
+ */
+function useLive(): boolean {
+  return useSyncExternalStore(noSubscription, () => true, () => false);
+}
+
 const glassCard = 'rounded-xl border border-slate-200 dark:border-white/10 bg-white/70 dark:bg-white/5 backdrop-blur-md';
 const captionTitle = 'font-semibold bg-gradient-to-r from-blue-500 via-indigo-500 to-purple-500 dark:from-blue-300 dark:via-indigo-300 dark:to-purple-300 bg-clip-text text-transparent';
 
@@ -397,6 +408,7 @@ export function Stage({ background, children }: StageProps) {
   const desktop = useMediaQuery('(min-width: 1024px)');
   const tablet = useMediaQuery('(min-width: 768px)');
   const pinned = tallEnough && !reduceMotion;
+  const live = useLive() || undefined;
 
   const trackRef = useRef<HTMLElement>(null);
   const pinRef = useRef<HTMLDivElement>(null);
@@ -496,7 +508,7 @@ export function Stage({ background, children }: StageProps) {
       <>
         <PublicNav activeLink="home" />
         <main>
-          <section id="top" ref={trackRef} data-stage data-stage-mode="stacked" className="relative">
+          <section id="top" ref={trackRef} data-stage data-stage-mode="stacked" data-stage-live={live} className="relative">
             <div className="relative overflow-hidden">
               <div className="absolute inset-x-0 top-0 h-[92vh] pointer-events-none overflow-hidden">{background}</div>
               <div className="relative z-10 min-h-[92vh] flex items-center justify-center">
@@ -552,6 +564,7 @@ export function Stage({ background, children }: StageProps) {
           ref={trackRef}
           data-stage
           data-stage-mode="pinned"
+          data-stage-live={live}
           className="relative"
           style={{ height: `calc(${1 + TRAVEL} * 100svh)` }}
         >

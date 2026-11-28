@@ -1,5 +1,8 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 import { describe,it,expect } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { renderPublicPage } from '../entry-public';
 import type { DocsIndex } from '@/components/docs/docsCollection';
 const docs:DocsIndex={generated:'',tree:[],flat:{'README.md':{type:'file',name:'README.md',path:'README.md',title:'Documentation'}}};
@@ -16,6 +19,19 @@ describe('offline public rendering entry',()=>{
   expect(root.querySelector('main nav, main footer')).toBeNull();
   expect(root.querySelectorAll('nav')).toHaveLength(1);
   expect(root.querySelectorAll('footer')).toHaveLength(1);
+ });
+ it('marks the generated landing stage as not live, so a reader can tell it from the application',()=>{
+  const html=renderPublicPage({path:'/',kind:'home',title:'Stackweaver',description:'Public page'}, {index:docs,content:'',articles:[]});
+  const root=document.createElement('div');root.innerHTML=html;
+  const stage=root.querySelector('[data-stage]');
+  expect(stage).not.toBeNull();
+  expect(stage?.hasAttribute('data-stage-live')).toBe(false);
+ });
+ it('keeps the generated landing page on screen until its route loads',()=>{
+  const build=readFileSync(join(dirname(fileURLToPath(import.meta.url)),'../../scripts/build-public-site.mjs'),'utf8');
+  const line=build.split('\n').find(l=>l.includes('const readingPath'));
+  expect(line,'build-public-site.mjs defines the reading-path meta').toBeDefined();
+  expect(line,'the landing page carries the reading-path meta').toMatch(/'home'/);
  });
  it('renders the approved blog without a session, API or authenticated provider',()=>{
   const html=renderPublicPage({path:'/blog',title:'Blog',description:'Articles',kind:'blog'}, {index:docs,content:'',articles:[]});
