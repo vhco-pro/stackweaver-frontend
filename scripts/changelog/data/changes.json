@@ -3710,6 +3710,31 @@
     "availability": []
   },
   {
+    "id": "inventory-sync-follows-its-project",
+    "title": "An inventory sync runs in the project it was requested in",
+    "area": "Ansible",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Anyone who syncs VCS inventories or inventory sources, or moves inventories between projects, and Go callers of the core module.",
+    "before": "A file or source sync requested before its inventory moved to another project could run after the move.",
+    "after": "A file or source sync waiting when its inventory moves to another project fails with that reason, unless a later request takes over or replaces it. A request made while the inventory moves is decided where the inventory is.",
+    "action": "Update the API to pick up the change. Request a sync again after moving an inventory that had a sync waiting.",
+    "details": [
+      "Core module: WorkItemService gains RequestInventorySyncInProject, RequestSourceSyncInProject and the error ErrInventoryMoved, which RequestInventorySync and RequestSourceSync can return."
+    ],
+    "guides": [
+      {
+        "title": "Ansible",
+        "path": "/docs/user-guides/ansible"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
+  },
+  {
     "id": "credential-edit-keeps-concurrent-changes",
     "title": "Overlapping edits of a credential no longer overwrite each other",
     "area": "Ansible",
