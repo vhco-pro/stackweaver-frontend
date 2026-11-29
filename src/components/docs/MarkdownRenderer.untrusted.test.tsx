@@ -1,6 +1,6 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { MarkdownRenderer } from './MarkdownRenderer';
@@ -88,6 +88,21 @@ describe('MarkdownRenderer with untrusted content', () => {
     expect(container.querySelector('kbd')).toHaveTextContent('Ctrl');
     expect(screen.getByText('the docs').closest('a')).toHaveAttribute('href', 'https://example.com/docs');
     expect(container.querySelector('pre')).toHaveTextContent('module "x" {}');
+  });
+});
+
+describe('MarkdownRenderer code groups', () => {
+  const source = '<img src="x" onerror="window.__swInjected = true">';
+  const block = (label: string) => ['```no-such-language [' + label + ']', source, '```'];
+
+  it('shows code in an unknown language as text', async () => {
+    const { container } = renderMarkdown(['::: code-group', ...block('One'), ...block('Two'), ':::'].join('\n'));
+    const panel = () => container.querySelector('[role="tabpanel"]');
+    await waitFor(() => { expect(panel()).not.toBeNull(); });
+    await new Promise(resolve => setTimeout(resolve, 300));
+    expect(panel()).toHaveTextContent(source);
+    expect(container.querySelector('img')).toBeNull();
+    expect(eventHandlerAttributes(container)).toEqual([]);
   });
 });
 

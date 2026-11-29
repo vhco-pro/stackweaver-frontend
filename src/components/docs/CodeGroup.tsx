@@ -61,15 +61,16 @@ export function CodeGroup({ children, languages, defaultTab = 0 }: CodeGroupProp
     return (languages?.[index] || lang || 'text').trim();
   };
 
-  const activeCodeText = useMemo(() => {
-    const block = codeBlocks[activeTab] as { props?: { children?: React.ReactNode } } | undefined;
+  const getCodeText = (index: number): string => {
+    const block = codeBlocks[index] as { props?: { children?: React.ReactNode } } | undefined;
     const codeChildren = block?.props?.children;
     const codeText =
       typeof codeChildren === 'string'
         ? codeChildren
         : (codeChildren != null && typeof codeChildren !== 'object' ? String(codeChildren) : '');
     return codeText.trim();
-  }, [activeTab, codeBlocks]);
+  };
+  const activeCodeText = getCodeText(activeTab);
 
   // Track theme changes (html.dark class) so Shiki uses matching colors
   useMountEffect(() => {
@@ -114,11 +115,7 @@ export function CodeGroup({ children, languages, defaultTab = 0 }: CodeGroupProp
           setHighlightedBlocks((prev) => ({ ...prev, [i]: html }));
         } catch (error) {
           console.warn(`Failed to highlight code block ${i} (lang: ${lang}):`, error);
-          // Fallback to plain text
-          setHighlightedBlocks((prev) => ({
-            ...prev,
-            [i]: `<pre><code>${codeText}</code></pre>`,
-          }));
+          // The block keeps showing its plain text.
         }
       }
     };
@@ -220,9 +217,7 @@ export function CodeGroup({ children, languages, defaultTab = 0 }: CodeGroupProp
                 dangerouslySetInnerHTML={{ __html: html }}
               />
             ) : (
-              <div className="p-4 text-sm text-muted-foreground">
-                Rendering…
-              </div>
+              <pre className="docs-code-fallback m-0! rounded-none! bg-transparent!"><code>{getCodeText(index)}</code></pre>
             )}
           </div>
         );
