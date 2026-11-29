@@ -3662,5 +3662,28 @@
       "api"
     ],
     "availability": []
+  },
+  {
+    "id": "code-group-plain-text",
+    "title": "Code groups show their code in every language",
+    "area": "Frontend",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Anyone who reads READMEs or documentation that group code blocks in tabs.",
+    "before": "A code group showed a placeholder until its code was highlighted, and did not show code in a language without highlighting as written.",
+    "after": "A code group shows its code as plain text until it is highlighted, and keeps the plain text when the language has no highlighting.",
+    "action": "Update the frontend to pick up the change.",
+    "details": [],
+    "guides": [
+      {
+        "title": "OpenTofu",
+        "path": "/docs/features/opentofu"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "frontend"
+    ],
+    "availability": []
   }
 ]
