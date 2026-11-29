@@ -6,21 +6,8 @@ ExternalSecure: false
 TLS:
   Enabled: false
 
-Database:
-  Postgres:
-    Host: localhost
-    Port: 5432
-    Database: zitadel
-    Admin:
-      Username: stackweaver
-      Password: stackweaver_password
-      SSL:
-        Mode: disable
-    User:
-      Username: stackweaver
-      Password: stackweaver_password
-      SSL:
-        Mode: disable
+# The database connection (Database.Postgres.DSN) is written from POSTGRES_USER and
+# POSTGRES_PASSWORD in .env by the zitadel-database-config service, with every value quoted.
 
 # Zitadel calls the Stackweaver API for SSO group sync (Actions targets) and back-channel logout.
 # On the Compose network the API has a private address, which Zitadel's default HTTPClient.DenyList

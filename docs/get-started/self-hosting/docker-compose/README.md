@@ -41,7 +41,7 @@ For a **new** installation, review these coupled inputs before copying `.env.exa
 
 | Setting | Locations that must agree |
 |---|---|
-| Database password | `POSTGRES_PASSWORD` in `.env.example` and `Database.Postgres.Admin.Password` / `Database.Postgres.User.Password` in `zitadel-defaults.yaml`. |
+| Database password | `POSTGRES_PASSWORD` in `.env.example`. The `zitadel-database-config` service hands it to Zitadel. |
 | Zitadel administrator password | `FirstInstance.Org.Human.Password` in `zitadel-init-steps.yaml` is the first-instance password. Keep the bundle's `ZITADEL_ADMIN_PASSWORD` input consistent; changing that env input alone does not change an existing account. |
 | Zitadel master key | `ZITADEL_MASTERKEY` in `.env.example`: exactly 32 bytes. Keep it unchanged for existing identity data. |
 | Object-storage credentials | `STORAGE_ACCESS_KEY` (`GK` plus 24 hex characters) and `STORAGE_SECRET_KEY` (64 hex characters) in `.env.example`; Garage initialization imports these values. |
