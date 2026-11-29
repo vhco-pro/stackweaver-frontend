@@ -3710,6 +3710,31 @@
     "availability": []
   },
   {
+    "id": "credential-edit-keeps-concurrent-changes",
+    "title": "Overlapping edits of a credential no longer overwrite each other",
+    "area": "Ansible",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Anyone who edits Ansible credentials, and Go callers of the core module.",
+    "before": "When two edits of one credential overlapped, the later write could restore the values the edit had read at its start, including the project.",
+    "after": "An edit changes only the fields it supplies, on the credential as it is stored when the edit is applied.",
+    "action": "Update the API to pick up the change. Go callers of the core module replace AnsibleCredentialRepository.Update with UpdateLocked.",
+    "details": [
+      "Core module: AnsibleCredentialRepository.Update is replaced by UpdateLocked, and UpdateCredentialInput gains an Authorize field that breaks unkeyed struct literals."
+    ],
+    "guides": [
+      {
+        "title": "Ansible",
+        "path": "/docs/user-guides/ansible"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
+  },
+  {
     "id": "credential-move-needs-destination-write",
     "title": "Moving a credential needs write permission in both projects",
     "area": "Ansible",
