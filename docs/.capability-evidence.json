@@ -33,7 +33,7 @@
         },
         {
           "path": "backend/internal/launcher/launcher.go",
-          "sha256": "7d04134fd631b34178b7585a547a22dd40e693d10012c59a7b6bfe41221133b1"
+          "sha256": "701429b81745f7238b7a778b5b74dd35b1d47afbe1cb21587cc3454c006d7783"
         },
         {
           "path": "core/services/ansible/job.go",
@@ -405,7 +405,7 @@
         },
         {
           "path": "backend/internal/launcher/supervise.go",
-          "sha256": "bd94c9ace400bc3a0b9bd2e2817361083fb59edc5086a252a5a8e0cf053f4485"
+          "sha256": "040c4b0765a452b384cd72185021d6a008e960b7be4587c9432e3b31e060aa2e"
         }
       ]
     },
@@ -469,7 +469,7 @@
         },
         {
           "path": "backend/internal/launcher/supervise.go",
-          "sha256": "bd94c9ace400bc3a0b9bd2e2817361083fb59edc5086a252a5a8e0cf053f4485"
+          "sha256": "040c4b0765a452b384cd72185021d6a008e960b7be4587c9432e3b31e060aa2e"
         },
         {
           "path": "core/models/workspace.go",
