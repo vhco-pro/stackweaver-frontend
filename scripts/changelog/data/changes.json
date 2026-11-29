@@ -3497,10 +3497,10 @@
       "frontend",
       "launcher",
       "helm"
-      ],
-      "availability": []
-    },
-    {
+    ],
+    "availability": []
+  },
+  {
     "id": "configuration-version-create-run-permissions",
     "title": "Creating a configuration version takes the same permissions as creating a run",
     "area": "Terraform",
@@ -3589,6 +3589,29 @@
     "sourceCommits": [],
     "requiredComponents": [
       "api"
+    ],
+    "availability": []
+  },
+  {
+    "id": "launcher-serviceaccount-kubernetes-driver",
+    "title": "The chart mounts the launcher ServiceAccount token and binds its Role only for the Kubernetes driver",
+    "area": "Deployment",
+    "kind": "Changed",
+    "reviewed": true,
+    "audience": "Operators who install Stackweaver with the Helm chart.",
+    "before": "The chart rendered the same launcher ServiceAccount settings for every launcher.driver value and did not check the value.",
+    "after": "With launcher.driver: kubernetes the launcher ServiceAccount mounts its token and is bound to the launcher Role in the job namespace, as before. With launcher.driver: inprocess the launcher pods mount no ServiceAccount token and the chart renders no launcher Role or RoleBinding. Any other launcher.driver value fails the install with a message naming the supported values.",
+    "action": "Upgrade the chart. If launcher.driver is set to a value other than kubernetes or inprocess, set it to one of those before upgrading.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Kubernetes with Helm",
+        "path": "/docs/get-started/self-hosting/kubernetes"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "helm"
     ],
     "availability": []
   }

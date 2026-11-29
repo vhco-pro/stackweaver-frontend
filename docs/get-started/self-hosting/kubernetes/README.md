@@ -364,10 +364,12 @@ The launcher holds nothing cluster-scoped. It serves `/healthz` and `/readyz` on
 group the launchers serve, and `launcher.hostedStrict: true` makes them refuse the in-process
 driver and the `host-identity` network. With `launcher.driver: inprocess` each job runs inside a
 launcher pod instead, so the chart renders one launcher Deployment per engine from that engine's
-job image, `<release>-launcher-opentofu` and `<release>-launcher-ansible`;
+job image, `<release>-launcher-opentofu` and `<release>-launcher-ansible`.
 `launcher.inprocess.opentofu` and `launcher.inprocess.ansible` set their `replicas`, `resources`,
 `nodeSelector`, `tolerations` and `affinity`, and anything they leave unset comes from the shared
-`launcher` values. Job pods read the organizations' cache entries
+`launcher` values. In-process launchers do not call the Kubernetes API, so their pods mount no
+ServiceAccount token and the chart renders no launcher Role or RoleBinding. `launcher.driver`
+accepts `kubernetes` and `inprocess`; any other value fails the install. Job pods read the organizations' cache entries
 through the API, because a pod under the restricted profile cannot mount a node directory.
 
 A job pod receives the run's own variables, the mirror, proxy and CA settings the API hands
