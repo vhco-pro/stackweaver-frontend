@@ -3614,5 +3614,30 @@
       "helm"
     ],
     "availability": []
+  },
+  {
+    "id": "inventory-edit-follows-its-project",
+    "title": "An inventory edit uses the permission of the project the inventory is in",
+    "area": "Ansible",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Anyone who edits Ansible inventories while they are moved between projects.",
+    "before": "An inventory edit checked the caller's permission when it started and wrote the inventory after a move to another project without checking it there.",
+    "after": "An inventory edit checks the caller's permission in the project the inventory is in when it is written. A constructed inventory's rules, limit and inputs are saved together with the rest of the edit, so an edit with an invalid input saves nothing.",
+    "action": "Update the API to pick up the change.",
+    "details": [
+      "Core module: InventoryService.UpdateInventory and AnsibleInventoryRepository.UpdateWithBinding take optional trailing parameters. Callers compile unchanged; a function value or interface with the old signature does not."
+    ],
+    "guides": [
+      {
+        "title": "Constructed inventories",
+        "path": "/docs/user-guides/ansible/dynamic-inventories/constructed-inventories"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
   }
 ]
