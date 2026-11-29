@@ -3833,5 +3833,28 @@
       "helm"
     ],
     "availability": []
+  },
+  {
+    "id": "launcher-sweep-supervised-jobs",
+    "title": "A launcher reports every Kubernetes job that ends without its executor reporting",
+    "area": "Runners",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Operators who run launchers with the Kubernetes driver.",
+    "before": "The launcher's periodic cleanup could remove a job pod that had ended without reporting, such as one whose image could not be pulled, before the launcher read the failure. Nothing was reported and the run or job stayed unfinished until its timeout.",
+    "after": "The cleanup leaves the placements of jobs the launcher still has in flight to the launcher, which reports how they ended. The cleanup of a restarted launcher's own placements starts once it has taken them over.",
+    "action": "Update the launchers to pick up the fix.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Drivers and network modes",
+        "path": "/docs/user-guides/launchers/drivers-and-network-modes"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "launcher"
+    ],
+    "availability": []
   }
 ]
