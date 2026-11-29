@@ -26,6 +26,7 @@ volumes:
   garage_data:
   garage_meta:
   zitadel-pat:
+  zitadel-db:
   # The launcher's node-local cache copy, named so the job containers it starts can mount it.
   stackweaver-launcher-cache:
     name: stackweaver-launcher-cache
@@ -138,6 +139,26 @@ services:
 
   # ── Authentication ──────────────────────────────────────────────────
 
+  # Writes Zitadel's database connection from POSTGRES_USER and POSTGRES_PASSWORD as one connection
+  # string with every value quoted, so any password works, and creates Zitadel's database when it
+  # is missing. It runs to completion before each Zitadel start.
+  zitadel-database-config:
+    image: postgres:17
+    restart: "no"
+    entrypoint: ["sh", "/zitadel-database-config.sh"]
+    environment:
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-stackweaver}
+      PGPASSWORD: ${POSTGRES_PASSWORD:-stackweaver_password}
+      PGSSLMODE: disable
+    volumes:
+      - ./zitadel-database-config.sh:/zitadel-database-config.sh:ro
+      - zitadel-db:/zitadel-db
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [stackweaver]
+
   zitadel:
     image: ghcr.io/zitadel/zitadel:latest
     container_name: zitadel
@@ -149,6 +170,7 @@ services:
     command: >
       start-from-init
       --config /etc/zitadel/defaults.yaml
+      --config /zitadel-db/database.yaml
       --steps /etc/zitadel/init-steps.yaml
       --masterkey "${ZITADEL_MASTERKEY:-LfcvxoyK4yAwsyp5WYeA3siK61yl7064}"
       --tlsMode ${ZITADEL_TLS_MODE:-disabled}
@@ -156,7 +178,6 @@ services:
       - ./.env
     environment:
       ZITADEL_SERVICE_USER_TOKEN: ${ZITADEL_LOGIN_SERVICE_USER_TOKEN:-}
-      ZITADEL_DATABASE_POSTGRES_HOST: postgres
       # The login UI is the Stackweaver SPA, served from
       # the frontend container on port 5173. Zitadel's LoginV2.BaseURI
       # points at the SPA's /login route; LoginV2 origin must match the
@@ -167,10 +188,11 @@ services:
       - ./zitadel-defaults.yaml:/etc/zitadel/defaults.yaml:ro
       - ./zitadel-init-steps.yaml:/etc/zitadel/init-steps.yaml:ro
       - zitadel-pat:/pat
+      - zitadel-db:/zitadel-db:ro
     user: "0"
     depends_on:
-      postgres:
-        condition: service_healthy
+      zitadel-database-config:
+        condition: service_completed_successfully
     networks: [stackweaver]
     ports:
       - "8080:8080"  # published: the browser hits the OIDC issuer/authorize/discovery endpoints

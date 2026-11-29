@@ -471,10 +471,21 @@ The following are the most relevant variables used in the StackWeaver deployment
 | Variable | Description | Default |
 |---|---|---|
 | `ZITADEL_MASTERKEY` | 32-byte encryption master key | (required) |
-| `ZITADEL_DATABASE_POSTGRES_HOST` | PostgreSQL host | `localhost` |
-| `ZITADEL_DATABASE_POSTGRES_ADMIN_PASSWORD` | DB admin password | From config |
-| `ZITADEL_DATABASE_POSTGRES_USER_PASSWORD` | DB user password | From config |
 | `ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORD` | Initial admin password | `Password1!` |
+
+Bundled Zitadel takes its database connection from the same settings as the API, so it needs no
+`ZITADEL_DATABASE_POSTGRES_*` variable. Before each Zitadel start, a short-lived container writes
+the connection as one quoted connection string (`Database.Postgres.DSN`) into a second Zitadel
+configuration file, and creates the `zitadel` database when it does not exist yet:
+
+- In Docker Compose, the `zitadel-database-config` service reads `POSTGRES_USER` and
+  `POSTGRES_PASSWORD` from `.env`.
+- In Kubernetes, the Zitadel pod's `database-config` init container reads the chart's PostgreSQL
+  settings and the PostgreSQL Secret, and keeps the file in memory.
+
+The database user needs the `CREATEDB` privilege on a new installation, unless you create the
+`zitadel` database for it first. The connection string quotes every value, so a password with
+spaces, quotes or backslashes works for Zitadel as it does for the API.
 
 ---
 

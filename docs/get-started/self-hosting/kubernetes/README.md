@@ -411,6 +411,12 @@ matching credential Secrets. Replace hosts, database and bucket values. An exter
 server must run PostgreSQL 17 or later; the API checks the version when it starts and refuses to
 start on an older server.
 
+Bundled Zitadel keeps its data in a `zitadel` database on the same server, with the same user and
+password. Its pod's `database-config` init container runs the `postgresql.image` image, so mirror
+that image too when your cluster cannot pull from Docker Hub. On a new installation the init
+container creates the `zitadel` database, which needs the `CREATEDB` privilege. Without it, create
+the database first, owned by that user.
+
 ```yaml
 # External PostgreSQL
 postgresql:

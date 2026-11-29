@@ -3806,5 +3806,32 @@
       "api"
     ],
     "availability": []
+  },
+  {
+    "id": "zitadel-database-password-quoting",
+    "title": "Bundled Zitadel connects with database passwords that hold spaces, quotes or backslashes",
+    "area": "Deployment",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Operators who run bundled Zitadel, with the Helm chart or the Docker Compose example, and choose their own PostgreSQL password.",
+    "before": "Bundled Zitadel received the database host, user and password as separate settings and could not connect when the password held a space, a quote or a backslash, while the API and orchestrator connected with the same password. The installation then did not start.",
+    "after": "Before each Zitadel start, a short-lived container writes Zitadel's database connection as one connection string with every value quoted, from the same PostgreSQL settings the API uses, and creates the zitadel database when it is missing. In Kubernetes this is the Zitadel pod's database-config init container, which keeps the file in memory; in Docker Compose it is the zitadel-database-config service, which reads POSTGRES_USER and POSTGRES_PASSWORD from .env.",
+    "action": "Docker Compose: download the current example bundle, which adds zitadel-database-config.sh and the zitadel-database-config service, and keep your .env. The database settings in zitadel-defaults.yaml are no longer read and can be removed. Kubernetes: no action is required; when your cluster cannot pull from Docker Hub, mirror the postgresql.image image, which the Zitadel pod now also runs. With an external PostgreSQL, the database user needs CREATEDB on a new installation, or create the zitadel database for it first.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Environment variables",
+        "path": "/docs/get-started/self-hosting/environment-variables"
+      },
+      {
+        "title": "Deploy on Kubernetes",
+        "path": "/docs/get-started/self-hosting/kubernetes"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "helm"
+    ],
+    "availability": []
   }
 ]
