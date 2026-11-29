@@ -92,7 +92,7 @@ Nothing is written before you review and confirm the import.
 
 ## Share values with variable sets
 
-Open the organization's **Variable Sets**, create a named set, add its variables and select its scope. Organization members can view sets. Managing an organization-owned set requires owner or the relevant organization management permission; a project-owned set uses that project's write/maintain/admin or granular variable-set management permission.
+Open the organization's **Variable Sets**, create a named set, add its variables and select its scope. Organization members can view sets. Managing an organization-owned set requires owner or the relevant organization management permission; a project-owned set uses that project's write/maintain/admin or granular variable-set management permission. A set keeps the organization or project that owns it. To give it another owner, delete it and create it there.
 
 | Scope | Where the set applies |
 |---|---|
