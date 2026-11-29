@@ -3685,5 +3685,51 @@
       "frontend"
     ],
     "availability": []
+  },
+  {
+    "id": "variable-set-owner-is-fixed",
+    "title": "A variable set keeps the organization or project that owns it",
+    "area": "Terraform",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Anyone who updates variable sets through the API.",
+    "before": "Updating a variable set accepted a different owning organization or project.",
+    "after": "A variable set keeps the owner it was created with, as in Terraform Cloud. An update that names a different parent answers 422 and changes nothing.",
+    "action": "Update the API to pick up the change. To give a variable set another owner, delete it and create it in the other organization or project.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Managing workspace variables",
+        "path": "/docs/user-guides/opentofu/managing-workspace-variables"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
+  },
+  {
+    "id": "credential-move-needs-destination-write",
+    "title": "Moving a credential needs write permission in both projects",
+    "area": "Ansible",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Anyone who moves Ansible credentials between projects.",
+    "before": "Moving a credential needed write permission on the credential and checked only that the destination project is in the same organization.",
+    "after": "Moving a credential also needs Ansible credential write permission in the destination project. Without it the API answers 403 and changes nothing.",
+    "action": "Update the API to pick up the change. A caller that moves credentials needs credential write permission in both projects.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Ansible",
+        "path": "/docs/user-guides/ansible"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
   }
 ]

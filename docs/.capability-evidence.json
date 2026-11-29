@@ -628,12 +628,12 @@
     {
       "id": "workspace-variables",
       "guide": "user-guides/opentofu/managing-workspace-variables.md",
-      "guideHash": "0421f5b7826a21d36ec86e5250302f5b477fb27d2a8bf53dfe57547f871f789f",
+      "guideHash": "03ea622e75c763b7950f3241fa676b7ba3ceceb598d33768ce2b0113934d68bf",
       "metadataHash": "d079290387638e4f82ef6e6d88d6fc5bc72bfb563a09c46fa85fd6a25eb85add",
       "evidence": [
         {
           "path": "backend/internal/api/v2/handlers/variable_sets.go",
-          "sha256": "bc9415a9fe4b087cbad72ce40cead9593e41bf7ddf4bca34c060925456890495"
+          "sha256": "6e7559dc22b353d424f692fa5fead7f7a44d9414a365df1e79efc0131283263a"
         },
         {
           "path": "core/services/variable/service.go",
