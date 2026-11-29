@@ -3710,6 +3710,31 @@
     "availability": []
   },
   {
+    "id": "moving-an-inventory-cancels-its-syncs",
+    "title": "Moving an inventory to another project cancels its unfinished syncs",
+    "area": "Ansible",
+    "kind": "Changed",
+    "reviewed": true,
+    "audience": "Anyone who moves inventories between projects, and Go callers of the core module.",
+    "before": "A sync that was waiting or running when its inventory moved to another project could continue after the move.",
+    "after": "Moving an inventory cancels its waiting and running syncs, including those of its sources and constructed rebuilds. Their results are not applied and the sync history names the move.",
+    "action": "Update the API to pick up the change. Request a sync again after moving an inventory whose sync was canceled.",
+    "details": [
+      "Core module: WorkItemService.RecordFileSyncFailure takes the inventory instead of its ID, and AnsibleInventoryRepository.UpdateWithBinding cancels the syncs of an inventory it moves."
+    ],
+    "guides": [
+      {
+        "title": "Ansible",
+        "path": "/docs/user-guides/ansible"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
+  },
+  {
     "id": "inventory-sync-follows-its-project",
     "title": "An inventory sync runs in the project it was requested in",
     "area": "Ansible",
