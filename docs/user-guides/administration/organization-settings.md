@@ -84,6 +84,8 @@ Deleting a workspace, project or organization also removes what it holds in obje
 
 A deleted object can only be recovered from a [backup](../../get-started/self-hosting/backup-and-restore.md). Deleting a project keeps the organization's registry.
 
+A project that still has Ansible inventories cannot be deleted: the API answers `409`. Delete the inventories first. An inventory's project is chosen when the inventory is created and cannot be changed.
+
 If object storage cannot be reached, the delete still succeeds. The API logs a warning, and the objects it could not remove stay in the bucket.
 
 ## Pull-request behavior
