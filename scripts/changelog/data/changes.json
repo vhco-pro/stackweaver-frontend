@@ -3649,7 +3649,7 @@
     "audience": "Anyone who moves Ansible inventories between projects.",
     "before": "Moving an inventory needed write permission on the inventory and checked only that the destination project is in the same organization.",
     "after": "Moving an inventory also needs Ansible inventory write permission in the destination project. Without it the API answers 403 and changes nothing.",
-    "action": "Update the API to pick up the change. A caller that moves inventories needs inventory write permission in both projects.",
+    "action": "No action is required. A later API version fixes an inventory's project when it is created, so inventories cannot be moved.",
     "details": [],
     "guides": [
       {
@@ -3710,6 +3710,32 @@
     "availability": []
   },
   {
+    "id": "inventory-project-is-fixed",
+    "title": "The project of an inventory is fixed when it is created",
+    "area": "Ansible",
+    "kind": "Changed",
+    "reviewed": true,
+    "audience": "API callers that change the project of an Ansible inventory or delete projects that hold inventories, Terraform users who delete such projects, and Go callers of the core module.",
+    "before": "The API moved an inventory to another project of its organization, and deleting a project kept its inventories in the organization.",
+    "after": "An inventory update that names another project answers 422 and changes nothing; naming the inventory's own project is still accepted. Deleting a project that still has inventories answers 409 and deletes nothing.",
+    "action": "Create an inventory again in the other project instead of moving it, and delete a project's inventories before the project. The web app and the Terraform provider never moved an inventory.",
+    "details": [
+      "This replaces the rules for moving inventories of API 0.17.102 to 0.17.109: the write permission in both projects, the check of a sync against the inventory's project, and the cancellation of syncs by a move.",
+      "Core module: InventoryService.UpdateInventory no longer takes a project, InventoryEdit.Authorize, WorkItemService.RequestInventorySyncInProject, RequestSourceSyncInProject, ErrInventoryMoved and repository.InventoryMovedReason are removed, RecordFileSyncFailure takes the inventory's ID again, AnsibleInventoryRepository.Update and UpdateWithBinding never write the project, and ProjectRepository gains HasInventories and the error ErrProjectHasInventories, which Delete can return."
+    ],
+    "guides": [
+      {
+        "title": "Ansible",
+        "path": "/docs/user-guides/ansible"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
+  },
+  {
     "id": "moving-an-inventory-cancels-its-syncs",
     "title": "Moving an inventory to another project cancels its unfinished syncs",
     "area": "Ansible",
@@ -3718,7 +3744,7 @@
     "audience": "Anyone who moves inventories between projects, and Go callers of the core module.",
     "before": "A sync that was waiting or running when its inventory moved to another project could continue after the move.",
     "after": "Moving an inventory cancels its waiting and running syncs, including those of its sources and constructed rebuilds. Their results are not applied and the sync history names the move.",
-    "action": "Update the API to pick up the change. Request a sync again after moving an inventory whose sync was canceled.",
+    "action": "No action is required. A later API version fixes an inventory's project when it is created, so inventories cannot be moved.",
     "details": [
       "Core module: WorkItemService.RecordFileSyncFailure takes the inventory instead of its ID, and AnsibleInventoryRepository.UpdateWithBinding cancels the syncs of an inventory it moves."
     ],
@@ -3743,7 +3769,7 @@
     "audience": "Anyone who syncs VCS inventories or inventory sources, or moves inventories between projects, and Go callers of the core module.",
     "before": "A file or source sync requested before its inventory moved to another project could run after the move.",
     "after": "A file or source sync waiting when its inventory moves to another project fails with that reason, unless a later request takes over or replaces it. A request made while the inventory moves is decided where the inventory is.",
-    "action": "Update the API to pick up the change. Request a sync again after moving an inventory that had a sync waiting.",
+    "action": "No action is required. A later API version fixes an inventory's project when it is created, so inventories cannot be moved.",
     "details": [
       "Core module: WorkItemService gains RequestInventorySyncInProject, RequestSourceSyncInProject and the error ErrInventoryMoved, which RequestInventorySync and RequestSourceSync can return."
     ],

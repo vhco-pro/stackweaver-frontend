@@ -225,7 +225,7 @@
       "evidence": [
         {
           "path": "backend/internal/api/v2/handlers/vcs_app_installation.go",
-          "sha256": "17e265e95bb2e2060fba851d604da19ff6fa93ccedc99e4b0fa4678ce95481d6"
+          "sha256": "8bde97dddbbe7a971bf2986fd6236556916f02462960296a5c234be9f60844ef"
         },
         {
           "path": "backend/internal/api/v2/handlers/vcs_push_ansible_sync_test.go",
@@ -356,7 +356,7 @@
     {
       "id": "organization-policies",
       "guide": "user-guides/administration/organization-settings.md",
-      "guideHash": "8b8e8a175b24c09a5bef22ee766f30a73ed85a9622a83f2f5c25acf367f88ff7",
+      "guideHash": "61032a6b18fadeac3e6e3bae5899966d1ac156b1f6426024bdca9f3e4516d5e2",
       "metadataHash": "e16a93190b38c2aa1076607956a2222a3b192085c73b22d08d2c30d2fde9309d",
       "evidence": [
         {
@@ -509,7 +509,7 @@
         },
         {
           "path": "core/services/ansible/inventory.go",
-          "sha256": "0255060bbb06db7d6c390c68b30b3e805d7a9f1d404f10c01a479bf776172353"
+          "sha256": "c32586c53a2c820f3848cdb620078f0327fbce202dc60f78cf4b064374e442be"
         }
       ]
     },
@@ -521,7 +521,7 @@
       "evidence": [
         {
           "path": "backend/internal/api/v2/handlers/vcs_app_installation.go",
-          "sha256": "17e265e95bb2e2060fba851d604da19ff6fa93ccedc99e4b0fa4678ce95481d6"
+          "sha256": "8bde97dddbbe7a971bf2986fd6236556916f02462960296a5c234be9f60844ef"
         },
         {
           "path": "backend/internal/api/v2/handlers/vcs_connections.go",
