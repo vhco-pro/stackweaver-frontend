@@ -245,10 +245,10 @@ button.docs-nav-tint:hover {
 /*
  * On a narrow content column a long inline code span would otherwise push the page sideways,
  * because inline code does not wrap. There it may wrap, and breaks inside a token only when the
- * token cannot fit a line on its own.
+ * token cannot fit a line on its own. Overview pages hold the same Markdown outside an article.
  */
 @container (max-width: 40rem) {
-  .markdown-content.docs-article :not(pre) > code {
+  :is(.markdown-content.docs-article, .docs-overview .markdown-content) :not(pre) > code {
     white-space: normal;
     overflow-wrap: anywhere;
   }

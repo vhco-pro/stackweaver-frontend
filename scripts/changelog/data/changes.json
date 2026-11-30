@@ -3882,5 +3882,28 @@
       "launcher"
     ],
     "availability": []
+  },
+  {
+    "id": "docs-overview-inline-code-wrap",
+    "title": "Documentation overviews fit the screen on phones",
+    "area": "Documentation",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Readers of the documentation on a phone or in a narrow window.",
+    "before": "A long code term on a documentation overview page could make the whole page scroll sideways.",
+    "after": "Long code terms on documentation overview pages wrap when the page is narrow, as they do in articles.",
+    "action": "Update the frontend image. No configuration change is required.",
+    "details": [],
+    "guides": [
+      {
+        "title": "VCS integrations",
+        "path": "/docs/user-guides/vcs"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "frontend"
+    ],
+    "availability": []
   }
 ]
