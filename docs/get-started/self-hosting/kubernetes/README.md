@@ -95,7 +95,22 @@ garage:
 ```
 
 Use `kubectl get storageclass` to inspect available classes. You can instead provide existing
-claims through `postgresql.storage.existingClaim` and `garage.storage.existingClaim`.
+claims. Garage needs two different ones: object data, and the metadata that indexes it. The
+chart refuses to render with only one of them.
+
+```yaml
+postgresql:
+  storage:
+    existingClaim: stackweaver-postgresql
+garage:
+  storage:
+    existingClaim: stackweaver-garage-data
+    existingMetaClaim: stackweaver-garage-meta
+```
+
+The Garage pod runs as user and group 1000 and must be able to write to both claims. Keep the
+metadata claim on block storage, because Garage holds it in a SQLite database. Back up both
+claims together.
 
 ## 2. Install and check bootstrap
 
@@ -809,6 +824,156 @@ alternatives.
   once it is older than `RUNNER_PLACEMENT_TIMEOUT` (five minutes by default, counted from the
   pod's creation), with the kubelet's reason in the run or job's error. A pod still waiting for its
   image without either error is not affected.
+
+### Upgrading with an existing Garage claim
+
+Follow this procedure if your values set `garage.storage.existingClaim` without
+`garage.storage.existingMetaClaim`. The chart requires both, and `helm upgrade` stops with an
+error until they are set.
+
+> [!CAUTION]
+> In such a release, Garage's metadata exists only inside the running Garage pod. Deleting,
+> draining or restarting that pod, or upgrading with an empty metadata claim, loses every stored
+> object: state, plans, logs and configuration archives. Copy the metadata first.
+
+You need kubectl 1.32 or later and permission to add ephemeral containers to a pod. The
+commands use the release and namespace `stackweaver`. If a GitOps controller reconciles the
+release, suspend it until the last step.
+
+1. Finish the [strategy preparation](#prepare-at-the-unchanged-source-version) first. Then pause
+   incoming work and let running work finish. Stop everything that writes to storage,
+   then wait until those pods are gone. With `launcher.driver: inprocess`, scale both launcher
+   Deployments that `kubectl get deployments` lists:
+
+   ```bash
+   kubectl --namespace stackweaver scale --replicas=0 \
+     deployment/stackweaver-api deployment/stackweaver-orchestrator deployment/stackweaver-launcher
+   kubectl --namespace stackweaver get pods
+   ```
+
+2. Take a consistent snapshot of the metadata. Continue only when the Garage log shows
+   `Metadata db snapshot finished`:
+
+   ```bash
+   kubectl --namespace stackweaver exec stackweaver-garage-0 --container garage-init -- sh -c \
+     'wget -qO- --post-data "" --header "Authorization: Bearer $GARAGE_ADMIN_TOKEN" \
+      "http://127.0.0.1:3903/v2/CreateMetadataSnapshot?node=self"'
+   kubectl --namespace stackweaver logs stackweaver-garage-0 --container garage --tail=20
+   ```
+
+3. Attach a helper container to the pod and save the snapshot with the node's identity and
+   layout files. Attaching it does not restart the pod:
+
+   ```bash
+   cat > meta-mount.json <<'EOF'
+   {"volumeMounts": [{"name": "meta", "mountPath": "/meta", "readOnly": true}]}
+   EOF
+   kubectl --namespace stackweaver debug stackweaver-garage-0 --image=alpine:3.23 \
+     --container=meta-copy --profile=restricted --custom=meta-mount.json -- sleep 3600
+   kubectl --namespace stackweaver get pod stackweaver-garage-0 --output \
+     jsonpath='{.status.ephemeralContainerStatuses[0].state}'
+   ```
+
+   Once the helper reports `running`:
+
+   ```bash
+   kubectl --namespace stackweaver exec stackweaver-garage-0 --container meta-copy -- sh -c '
+     set -eu
+     mkdir /tmp/out
+     cd /meta
+     for f in *; do
+       case "$f" in db.sqlite*|snapshots) ;; *) cp -p "$f" /tmp/out/ ;; esac
+     done
+     cp -p "$(ls -d snapshots/* | sort | tail -n 1)/db.sqlite" /tmp/out/
+     tar -C /tmp/out -cf - .' > garage-meta.tar
+   tar -tf garage-meta.tar
+   ```
+
+   The list must hold `db.sqlite`, `node_key`, `node_key.pub` and `cluster_layout`. The archive
+   contains storage credentials. Keep it protected, outside version control.
+
+4. Create the metadata claim and load the archive into it. Set a storage class if your cluster
+   has no default:
+
+   ```bash
+   kubectl --namespace stackweaver apply -f - <<'EOF'
+   apiVersion: v1
+   kind: PersistentVolumeClaim
+   metadata:
+     name: stackweaver-garage-meta
+   spec:
+     accessModes: ["ReadWriteOnce"]
+     resources:
+       requests:
+         storage: 1Gi
+   ---
+   apiVersion: v1
+   kind: Pod
+   metadata:
+     name: garage-meta-loader
+   spec:
+     restartPolicy: Never
+     securityContext:
+       runAsNonRoot: true
+       runAsUser: 1000
+       fsGroup: 1000
+       seccompProfile:
+         type: RuntimeDefault
+     containers:
+       - name: loader
+         image: alpine:3.23
+         command: ["sleep", "3600"]
+         securityContext:
+           allowPrivilegeEscalation: false
+           capabilities:
+             drop: ["ALL"]
+         volumeMounts:
+           - name: meta
+             mountPath: /meta
+     volumes:
+       - name: meta
+         persistentVolumeClaim:
+           claimName: stackweaver-garage-meta
+   EOF
+   kubectl --namespace stackweaver wait --for=condition=Ready pod/garage-meta-loader --timeout=5m
+   kubectl --namespace stackweaver exec -i garage-meta-loader -- \
+     tar -C /meta -xf - --no-same-owner < garage-meta.tar
+   kubectl --namespace stackweaver exec garage-meta-loader -- ls -l /meta
+   ```
+
+   Compare the listing with step 3 before you continue, then delete the loader:
+
+   ```bash
+   kubectl --namespace stackweaver delete pod garage-meta-loader
+   ```
+
+5. Stop Garage, so that nothing writes to the old metadata. This discards the pod's own copy:
+
+   ```bash
+   kubectl --namespace stackweaver scale --replicas=0 statefulset/stackweaver-garage
+   kubectl --namespace stackweaver wait --for=delete pod/stackweaver-garage-0 --timeout=5m
+   ```
+
+6. Add the claim to your values beside the existing one, and upgrade as in
+   [Upgrading](#upgrading). The upgrade starts every workload at its configured replicas:
+
+   ```yaml
+   garage:
+     storage:
+       existingClaim: your-current-claim
+       existingMetaClaim: stackweaver-garage-meta
+   ```
+
+7. Check that Garage kept its layout. The log must say `Layout already configured`;
+   `Configuring cluster layout` means Garage started with an empty metadata claim. In that case
+   stop the API, the orchestrator and the launchers, stop Garage and load the archive again:
+
+   ```bash
+   kubectl --namespace stackweaver logs stackweaver-garage-0 --container garage-init
+   ```
+
+8. Open a known state version and the log of an old run. Keep `garage-meta.tar` until both work
+   and your next backup has completed, then delete it.
 
 ### Upgrading to the chart version with one launcher
 

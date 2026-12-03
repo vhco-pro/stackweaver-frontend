@@ -3968,5 +3968,31 @@
       "frontend"
     ],
     "availability": []
+  },
+  {
+    "id": "garage-existing-meta-claim",
+    "title": "Garage keeps its metadata on a claim of its own when you bring your own claims",
+    "area": "Platform",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Operators who install with the Helm chart and set garage.storage.existingClaim.",
+    "before": "With garage.storage.existingClaim, the chart kept Garage's metadata on an emptyDir. Replacing the Garage pod lost the buckets and the index of every stored object, including state, plans, logs and configuration archives.",
+    "after": "garage.storage.existingMetaClaim names a second claim for the metadata. The chart refuses to render with only one of the two claims, or with the same claim for both.",
+    "action": "If you set garage.storage.existingClaim, do not restart the Garage pod. Before you upgrade, copy the metadata from the running pod to a new claim and set garage.storage.existingMetaClaim, as the Kubernetes guide describes under Upgrading with an existing Garage claim. Other installs need no action.",
+    "details": [
+      "helm upgrade stops with an error, and changes nothing in the cluster, until both claims are set.",
+      "Objects whose metadata an earlier pod replacement lost are not recovered."
+    ],
+    "guides": [
+      {
+        "title": "Kubernetes with Helm",
+        "path": "/docs/get-started/self-hosting/kubernetes"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "helm"
+    ],
+    "availability": []
   }
 ]
