@@ -71,6 +71,7 @@ jobs:
             echo '::error::The PR changed during validation or its changed-file count cannot be verified.'
             exit 1
           fi
+          base_sha=$(jq -er '.base.sha | select(test("^[0-9a-f]{40}$"))' <<<"$after")
 
           if ! jq -e --argjson count "$count" '
             def workflow_path: test("^\\.github/workflows(/|$)"; "i");
@@ -84,7 +85,7 @@ jobs:
             echo '::error::Workflow changes or an incomplete file list require manual review.'
             exit 1
           fi
-          printf 'pr=%s\nhead_sha=%s\n' "$pr" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
+          printf 'pr=%s\nhead_sha=%s\nbase_sha=%s\n' "$pr" "$HEAD_SHA" "$base_sha" >> "$GITHUB_OUTPUT"
 
       - name: Mint pr-reviewer App token
         id: app-token
@@ -99,15 +100,37 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           PR: ${{ steps.guard.outputs.pr }}
+          HEAD_REF: ${{ github.event.workflow_run.head_branch }}
           HEAD_SHA: ${{ steps.guard.outputs.head_sha }}
+          BASE_SHA: ${{ steps.guard.outputs.base_sha }}
         run: |
           set -euo pipefail
           endpoint="repos/$GITHUB_REPOSITORY/pulls/$PR"
-          if [[ $(gh api "$endpoint" --jq .head.sha) != "$HEAD_SHA" ]]; then
-            echo '::error::The PR head changed before approval.'
+          verify_snapshot() {
+            gh api "$endpoint" | jq -e --arg repo "$GITHUB_REPOSITORY" --arg ref "$HEAD_REF" \
+              --arg head "$HEAD_SHA" --arg base "$BASE_SHA" '
+                .state == "open" and .draft == false and .user.login == "stackweaver-release-bot[bot]" and
+                .base.repo.full_name == $repo and .base.ref == "main" and .base.sha == $base and
+                .head.repo.full_name == $repo and .head.ref == $ref and .head.sha == $head
+              ' >/dev/null
+          }
+          if ! verify_snapshot; then
+            echo '::error::The PR snapshot could not be verified before approval.'
             exit 1
           fi
-          gh api --method POST "$endpoint/reviews" \
+          review_id=$(gh api --method POST "$endpoint/reviews" \
             -f event=APPROVE -f commit_id="$HEAD_SHA" \
-            -f body='Auto-approved by stackweaver-pr-reviewer per D-SYNC-PR.' >/dev/null
+            -f body='Auto-approved by stackweaver-pr-reviewer per D-SYNC-PR.' --jq '.id')
+          if [[ ! "$review_id" =~ ^[0-9]+$ ]]; then
+            echo '::error::The approval response did not contain a valid review ID.'
+            exit 1
+          fi
+          if ! verify_snapshot; then
+            echo '::error::The PR snapshot could not be verified after approval. Auto-merge was not requested.'
+            if ! gh api --method PUT "$endpoint/reviews/$review_id/dismissals" \
+              -f message='The verified PR snapshot could not be confirmed after approval.' >/dev/null; then
+              echo "::error::Review $review_id requires manual dismissal."
+            fi
+            exit 1
+          fi
           gh pr merge "$PR" -R "$GITHUB_REPOSITORY" --auto --squash --match-head-commit "$HEAD_SHA"
