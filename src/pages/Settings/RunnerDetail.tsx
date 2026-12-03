@@ -30,7 +30,7 @@ import { dangerOutline } from '@/lib/surfaces';
 export default function RunnerDetail() {
   const { orgName, runnerId } = useParams<{ orgName: string; runnerId: string }>();
   const navigate = useNavigate();
-  const [editDialogOpen, setEditDialogOpen] = useState(false);
+  const [editingRunnerId, setEditingRunnerId] = useState<string | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [drainDialogOpen, setDrainDialogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -43,14 +43,7 @@ export default function RunnerDetail() {
 
   const { data: runner = null, isLoading: loading, refetch: refetchRunner } = useQuery({
     queryKey: ['runner', runnerId],
-    queryFn: async () => {
-      const data = await runnersApi.get(runnerId!);
-      setEditForm({
-        description: data.description || '',
-        labels: (data.labels || []).join(', '),
-      });
-      return data;
-    },
+    queryFn: () => runnersApi.get(runnerId!),
     enabled: !!runnerId,
     refetchInterval: (query) => {
       const status = query.state.data?.status;
@@ -58,8 +51,19 @@ export default function RunnerDetail() {
     },
   });
 
-  const handleSave = async () => {
+  const openEditDialog = () => {
     if (!runner) return;
+    setEditForm({
+      description: runner.description || '',
+      labels: (runner.labels || []).join(', '),
+    });
+    setEditingRunnerId(runner.id);
+  };
+
+  const closeEditDialog = () => setEditingRunnerId(null);
+
+  const handleSave = async () => {
+    if (!runner || editingRunnerId !== runner.id) return;
     
     try {
       setSaving(true);
@@ -74,7 +78,7 @@ export default function RunnerDetail() {
       });
       
       toast.success('Launcher updated');
-      setEditDialogOpen(false);
+      closeEditDialog();
       void refetchRunner();
     } catch (err) {
       console.error('Failed to update launcher:', err);
@@ -219,7 +223,7 @@ export default function RunnerDetail() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setEditDialogOpen(true)}
+              onClick={openEditDialog}
             >
               <Edit2 className="h-4 w-4 mr-2 text-muted-foreground" />
               Edit
@@ -491,7 +495,7 @@ export default function RunnerDetail() {
       </Card>
 
       {/* Edit Dialog */}
-      <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
+      <Dialog open={editingRunnerId === runner.id} onOpenChange={closeEditDialog}>
         <PageDialogContent>
           <DialogHeader>
             <DialogTitle>Edit launcher</DialogTitle>
@@ -523,7 +527,7 @@ export default function RunnerDetail() {
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setEditDialogOpen(false)}>
+            <Button variant="outline" onClick={closeEditDialog}>
               Cancel
             </Button>
             <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { void handleSave(); }} disabled={saving}>

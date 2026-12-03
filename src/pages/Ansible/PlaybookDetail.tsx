@@ -178,7 +178,7 @@ export default function PlaybookDetail() {
   const [fileContentError, setFileContentError] = useState<string | null>(null);
   
   // Edit playbook state
-  const [editDialogOpen, setEditDialogOpen] = useState(false);
+  const [editingPlaybookId, setEditingPlaybookId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [playbookPathSelectOpen, setPlaybookPathSelectOpen] = useState(false);
   const [playbookPathSearch, setPlaybookPathSearch] = useState('');
@@ -216,15 +216,6 @@ export default function PlaybookDetail() {
     queryFn: async () => {
       const pbRes = await ansiblePlaybooksApi.get(playbookId!);
       const pb = getAnsiblePlaybookFromJsonApi(pbRes.data);
-      setEditForm({ 
-        name: pb.name, 
-        description: pb.description || '',
-        vcs_connection_id: pb.vcs_connection_id || '',
-        vcs_repository: pb.vcs_repository || '',
-        vcs_branch: pb.vcs_branch || 'main',
-        playbook_path: pb.playbook_path || 'site.yml',
-      });
-
       const [templatesRes, jobsRes] = await Promise.all([
         ansibleJobTemplatesApi.listByOrganization(orgName!),
         ansibleJobsApi.listByOrganization(orgName!, { page: 1, pageSize: 10 }, { playbookId: playbookId! }),
@@ -237,6 +228,7 @@ export default function PlaybookDetail() {
   });
 
   const playbook = playbookData?.playbook ?? null;
+  const editDialogOpen = editingPlaybookId !== null && editingPlaybookId === playbook?.id;
   const templates = playbookData?.templates ?? [];
   const recentJobs = playbookData?.recentJobs ?? [];
 
@@ -348,8 +340,27 @@ export default function PlaybookDetail() {
     }
   }, [playbookPathSelectOpen]);
 
+  const openEditDialog = () => {
+    if (!playbook) return;
+    setEditForm({
+      name: playbook.name,
+      description: playbook.description || '',
+      vcs_connection_id: playbook.vcs_connection_id || '',
+      vcs_repository: playbook.vcs_repository || '',
+      vcs_branch: playbook.vcs_branch || 'main',
+      playbook_path: playbook.playbook_path || 'site.yml',
+    });
+    setSelectedVcsProject('');
+    setRepositorySearch('');
+    setPlaybookPathSearch('');
+    setEditingPlaybookId(playbook.id);
+  };
+
+  const closeEditDialog = () => setEditingPlaybookId(null);
+
   const handleUpdate = async () => {
-    if (!playbook || !editForm.name.trim()) {
+    if (!playbook || !editDialogOpen) return;
+    if (!editForm.name.trim()) {
       toast.error('Name is required');
       return;
     }
@@ -364,7 +375,7 @@ export default function PlaybookDetail() {
         vcs_branch: editForm.vcs_branch || undefined,
         playbook_path: editForm.playbook_path || undefined,
       });
-      setEditDialogOpen(false);
+      closeEditDialog();
       toast.success('Playbook updated successfully');
       void refetchPlaybook();
     } catch (err: unknown) {
@@ -558,7 +569,7 @@ export default function PlaybookDetail() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setEditDialogOpen(true)}
+              onClick={openEditDialog}
             >
               <Edit className="h-4 w-4 mr-2" />
               Edit
@@ -1011,7 +1022,7 @@ export default function PlaybookDetail() {
       </Tabs>
 
       {/* Edit Dialog */}
-      <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
+      <Dialog open={editDialogOpen} onOpenChange={closeEditDialog}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Edit Playbook</DialogTitle>
@@ -1320,7 +1331,7 @@ export default function PlaybookDetail() {
             )}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setEditDialogOpen(false)}>
+            <Button variant="outline" onClick={closeEditDialog}>
               Cancel
             </Button>
             <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { void handleUpdate(); }} disabled={saving}>

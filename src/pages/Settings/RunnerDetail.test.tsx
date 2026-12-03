@@ -4,7 +4,7 @@
 // and a runner whose drain was requested shows the draining badge with the action disabled.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -38,8 +38,7 @@ function runner(overrides: Partial<Runner> = {}): Runner {
   } as unknown as Runner;
 }
 
-function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/app/acme/settings/runners/runner-1']}>
@@ -50,6 +49,52 @@ function renderPage() {
     </QueryClientProvider>,
   );
 }
+
+describe('RunnerDetail edit form', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('uses the saved description and labels when the page mounts from fresh cache', async () => {
+    const saved = runner({ description: 'Edge workloads', labels: ['edge', 'tofu'] });
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+    client.setQueryData(['runner', saved.id], saved);
+    const user = userEvent.setup();
+    renderPage(client);
+
+    await user.click(screen.getByRole('button', { name: /^Edit$/ }));
+    const edit = within(screen.getByRole('dialog', { name: 'Edit launcher' }));
+    expect(edit.getByLabelText('Description')).toHaveValue('Edge workloads');
+    expect(edit.getByLabelText('Labels')).toHaveValue('edge, tofu');
+    expect(runnersApi.get).not.toHaveBeenCalled();
+  });
+
+  it('keeps unsaved changes during a refresh and starts a fresh draft after Cancel', async () => {
+    vi.mocked(runnersApi.get)
+      .mockResolvedValueOnce(runner({ description: 'Edge workloads', labels: ['edge'] }))
+      .mockResolvedValueOnce(runner({ description: 'Updated on server', labels: ['refreshed'] }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const user = userEvent.setup();
+    renderPage(client);
+
+    await user.click(await screen.findByRole('button', { name: /^Edit$/ }));
+    const edit = within(screen.getByRole('dialog', { name: 'Edit launcher' }));
+    const description = edit.getByLabelText('Description');
+    await user.clear(description);
+    await user.type(description, 'My draft');
+    await act(async () => { await client.refetchQueries({ queryKey: ['runner', 'runner-1'] }); });
+    expect(client.getQueryData(['runner', 'runner-1'])).toMatchObject({ description: 'Updated on server' });
+    expect(description).toHaveValue('My draft');
+    expect(edit.getByLabelText('Labels')).toHaveValue('edge');
+
+    await user.click(edit.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: /^Edit$/ }));
+    const reopened = within(screen.getByRole('dialog', { name: 'Edit launcher' }));
+    expect(reopened.getByLabelText('Description')).toHaveValue('Updated on server');
+    expect(reopened.getByLabelText('Labels')).toHaveValue('refreshed');
+    expect(runnersApi.update).not.toHaveBeenCalled();
+  });
+});
 
 describe('RunnerDetail drain', () => {
   beforeEach(() => {
