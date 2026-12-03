@@ -246,6 +246,9 @@ Secret, including encryption/OIDC keys and the **complete** Zitadel Secret with 
 credentials. Protect these exports as secrets. Back up external services through their
 owners; a PVC snapshot does not include them.
 
+Bundled Garage has two claims, object data and metadata. Snapshot both at the same quiet point:
+objects cannot be read without the metadata that indexes them.
+
 Restore Secrets and data into an isolated namespace/cluster before starting writers. Retain
 matching image and chart versions. A chart reinstall or `helm rollback` is not data recovery.
 Snapshot consistency, encryption and restore behavior depend on your storage provider;

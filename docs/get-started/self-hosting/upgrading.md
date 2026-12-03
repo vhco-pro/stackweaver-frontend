@@ -115,6 +115,10 @@ must not use `--wait` or `--atomic`. External Zitadel's BFF credentials must alr
 An upgrade from a chart version before 0.16.1 also follows
 [the launcher upgrade](./kubernetes/README.md#upgrading-to-the-chart-version-with-launchers).
 
+If your values set `garage.storage.existingClaim` without `garage.storage.existingMetaClaim`, do
+not restart the Garage pod. First follow
+[the Garage claim upgrade](./kubernetes/README.md#upgrading-with-an-existing-garage-claim).
+
 Complete the [native API strategy preparation](./kubernetes/README.md#api-strategy-transition)
 at the unchanged source version before changing the chart or API images. This applies to
 every pre-query-mode-fix source, including the `5.109.17` and `5.116.0` source releases.

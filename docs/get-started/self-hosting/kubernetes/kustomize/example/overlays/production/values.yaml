@@ -320,7 +320,8 @@ garage:
   storage:
     size: 10Gi
     storageClass: ""
-    existingClaim: ""
+    existingClaim: ""      # pre-existing PVC for the object data; requires existingMetaClaim
+    existingMetaClaim: ""  # pre-existing PVC for Garage's metadata, a different claim
     volumeName: ""
   resources:
     requests:
