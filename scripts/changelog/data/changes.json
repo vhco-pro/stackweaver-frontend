@@ -1,5 +1,26 @@
 [
   {
+    "id": "run-committer-chip-name",
+    "title": "Run headers show the committer’s name",
+    "area": "Frontend",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Operators who inspect runs triggered by a repository.",
+    "before": "Runs triggered by a push showed the committer’s email address in the header.",
+    "after": "The header shows the committer’s name. The full identity is available in the tooltip.",
+    "action": "No configuration change is required.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Understand OpenTofu runs",
+        "path": "/docs/user-guides/opentofu/understanding-opentofu-runs"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": ["frontend"],
+    "availability": []
+  },
+  {
     "id": "cached-launcher-playbook-edit-forms",
     "title": "Launcher and playbook edit forms keep their values on return visits",
     "area": "Frontend",
