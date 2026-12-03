@@ -55,6 +55,7 @@ export function RunSourceDisplay({ run, workspace, className }: RunSourceDisplay
   const isVcs = displaySource === 'vcs';
   const commitHash = isVcs ? run['commit-hash'] : undefined;
   const committer = isVcs ? run.committer : undefined;
+  const committerName = committer?.replace(/\s+<[^<>]*>$/, '') || committer;
   const prNumber = isVcs ? run['pr-number'] : undefined;
   const sourceBranch = isVcs ? run['source-branch'] : undefined;
 
@@ -101,8 +102,11 @@ export function RunSourceDisplay({ run, workspace, className }: RunSourceDisplay
         </MetaChip>
       )}
       {committer && (
-        <MetaChip title="Committer" icon={<User className={cn(iconClass, metaIconTone.person)} />}>
-          {committer}
+        <MetaChip
+          title={committerName === committer ? 'Committer' : `Committer: ${committer}`}
+          icon={<User className={cn(iconClass, metaIconTone.person)} />}
+        >
+          {committerName}
         </MetaChip>
       )}
     </div>

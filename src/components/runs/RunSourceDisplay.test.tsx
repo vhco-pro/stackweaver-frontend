@@ -46,6 +46,15 @@ describe('RunSourceDisplay', () => {
     expect(screen.getByTitle('Committer').textContent).toBe('alex.devries');
   });
 
+  it('shows only the name in a push committer chip and preserves the full identity in the tooltip', () => {
+    const committer = 'Lena Fischer <lena.fischer@example.com>';
+    render(<RunSourceDisplay run={run({ 'configuration-version-source': 'tfe-vcs', committer })} />);
+
+    expect(screen.getByText('Lena Fischer')).toBeVisible();
+    expect(screen.getByTitle(`Committer: ${committer}`).textContent).toBe('Lena Fischer');
+    expect(screen.queryByText(committer)).not.toBeInTheDocument();
+  });
+
   it('opens a linked chip in a new tab without following the surrounding card link', () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     const onCardClick = vi.fn();
