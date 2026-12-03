@@ -1,5 +1,26 @@
 [
   {
+    "id": "cached-launcher-playbook-edit-forms",
+    "title": "Launcher and playbook edit forms keep their values on return visits",
+    "area": "Frontend",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Operators who edit launchers or Ansible playbooks.",
+    "before": "Returning to a recently visited detail page could open a blank edit form even while the page showed the saved record. A launcher status refresh could also erase unsaved edits.",
+    "after": "The edit dialog opens with the values shown by the current record. Draft changes stay in the form while the page refreshes.",
+    "action": "No configuration change is required.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Manage Ansible playbooks",
+        "path": "/docs/user-guides/ansible/managing-ansible-playbooks"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": ["frontend"],
+    "availability": []
+  },
+  {
     "id": "platform-typography",
     "title": "Stackweaver uses consistent fonts outside macOS",
     "area": "Frontend",
