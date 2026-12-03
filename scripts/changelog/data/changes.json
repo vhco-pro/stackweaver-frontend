@@ -1,5 +1,26 @@
 [
   {
+    "id": "ansible-job-header-facts-on-phones",
+    "title": "Ansible job details are visible on phones",
+    "area": "Ansible",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Operators who monitor Ansible jobs.",
+    "before": "Narrow screens hid the job’s duration, playbook, inventory, and launcher from the header.",
+    "after": "The job header shows those details in chips that wrap as needed. The playbook and inventory still open from the header.",
+    "action": "No configuration change is required.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Manage Ansible playbooks",
+        "path": "/docs/user-guides/ansible/managing-ansible-playbooks"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": ["frontend"],
+    "availability": []
+  },
+  {
     "id": "run-committer-chip-name",
     "title": "Run headers show the committer’s name",
     "area": "Frontend",

@@ -34,9 +34,9 @@
     },
     {
       "id": "job",
-      "path": "/app/acme/ansible/jobs/5ed15240-c117-438f-abb0-1e1d30d118c2",
+      "path": "/app/acme/ansible/jobs/f53f62a6-255e-4343-9ee2-b2d230544137",
       "page": "pages/Ansible/JobDetail.tsx",
-      "sha256": "9d332678fc1dce62d39a8e79df9ec3025ac4d7d0bcc222a6581d20838eb5e374"
+      "sha256": "ae174516203946d35bbeb20cf6fa07033898edf953f90b6ce10d31bb1a2db0bb"
     },
     {
       "id": "runners",
