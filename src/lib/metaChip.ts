@@ -1,8 +1,8 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 /**
- * The icon colour of each fact type in a run's meta row. Only the icon carries colour: the chip's
- * text, border and surface stay neutral, so the run status stays the strongest colour in the header.
+ * The icon colour of each fact type in a run or job header. Only the icon carries colour: the chip's
+ * text, border and surface stay neutral, so the status stays the strongest colour in the header.
  * Pull requests are pink, not orange, so they never read as the orange Planned status. Rule: "Coloured icons are the lighter option"
  * in the pinned conventions/interface-colour.md; design record: docs/internal/design/run-header-meta-decisions.md.
  */
@@ -13,6 +13,8 @@ export const metaIconTone = {
   commit: 'text-indigo-600 dark:text-indigo-400',
   person: 'text-slate-500 dark:text-slate-400',
   launcher: 'text-teal-600 dark:text-teal-400',
+  playbook: 'text-fuchsia-600 dark:text-fuchsia-400',
+  inventory: 'text-indigo-600 dark:text-indigo-400',
 } as const;
 
 /** The neutral chip every run fact shares. */

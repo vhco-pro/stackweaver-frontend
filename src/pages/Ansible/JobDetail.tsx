@@ -55,6 +55,8 @@ import { cn } from '@/lib/utils';
 import { dangerOutline } from '@/lib/surfaces';
 import { HostStatusCount } from '@/components/ansible/HostStatus';
 import { InventorySyncWarningsAlert } from '@/components/ansible/InventorySyncWarningsAlert';
+import { MetaChip } from '@/components/runs/MetaChip';
+import { metaIconTone } from '@/lib/metaChip';
 import { JobPlaybookLabel } from '@/components/ansible/JobPlaybookLabel';
 import { canRelaunchJob, jobPlaybookState } from '@/components/ansible/jobPlaybook';
 import { PlacementRecord, QueueReasonNotice } from '@/components/runners/PlacementRecord';
@@ -659,6 +661,9 @@ export default function JobDetail() {
   }
 
   const playbookState = jobPlaybookState(job, playbook);
+  const launcher = job.runner_name && job.agent_pool_name
+    ? `${job.runner_name} (${job.agent_pool_name})`
+    : job.runner_name || job.agent_pool_name;
 
   return (
     <Page className="space-y-4">
@@ -666,7 +671,7 @@ export default function JobDetail() {
         backTo={{ to: `/app/${orgName}/ansible/jobs`, label: 'Back to jobs' }}
         title={job.name || `Job ${job.id.slice(0, 8)}`}
         subtitle={
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2">
             <Badge
               variant="outline"
               className={cn("capitalize", getStatusColor(job.status))}
@@ -675,44 +680,26 @@ export default function JobDetail() {
               <span className="ml-1">{job.status}</span>
             </Badge>
 
-            <div className="hidden md:flex items-center gap-4 text-sm text-muted-foreground border-l pl-4">
-              <div className="flex items-center gap-1.5">
-                <Clock className="h-3.5 w-3.5" />
-                <span>{formatDuration(job.started_at, job.finished_at)}</span>
-              </div>
-              <JobPlaybookLabel state={playbookState} orgName={orgName ?? ''} variant="header" />
-              {inventory && (
-                <button
-                  onClick={() => { void navigate(`/app/${orgName}/ansible/inventories/${inventory.id}`); }}
-                  className="flex items-center gap-1.5 hover:text-foreground transition-colors"
-                >
-                  <Server className="h-3.5 w-3.5" />
-                  <span className="truncate max-w-[120px] underline-offset-2 hover:underline">{inventory.name}</span>
-                </button>
-              )}
-              {!inventory && (
-                <div className="flex items-center gap-1.5">
-                  <Server className="h-3.5 w-3.5" />
-                  <span className="truncate max-w-[120px]">Unknown</span>
-                </div>
-              )}
-              {/* Self-hosted runner info */}
-              {(job.agent_pool_name || job.runner_name) && (
-                <div className="flex items-center gap-1.5 text-teal-600 dark:text-teal-400">
-                  <Cpu className="h-3.5 w-3.5" />
-                  <span className="truncate max-w-[150px]">
-                    {job.runner_name ? (
-                      <>
-                        {job.runner_name}
-                        {job.agent_pool_name && <>{' '}<span className="text-muted-foreground">({job.agent_pool_name})</span></>}
-                      </>
-                    ) : (
-                      job.agent_pool_name
-                    )}
-                  </span>
-                </div>
-              )}
-            </div>
+            <MetaChip title="Duration" icon={<Clock className={cn('h-3.5 w-3.5 shrink-0', metaIconTone.person)} />}>
+              {formatDuration(job.started_at, job.finished_at)}
+            </MetaChip>
+            <JobPlaybookLabel state={playbookState} orgName={orgName ?? ''} variant="header" />
+            <MetaChip
+              title={`Inventory: ${inventory?.name ?? 'Unknown'}`}
+              icon={<Server className={cn('h-3.5 w-3.5 shrink-0', metaIconTone.inventory)} />}
+              onClick={inventory ? () => { void navigate(`/app/${orgName}/ansible/inventories/${inventory.id}`); } : undefined}
+              className={inventory ? 'min-h-11 md:min-h-0' : undefined}
+            >
+              {inventory?.name ?? 'Unknown'}
+            </MetaChip>
+            {launcher && (
+              <MetaChip
+                title={`Launcher: ${launcher}`}
+                icon={<Cpu className={cn('h-3.5 w-3.5 shrink-0', metaIconTone.launcher)} />}
+              >
+                {launcher}
+              </MetaChip>
+            )}
           </div>
         }
         actions={

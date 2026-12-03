@@ -3,6 +3,8 @@
 import { useNavigate } from 'react-router-dom';
 import { FileCode } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
+import { MetaChip } from '@/components/runs/MetaChip';
+import { metaIconTone } from '@/lib/metaChip';
 import { cn } from '@/lib/utils';
 import type { JobPlaybookState } from './jobPlaybook';
 
@@ -20,52 +22,60 @@ interface JobPlaybookLabelProps {
  */
 export function JobPlaybookLabel({ state, orgName, variant }: JobPlaybookLabelProps) {
   const navigate = useNavigate();
-  const header = variant === 'header';
-  const icon = header ? <FileCode className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : null;
-  const nameClass = header ? 'truncate max-w-[150px]' : 'break-all';
+  const openPlaybook = state.kind === 'linked'
+    ? () => { void navigate(`/app/${orgName}/ansible/playbooks/${state.id}`); }
+    : undefined;
+  const deletedTitle = 'The playbook this job ran has been deleted. The job keeps its history.';
+  const deletedBadge = state.kind === 'deleted' && state.name && (
+    <Badge
+      variant="outline"
+      className="shrink-0 border-amber-500/40 bg-amber-500/10 px-1.5 py-0 text-[10px] font-medium text-amber-700 dark:text-amber-400"
+    >
+      Deleted
+    </Badge>
+  );
+  const name = state.kind === 'adhoc' ? 'Ad hoc command'
+    : state.kind === 'deleted' ? state.name || 'Deleted playbook'
+      : state.kind === 'linked' ? state.name : state.name || 'Unknown';
 
-  if (state.kind === 'linked') {
+  if (variant === 'header') {
+    return (
+      <MetaChip
+        title={state.kind === 'deleted' ? deletedTitle : `Playbook: ${name}`}
+        icon={<FileCode className={cn('h-3.5 w-3.5 shrink-0', metaIconTone.playbook)} aria-hidden="true" />}
+        onClick={openPlaybook}
+        trailing={deletedBadge}
+        className={openPlaybook ? 'min-h-11 md:min-h-0' : undefined}
+      >
+        {name}
+      </MetaChip>
+    );
+  }
+
+  if (openPlaybook) {
     return (
       <button
         type="button"
-        onClick={() => { void navigate(`/app/${orgName}/ansible/playbooks/${state.id}`); }}
-        className={cn(
-          header
-            ? 'flex items-center gap-1.5 hover:text-foreground transition-colors'
-            : 'text-primary hover:underline',
-        )}
+        onClick={openPlaybook}
+        className="text-primary hover:underline"
       >
-        {icon}
-        <span className={cn(nameClass, header && 'underline-offset-2 hover:underline')}>{state.name}</span>
+        <span className="break-all">{name}</span>
       </button>
     );
   }
 
   if (state.kind === 'deleted') {
     return (
-      <span
-        className={cn('flex items-center gap-1.5', !header && 'flex-wrap')}
-        title="The playbook this job ran has been deleted. The job keeps its history."
-      >
-        {icon}
-        <span className={cn(nameClass, 'text-muted-foreground')}>{state.name || 'Deleted playbook'}</span>
-        {state.name && (
-          <Badge
-            variant="outline"
-            className="border-amber-500/40 bg-amber-500/10 px-1.5 py-0 text-[10px] font-medium text-amber-700 dark:text-amber-400"
-          >
-            Deleted
-          </Badge>
-        )}
+      <span className="flex flex-wrap items-center gap-1.5" title={deletedTitle}>
+        <span className="break-all text-muted-foreground">{name}</span>
+        {deletedBadge}
       </span>
     );
   }
 
-  const text = state.kind === 'adhoc' ? 'Ad hoc command' : state.name || 'Unknown';
   return (
     <span className="flex items-center gap-1.5">
-      {icon}
-      <span className={nameClass}>{text}</span>
+      <span className="break-all">{name}</span>
     </span>
   );
 }

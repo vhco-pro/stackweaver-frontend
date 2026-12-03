@@ -15,13 +15,16 @@ interface MetaChipProps {
    * whole row in a link and anchors cannot nest.
    */
   href?: string | null;
+  /** Runs an in-app action in the current tab. */
+  onClick?: () => void;
   /** A control at the chip's end, such as a copy button. */
   trailing?: ReactNode;
   className?: string;
 }
 
-/** One fact about a run (trigger, version, launcher, identifier) in the shared neutral chip. */
-export function MetaChip({ icon, children, title, href, trailing, className }: MetaChipProps) {
+/** One run or job fact in the shared neutral chip. */
+export function MetaChip({ icon, children, title, href, onClick, trailing, className }: MetaChipProps) {
+  const activate = onClick ?? (href ? () => { window.open(href, '_blank', 'noopener,noreferrer'); } : undefined);
   const body = (
     <>
       {icon}
@@ -29,7 +32,7 @@ export function MetaChip({ icon, children, title, href, trailing, className }: M
     </>
   );
 
-  if (href) {
+  if (activate) {
     return (
       <button
         type="button"
@@ -37,7 +40,7 @@ export function MetaChip({ icon, children, title, href, trailing, className }: M
         onClick={(e) => {
           e.stopPropagation();
           e.preventDefault();
-          window.open(href, '_blank', 'noopener,noreferrer');
+          activate();
         }}
         className={cn(metaChipClass, metaChipActionClass, className)}
       >

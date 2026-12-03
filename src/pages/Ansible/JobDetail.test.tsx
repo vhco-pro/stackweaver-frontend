@@ -11,7 +11,7 @@ import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ansibleJobsApi, ansiblePlaybooksApi } from '@/api/ansible';
+import { ansibleInventoriesApi, ansibleJobsApi, ansiblePlaybooksApi } from '@/api/ansible';
 import JobDetail from './JobDetail';
 
 vi.mock('@/api/ansible', () => ({
@@ -56,6 +56,8 @@ function renderPage() {
       <MemoryRouter initialEntries={['/app/acme/ansible/jobs/job-1']}>
         <Routes>
           <Route path="/app/:orgName/ansible/jobs/:jobId" element={<JobDetail />} />
+          <Route path="/app/acme/ansible/inventories/inv-1" element={<h1>Production inventory</h1>} />
+          <Route path="/app/acme/ansible/playbooks/pb-1" element={<h1>Deploy playbook</h1>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -119,6 +121,35 @@ function finishedJob(attributes: Record<string, unknown>, playbookId?: string) {
     },
   };
 }
+
+it.each([
+  ['Playbook: site-deploy', 'Deploy playbook'],
+  ['Inventory: production', 'Production inventory'],
+])('shows the job facts and opens %s in the app', async (title, destination) => {
+  vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
+  vi.mocked(ansibleJobsApi.get).mockResolvedValue({
+    data: finishedJob({
+      'job-type': 'run',
+      'runner-name': 'launcher-1',
+      'agent-pool-name': 'production-pool',
+      'started-at': '2026-10-16T10:00:00Z',
+      'finished-at': '2026-10-16T10:01:30Z',
+    }, 'pb-1'),
+  });
+  vi.mocked(ansiblePlaybooksApi.get).mockResolvedValueOnce({
+    data: { id: 'pb-1', type: 'ansible-playbooks', attributes: { name: 'site-deploy' } },
+  });
+  vi.mocked(ansibleInventoriesApi.get).mockResolvedValueOnce({
+    data: { id: 'inv-1', type: 'ansible-inventories', attributes: { name: 'production' } },
+  });
+
+  renderPage();
+
+  expect(await screen.findByTitle('Duration')).toHaveTextContent('1m 30s');
+  expect(screen.getByTitle('Launcher: launcher-1 (production-pool)')).toHaveTextContent('launcher-1 (production-pool)');
+  await userEvent.setup().click(screen.getByTitle(title));
+  expect(await screen.findByRole('heading', { name: destination })).toBeVisible();
+});
 
 /** The Playbook row of the Details tab, which the test opens first. */
 async function detailsPlaybookRow() {
