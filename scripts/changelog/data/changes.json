@@ -3874,6 +3874,31 @@
     "availability": []
   },
   {
+    "id": "inventory-source-edit-cancels-file-syncs",
+    "title": "Changing an inventory's repository cancels its unfinished file syncs",
+    "area": "Ansible",
+    "kind": "Changed",
+    "reviewed": true,
+    "audience": "Anyone who edits the VCS source of an inventory or relies on push-triggered inventory syncs, and Go callers of the core module.",
+    "before": "A file sync that was waiting or running when an inventory's VCS connection, repository, branch or path changed could continue with the new source, and a push that matched the former source could still start a sync.",
+    "after": "Changing an inventory's VCS connection, repository, branch or path cancels its waiting and running file syncs, and the sync history names the change. A push starts a sync only while the inventory still has the source it matched.",
+    "action": "Update the API to pick up the change. Request a sync again after changing an inventory's source while a sync was waiting or running.",
+    "details": [
+      "Core module: WorkItemService gains RequestInventorySyncOf, FileSyncSource, SourceOf and the error ErrSyncSourceChanged, RecordFileSyncFailure takes an optional source, and AnsibleInventoryRepository.UpdateWithBinding cancels the file syncs of an inventory whose source it changes."
+    ],
+    "guides": [
+      {
+        "title": "Ansible",
+        "path": "/docs/user-guides/ansible"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
+  },
+  {
     "id": "clone-token-is-confirmed",
     "title": "A file sync's GitHub App token is confirmed to be for the inventory's repository",
     "area": "Ansible",
