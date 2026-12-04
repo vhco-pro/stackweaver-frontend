@@ -381,7 +381,7 @@
       "evidence": [
         {
           "path": "backend/internal/api/v2/routes/routes.go",
-          "sha256": "3ad495c0a95b064a8670f019ec9505786fed47d0548dd344f6eccc8021682d10"
+          "sha256": "03dd1f9e55e022d8015e2c5cbda93ec4f41e14fcb6b54217697ae80c94d0c7ab"
         },
         {
           "path": "frontend/src/pages/Docs/ApiReferenceExplorer.tsx",
