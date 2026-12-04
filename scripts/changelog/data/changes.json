@@ -1,5 +1,28 @@
 [
   {
+    "id": "unauthenticated-request-body-limits",
+    "title": "The GitHub App webhook and Ansible provisioning callbacks limit request size",
+    "area": "API and integrations",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Operators who receive GitHub App webhooks or use Ansible provisioning callbacks.",
+    "before": "The GitHub App webhook and the Ansible provisioning callback read a request body of any size.",
+    "after": "The GitHub App webhook refuses a body over 25 MiB and the provisioning callback refuses one over 64 KiB, each with 413 before the body is read. GitHub sends no webhook delivery over 25 MB, and a callback body carries only its key.",
+    "action": "No action is required.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Using the API",
+        "path": "/docs/architecture/using-the-api"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
+  },
+  {
     "id": "registry-provider-list-page-size",
     "title": "Provider registry lists page through the providers the caller can see",
     "area": "Registry",
