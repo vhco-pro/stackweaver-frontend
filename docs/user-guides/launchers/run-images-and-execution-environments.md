@@ -59,6 +59,8 @@ A run image from a private registry names a **Container registry** credential. C
 
 Only the launcher that places the job uses the credential. A container-driver launcher fetches it from the API with its launcher token, pulls the image with it, and never passes it into the job container. A Kubernetes-driver launcher creates a pull Secret for the one job pod, owned by that pod and deleted with it, which the pod references as its image pull secret without mounting it. The job itself never receives the credential.
 
+An agent pool on the Kubernetes driver can instead keep one long-lived pull Secret per registry in its job namespace. A job whose image comes from that registry then uses it: the launcher reads no credential and creates no Secret for the job. See [Registry pull Secrets](./identity-bindings-and-pull-secrets.md#registry-pull-secrets).
+
 ### The registry allowlist
 
 The installation can restrict where run images come from with `IMAGES_ALLOWED_REGISTRIES` on the API, a comma-separated list of registries or registry paths such as `ghcr.io/acme,registry.example.com`. When the list is set, saving a run image from a registry outside it is refused, and a job whose resolved image is outside it fails before it starts. An image without a registry host counts as `docker.io`. When the list is empty, which is the default, any registry is allowed. The allowlist is shown read-only on the Agent Pools page under **Deployment settings**.
