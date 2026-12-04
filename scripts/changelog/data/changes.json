@@ -1,5 +1,28 @@
 [
   {
+    "id": "runner-credential-check-limit",
+    "title": "Launcher requests share a bounded number of credential checks",
+    "area": "Runners",
+    "kind": "Changed",
+    "reviewed": true,
+    "audience": "Operators who run launchers for Hosted capacity or for an agent pool.",
+    "before": "Every launcher API request checked its credential against the database as soon as it arrived, however many arrived at once.",
+    "after": "Launcher API requests run at most a quarter of the API's database connections in credential checks at once, at least one. A request that finds no free check within 1 second is answered 503 with Retry-After 1, and the launcher retries it. A check holds its place only while the credential is checked, so long-polled heartbeats hold none.",
+    "action": "No action is required. A larger DATABASE_MAX_OPEN_CONNS raises the number of concurrent checks.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Set up self-hosted runners",
+        "path": "/docs/user-guides/launchers"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
+  },
+  {
     "id": "unauthenticated-request-body-limits",
     "title": "The GitHub App webhook and Ansible provisioning callbacks limit request size",
     "area": "API and integrations",
