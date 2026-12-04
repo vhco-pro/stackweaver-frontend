@@ -10,6 +10,7 @@ import { config } from './config'
 import { queryClient } from './lib/queryClient'
 import { readPublicDocsBootstrap, seedPublicDocsBootstrap } from './lib/publicDocsBootstrap'
 import { preloadRoute } from './components/routes/preloadRoute'
+import { markGeneratedPageShown } from './lib/generatedPage'
 
 function start() {
   createRoot(document.getElementById('root')!).render(
@@ -22,6 +23,7 @@ function start() {
 const initialDocs = readPublicDocsBootstrap(document, window.location.pathname, config.basePath)
 const readingPath = document.querySelector<HTMLMetaElement>('meta[name="sw-public-reading-path"]')?.content
 if (initialDocs || readingPath === window.location.pathname) {
+  if (document.getElementById('root')?.hasChildNodes()) markGeneratedPageShown()
   // Keep the generated HTML visible until the matching route can render.
   const matches = matchRoutes(appRoutes, window.location, config.basePath) ?? []
   void Promise.all(matches.map(match => preloadRoute(match.route.element))).then(() => {

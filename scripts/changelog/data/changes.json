@@ -3718,7 +3718,7 @@
     "reviewed": true,
     "audience": "Visitors opening the public landing page, especially on slower phones and computers.",
     "before": "The landing page could briefly replace its content with a loading screen while its interactive tour downloaded.",
-    "after": "The landing page content stays visible while the interactive tour downloads.",
+    "after": "The generated landing page stays on screen while the interactive tour downloads, instead of a loading screen.",
     "action": "Update the frontend image. No configuration change is required.",
     "details": [],
     "guides": [
@@ -4143,6 +4143,29 @@
     "sourceCommits": [],
     "requiredComponents": [
       "helm"
+    ],
+    "availability": []
+  },
+  {
+    "id": "landing-headline-while-loading",
+    "title": "The landing page headline stays visible while the page loads",
+    "area": "Platform",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Visitors opening the public landing page, especially on slower connections and devices.",
+    "before": "While the landing page's code downloaded, its headline and description were invisible, and the page then played its entrance animation over text the visitor could already read.",
+    "after": "The headline and description are visible while the code downloads, and the page does not replay its entrance once it is ready. Returning to the landing page from another page in the same tab still plays it.",
+    "action": "Update the frontend image. No configuration change is required.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Public pages and search indexing",
+        "path": "/docs/get-started/self-hosting/public-site"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "frontend"
     ],
     "availability": []
   }
