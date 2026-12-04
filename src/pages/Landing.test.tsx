@@ -17,6 +17,8 @@ vi.mock('@/contexts/ThemeContext', () => ({
   useTheme: () => ({ theme: 'dark', resolvedTheme: 'dark', setTheme: () => undefined }),
 }));
 vi.mock('@/components/gdpr/CookieConsent', () => ({ CookieConsent: () => null }));
+const generated = vi.hoisted(() => ({ entry: null as string | null }));
+vi.mock('@/lib/generatedPage', () => ({ startedOnGeneratedPage: (key: string) => key === generated.entry, markGeneratedPageShown: () => undefined }));
 
 const SRC = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel: string) => readFileSync(join(SRC, rel), 'utf8');
@@ -170,6 +172,30 @@ describe('Landing: structure', () => {
   it('registers no scroll listener in Landing or the landing components', () => {
     const offenders = LANDING_SOURCES.filter((f) => /addEventListener\(\s*['"]scroll['"]/.test(read(f)) || /onScroll=/.test(read(f)));
     expect(offenders).toEqual([]);
+  });
+
+  it('plays the hero entrance on a page view that did not start on generated HTML', () => {
+    generated.entry = null;
+    const { container } = renderPage();
+    expect(container.querySelector('[data-hero-description]')).toBeNull();
+    expect(container.querySelector('[data-slot="typing-text"]')).not.toBeNull();
+  });
+
+  it('skips the hero entrance on the first page view after a generated page, and plays it after navigating', () => {
+    // MemoryRouter gives its first entry the key `default`, as the browser router does with no state.
+    generated.entry = 'default';
+    try {
+      const first = renderPage();
+      const hero = first.container.querySelector('[data-hero-copy]');
+      expect(hero?.querySelector('[data-hero-description]')?.textContent).toBe('The DevOps automation platform for managing infrastructure and configuration at scale.');
+      expect(hero?.querySelector('h1')?.textContent).toBe('Stackweaver');
+      expect(hero?.querySelector('h1 [style]')).toBeNull();
+      first.unmount();
+      const later = render(<MemoryRouter initialEntries={['/terms', '/']} initialIndex={1}><Landing /></MemoryRouter>);
+      expect(later.container.querySelector('[data-hero-description]')).toBeNull();
+    } finally {
+      generated.entry = null;
+    }
   });
 
   it('marks the stage the application renders as live', () => {

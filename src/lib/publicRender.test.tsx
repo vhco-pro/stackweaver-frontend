@@ -27,6 +27,16 @@ describe('offline public rendering entry',()=>{
   expect(stage).not.toBeNull();
   expect(stage?.hasAttribute('data-stage-live')).toBe(false);
  });
+ it('renders the landing headline and description in their final state, since nothing animates generated HTML',()=>{
+  const html=renderPublicPage({path:'/',kind:'home',title:'Stackweaver',description:'Public page'}, {index:docs,content:'',articles:[]});
+  const root=document.createElement('div');root.innerHTML=html;
+  const hero=root.querySelector('[data-hero-copy]');
+  // Only text matters here: the tagline's shine overlay is an empty element that starts off to the side.
+  const hidden=[...(hero?.querySelectorAll('[style]')??[])].filter(e=>e.textContent!==''&&/opacity:\s*0(?!\.)|transform:/.test(e.getAttribute('style')??''));
+  expect(hidden.map(e=>e.textContent)).toEqual([]);
+  expect(hero?.querySelector('h1')?.textContent).toBe('Stackweaver');
+  expect(hero?.querySelector('[data-hero-description]')?.textContent).toBe('The DevOps automation platform for managing infrastructure and configuration at scale.');
+ });
  it('keeps the generated landing page on screen until its route loads',()=>{
   const build=readFileSync(join(dirname(fileURLToPath(import.meta.url)),'../../scripts/build-public-site.mjs'),'utf8');
   const line=build.split('\n').find(l=>l.includes('const readingPath'));

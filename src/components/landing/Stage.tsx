@@ -2,7 +2,8 @@
 
 import { defaultLogo } from '@/lib/brandAssets';
 import { useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
+import { startedOnGeneratedPage } from '@/lib/generatedPage';
 import { FileText, X } from 'lucide-react';
 import {
   motion,
@@ -87,22 +88,37 @@ const captionTitle = 'font-semibold bg-gradient-to-r from-blue-500 via-indigo-50
 
 /* ---------- hero ---------- */
 
+const HERO_TITLE = 'Stackweaver';
+const HERO_DESCRIPTION = 'The DevOps automation platform for managing infrastructure and configuration at scale.';
+
+/**
+ * Whether the hero plays its entrance. Generated HTML has nothing to run it, so it holds the final
+ * state: the start state would leave the headline transparent and the description empty. The first
+ * page view after a generated page with content skips it too, since the visitor was already
+ * reading that text (owner decision on #1239): the history entry the page load started on, after a
+ * reload too. A later visit in the same tab is a new entry and plays it.
+ */
+function useHeroEntrance(): boolean {
+  const live = useLive();
+  const { key } = useLocation();
+  return live && !startedOnGeneratedPage(key);
+}
+
 function HeroCopy() {
+  const live = useHeroEntrance();
   return (
     <>
       <h1 className="text-4xl sm:text-6xl md:text-8xl font-bold mb-6 bg-gradient-to-r from-blue-500 via-blue-600 to-purple-500 dark:from-white dark:via-blue-100 dark:to-blue-300 bg-clip-text text-transparent min-h-[1.2em]">
-        <SplittingText text="Stackweaver" type="chars" delay={400} inView inViewOnce />
+        {live ? <SplittingText text={HERO_TITLE} type="chars" delay={400} inView inViewOnce /> : HERO_TITLE}
       </h1>
       <div className="text-xl md:text-2xl text-slate-800 dark:text-gray-300 max-w-3xl mx-auto flex flex-col items-center">
-        <TypingText
-          inView
-          inViewOnce
-          delay={800}
-          duration={17}
-          text="The DevOps automation platform for managing infrastructure and configuration at scale."
-        >
-          <TypingTextCursor />
-        </TypingText>
+        {live ? (
+          <TypingText inView inViewOnce delay={800} duration={17} text={HERO_DESCRIPTION}>
+            <TypingTextCursor />
+          </TypingText>
+        ) : (
+          <span data-hero-description>{HERO_DESCRIPTION}</span>
+        )}
         {/* a div, not a p: Shine renders a block element */}
         <div className="mt-4 flex flex-wrap justify-center gap-x-1.5 text-sm md:text-base text-slate-600 dark:text-gray-400">
           <span>Your one-stop shop for all </span>
@@ -115,11 +131,10 @@ function HeroCopy() {
   );
 }
 
-const HeroLogo = () => (
-  <Slide direction="up" delay={200} inView inViewOnce>
-    <img src={defaultLogo} alt="Stackweaver" className="h-32 w-32 md:h-48 md:w-48 lg:h-56 lg:w-56 drop-shadow-2xl" />
-  </Slide>
-);
+function HeroLogo() {
+  const logo = <img src={defaultLogo} alt="Stackweaver" className="h-32 w-32 md:h-48 md:w-48 lg:h-56 lg:w-56 drop-shadow-2xl" />;
+  return useHeroEntrance() ? <Slide direction="up" delay={200} inView inViewOnce>{logo}</Slide> : logo;
+}
 
 const ScrollHint = () => (
   <>

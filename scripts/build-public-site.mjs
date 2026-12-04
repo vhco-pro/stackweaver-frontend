@@ -65,9 +65,10 @@ try {
   if(!markup.includes('<h1')||markup.includes('<!--$!-->')) throw new Error(`Incomplete public output: ${page.path}`);
   const target=join(output,page.path==='/'?'index.html':page.path.slice(1)+'.html'); mkdirSync(dirname(target),{recursive:true});
   // These pages stay on screen until their route has loaded (src/main.tsx); without it, mounting
-  // the app swaps the page for a loading state, which a slow device shows for seconds. Only pages
-  // whose generated markup matches the route's are listed: privacy, terms and ansible get a
-  // navigation bar and footer here that their routes do not render.
+  // the app swaps the page for a loading state, which a slow device shows for seconds. Privacy,
+  // terms and ansible are not listed: they get a navigation bar and footer here that their routes do
+  // not render. The landing page is listed although its generated stage is stacked and the route's
+  // is normally pinned, so it shifts when the app takes over.
   const readingPath = ['home', 'blog', 'article', 'contact'].includes(page.kind)
    ? `<meta name="sw-public-reading-path" content="__SW_BASE_PATH__${escapeHtml(page.path)}">`
    : '';
