@@ -33,7 +33,7 @@
         },
         {
           "path": "backend/internal/launcher/launcher.go",
-          "sha256": "701429b81745f7238b7a778b5b74dd35b1d47afbe1cb21587cc3454c006d7783"
+          "sha256": "3fa3a96f89b61a3ce53c04b929bd2bfd588b8a829982524579161f36128e7def"
         },
         {
           "path": "core/services/ansible/job.go",

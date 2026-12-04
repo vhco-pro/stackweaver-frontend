@@ -15,7 +15,7 @@ covers:
 |--------|------------------|-----------|--------|
 | `inprocess` | A child process of the launcher | The job sees an allowlisted environment and a fresh working directory, and cannot read the launcher's memory. It shares the launcher's user, filesystem and network. | Not applied; a pool that requires limits refuses the job. |
 | `container` | A fresh container per job on the launcher's Docker or Podman engine | Own filesystem, non-root user, no capabilities, read-only root filesystem, the firewalled jobs network | Applied where the engine supports cgroup v2 |
-| `kubernetes` | A fresh pod per job in the job namespace | Own filesystem, restricted Pod Security Standard, the job namespace's NetworkPolicy, optional sandboxed runtime class | Applied as pod resource limits |
+| `kubernetes` | A fresh pod per job in the job namespace | Own filesystem, restricted Pod Security Standard, the job namespace's NetworkPolicy, optional sandboxed runtime class | Applied as pod requests and limits: the launcher's CPU, memory and ephemeral-storage settings (`RUNNER_JOB_*`), with the pool's CPU and memory limits taking precedence; the storage limit also bounds each scratch volume |
 
 On every driver the job's process writes the credentials it needs (inventory secrets, SSH keys, vault passwords, cloud token files, CLI configuration) with owner-only permissions into a directory that exists for that job, and removes it on every exit path before a failed container or pod is kept for inspection. A container or Kubernetes job image must run as a non-root user; a launcher on the container driver accepts a root image only with `RUNNER_ALLOW_ROOT=true`.
 

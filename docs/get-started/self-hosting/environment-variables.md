@@ -378,9 +378,14 @@ On Docker Compose, the `launcher` service sets these in its `environment:` block
 | `RUNNER_POD_TEMPLATE_CONFIGMAP` | ConfigMap, in the job namespace, of labels, annotations, node selector, tolerations and priority class merged into every job pod. Chart value `launcher.podTemplate`. | (none) |
 | `RUNNER_RUNTIME_CLASS` | `runtimeClassName` of every job pod. Chart value `launcher.runtimeClassName`. | The cluster default |
 | `RUNNER_JOB_UID` | uid a job pod runs as when its image's user is not numeric. Chart value `launcher.jobUID`. | (none; chart: `1001`) |
+| `RUNNER_JOB_CPU_REQUEST`, `RUNNER_JOB_CPU_LIMIT` | CPU request and limit of every job pod, as a Kubernetes quantity in whole millicores, such as `250m` or `2`. Kubernetes driver only: a container or in-process launcher with any of the six job resource variables set refuses to start. A pool's `cpu-limit` replaces the limit, and a request above its effective limit drops to it. On Helm, set in `launcher.env`. | (none) |
+| `RUNNER_JOB_MEMORY_REQUEST`, `RUNNER_JOB_MEMORY_LIMIT` | Memory request and limit of every job pod, in whole bytes, such as `512Mi`. A pool's `memory-limit` replaces the limit. On Helm, set in `launcher.env`. | (none) |
+| `RUNNER_JOB_EPHEMERAL_STORAGE_REQUEST`, `RUNNER_JOB_EPHEMERAL_STORAGE_LIMIT` | Ephemeral-storage request and limit of every job pod, in whole bytes. The limit is also the `sizeLimit` of each scratch volume. On Helm, set in `launcher.env`. | (none) |
 | `RUNNER_CLUSTER_CIDRS` | Comma-separated pod and service ranges job pods may not reach, except the API and DNS. Chart value `launcher.clusterCIDRs`. | (none) |
 | `RUNNER_JOB_API_ENDPOINT` | The API's `address:port` as job pods reach it, opened in the job NetworkPolicy. | Resolved from `STACKWEAVER_SERVER` |
 | `RUNNER_MANAGE_NETWORK_POLICY` | `false` leaves the job namespace's NetworkPolicy to you; the chart renders its own and sets this. | The launcher applies it |
+
+Each job resource variable must be a positive Kubernetes quantity: lowercase `k` for thousands, `Ki` to `Ei` for powers of 1024, and no finer precision than a millicore of CPU or a byte. A request may not exceed its limit. An empty value counts as unset. The launcher stops before it registers and names every variable it refuses. With `STACKWEAVER_HOSTED_STRICT`, a hosted Kubernetes launcher also refuses to start unless all three limits are set.
 
 `RUNNER_PLACEMENT_TIMEOUT`, `RUNNER_REAP_INTERVAL` and `RUNNER_INVENTORY_INTERVAL` take a positive duration such as `30s` or `5m`; an empty or blank value means the default. A launcher refuses to start on any other value and names the variable.
 
