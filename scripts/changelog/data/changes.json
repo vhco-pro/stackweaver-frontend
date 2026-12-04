@@ -4071,6 +4071,30 @@
     "availability": []
   },
   {
+    "id": "launcher-lost-peer-sweep",
+    "title": "A launcher stops only the work of a lost launcher that is already settled",
+    "area": "Runners",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Operators who run launchers, more than one in a pool or hosted group or with the Kubernetes driver.",
+    "before": "A launcher could stop work of another launcher that had been marked offline and had come back, when it still held an older list of lost launchers. It stopped the leftover work of lost launchers without a grace period. On Kubernetes it also cut the grace of its own pods short when its drain time ran out or it recovered a canceled job.",
+    "after": "A launcher stops or removes only what it found before a heartbeat whose answer still names the other launcher as lost, and the API does not name one that holds active work. The API also does not name one whose canceled job may still be saving state. Leftover running work gets the kill grace of 60 seconds. Cleanup after a lost launcher can take one more heartbeat, and a canceled job's leftover stays until its job token expires. On Kubernetes, a launcher that runs out of drain time or recovers a canceled job gives the pod its full kill grace.",
+    "action": "Update the API and the launchers to pick up the fix.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Drivers and network modes",
+        "path": "/docs/user-guides/launchers/drivers-and-network-modes"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api",
+      "launcher"
+    ],
+    "availability": []
+  },
+  {
     "id": "garage-existing-meta-claim",
     "title": "Garage keeps its metadata on a claim of its own when you bring your own claims",
     "area": "Platform",
