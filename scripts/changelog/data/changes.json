@@ -1,5 +1,28 @@
 [
   {
+    "id": "registry-provider-list-page-size",
+    "title": "Provider registry lists page through the providers the caller can see",
+    "area": "Registry",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Anyone who lists or searches providers through the registry protocol.",
+    "before": "A provider list or search with a limit of zero returned no providers, and a negative limit returned every matching provider in one page. Paging counted providers the caller could not see, so a page could come back short or empty while offering a next page.",
+    "after": "A provider list or search with a limit below 1 returns the default page of 15, as module lists do, and limits above 100 are still capped at 100. Pages and the next page are counted over the providers the caller can see: every public provider and the private providers of their own organizations.",
+    "action": "No action is required.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Using the API",
+        "path": "/docs/architecture/using-the-api"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
+  },
+  {
     "id": "ansible-job-header-facts-on-phones",
     "title": "Ansible job details are visible on phones",
     "area": "Ansible",
