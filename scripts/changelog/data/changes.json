@@ -3324,6 +3324,37 @@
     "availability": []
   },
   {
+    "id": "hosted-job-pod-resources",
+    "title": "Hosted job pods get CPU, memory and ephemeral-storage requests and limits",
+    "area": "Runners",
+    "kind": "Added",
+    "reviewed": true,
+    "audience": "Operators who run Stackweaver on Kubernetes, especially on clusters that require container limits, and Go callers of the core module's runnerdriver/kubernetes package.",
+    "before": "A Kubernetes-driver launcher placed hosted job pods with no requests, with limits only from a pool's cpu-limit and memory-limit, which hosted pools cannot set, and with unbounded scratch volumes, so a cluster policy that requires limits rejected them. The executor-copy init container of a custom run image had no resources, and a pool memory limit written with an uppercase K failed admission.",
+    "after": "Six launcher variables, RUNNER_JOB_CPU_REQUEST, RUNNER_JOB_CPU_LIMIT, RUNNER_JOB_MEMORY_REQUEST, RUNNER_JOB_MEMORY_LIMIT, RUNNER_JOB_EPHEMERAL_STORAGE_REQUEST and RUNNER_JOB_EPHEMERAL_STORAGE_LIMIT, set the requests and limits of every job pod a Kubernetes-driver launcher places. On Helm, set them in launcher.env. Every scratch volume takes the ephemeral-storage limit as its size limit, the init container carries the job container's resources, a pool's own limits still win, and a readable uppercase K memory limit is written as k.",
+    "action": "On a Kubernetes-driver launcher in strict hosted mode (launcher.hostedStrict on Helm, or STACKWEAVER_HOSTED and STACKWEAVER_HOSTED_STRICT both set on a launcher outside the chart), set RUNNER_JOB_CPU_LIMIT, RUNNER_JOB_MEMORY_LIMIT and RUNNER_JOB_EPHEMERAL_STORAGE_LIMIT before the launcher runs this release's image; on Helm, set them in launcher.env. Without strict mode nothing is required: set the six variables to size job pods. Before you enable a policy that denies pods without limits, confirm the launcher pods run this release's image.",
+    "details": [
+      "A container-driver or in-process launcher with any of the six variables set refuses to start and names each one.",
+      "Go callers of core/runnerdriver/kubernetes: Resources gains EphemeralStorageRequest and EphemeralStorageLimit. Unkeyed composite literals and exact-type assignments of Resources stop compiling, and a promoted field selector can become ambiguous when Resources is embedded beside a type with a field of the same name; use keyed literals and qualify an ambiguous selector with the intended embedded field.",
+      "RenderPod gives the inject-executor init container of a custom run image the job container's requests and limits, including a pool's limits alone."
+    ],
+    "guides": [
+      {
+        "title": "Deploy on Kubernetes",
+        "path": "/docs/get-started/self-hosting/kubernetes"
+      },
+      {
+        "title": "Environment variables",
+        "path": "/docs/get-started/self-hosting/environment-variables"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "launcher"
+    ],
+    "availability": []
+  },
+  {
     "id": "in-process-launcher-stop-confirmation",
     "title": "In-process launchers retain jobs until they stop",
     "area": "Runners",

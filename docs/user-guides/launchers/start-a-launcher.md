@@ -254,7 +254,23 @@ Then change `launcher.yaml`:
      value: ghcr.io/vhco-pro/stackweaver-ansible-runner:latest
    - name: RUNNER_CLUSTER_CIDRS
      value: "10.244.0.0/16,10.96.0.0/12"
+   # Requests and limits of every job pod; the ephemeral-storage limit also bounds each
+   # scratch volume. A pool's cpu-limit and memory-limit replace the limits.
+   - name: RUNNER_JOB_CPU_REQUEST
+     value: 250m
+   - name: RUNNER_JOB_CPU_LIMIT
+     value: "2"
+   - name: RUNNER_JOB_MEMORY_REQUEST
+     value: 512Mi
+   - name: RUNNER_JOB_MEMORY_LIMIT
+     value: 2Gi
+   - name: RUNNER_JOB_EPHEMERAL_STORAGE_REQUEST
+     value: 1Gi
+   - name: RUNNER_JOB_EPHEMERAL_STORAGE_LIMIT
+     value: 8Gi
    ```
+
+   These are recommended starting values. Without them a job pod has only its pool's limits, if any, and a cluster policy that requires limits rejects it. Set them on the Kubernetes driver only: a launcher on any other driver refuses to start with them.
 
 4. Check that `STACKWEAVER_SERVER` resolves from a job pod. Job pods reach the API at the same address as the launcher.
 

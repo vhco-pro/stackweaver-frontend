@@ -414,6 +414,71 @@ example `30m`; the job has already removed every credential it wrote before the 
 class to every job pod. To run work inside your own network as well, add agent pools and
 start launchers in them; see [Set up launchers](../../../user-guides/launchers/README.md).
 
+### Job pod resources
+
+Every job pod gets CPU, memory and ephemeral-storage requests and limits from six launcher
+variables. Set them in `launcher.env`:
+
+```yaml
+launcher:
+  env:
+    RUNNER_JOB_CPU_REQUEST: 250m
+    RUNNER_JOB_CPU_LIMIT: "2"
+    RUNNER_JOB_MEMORY_REQUEST: 512Mi
+    RUNNER_JOB_MEMORY_LIMIT: 2Gi
+    RUNNER_JOB_EPHEMERAL_STORAGE_REQUEST: 1Gi
+    RUNNER_JOB_EPHEMERAL_STORAGE_LIMIT: 8Gi
+```
+
+Without them a job pod has only its agent pool's limits, if any, and a cluster policy that
+requires limits rejects it. [Environment variables](../environment-variables.md) lists the rules
+each value must follow.
+
+- The ephemeral-storage limit is also the `sizeLimit` of each scratch volume (`/tmp`, the job's
+  working directory and, for a custom run image, the copied executor). The init container that
+  copies the executor into a custom run image gets the job container's requests and limits.
+- An agent pool's `cpu-limit` and `memory-limit` replace these limits for that pool's jobs, and
+  a request above its effective limit drops to it. A memory limit written with an uppercase `K`,
+  such as `7000K`, reaches the pod as `7000k`.
+- Leaving a request out while setting its limit makes Kubernetes request the limit, so a 2-CPU
+  limit without `RUNNER_JOB_CPU_REQUEST` requests 2 CPUs per job.
+- Size nodes for the slots in use: eight running jobs request 2 CPUs, 4 GiB of memory and 8 GiB of
+  storage with the values above. A job whose pod no node has room for waits until its timeout.
+- Storage limits are enforced by the kubelet, which measures use periodically and evicts a pod
+  over its limit. Check that your nodes' filesystem layout supports local ephemeral-storage
+  accounting.
+- With `launcher.hostedStrict: true`, set all three limits: a strict launcher refuses to start
+  without them.
+- The variables apply to the Kubernetes driver only. With `launcher.driver: inprocess`, leave them
+  out: an in-process launcher with any of them set refuses to start.
+
+To enforce limits with a cluster policy, such as an AKS policy that denies containers without
+CPU and memory limits, enable it only after the launchers place conforming pods:
+
+1. Set the six variables in `launcher.env` and upgrade the chart.
+2. Confirm the launcher pods run an image from this release. With the default `latest` tag and
+   `IfNotPresent`, a node can keep an older image; `launcher.image.pullPolicy: Always` avoids
+   that. A legacy `runner.image.pullPolicy` or `ansibleRunner.image.pullPolicy` takes
+   precedence, so check the rendered `imagePullPolicy` with `helm template` and clear those
+   values.
+3. Let the old launchers drain, then check that a new job pod carries every field the policy
+   requires.
+4. Check which operations the policy matches. The launcher creates each job pod held by a
+   scheduling gate and then applies it again to release the gate, so a policy that also matches
+   UPDATE must admit that second apply.
+5. Enable the policy.
+
+To roll back:
+
+1. Disable or relax the policy.
+2. Without `launcher.hostedStrict`, remove the variables from `launcher.env` (and from the older
+   `runner.env` and `ansibleRunner.env`, if you set them there).
+
+With `launcher.hostedStrict: true`, keep `RUNNER_JOB_CPU_LIMIT`, `RUNNER_JOB_MEMORY_LIMIT` and
+`RUNNER_JOB_EPHEMERAL_STORAGE_LIMIT` set while a launcher pod can still start an image that requires
+them. A node with such an image cached can start one after the rollback, and it refuses to start
+without all three.
+
 Keep the platform encryption key consistent across the API and orchestrator; launchers and
 job pods never hold it. The chart creates a strong key by default; a BYO key is a
 64-character hex representation of 32 bytes. Keep it with recovery backups.
@@ -805,6 +870,14 @@ version; see [Environment variables](../environment-variables.md#opentofu-instal
 > `tofu.defaultVersion` to the OpenTofu version your workspaces last ran. OpenTofu does not
 > guarantee that an older release can read state a newer one wrote. Lower the value only after
 > checking each workspace's state.
+
+### Job pod resources with strict hosted isolation
+
+With `launcher.hostedStrict: true`, a hosted Kubernetes launcher refuses to start unless the CPU,
+memory and ephemeral-storage limits are all set. Before the launcher runs an image from this
+release, set `RUNNER_JOB_CPU_LIMIT`, `RUNNER_JOB_MEMORY_LIMIT` and
+`RUNNER_JOB_EPHEMERAL_STORAGE_LIMIT` in `launcher.env`, or in the environment of a strict launcher
+outside the chart. If a strict launcher refuses to start, set the three limits and restart it.
 
 ### Job image pulls
 
