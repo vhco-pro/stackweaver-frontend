@@ -225,7 +225,7 @@
       "evidence": [
         {
           "path": "backend/internal/api/v2/handlers/vcs_app_installation.go",
-          "sha256": "8bde97dddbbe7a971bf2986fd6236556916f02462960296a5c234be9f60844ef"
+          "sha256": "78c020e8e3e2467724551d291f46621d2678ef08b5b8b42895355bb261c24b0c"
         },
         {
           "path": "backend/internal/api/v2/handlers/vcs_push_ansible_sync_test.go",
@@ -521,7 +521,7 @@
       "evidence": [
         {
           "path": "backend/internal/api/v2/handlers/vcs_app_installation.go",
-          "sha256": "8bde97dddbbe7a971bf2986fd6236556916f02462960296a5c234be9f60844ef"
+          "sha256": "78c020e8e3e2467724551d291f46621d2678ef08b5b8b42895355bb261c24b0c"
         },
         {
           "path": "backend/internal/api/v2/handlers/vcs_connections.go",
