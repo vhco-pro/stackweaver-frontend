@@ -3280,6 +3280,7 @@
     "action": "No action is required. Monitors that check whether the API can serve should use /readyz on the API's own port.",
     "details": [
       "Readiness checks only Postgres; Redis does not affect it.",
+      "Concurrent /readyz requests share one database ping, and a finished ping answers later requests for 1 second, so readiness uses at most one database connection per API process however often it is probed.",
       "/readyz has no ingress route; reach it on the API Service, a pod or the published Compose port.",
       "A bare IPv6 SERVER_HOST such as :: now works: the API brackets IPv6 hosts when it binds, and the healthcheck command reaches a wildcard host on its family's loopback address."
     ],
