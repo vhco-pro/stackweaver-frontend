@@ -3874,6 +3874,32 @@
     "availability": []
   },
   {
+    "id": "clone-token-is-confirmed",
+    "title": "A file sync's GitHub App token is confirmed to be for the inventory's repository",
+    "area": "Ansible",
+    "kind": "Changed",
+    "reviewed": true,
+    "audience": "Anyone who syncs VCS inventories through a GitHub App connection, and Go callers of the core module.",
+    "before": "The API requested a read-only token for the inventory's repository by its name and reused it until shortly before it expired.",
+    "after": "Each artifacts request gets its own token, and it is handed over only when GitHub's answer lists exactly the inventory's repository. Otherwise the sync fails with that reason.",
+    "action": "Update the API to pick up the change. When a sync fails because GitHub did not confirm the repository, check the repository's full name on the inventory, for example after an account was renamed.",
+    "details": [
+      "A refused project delete is no longer recorded as a deletion in the activity log, and a page number far beyond a list answers an empty page.",
+      "Core module: GitHubAppService.GenerateRepositoryReadToken returns ErrRepositoryTokenRefused when GitHub's answer does not list exactly the requested repository and never reuses a token; its signature is unchanged. ProjectRepository.HasInventories is removed."
+    ],
+    "guides": [
+      {
+        "title": "VCS integrations",
+        "path": "/docs/user-guides/vcs"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
+  },
+  {
     "id": "inventory-project-is-fixed",
     "title": "The project of an inventory is fixed when it is created",
     "area": "Ansible",
