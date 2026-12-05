@@ -444,7 +444,7 @@ Connection creation accepts the implemented github and azure\_devops providers a
 
 </details>
 
-[VCS integrations](/docs/user-guides/vcs)
+[Identity bindings and pull Secrets](/docs/user-guides/launchers/identity-bindings-and-pull-secrets#repository-credentials-on-agent-pools)
 
 ## Confirmed available by 2026-10-18
 

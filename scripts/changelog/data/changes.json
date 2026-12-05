@@ -1161,8 +1161,8 @@
     "details": [],
     "guides": [
       {
-        "title": "VCS integrations",
-        "path": "/docs/user-guides/vcs"
+        "title": "Identity bindings and pull Secrets",
+        "path": "/docs/user-guides/launchers/identity-bindings-and-pull-secrets#repository-credentials-on-agent-pools"
       }
     ],
     "sourceCommits": [
@@ -3748,7 +3748,7 @@
     ],
     "guides": [
       {
-        "title": "Identity bindings and pull secrets",
+        "title": "Identity bindings and pull Secrets",
         "path": "/docs/user-guides/launchers/identity-bindings-and-pull-secrets"
       }
     ],
@@ -4039,8 +4039,8 @@
     ],
     "guides": [
       {
-        "title": "VCS integrations",
-        "path": "/docs/user-guides/vcs"
+        "title": "Identity bindings and pull Secrets",
+        "path": "/docs/user-guides/launchers/identity-bindings-and-pull-secrets#repository-credentials-on-agent-pools"
       }
     ],
     "sourceCommits": [],
@@ -4236,8 +4236,8 @@
     "details": [],
     "guides": [
       {
-        "title": "VCS integrations",
-        "path": "/docs/user-guides/vcs"
+        "title": "Identity bindings and pull Secrets",
+        "path": "/docs/user-guides/launchers/identity-bindings-and-pull-secrets#repository-credentials-on-agent-pools"
       }
     ],
     "sourceCommits": [],
@@ -4316,6 +4316,29 @@
     "sourceCommits": [],
     "requiredComponents": [
       "frontend"
+    ],
+    "availability": []
+  },
+  {
+    "id": "credential-handout-ordered-against-organization-changes",
+    "title": "Job credentials follow organization deletion and the stored-credential setting at the moment they are handed out",
+    "area": "Runners",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Operators of self-hosted launchers and agent pools, and organizations that use \"Allow stored VCS credentials on agent pools\".",
+    "before": "A job token or artifact response that was already being prepared when an organization was deleted, or when stored VCS credentials were turned off for agent pools, could still be delivered. A refused work item artifact request answered 409, after which the launcher reported a failed start for a work item that had already ended.",
+    "after": "Each job token and artifact response is authorized at the moment it is handed out: after an organization is deleted, or after stored VCS credentials are turned off for agent pools, no later handout delivers them. A refused work item artifact request ends the work item with its reason and gets a terminal answer, so the launcher stops without a failed-start report.",
+    "action": "Update the API image. No configuration change is required.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Identity bindings and pull Secrets",
+        "path": "/docs/user-guides/launchers/identity-bindings-and-pull-secrets#repository-credentials-on-agent-pools"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
     ],
     "availability": []
   }
