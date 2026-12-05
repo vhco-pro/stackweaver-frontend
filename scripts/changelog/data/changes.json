@@ -1,5 +1,31 @@
 [
   {
+    "id": "launcher-deregister-settle-grace",
+    "title": "A job a launcher stopped on its way out can still save its state",
+    "area": "Runners",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Operators who stop or upgrade launchers while jobs run, on the Kubernetes driver in particular.",
+    "before": "When a launcher's drain ran out, it stopped its job pods with a 60-second grace and deregistered at once. Within about 30 seconds Stackweaver failed the work as lost and revoked its job tokens, so an apply that was still saving its state could not upload it.",
+    "after": "After a launcher deregisters, the jobs it stopped keep their job tokens for 3 minutes. An apply can save its state and report how it ended; work that has not reported by then is handled as lost, as before. A launcher that disappears without deregistering is handled as before.",
+    "action": "Update the API to pick up the change.",
+    "details": [
+      "Database: runners gains the nullable column settle_after.",
+      "Core module: RunnerRepository.Deregister and DeregisterSettleGrace; ApplyLostLauncherOutcome leaves a runner's work until its settle_after."
+    ],
+    "guides": [
+      {
+        "title": "Drivers and network modes",
+        "path": "/docs/user-guides/launchers/drivers-and-network-modes"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
+  },
+  {
     "id": "launcher-delete-refuses-active-work",
     "title": "A launcher that is running work cannot be deleted",
     "area": "Runners",
