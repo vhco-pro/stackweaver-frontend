@@ -29,7 +29,7 @@
       "evidence": [
         {
           "path": "backend/internal/api/v2/handlers/runner_agent.go",
-          "sha256": "60611f98fcc909143709ed3afdf28105fe03589ce0651155d322a424c5961ef9"
+          "sha256": "ee22af838435140163a2cec5a0ff8ab0cd656af099e3847ea71e86cc537317e5"
         },
         {
           "path": "backend/internal/launcher/launcher.go",
@@ -53,7 +53,7 @@
         },
         {
           "path": "backend/internal/api/v2/handlers/runner_agent.go",
-          "sha256": "60611f98fcc909143709ed3afdf28105fe03589ce0651155d322a424c5961ef9"
+          "sha256": "ee22af838435140163a2cec5a0ff8ab0cd656af099e3847ea71e86cc537317e5"
         },
         {
           "path": "backend/internal/executor/ansibleexec/run.go",
@@ -193,7 +193,7 @@
         },
         {
           "path": "backend/internal/api/v2/handlers/runner_agent.go",
-          "sha256": "60611f98fcc909143709ed3afdf28105fe03589ce0651155d322a424c5961ef9"
+          "sha256": "ee22af838435140163a2cec5a0ff8ab0cd656af099e3847ea71e86cc537317e5"
         },
         {
           "path": "core/services/ansible/playbook_sync.go",
