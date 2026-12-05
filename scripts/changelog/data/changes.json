@@ -3899,6 +3899,31 @@
     "availability": []
   },
   {
+    "id": "file-sync-handout-follows-its-claim",
+    "title": "A file sync's clone inputs follow its current claim",
+    "area": "Ansible",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Anyone who syncs VCS inventories, deletes VCS connections or uninstalls the GitHub App, and Go callers of the core module.",
+    "before": "A file sync's artifacts request could return clone inputs after the sync was requeued or claimed again, after a cancellation that committed during its last database read, or after the inventory's VCS connection was removed.",
+    "after": "A file sync's artifacts request returns clone inputs only while the claim it was made for still holds the sync when the response is written. Deleting a VCS connection or uninstalling the GitHub App cancels the waiting and running file syncs of the inventories it detaches.",
+    "action": "Update the API to pick up the change. Request a sync again after replacing an inventory's VCS connection.",
+    "details": [
+      "Core module: repository.CancelFileSyncsOfDetachedInventories is new, and VCSConnectionRepository.Delete and DeleteByInstallationID cancel the unfinished file syncs of the inventories they detach."
+    ],
+    "guides": [
+      {
+        "title": "Ansible",
+        "path": "/docs/user-guides/ansible"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
+  },
+  {
     "id": "inventory-source-edit-cancels-file-syncs",
     "title": "Changing an inventory's repository cancels its unfinished file syncs",
     "area": "Ansible",
