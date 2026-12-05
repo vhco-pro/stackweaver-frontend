@@ -8,7 +8,7 @@
     "audience": "Anyone who launches Ansible jobs from templates with sensitive template variables or variable set variables.",
     "before": "A job kept every variable it was launched with in its extra vars.",
     "after": "A job keeps the values of sensitive template variables and variable set variables encrypted, apart from its extra vars, and the job shows each of them as $encrypted$. Only the job's executor receives the values, through its job token. A relaunch uses the same values.",
-    "action": "Update the API to pick up the change.",
+    "action": "Update the API to pick up the change. Jobs launched before this release keep the values of their sensitive variables in their extra vars, which any user who can read those jobs can see: rotate those values, and delete those jobs when you no longer need them or let job retention remove them.",
     "details": [
       "Core module: GetVariablesForAnsibleJob takes the job's sensitive overrides and also returns the keys whose values are sensitive."
     ],
