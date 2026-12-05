@@ -1,5 +1,30 @@
 [
   {
+    "id": "ansible-job-sensitive-variables",
+    "title": "An Ansible job keeps its sensitive variables encrypted and shows them as $encrypted$",
+    "area": "Ansible",
+    "kind": "Changed",
+    "reviewed": true,
+    "audience": "Anyone who launches Ansible jobs from templates with sensitive template variables or variable set variables.",
+    "before": "A job kept every variable it was launched with in its extra vars.",
+    "after": "A job keeps the values of sensitive template variables and variable set variables encrypted, apart from its extra vars, and the job shows each of them as $encrypted$. Only the job's executor receives the values, through its job token. A relaunch uses the same values.",
+    "action": "Update the API to pick up the change.",
+    "details": [
+      "Core module: GetVariablesForAnsibleJob takes the job's sensitive overrides and also returns the keys whose values are sensitive."
+    ],
+    "guides": [
+      {
+        "title": "Understand Ansible execution",
+        "path": "/docs/features/ansible/execution-flows"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
+  },
+  {
     "id": "runner-credential-check-limit",
     "title": "Launcher requests share a bounded number of credential checks",
     "area": "Runners",
