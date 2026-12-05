@@ -3906,10 +3906,10 @@
     "reviewed": true,
     "audience": "Anyone who edits the VCS source of an inventory or relies on push-triggered inventory syncs, and Go callers of the core module.",
     "before": "A file sync that was waiting or running when an inventory's VCS connection, repository, branch or path changed could continue with the new source, and a push that matched the former source could still start a sync.",
-    "after": "Changing an inventory's VCS connection, repository, branch or path cancels its waiting and running file syncs, and the sync history names the change. A push starts a sync only while the inventory still has the source it matched.",
+    "after": "Changing an inventory's VCS connection, repository, branch or path cancels its waiting and running file syncs, and the sync history names the change; a canceled sync gets no clone inputs or credential. A push starts a sync only while the inventory still has the source it matched, and a delivery counts only the inventories it started a sync for.",
     "action": "Update the API to pick up the change. Request a sync again after changing an inventory's source while a sync was waiting or running.",
     "details": [
-      "Core module: WorkItemService gains RequestInventorySyncOf, FileSyncSource, SourceOf and the error ErrSyncSourceChanged, RecordFileSyncFailure takes an optional source, and AnsibleInventoryRepository.UpdateWithBinding cancels the file syncs of an inventory whose source it changes."
+      "Core module (v0.631.8): WorkItemService gains RequestInventorySyncOf, FileSyncSource, SourceOf and the error ErrSyncSourceChanged; AnsibleInventoryRepository.UpdateWithBinding takes the inventory's sync lock first and cancels the file syncs of an inventory whose source it changes; repository.InventorySyncLockKey is new. RecordFileSyncFailure gains a trailing variadic source parameter, which changes its method type: a caller that stores it as a method value or declares an interface with the old signature updates that type, and a direct call compiles unchanged."
     ],
     "guides": [
       {
