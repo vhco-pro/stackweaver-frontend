@@ -13,7 +13,7 @@
         },
         {
           "path": "core/services/ansible/job.go",
-          "sha256": "dada9d2678a7da91c600948b63d8ab519d360766055eefe22734ef60727007dc"
+          "sha256": "0f0011ef45c699047c45ab1302be57a57fcfecf94b649a26d46eef5bf53a2671"
         },
         {
           "path": "core/services/ansible/job_test.go",
@@ -29,7 +29,7 @@
       "evidence": [
         {
           "path": "backend/internal/api/v2/handlers/runner_agent.go",
-          "sha256": "801ae64d97263679e6c0a2dfc04a704338e7e36f7d816c0ccb9b5dc5442610fe"
+          "sha256": "60611f98fcc909143709ed3afdf28105fe03589ce0651155d322a424c5961ef9"
         },
         {
           "path": "backend/internal/launcher/launcher.go",
@@ -37,7 +37,7 @@
         },
         {
           "path": "core/services/ansible/job.go",
-          "sha256": "dada9d2678a7da91c600948b63d8ab519d360766055eefe22734ef60727007dc"
+          "sha256": "0f0011ef45c699047c45ab1302be57a57fcfecf94b649a26d46eef5bf53a2671"
         }
       ]
     },
@@ -53,7 +53,7 @@
         },
         {
           "path": "backend/internal/api/v2/handlers/runner_agent.go",
-          "sha256": "801ae64d97263679e6c0a2dfc04a704338e7e36f7d816c0ccb9b5dc5442610fe"
+          "sha256": "60611f98fcc909143709ed3afdf28105fe03589ce0651155d322a424c5961ef9"
         },
         {
           "path": "backend/internal/executor/ansibleexec/run.go",
@@ -149,7 +149,7 @@
         },
         {
           "path": "core/services/ansible/job.go",
-          "sha256": "dada9d2678a7da91c600948b63d8ab519d360766055eefe22734ef60727007dc"
+          "sha256": "0f0011ef45c699047c45ab1302be57a57fcfecf94b649a26d46eef5bf53a2671"
         },
         {
           "path": "frontend/src/pages/Ansible/run-viewer/adapter.test.ts",
@@ -193,7 +193,7 @@
         },
         {
           "path": "backend/internal/api/v2/handlers/runner_agent.go",
-          "sha256": "801ae64d97263679e6c0a2dfc04a704338e7e36f7d816c0ccb9b5dc5442610fe"
+          "sha256": "60611f98fcc909143709ed3afdf28105fe03589ce0651155d322a424c5961ef9"
         },
         {
           "path": "core/services/ansible/playbook_sync.go",
