@@ -1,5 +1,31 @@
 [
   {
+    "id": "launcher-delete-refuses-active-work",
+    "title": "A launcher that is running work cannot be deleted",
+    "area": "Runners",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Operators who delete launchers, through the interface or the API.",
+    "before": "Deleting a launcher removed it even while it ran an apply or another job. That work could no longer upload its state or report its end, and stayed running until its run timeout.",
+    "after": "DELETE /api/v2/runners/:id answers 409 while the launcher runs a run, job or sync, or while a canceled one can still report: up to 10 minutes after its job token ends. Drain or stop the launcher and let it finish, then delete it. A delete that meets work being claimed at that moment answers 409 and can be tried again.",
+    "action": "Update the API to pick up the change. A script that deletes launchers should drain them first, or retry on 409.",
+    "details": [
+      "Database: work_items.runner_id gains the foreign key fk_work_items_runner to runners, ON DELETE SET NULL, added NOT VALID, so existing rows are not checked.",
+      "Core module: RunnerRepository.Delete returns ErrRunnerHasActiveWork or ErrRunnerBusy."
+    ],
+    "guides": [
+      {
+        "title": "Monitor and operate launchers",
+        "path": "/docs/user-guides/launchers/operate"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
+  },
+  {
     "id": "job-playbook-name-backfill-converges",
     "title": "Ansible jobs keep their playbook name after an interrupted upgrade",
     "area": "Ansible",
