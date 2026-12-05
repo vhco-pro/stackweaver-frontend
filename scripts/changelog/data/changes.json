@@ -1,5 +1,28 @@
 [
   {
+    "id": "job-playbook-name-backfill-converges",
+    "title": "Ansible jobs keep their playbook name after an interrupted upgrade",
+    "area": "Ansible",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Operators who upgrade an installation that has Ansible job history.",
+    "before": "Jobs created before the API recorded each job's playbook name took that name only on the start that added it. A start stopped between adding the column and filling it left those jobs without a name, and they lost it for good once the playbook was deleted.",
+    "after": "The API fills the playbook name of any job that has none and still links to its playbook on every start, so a later start completes an interrupted one, and it stops starting when that update fails, so the next start retries it before the API serves. It never changes a name a job already has.",
+    "action": "No action is required.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Manage Ansible playbooks",
+        "path": "/docs/user-guides/ansible"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
+  },
+  {
     "id": "ansible-job-sensitive-variables",
     "title": "An Ansible job keeps its sensitive variables encrypted and shows them as $encrypted$",
     "area": "Ansible",
