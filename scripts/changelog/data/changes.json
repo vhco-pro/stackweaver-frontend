@@ -4427,5 +4427,35 @@
       "api"
     ],
     "availability": []
+  },
+  {
+    "id": "inventory-syncs-ordered-and-canceled-by-edits",
+    "title": "Inventory syncs apply in request order, and edits cancel the syncs they invalidate",
+    "area": "Ansible",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Everyone who syncs VCS, constructed or cloud inventories, and operators upgrading the API.",
+    "before": "When several syncs of one inventory or source overlapped, an older sync that ended last could replace a newer result and the status could show a sync that was not the newest. Editing an inventory's rules or a source's configuration left running syncs to apply results fetched from the old configuration, and a sync canceled by a source change was shown as failed.",
+    "after": "The status follows the newest requested sync, and an older result never replaces a newer one; its sync row says it was not applied. Editing what a sync reads, disabling a source or deleting an inventory or source cancels the unfinished syncs it invalidates: they show Canceled with the reason and apply nothing. Launches wait for a sync still in progress, and a canceled or failed sync is never treated as fresh. A deleted source's sync history keeps its name.",
+    "action": "Upgrade the API with the Recreate transition, with no overlap of the old and new API. Syncs that were running during the upgrade show Canceled with \"The sync was interrupted by the upgrade; request a sync again\": request a sync again for those inventories and sources.",
+    "details": [
+      "Database: ansible_inventories gains last_sync_sequence, applied_sync_sequence and sync_status_version; ansible_inventory_sources gains last_sync_sequence and applied_sync_sequence; work_items gains sync_sequence (all NOT NULL DEFAULT 0); ansible_inventory_syncs gains the nullable source_name.",
+      "Core module, incompatible: AnsibleInventoryRepository.SetSyncStatus is removed; a sync's status is written by the request, cancel and completion paths under the inventory's sync lock.",
+      "Core module, incompatible: WorkItemService.RecordFileSyncFailure takes ...FailureOption instead of ...*FileSyncSource. Callers that passed a source pass ansible.ForSource(source); ansible.ObservedVersion(v) records the failure only while the inventory's sync_status_version is still v.",
+      "Core module, changed behavior: RequestSourceSync, RequestInventorySync and RequestInventorySyncOf number each request and reuse only the target's current waiting sync; WorkItemRuntime.Started writes nothing on the inventory or source; FinishedContext applies a result only when it is newer than the last applied one and writes the status only for the current sync.",
+      "Core module, new: repository.CancelInventorySyncs, CancelSourceSyncs, CancelLegacySyncs, CancelLegacyTargetStatus, LockInventorySync, APIKeyRepository.RevokeJobTokens, JobScopePrefix and JobRegistryScopePrefix; ansible.CancelLegacySyncs and ansible.LockWorkItemInventory; VCSConnection.StoredRefreshToken, which UpdateTokens uses to save a refresh only over the refresh token it started from."
+    ],
+    "guides": [
+      {
+        "title": "Dynamic inventories",
+        "path": "/docs/user-guides/ansible/dynamic-inventories#overlapping-and-canceled-syncs"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api",
+      "frontend"
+    ],
+    "availability": []
   }
 ]

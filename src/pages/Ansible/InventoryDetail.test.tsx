@@ -167,3 +167,27 @@ describe('InventoryDetail add controls', () => {
     });
   });
 });
+
+// A constructed inventory whose rebuild an edit canceled shows canceled with its reason in the panel
+// (#1166, AC-12).
+describe('InventoryDetail canceled sync', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(ansibleInventoriesApi.list).mockResolvedValue(page([]) as never);
+    vi.mocked(ansibleInventorySourcesApi.list).mockResolvedValue(page([]) as never);
+    vi.mocked(ansibleCredentialsApi.list).mockResolvedValue({ data: [] });
+    vi.mocked(vcsConnectionsApi.list).mockResolvedValue([] as never);
+    vi.mocked(azureOIDCConfigApi.list).mockResolvedValue({ data: [] });
+    vi.mocked(ansibleHostsApi.list).mockResolvedValue(page([]) as never);
+    vi.mocked(ansibleGroupsApi.list).mockResolvedValue(page([]) as never);
+  });
+
+  it('shows the reason of a canceled rebuild', async () => {
+    const reason = "canceled: the constructed inventory's rules or inputs changed; request a sync again";
+    const canceled = inventory('constructed');
+    Object.assign(canceled.data.attributes, { 'last-sync-status': 'canceled', 'last-sync-error': reason });
+    vi.mocked(ansibleInventoriesApi.get).mockResolvedValue(canceled);
+    renderPage();
+    expect(await screen.findByLabelText(`Sync canceled: ${reason}`)).toBeInTheDocument();
+  });
+});

@@ -13,7 +13,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { CheckCircle2, Clock, FileText, Loader2, RefreshCw, XCircle } from 'lucide-react';
+import { Ban, CheckCircle2, Clock, FileText, Loader2, RefreshCw, XCircle } from 'lucide-react';
 
 interface SyncRun {
   id: string;
@@ -44,6 +44,12 @@ function statusBadge(status: string) {
       return (
         <Badge variant="outline" className="text-red-600 dark:text-red-400 border-red-500/40 gap-1">
           <XCircle className="h-3 w-3" /> failed
+        </Badge>
+      );
+    case 'canceled':
+      return (
+        <Badge variant="outline" className="text-amber-600 dark:text-amber-400 border-amber-500/40 gap-1">
+          <Ban className="h-3 w-3" /> canceled
         </Badge>
       );
     case 'running':

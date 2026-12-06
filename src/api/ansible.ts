@@ -1210,7 +1210,7 @@ export const ansibleJobsApi = {
 // ============================================================================
 
 export type InventorySourceType = 'aws' | 'azure' | 'gcp' | 'vmware' | 'custom';
-export type InventorySourceStatus = 'never_synced' | 'syncing' | 'successful' | 'failed';
+export type InventorySourceStatus = 'never_synced' | 'syncing' | 'successful' | 'failed' | 'canceled';
 
 export interface AnsibleInventorySource {
   id: string;
