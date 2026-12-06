@@ -3516,6 +3516,46 @@
     "availability": []
   },
   {
+    "id": "chart-compose-api-probes",
+    "title": "The chart and Compose use the API's liveness and readiness, and pull latest images on every start",
+    "area": "Deployment",
+    "kind": "Changed",
+    "reviewed": true,
+    "audience": "Operators who install Stackweaver with the Helm chart, the Kustomize example or the Docker Compose example.",
+    "before": "The chart probed the API's /health for both liveness and readiness, so an API that lost Postgres stayed in its Service, and with no startup probe a long migration could be restarted about a minute into a start. Stackweaver's own images defaulted to IfNotPresent, so a node kept running an old latest image. The production Kustomize example pinned chart 0.16.4. Docker Compose reported no health for the API.",
+    "after": "The chart gives the API a startup probe on /livez with a 15 minute budget, liveness on /livez and readiness on /readyz, so an API pod that cannot reach Postgres turns unready within about 36 seconds, Kubernetes then withdraws it from its Service, and it returns without a restart. The API Deployment's progress deadline follows the startup budget plus 5 minutes. The API, frontend, orchestrator, launcher, secrets-init and zitadel-init images pull Always when their tag is latest and IfNotPresent for any other tag. The production Kustomize example follows the latest published chart. Both Compose files report the API's health with /stackweaver-api healthcheck, and the example starts zitadel-api-urls only once the API is healthy.",
+    "action": "Pass helm install or helm upgrade --wait a --timeout that covers the whole rollout, including the startup budget. If you override an API image, it must serve /livez and /readyz. Very large installs can widen api.startupProbe.failureThreshold.",
+    "details": [
+      "Set an explicit pullPolicy to keep the earlier behavior for an image.",
+      "The startup budget is api.startupProbe.failureThreshold times api.startupProbe.periodSeconds; api.progressDeadlineSeconds replaces the derived deadline.",
+      "Compose health orders the first start and shows status; it does not restart a container or withdraw its port."
+    ],
+    "guides": [
+      {
+        "title": "Kubernetes",
+        "path": "/docs/get-started/self-hosting/kubernetes"
+      },
+      {
+        "title": "Kustomize",
+        "path": "/docs/get-started/self-hosting/kubernetes/kustomize"
+      },
+      {
+        "title": "Docker Compose",
+        "path": "/docs/get-started/self-hosting/docker-compose"
+      }
+    ],
+    "sourceCommits": [],
+    "draftCommits": [
+      "facdf6bba33eae48d59709a68a530384c908e959",
+      "fcd27cae4dd0b7b559f64a6ee00bbc60854ee928"
+    ],
+    "requiredComponents": [
+      "helm",
+      "frontend"
+    ],
+    "availability": []
+  },
+  {
     "id": "hosted-job-pod-resources",
     "title": "Hosted job pods get CPU, memory and ephemeral-storage requests and limits",
     "area": "Runners",

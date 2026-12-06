@@ -239,10 +239,10 @@ services:
     restart: "no"
     networks: [stackweaver]
 
-  # Registers the two Zitadel settings that name the API once the api container exists. Zitadel
-  # checks that a URL's host resolves when it saves it, and the API starts after zitadel-init, so
-  # on a fresh install zitadel-init leaves them out and this run adds them. The host resolves as
-  # soon as the container has started, so this run does not wait for the API to be healthy.
+  # Registers the two Zitadel settings that name the API once the API is healthy. Zitadel checks
+  # that a URL's host resolves when it saves it, and the API starts after zitadel-init, so on a
+  # fresh install zitadel-init leaves them out and this run adds them. It waits for the API's
+  # healthcheck, as the dev stack does, so the URLs it registers point at an API that serves.
   zitadel-api-urls:
     image: ghcr.io/vhco-pro/stackweaver-zitadel-init:latest
     container_name: zitadel-api-urls
@@ -262,7 +262,7 @@ services:
       - zitadel-pat:/pat:ro
     depends_on:
       api:
-        condition: service_started
+        condition: service_healthy
     restart: "no"
     networks: [stackweaver]
 
@@ -346,6 +346,15 @@ services:
       - .:/config/stackweaver:ro
       # Uncomment to mount GitHub App private key:
       # - ./github-app-private-key.pem:/etc/github-app-private-key.pem:ro
+    healthcheck:
+      # The image's own check of /readyz: healthy once the API's database pool can ping Postgres.
+      test: ["CMD", "/stackweaver-api", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      # The API migrates the database before it answers. The first success ends the period, so it
+      # delays nothing on a healthy start.
+      start_period: 15m
     depends_on:
       postgres:
         condition: service_healthy

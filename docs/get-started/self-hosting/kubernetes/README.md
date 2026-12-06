@@ -124,6 +124,10 @@ kubectl logs --namespace stackweaver job/stackweaver-secrets-init
 kubectl logs --namespace stackweaver deployment/stackweaver-zitadel -c zitadel-init
 ```
 
+To have Helm wait until the release is ready, add `--wait` with a `--timeout` that covers the
+whole rollout, as [Waiting deployments](#waiting-deployments) describes. Helm's default of
+5 minutes is shorter than the API's startup budget.
+
 The default secret bootstrap creates missing passwords, encryption/signing keys and the hosted launcher registration secret. The
 bundled Zitadel initializer then creates the identity applications and service users, patches
 the identity Secret and restarts consumers. Existing initialized credentials are preserved.
@@ -374,7 +378,7 @@ mode, and every sync that captures a snapshot from a VCS provider. `launcher.rep
 under its own ServiceAccount, bound to a Role in the job namespace. The Role lets the launcher read, create, patch and delete job pods and their
 Secrets and ServiceAccounts, and read pod logs and ConfigMaps. It grants no exec and no
 NetworkPolicy changes, because the chart manages the job namespace's NetworkPolicies itself.
-The launcher holds nothing cluster-scoped. It serves `/healthz` and `/readyz` on
+The launcher holds nothing cluster-scoped. It serves `/healthz`, `/livez` and `/readyz` on
 `launcher.healthPort`, which the chart probes. `launcher.hostedGroup` names the placement
 group the launchers serve, and `launcher.hostedStrict: true` makes them refuse the in-process
 driver and the `host-identity` network. With `launcher.driver: inprocess` each job runs inside a
@@ -483,6 +487,168 @@ Keep the platform encryption key consistent across the API and orchestrator; lau
 job pods never hold it. The chart creates a strong key by default; a BYO key is a
 64-character hex representation of 32 bytes. Keep it with recovery backups.
 
+## API health probes
+
+The kubelet checks the API with three probes. This section explains what each one checks, the
+values that tune them and where your own monitoring should look.
+
+| Term | Meaning |
+|---|---|
+| liveness | Whether the API process answers; `/livez`. A failing liveness probe restarts the container. |
+| readiness | Whether the API's own database pool can ping Postgres within 2 seconds; `/readyz`. A failing readiness probe withdraws the pod from its Service without a restart. |
+| startup probe | The probe that holds liveness and readiness off while the API starts and migrates. Its budget is `failureThreshold * periodSeconds`. |
+| `healthcheck` command | `/stackweaver-api healthcheck`, the image's own check of `/readyz`, used by [Docker Compose](../docker-compose/README.md#check-api-health). The chart does not use it. |
+
+### Probe endpoints
+
+The API serves three probe paths at its root, outside `/api/v2`:
+
+| Path | Answer | Used by |
+|---|---|---|
+| `/livez` | `200` with `{"status":"ok"}` whenever the process can serve a request. | The startup and liveness probes. |
+| `/readyz` | `200` with `{"status":"ok"}` when the API's pool pinged Postgres within 2 seconds; otherwise `503` with `{"status":"unavailable","failing":["postgres"]}`. | The readiness probe and your monitors. |
+| `/health` | `200` with `{"status":"ok"}`. It does not check the database. | The app ingress and the browser's connection banner. |
+
+`/livez` and `/readyz` answer `GET` and `HEAD` with `Content-Type: application/json` and
+`Cache-Control: no-store`; a `HEAD` answer carries no body. No error text reaches an answer.
+All three paths skip the per-address rate limiter, so a kubelet or monitor never receives
+`429`, and none of them is written to the API's request log.
+
+If you override `api.image.repository` or `api.image.tag` with an image of your own, that image
+must serve `/livez` and `/readyz`. Otherwise the startup probe never passes and the kubelet
+restarts the container when the budget runs out.
+
+### Probe settings
+
+| Value | Path | Default | Effect |
+|---|---|---|---|
+| `api.startupProbe` | `/livez` | `periodSeconds: 10`, `timeoutSeconds: 5`, `failureThreshold: 90` | A 15 minute startup budget. Liveness and readiness start after the first success. |
+| `api.livenessProbe` | `/livez` | `periodSeconds: 20`, `timeoutSeconds: 5`, `failureThreshold: 3` | Restarts the container after three failed checks. |
+| `api.readinessProbe` | `/readyz` | `periodSeconds: 10`, `timeoutSeconds: 5`, `failureThreshold: 3` | Withdraws the pod from the API Service after three failed checks. |
+| `api.progressDeadlineSeconds` | | Empty: the startup budget plus 300, so `1200` | The Deployment's progress deadline. |
+
+The startup budget covers the whole start: from the container start, through the database
+migrations, to the first `/livez` answer. The kubelet can count the first failure early, so the
+effective window can be up to one period (10 seconds) shorter than the configured budget. An
+API still starting when the budget runs out is restarted. For a very large installation whose
+migrations can take longer, widen the budget, for example to 30 minutes:
+
+```yaml
+api:
+  startupProbe:
+    failureThreshold: 180
+```
+
+The progress deadline follows the budget, so a start that stays within its budget is not
+reported as failed progress (`ProgressDeadlineExceeded`). With the override above it is
+`2100`. An explicit `api.progressDeadlineSeconds` replaces the derived value.
+
+### What readiness checks
+
+Concurrent `/readyz` requests share one ping through the API's existing database pool, and a
+finished ping answers later requests for 1 second, so readiness holds at most one connection at a
+time however often it is probed. It opens no pool or session of its own. Each ping has 2 seconds,
+counted from when it starts, and any error, including that timeout, answers `503`. With the
+default settings an answer arrives within about 2.5 seconds. Postgres alone decides readiness; Redis and object storage do not.
+
+Know these limits when you read a readiness result:
+
+- A hung pooled connection holds a probe for up to the 2 second timeout. The pool then
+  discards that connection.
+- Some failures stretch the answer to about 7 seconds: with TLS to Postgres, a new
+  connection that fails after its handshake; and, against a stalled server, closing an idle
+  connection that has passed its lifetime (`DATABASE_CONN_MAX_LIFETIME`, 5 minutes by
+  default). The probe's 5 second timeout counts either case as a failure.
+- A full pool fails readiness. When all of the pool's connections (`DATABASE_MAX_OPEN_CONNS`,
+  25 by default) are busy, the ping waits for one and answers `503` at the timeout, so an API
+  saturated that long turns unready.
+- Small pools are not supported. With very few connections, the API's own background work can
+  wait for a connection it already holds, and the API stops serving anything that needs the
+  database; readiness then correctly reports it unready. Many concurrent Ansible launches can do the
+  same to a larger pool, so no pool size is guaranteed safe from this. Do not lower
+  `DATABASE_MAX_OPEN_CONNS` below its default of 25.
+- A ping costs one round trip, or two when the driver checks the reused connection's session
+  (more than a second after it last reset that session), plus a new connection when the reused
+  one is bad. Database load is at most about one ping a second, whatever the probe rate.
+- The server-wide connection limit (Postgres `max_connections`) fails readiness only when the
+  pool needs a new connection. While Postgres refuses new connections, readiness passes or
+  fails depending on which idle connection the ping reaches and whether its session check
+  discards a stale one first.
+- Recovery after a network stall waits until the pool has discarded its stale connections,
+  each costing at most one probe's timeout, and until any connection attempt that got stuck
+  during the fault has ended. With neither `connect_timeout` nor `PGCONNECT_TIMEOUT` set, an
+  attempt stuck on an open connection can stay blocked indefinitely.
+- With several configured database hosts, readiness reports whether the pool reaches one of
+  them.
+
+The API's write timeout (`api.server.writeTimeout`, the `SERVER_WRITE_TIMEOUT` variable, `30s`
+by default) must leave room for the answer. Keep it at 3 seconds or more, or about 8 seconds
+with TLS to Postgres. Below that, the server can cut off the answer, and the probe reports its
+own timeout as a failure.
+
+### Readiness timing
+
+With the default values, when Postgres becomes unreachable:
+
+1. The next readiness probe, within 10 seconds, fails with a `503` or by its timeout.
+2. The third failure follows 20 seconds later, so the pod turns unready within about 36 seconds
+   of the loss. A result answers for 1 second after its ping finishes, so a probe just after the
+   loss can still see the last passing result.
+3. The EndpointSlice controller withdraws the pod from the API Service. Liveness keeps
+   answering `200`, so nothing restarts.
+4. Once Postgres accepts connections again and the pool holds no stale connection or stuck
+   connection attempt, the next probe passes and the pod is Ready within about 13 seconds,
+   counting a failing result that still answers for its last second.
+   After a network stall, the recovery limit above applies first.
+
+### Monitor readiness
+
+Point monitors at `/readyz` on the API Service, `http://<release>-api.<namespace>:8022/readyz`,
+or on a pod. The app ingress has no route for `/readyz`: on the app host that path reaches the
+frontend, whose answer says nothing about the API. Only callers that reach the API Service or
+a pod can add readiness load: the kubelet probes once every 10 seconds per pod, and each
+monitor adds its own rate.
+
+### The connection banner during an outage
+
+The browser's connection banner checks `/health` on the app host. The ingress routes that path
+to the API Service, so what the banner shows while no API pod is ready depends on the
+controller:
+
+| `ingress.provider` | App host `/health` while no API pod is ready | Banner |
+|---|---|---|
+| `nginx-inc` (default) | The controller's error, `502` for an empty upstream. | Shows the outage until a pod is ready again. |
+| `traefik` | With Traefik's default `allowEmptyServices: false` the route is skipped, and the frontend answers `/health` with `200`. | Stays connected. |
+
+### Waiting deployments
+
+The startup budget and a waiting Helm command's timeout are separate. `helm install --wait` and
+`helm upgrade --wait` give up after their own `--timeout`, 5 minutes by default, whatever the
+probes allow. Pass a `--timeout` that covers the whole rollout: image pulls, init containers,
+the startup budget and readiness after it. With the default 15 minute budget, for example:
+
+```bash
+helm upgrade stackweaver oci://ghcr.io/vhco-pro/charts/stackweaver \
+  --version "$CHART_VERSION" \
+  --namespace stackweaver --values my-values.yaml \
+  --wait --timeout 30m
+```
+
+Raise the timeout with the budget. A `kubectl rollout status` check needs the same margin.
+
+## Image pull policy
+
+The six Stackweaver image settings `api.image`, `frontend.image`, `orchestrator.image`,
+`launcher.image`, `secretsInit.image` and `zitadel.init.image` default to an empty `pullPolicy`.
+The chart resolves it per tag:
+
+| Tag | Resolved `pullPolicy` |
+|---|---|
+| `latest` | `Always`, so every start runs the image currently published under `latest`. |
+| Any other tag, including a digest reference | `IfNotPresent`. |
+
+An explicit `pullPolicy` on any of these settings wins. Job pods follow
+`launcher.jobImages.pullPolicy` instead, as [Job image pulls](#job-image-pulls) describes.
 
 ## Using External Dependencies
 
@@ -1112,7 +1278,7 @@ through `ansibleRunner.workloadIdentity` uses an identity binding of an agent po
 
 If your release signs browsers in with the public frontend app, the chart version that introduces server-side browser sessions adds two keys to the Zitadel Secret, `bff-client-id` and `bff-client-secret`, which the API requires. With the bundled Zitadel, the zitadel-init sidecar creates them. The upgrade changes the sidecar's settings, so `helm upgrade` replaces the Zitadel pod and the new sidecar runs without a separate restart: it creates the browser sign-in app, writes `bff-client-id` and `bff-client-secret` into the Zitadel Secret, deactivates the public frontend app, and restarts the API Deployment. Upgrade as follows:
 
-1. Pin each Stackweaver image to its reviewed component version or digest; component versions need not match. Set `api.image.tag`, `frontend.image.tag`, `orchestrator.image.tag`, `launcher.image.tag`, `secretsInit.image.tag` and `zitadel.init.image.tag` to the corresponding component version, or set their `pullPolicy` to `Always`. Pin the job images with `launcher.jobImages.opentofu.tag` and `launcher.jobImages.ansible.tag`. With the default `tag: latest` and `pullPolicy: IfNotPresent`, a node that still holds an older `latest` image runs the older zitadel-init, which never writes `bff-client-id`, and the new API pods wait in `CreateContainerConfigError` indefinitely.
+1. Pin each Stackweaver image to its reviewed component version or digest; component versions need not match. Set `api.image.tag`, `frontend.image.tag`, `orchestrator.image.tag`, `launcher.image.tag`, `secretsInit.image.tag` and `zitadel.init.image.tag` to the corresponding component version, or set their `pullPolicy` to `Always`. Pin the job images with `launcher.jobImages.opentofu.tag` and `launcher.jobImages.ansible.tag`. With `tag: latest` and an explicit `pullPolicy: IfNotPresent`, a node that still holds an older `latest` image runs the older zitadel-init, which never writes `bff-client-id`, and the new API pods wait in `CreateContainerConfigError` indefinitely.
 2. Run `helm upgrade` without `--wait` and without `--atomic`. The new API pods cannot start until the new keys exist, so a waiting upgrade would time out, and an atomic one would roll back.
 3. Watch the API rollout. The examples use release and namespace `stackweaver`; substitute
    your own names if different:
@@ -1176,6 +1342,9 @@ Use an explicit reviewed inventory instead of a broad label-delete command.
 | Pull denied | Namespace-local pull Secret, package permissions and exact image/tag. |
 | Sign-in succeeds but returns to a wrong host | App URL, runtime config, issuer and registered redirect agree. |
 | SMTP settings did not apply | The post-install/post-upgrade reconcile Job and provider delivery logs. |
+| The API container restarts before it finishes migrating | The startup budget ran out. Read the API logs for migration progress and widen `api.startupProbe.failureThreshold`; see [Probe settings](#probe-settings). |
+| An API pod stays running but not Ready | Readiness fails: the pool cannot ping Postgres within 2 seconds. Check Postgres, the database credentials and `DATABASE_MAX_OPEN_CONNS`; see [What readiness checks](#what-readiness-checks). |
+| `helm --wait` times out while the API is still starting | Helm's `--timeout` is shorter than the rollout; see [Waiting deployments](#waiting-deployments). |
 | The orchestrator logs `Waiting for the API to migrate the database` | The API migrates the schema when it starts, and the orchestrator waits for it after an upgrade. Check that the new API pods start and become ready: `kubectl logs --namespace stackweaver deployment/stackweaver-api`. |
 
 For bundled identity, the initial administrator PAT file is transient. Later restarts use

@@ -21,8 +21,9 @@ it to run Helm.
 | Flux | Reconcile an `OCIRepository` and `HelmRelease` through Flux's source/Helm controllers. Use Kustomize to compose those resources. |
 
 Before deploying, complete the [Helm prerequisites](../README.md#before-you-start), image access,
-namespace storage and TLS setup. Select an exact published chart version and matching values;
-the example pin is an example, not a promise that it is the latest release.
+namespace storage and TLS setup. The example follows the latest published chart: its
+`helmCharts` entry has no `version:` line. To deploy a fixed chart version instead, add a
+`version:` line with that published version and change it deliberately when you upgrade.
 
 ## Adapt the base and overlay
 
@@ -34,7 +35,8 @@ values file:
 
 Change these inputs before a sync:
 
-- `overlays/production/kustomization.yaml`: reviewed chart version and release namespace.
+- `overlays/production/kustomization.yaml`: release namespace, and a `version:` line in the
+  `helmCharts` entry if you deploy a fixed chart version.
 - `overlays/production/values.yaml`: app/auth hosts, ingress provider/class, TLS Secret names,
   image tags/digests and `global.imagePullSecrets` when needed.
 - `launcher.clusterCIDRs` in `overlays/production/values.yaml`: replace the two ranges with
@@ -74,9 +76,20 @@ kustomize build overlays/production --enable-helm > rendered.yaml
 ```
 
 Use a Kustomize version that supports your OCI chart source, and verify its Helm command can
-pull the selected version. Review the output's namespace, hosts, image references, PVCs and
-hook annotations. This renders files; it does not create resources. Protect rendered output
-if you add secrets or sensitive env values.
+pull the chart. Review the output's namespace, hosts, image references, PVCs and hook
+annotations, and the chart version in the resources' `helm.sh/chart` labels. This renders
+files; it does not create resources. Protect rendered output if you add secrets or sensitive
+env values.
+
+Kustomize keeps the chart it pulls in the overlay's `charts/` directory. It reuses a chart
+directory that already exists and pulls only when it is absent, so a later build renders the
+same chart. To pick up a newer published chart, delete the overlay's `charts/` directory and
+build again. If you added a `version:` line and a build still renders the previous chart after
+you change it, delete `charts/` and build again.
+
+Argo CD renders the overlay from your Git revision, so an overlay without a `version:` line can
+render a newer chart whenever one is published, without a commit. Add a `version:` line when
+you want each Git revision to decide the chart.
 
 ## Argo CD
 
@@ -153,6 +166,8 @@ metadata:
   namespace: stackweaver
 spec:
   interval: 10m
+  # Waits for the whole rollout, including the API's 15 minute startup budget.
+  timeout: 30m
   releaseName: stackweaver
   chartRef:
     kind: OCIRepository
@@ -175,7 +190,10 @@ spec:
 
 Copy your complete environment values into `spec.values`, or reference an appropriately
 managed values source. The local Kustomize `valuesFile` does not automatically become Flux
-HelmRelease values. Include your storage/secret overrides as well. For full source and
+HelmRelease values. Include your storage/secret overrides as well. Flux waits for the release
+to become ready for `spec.timeout`, 5 minutes by default, which is shorter than the API's
+startup budget. Keep a timeout that covers image pulls, init containers, the startup budget and
+readiness after it, as [Waiting deployments](../README.md#waiting-deployments) describes. For full source and
 release options, use [Flux's Helm guide](https://fluxcd.io/flux/guides/helmreleases/).
 
 ## API upgrades
@@ -193,6 +211,19 @@ from the verified target chart package for the selected upgrade procedure.
 API component versions, chart versions and monorepo/source tags identify different artifacts.
 The verified fixed API boundary will be added after publication. Use the conservative
 transition until that boundary is documented.
+
+### Fix the source chart
+
+The procedure renders the installed (source) chart first and the target chart later. The
+example overlay has no `version:` line, so fix the source chart before you start, in one of two
+ways:
+
+- Keep the overlay's existing `charts/` directory until the target stage. Kustomize reuses it
+  and pulls nothing while it exists, so every render uses the installed chart.
+- Add a `version:` line with the installed chart version to the overlay's `helmCharts` entry.
+  Change it to the target version deliberately at the target stage.
+
+Argo CD needs the `version:` line, as its stages below describe.
 
 ### Save identity and desired configuration
 
@@ -237,8 +268,9 @@ patches:
 ```
 
 JSON Patch `add` replaces the complete strategy when present and creates it when omitted.
-The explicit null clears the API-server-defaulted rolling fields. Keep the chart pin and
-API image pins unchanged during this preparation.
+The explicit null clears the API-server-defaulted rolling fields. Keep the source chart and
+the API image settings unchanged during this preparation, as
+[Fix the source chart](#fix-the-source-chart) describes.
 
 Render and review the source revision. The following uses the default client-side mode.
 Use the recorded server-side flags instead when that is your installation's existing mode.
@@ -254,10 +286,12 @@ kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" get deployment "$API_
 
 Require the saved UID/identity, live strategy `{"type":"Recreate"}`, unchanged source Pod
 template and an observed Deployment generation matching the prepared object. Complete this
-before changing the chart version or API image pins.
+before changing the chart or the API images.
 
-Next change the reviewed target pins with the temporary entry retained. Render again,
-confirm the target API images, and apply with the same mode and field manager. Wait for the
+Next select the target with the temporary entry retained. Change the `version:` line to the
+target chart version, or, without one, delete the overlay's `charts/` directory so the build
+pulls the latest published chart. Change any API image tags you set. Render again, confirm
+the target chart version and API images, and apply with the same mode and field manager. Wait for the
 target to become ready. Recheck UID and Recreate before restoration.
 
 Replace only the temporary entry's strategy value with the complete captured original live
@@ -283,16 +317,21 @@ Keep the saved overlay and restoration state until those checks pass.
 ### Argo CD upgrades
 
 Use the same targeted overlay patch, with separate committed Git revisions for source
-preparation, target pins and restoration. Preserve the selected Application's tracking,
+preparation, the target and restoration. Preserve the selected Application's tracking,
 pruning, self-healing and apply settings. Self-healing must see Recreate in desired
 configuration throughout the source and target stages.
 
-1. Commit the Recreate patch with the source chart and API image pins unchanged. Sync that
+Before the first stage, give the overlay's `helmCharts` entry a `version:` line set to the
+chart version currently deployed, unless it has one, so each revision renders the chart its
+commit names.
+
+1. Commit the Recreate patch with the source chart version and API image settings unchanged. Sync that
    revision. Record the desired Git SHA and Application UID. Wait for `Synced` and `Healthy`
    at that exact SHA, then verify the saved Deployment UID, unchanged source Pod template,
    observed generation and live Recreate strategy.
-2. Commit target pins with the patch retained. Sync and wait for that target SHA and health.
-   Verify the target API images, same Deployment UID and retained Recreate before proceeding.
+2. Commit the target chart version and API image settings with the patch retained. Sync and
+   wait for that target SHA and health. Verify the target chart version and API images, same
+   Deployment UID and retained Recreate before proceeding.
 3. Commit an explicit restoration of the captured original strategy. Sync and verify that
    revision after readiness or completed recovery. When the original overlay omitted the
    field, preview removing only the temporary entry through the Application's selected
@@ -379,8 +418,9 @@ owner or failed reconciliation leaves restoration visibly pending.
 ## Browser-session upgrades
 
 Before a GitOps upgrade with external Zitadel, create the confidential BFF client and
-populate its required Secret keys. Pin the reviewed per-component image versions or use
-`Always` so a cached initializer cannot leave the new API without credentials. Follow
+populate its required Secret keys. Pin the reviewed per-component image versions, or keep
+the `latest` tags, which the chart pulls with `Always` unless you set another `pullPolicy`, so
+a cached initializer cannot leave the new API without credentials. Follow
 [the Helm upgrade sequence](../README.md#upgrading-to-server-side-browser-sessions), including
 readiness checks and rollback prerequisites; do not let an automatic rollback conceal missing keys.
 
@@ -404,6 +444,8 @@ kubectl logs --namespace stackweaver deployment/stackweaver-zitadel -c zitadel-i
 ```
 
 If you intentionally omitted bootstrap or use external identity, skip the absent Job/container
-and verify that path's supplied credentials. Check the controller's Ready/health conditions,
+and verify that path's supplied credentials. The API pod becomes Ready only after its startup
+probe passes and its database pool can ping Postgres, which can take up to the startup budget
+on a first start; see [API health probes](../README.md#api-health-probes). Check the controller's Ready/health conditions,
 then sign in through the configured HTTPS app hostname. On a failed sync, inspect image pulls,
 PVC binding and hook logs before retrying; do not delete Secrets to force a clean sync.

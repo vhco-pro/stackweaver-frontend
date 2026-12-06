@@ -46,12 +46,13 @@ The API is the primary Go backend serving the REST API, managing authentication,
 
 | Variable | Description | Default |
 |---|---|---|
-| `CONFIG_PATH` | Path to `config.yaml`. When unset the API tries `config/config.yaml` and falls back to environment variables only if it is missing; when set, a missing file is fatal. The dev Compose stack sets `/etc/stackweaver/config/config.yaml` | (unset) |
+| `CONFIG_PATH` | Path to `config.yaml`. When unset the API tries `config/config.yaml` and falls back to environment variables if that file is missing or not readable; any other error reading it stops the API. When set, a missing or unreadable file stops the API. The dev Compose stack sets `/etc/stackweaver/config/config.yaml`. The API reads the file when it starts and its Compose `healthcheck` command reads it on each run, so restart the API after editing it | (unset) |
 | `LOG_LEVEL` | Log verbosity (`debug`, `info`, `warn`, `error`) | `info` |
 | `SERVER_HOST` | Listen address | `0.0.0.0` (from config.yaml) |
-| `SERVER_PORT` | Listen port | `8022` (from config.yaml) |
+| `SERVER_PORT` | Listen port. The Compose `healthcheck` command probes `/readyz` on the same host and port; in Compose, recreate the container (`docker compose up -d api`) after changing either, because a restart keeps the old value | `8022` (from config.yaml) |
+| `SERVER_WRITE_TIMEOUT` | Longest time the server takes to write a response, as a Go duration. Keep it at `3s` or more, or about `8s` with TLS to PostgreSQL, so a `/readyz` answer is not cut off. Chart value `api.server.writeTimeout` | `30s` (from config.yaml) |
 | `TRUSTED_PROXIES` | Comma-separated CIDRs of proxies trusted for `X-Forwarded-For` client-IP attribution. Required behind an ingress or reverse proxy - without it every request is attributed to the proxy's IP, so all users share one per-IP rate-limit bucket. When unset the API trusts no proxies. The Helm chart sets the RFC1918 ranges by default (`api.trustedProxies`) | (unset - trust no proxies) |
-| `RATE_LIMIT_RPS` / `RATE_LIMIT_BURST` | Global per-IP rate limit (requests/second and burst) | `100` / `200` |
+| `RATE_LIMIT_RPS` / `RATE_LIMIT_BURST` | Global per-IP rate limit (requests/second and burst). The probe paths `/livez`, `/readyz` and `/health` are exempt | `100` / `200` |
 | `AUTH_RATE_LIMIT_RPS` / `AUTH_RATE_LIMIT_BURST` | Stricter per-IP rate limit on `/auth/*`, which covers the login endpoints and the browser session endpoints (the SPA reads `GET /auth/session` on each page load and every five minutes). Raise when many users share one attributed IP (e.g. an office NATing through a single egress) | `10` / `20` |
 
 ### Database
@@ -67,6 +68,9 @@ refuses to start on an older server, naming the version it found.
 | `DATABASE_PASSWORD` | PostgreSQL password | `iac_password` (from config.yaml) |
 | `DATABASE_NAME` | Database name | `iac_platform` (from config.yaml) |
 | `DATABASE_SSLMODE` | SSL mode (`disable`, `require`, `verify-full`) | `disable` (from config.yaml) |
+| `DATABASE_MAX_OPEN_CONNS` | Most connections the API's pool opens. Readiness (`/readyz`) pings through this pool, so a full pool fails it. Small pools are not supported: the API's background work can wait for a connection it already holds and stop the API serving anything that needs the database, and many concurrent Ansible launches can do the same to a larger pool. Do not lower it below the default | `25` (from config.yaml) |
+| `DATABASE_MAX_IDLE_CONNS` | Most idle connections the pool keeps | `5` (from config.yaml) |
+| `DATABASE_CONN_MAX_LIFETIME` | Longest time a pooled connection is reused, as a Go duration | `5m` (from config.yaml) |
 
 Timestamps do not depend on `TZ` or on the host's time zone. The database connection always
 uses the UTC session time zone, the platform stores every timestamp as an instant, and the
@@ -345,7 +349,7 @@ On Docker Compose, the `launcher` service sets these in its `environment:` block
 | `RUNNER_NAME` | Name the launcher registers under; it must be unique per launcher. The chart uses the pod name. | Hostname |
 | `RUNNER_LABELS` | Comma-separated labels reported with the launcher. | (none) |
 | `RUNNER_MAX_CONCURRENT_JOBS` | Jobs the launcher runs at once. Chart value `launcher.maxConcurrentJobs` (8). | `1` |
-| `RUNNER_HEALTH_ADDR` | Address of the `/healthz` and `/readyz` endpoints; `off` turns them off. The image's `healthcheck` subcommand reads `/readyz` there. Chart value `launcher.healthPort`. | `:9090` |
+| `RUNNER_HEALTH_ADDR` | Address of the `/healthz`, `/livez` and `/readyz` endpoints; `off` turns them off. `/livez` and `/healthz` answer whenever the launcher runs. The image's `healthcheck` subcommand reads `/readyz` there. Chart value `launcher.healthPort`. | `:9090` |
 | `RUNNER_DRAIN_GRACE` | How long a launcher that received `SIGTERM` waits for its jobs to finish before it deregisters, as a duration. | `5m` |
 | `LOG_LEVEL` | Log verbosity. | `info` |
 
