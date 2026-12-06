@@ -104,7 +104,10 @@ docker compose ps
 docker compose logs -f zitadel-init
 ```
 
-Wait for initialization to complete, then open `http://localhost:5173`. The example's initial
+The API migrates the database before it answers, and `zitadel-api-urls` starts once the API
+reports healthy (see [Check API health](#check-api-health)). Wait for initialization to
+complete and for `docker compose ps` to show the `api` service as `healthy`, then open
+`http://localhost:5173`. The example's initial
 Zitadel administrator is `admin@ZITADEL.localhost` / `Password1!` unless you changed its bootstrap
 password before the first start. Change that password before sharing the installation.
 
@@ -171,6 +174,92 @@ A reverse proxy in front of the app domain must do the following:
 The API trusts the origin of `STACKWEAVER_APP_URL` for browser requests. Set `CORS_EXTRA_ORIGINS` only when the SPA is served from another origin than that, because every state-changing browser request from an origin that is not trusted is refused.
 
 How long a sign-in lasts is set in `.env` with `STACKWEAVER_SESSION_IDLE_TIMEOUT` (default `1h` without activity), `STACKWEAVER_SESSION_MAX_LIFETIME` (default `12h` after sign-in) and `STACKWEAVER_SESSION_LIVENESS_INTERVAL` (default `5m`). A sign-in survives a browser restart until one of these limits ends it. See [Browser Sessions](../../../user-guides/authentication/zitadel-setup.md#browser-sessions).
+
+## Check API health
+
+Compose reports the API's health with the image's own check of readiness. These are the terms
+the Compose and [Kubernetes](../kubernetes/README.md#api-health-probes) guides share:
+
+| Term | Meaning |
+|---|---|
+| liveness | Whether the API process answers; `/livez`. A failing liveness probe restarts the container. Kubernetes runs this probe; Compose does not. |
+| readiness | Whether the API's own database pool can ping Postgres within 2 seconds; `/readyz`. A failing readiness probe withdraws the pod from its Service without a restart. In Compose, readiness decides the `api` service's health status. |
+| startup probe | The probe that holds liveness and readiness off while the API starts and migrates. Its budget is `failureThreshold * periodSeconds`. Kubernetes runs it; Compose's `start_period` plays the same part. |
+| `healthcheck` command | `/stackweaver-api healthcheck`, the image's own check of `/readyz`, used by Docker Compose. |
+
+### Probe endpoints
+
+The API answers three probe paths at its root, on the published port `8022`:
+
+| Path | Answer |
+|---|---|
+| `/livez` | `200` with `{"status":"ok"}` whenever the process can serve a request. |
+| `/readyz` | `200` with `{"status":"ok"}` when the API's pool pinged Postgres within 2 seconds; otherwise `503` with `{"status":"unavailable","failing":["postgres"]}`. |
+| `/health` | `200` with `{"status":"ok"}`. It does not check the database. |
+
+`/livez` and `/readyz` answer `GET` and `HEAD`; no error text reaches an answer. All three paths
+skip the per-address rate limiter and are kept out of the API's request log. Point an external
+monitor at `http://<host>:8022/readyz`, the API's published port. The frontend port does not
+proxy `/readyz`.
+
+Concurrent `/readyz` requests share one ping through the API's existing pool, and a finished
+ping answers later requests for 1 second, so readiness holds at most one connection at a time.
+Each ping has 2 seconds, counted from when it starts. A full pool (`DATABASE_MAX_OPEN_CONNS`, 25 by default) fails
+readiness. Small pools are not supported: with very few connections the API's own background
+work can wait for a connection it already holds, and the API stops serving anything that needs
+the database, which readiness then reports. Many concurrent Ansible launches can do the same to a
+larger pool, so no size is guaranteed safe; do not lower `DATABASE_MAX_OPEN_CONNS` below its
+default of 25. Keep
+`SERVER_WRITE_TIMEOUT` at 3 seconds or more, or about 8 seconds with TLS to Postgres, so the
+server does not cut off the answer. The Kubernetes guide lists the
+[remaining readiness limits](../kubernetes/README.md#what-readiness-checks), which apply to
+Compose in the same way.
+
+### The healthcheck command
+
+Both Compose files give the `api` service this healthcheck:
+
+```yaml
+healthcheck:
+  test: ["CMD", "/stackweaver-api", "healthcheck"]
+  interval: 10s
+  timeout: 5s
+  retries: 5
+  start_period: 15m
+```
+
+The command reads the API's configuration as the server does (`SERVER_HOST`, `SERVER_PORT` and
+an optional `CONFIG_PATH` file), probes `/readyz` on the API's own address, `127.0.0.1:8022` by
+default, and exits `0` only on a `200`. It ignores proxy variables, does not follow redirects
+and gives up after 4 seconds. A failure prints a line that starts with `healthcheck:`.
+
+The start period gives the API 15 minutes to migrate and start. The first success ends it, so a
+healthy start is not delayed. Check the status and the latest results:
+
+```bash
+docker compose ps api
+docker inspect --format '{{json .State.Health}}' api
+```
+
+A custom API image you set for the `api` service must contain `/stackweaver-api` with its
+`healthcheck` command and serve `/livez` and `/readyz`.
+
+### What Compose health does
+
+Compose health shows the API's status and orders the first start: `zitadel-api-urls` waits for
+the `api` service to report healthy. It does not restart a container and does not withdraw the
+published port; an unhealthy API keeps receiving requests.
+
+If the API is still unhealthy when the start period and retries run out, the first
+`docker compose up` stops before `zitadel-api-urls` and exits with an error naming `api`. Read
+`docker compose logs api`, fix the cause, and run `docker compose up -d` again.
+
+The command reads the configuration as it is when it runs:
+
+- After changing an address environment value such as `SERVER_HOST` or `SERVER_PORT`, recreate
+  the container with `docker compose up -d api`. A restart keeps the old value.
+- After editing a mounted configuration file named by `CONFIG_PATH`, restart the API with
+  `docker compose restart api`, so the server and its healthcheck read the same file.
 
 
 ## Launchers and job containers
@@ -451,6 +540,7 @@ Use `docker compose down` to stop the stack while retaining named volumes.
 | A published port is unavailable | `docker compose ps` and the host's listening ports. |
 | Identity initialization failed | `docker compose logs zitadel-init` and `docker compose logs zitadel`; reconcile after correcting inputs. |
 | API cannot reach PostgreSQL | Database health and matching credentials; `docker compose ps postgres` should report healthy. |
+| `docker compose up` stops because `api` is unhealthy | The API did not pass its healthcheck within the start period and retries. Read `docker compose logs api` and `docker inspect --format '{{json .State.Health}}' api`, fix the cause and run `docker compose up -d` again; see [What Compose health does](#what-compose-health-does). |
 | API logs `stackweaver requires PostgreSQL 17 or later` and exits | The database server is older than PostgreSQL 17. Upgrade it, or use the bundled `postgres` service. |
 | Blank page or wrong API address | Browser console, frontend logs and same-origin `VITE_API_URL`; reapply configuration and reload. |
 | A run or job stays pending | `docker compose logs launcher`. A launcher that says a hosted launcher needs `STACKWEAVER_HOSTED_SECRET` cannot read `.env`: check that its service sets `STACKWEAVER_ENV_FILE` and mounts `.env` as in the example Compose file, and that `zitadel-init` completed. A launcher that cannot reach the API retries, and `docker compose ps` shows it unhealthy until it is registered. |

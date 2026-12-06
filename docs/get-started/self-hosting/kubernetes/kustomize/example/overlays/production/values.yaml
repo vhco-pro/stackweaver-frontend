@@ -132,7 +132,6 @@ api:
   image:
     repository: ghcr.io/vhco-pro/stackweaver-api
     tag: latest
-    pullPolicy: IfNotPresent
   replicas: 1
   port: 8022
   server:
@@ -163,7 +162,6 @@ frontend:
   image:
     repository: ghcr.io/vhco-pro/stackweaver-frontend
     tag: latest
-    pullPolicy: IfNotPresent
   replicas: 1
   port: 8080
   resources:
@@ -183,7 +181,6 @@ orchestrator:
   image:
     repository: ghcr.io/vhco-pro/stackweaver-orchestrator
     tag: latest
-    pullPolicy: IfNotPresent
   replicas: 1
   resources:
     requests:
@@ -217,7 +214,6 @@ launcher:
   image:
     repository: ghcr.io/vhco-pro/stackweaver-launcher
     tag: latest
-    pullPolicy: IfNotPresent
   replicas: 1
   # Jobs and syncs of both engines at once, each in a pod of its own.
   maxConcurrentJobs: 8
@@ -355,7 +351,6 @@ zitadel:
     image:
       repository: ghcr.io/vhco-pro/stackweaver-zitadel-init
       tag: latest
-      pullPolicy: IfNotPresent
     # Email address for the initial Zitadel admin account.
     # Written to the zitadel secret under "admin-username" so operators can discover it
     # without reading the docs. Only effective on first install - changing after
