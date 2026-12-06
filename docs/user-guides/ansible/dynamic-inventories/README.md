@@ -123,7 +123,7 @@ can also run automatically before a job when update on launch is enabled.
 
 ## Check a sync before using its hosts
 
-1. Wait for **Synced**, or read the failed source's error on **Sources**. A green state with zero
+1. Wait for **Synced**, or read the failed or canceled source's reason on **Sources**. A green state with zero
    hosts is not proof that authentication and scope are correct.
 2. Open **Hosts** and check the count, names, `ansible_host` and variables against the intended
    machines. Open **Groups** if your playbook targets generated groups.
@@ -137,6 +137,36 @@ The page refreshes active sync status automatically. A local completion notifica
 stop waiting after about a minute; that does not cancel the sync. Return to **Syncs** for
 the final result. Warnings can accompany a successful discovery; read them before assuming
 the returned host set is complete.
+
+<a id="overlapping-and-canceled-syncs" style="scroll-margin-top: 7rem"></a>
+
+## Understand overlapping and canceled syncs
+
+Several syncs of one inventory or source can be requested before the first one ends, for
+example by a schedule, a webhook and a launch. Stackweaver keeps them in request order:
+
+- The status shows the newest requested sync. An older sync that ends later never replaces
+  a newer result. Its row on **Syncs** ends with "Not applied: a newer sync of this inventory
+  was applied first".
+- A new request while a sync of the same target is still waiting reuses that sync, so a
+  burst of requests runs once.
+
+Changing what a sync reads cancels its unfinished syncs. The inventory or source shows
+**Canceled** with the reason, the sync's row on **Syncs** shows canceled, and its result is
+never applied, even when the sync already fetched it. Hosts stay as the last applied sync
+left them. Nothing is queued in its place: request a sync again, or let the next schedule
+or launch request one.
+
+| Target | Changes that cancel its syncs |
+|---|---|
+| VCS inventory | The VCS connection, repository, branch or inventory path. |
+| Constructed inventory | The rules, the limit, or the input inventories, including their order. |
+| Cloud source | The configuration, hostname variable, grouping, instance filters, **Overwrite**, **Overwrite variables**, credential, run image or identity binding. Disabling the source cancels them too. |
+| Any | Deleting the inventory or the source. |
+
+A rename, description, verbosity, schedule, update on launch, cache timeout or time limit
+change cancels nothing. Deleting a source keeps its rows on **Syncs**, named after the
+deleted source; deleting an inventory removes its sync history with it.
 
 <a id="per-source-sync-behavior" style="scroll-margin-top: 7rem"></a>
 
@@ -155,7 +185,7 @@ source's **Overwrite** setting.
 
 | Setting | Effect |
 |---|---|
-| **Update on launch** | Enabled sources refresh before jobs use this inventory. A recent successful sync within the cache timeout can skip that refresh. The default is on. |
+| **Update on launch** | Enabled sources refresh before jobs use this inventory. A recent successful sync within the cache timeout can skip that refresh; a failed or canceled sync never does. A launch waits for a sync of the source that is still in progress. The default is on. |
 | **Cache timeout** | Seconds for which a successful source sync is considered fresh. Set it to `0` to refresh on every launch. |
 | **Overwrite** | After a successful sync, remove hosts/groups owned by this source that disappeared from its result. A successful empty result can remove all of that source's rows. Failed discovery leaves them unchanged. |
 | **Overwrite variables** | Replace a host's variables, including manually added keys. With it off, merge variables; synced values win on conflicting keys. |
@@ -168,10 +198,10 @@ not guaranteed protection from later overwrite pruning.
 ### When an update-on-launch sync fails
 
 > [!WARNING]
-> A failed refresh does **not** fail the job automatically. The job is released and uses
-> stored hosts from the last successful source sync. A sync still running after 30 minutes
-> also stops holding the job. Check the job's inventory-refresh warning before trusting
-> that its targets were freshly discovered.
+> A failed or canceled refresh does **not** fail the job automatically. The job is released
+> and uses stored hosts from the last successful source sync. A sync requested more than 30
+> minutes ago also stops holding the job. Check the job's inventory-refresh warning before
+> trusting that its targets were freshly discovered.
 
 The warning names each affected source, the failure and last successful refresh, or says
 that it has never synced and contributed no hosts. It appears above the job's tabs and at

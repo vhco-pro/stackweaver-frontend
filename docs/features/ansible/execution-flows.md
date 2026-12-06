@@ -162,18 +162,18 @@ flowchart TD
 
 1. **Disabled gate** - a disabled template refuses every launch path with 409, including schedules and callbacks.
 2. **Variable merge** - platform variables, then variable sets, then template variables, then launch-time overrides; later layers win.
-3. **Dependency gate** - inventory sources with *update on launch* whose cache window lapsed are synced first; constructed inventories rebuild from their inputs. The job stays held until no dependency sync is running (a sync stuck longer than 30 minutes stops blocking).
+3. **Dependency gate** - inventory sources with *update on launch* whose cache window lapsed, or whose last sync failed or was canceled, are synced first; constructed inventories rebuild from their inputs. The job stays held while a dependency sync is in progress, including an older sync whose result can still apply; a sync requested more than 30 minutes ago stops blocking.
 4. **Concurrency gate** - without *allow simultaneous*, one run per template at a time; the check-then-create runs under a per-template database lock so concurrent launches cannot both pass. Sliced jobs skip this gate by design.
-5. **Release** - the scheduler tick re-evaluates held jobs every 30 seconds and dispatches the ones whose gates cleared. A dependency sync that failed (or stopped blocking after 30 minutes) does not fail the job: it runs on the source's last successful hosts, and before it is dispatched the API records the source on the job (`inventory-sync-warnings`) and writes the notice as the job's first output event, which the job's own output follows. See [Dynamic inventories](../../user-guides/ansible/dynamic-inventories/README.md#when-an-update-on-launch-sync-fails).
+5. **Release** - the scheduler tick re-evaluates held jobs every 30 seconds and dispatches the ones whose gates cleared. A dependency sync that failed or was canceled (or stopped blocking after 30 minutes) does not fail the job: it runs on the source's last successful hosts, and before it is dispatched the API records the source on the job (`inventory-sync-warnings`) and writes the notice as the job's first output event, which the job's own output follows. See [Dynamic inventories](../../user-guides/ansible/dynamic-inventories/README.md#when-an-update-on-launch-sync-fails).
 
 </details>
 
 Job slicing happens at launch: a template with a slice count above one fans out into N jobs, each receiving a deterministic subset of the inventory's hosts (sorted, distributed round-robin). Slices run simultaneously and are grouped under one slice group.
 
 > [!IMPORTANT]
-> A failed update-on-launch inventory sync does not necessarily fail the job. Once its
-> dependency gate clears, the job can use the last successful hosts and carry a warning.
-> A sync still running after 30 minutes can stop blocking. Review the recorded warning
+> A failed or canceled update-on-launch inventory sync does not necessarily fail the job. Once
+> its dependency gate clears, the job can use the last successful hosts and carry a warning.
+> A sync requested more than 30 minutes ago stops blocking. Review the recorded warning
 > and inventory freshness before trusting the job's result.
 
 

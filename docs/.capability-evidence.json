@@ -4,7 +4,7 @@
     {
       "id": "ad-hoc-commands",
       "guide": "user-guides/ansible/dynamic-inventories/README.md",
-      "guideHash": "657fa6b7ab03a87129d3eb303614c8d555a247eda736657525e1c6f81bf3eb22",
+      "guideHash": "3126aa30ff79b40320b3171ea9332a0b73b9eeed5a4fe0aa30a50af7cbfe19bd",
       "metadataHash": "f1c27ac8c147811f75b6ed3334a6b674b045e37f2174d5ee25595a80e4d1bf6d",
       "evidence": [
         {
@@ -13,7 +13,7 @@
         },
         {
           "path": "core/services/ansible/job.go",
-          "sha256": "0f0011ef45c699047c45ab1302be57a57fcfecf94b649a26d46eef5bf53a2671"
+          "sha256": "5c36953714c35a10bf04f9d49a9149a4740e111982a3bebf35bd066942342f3d"
         },
         {
           "path": "core/services/ansible/job_test.go",
@@ -24,12 +24,12 @@
     {
       "id": "ansible-agent-pools",
       "guide": "features/ansible/execution-flows.md",
-      "guideHash": "358f64146966f54eb3de47a43f9a82001dbbfd47739b9fc706a5cfcbab83a9fd",
+      "guideHash": "63d6454ad2b7f7ad8fc7c4f9877039c8742ca09bd8b8e3b02dad2448a9528cd8",
       "metadataHash": "568b14ee6c8b2dacbf6a1186fa465ca36e9ae6f2f4ca60768735e11eccf8178c",
       "evidence": [
         {
           "path": "backend/internal/api/v2/handlers/runner_agent.go",
-          "sha256": "d1fd940ec6795ad40959f16e265506a19ba9ba904a2a655b8995f6ced800e3dd"
+          "sha256": "2872798fae9e4468f14b7d766226bda8811a944d8b221bda9a107f6026ed9cfa"
         },
         {
           "path": "backend/internal/launcher/launcher.go",
@@ -37,7 +37,7 @@
         },
         {
           "path": "core/services/ansible/job.go",
-          "sha256": "0f0011ef45c699047c45ab1302be57a57fcfecf94b649a26d46eef5bf53a2671"
+          "sha256": "5c36953714c35a10bf04f9d49a9149a4740e111982a3bebf35bd066942342f3d"
         }
       ]
     },
@@ -53,7 +53,7 @@
         },
         {
           "path": "backend/internal/api/v2/handlers/runner_agent.go",
-          "sha256": "d1fd940ec6795ad40959f16e265506a19ba9ba904a2a655b8995f6ced800e3dd"
+          "sha256": "2872798fae9e4468f14b7d766226bda8811a944d8b221bda9a107f6026ed9cfa"
         },
         {
           "path": "backend/internal/executor/ansibleexec/run.go",
@@ -64,7 +64,7 @@
     {
       "id": "ansible-callbacks",
       "guide": "features/ansible/execution-flows.md",
-      "guideHash": "358f64146966f54eb3de47a43f9a82001dbbfd47739b9fc706a5cfcbab83a9fd",
+      "guideHash": "63d6454ad2b7f7ad8fc7c4f9877039c8742ca09bd8b8e3b02dad2448a9528cd8",
       "metadataHash": "26721c8f9ba767aa99002890f3af09f351240b71f34f101334cd345363c3b3f1",
       "evidence": [
         {
@@ -132,7 +132,7 @@
     {
       "id": "ansible-job-execution",
       "guide": "features/ansible/execution-flows.md",
-      "guideHash": "358f64146966f54eb3de47a43f9a82001dbbfd47739b9fc706a5cfcbab83a9fd",
+      "guideHash": "63d6454ad2b7f7ad8fc7c4f9877039c8742ca09bd8b8e3b02dad2448a9528cd8",
       "metadataHash": "2ca8fd5b262a7ddc078664836c2207d868c3523cb18c60b7bf4a39ff5e907b4b",
       "evidence": [
         {
@@ -149,7 +149,7 @@
         },
         {
           "path": "core/services/ansible/job.go",
-          "sha256": "0f0011ef45c699047c45ab1302be57a57fcfecf94b649a26d46eef5bf53a2671"
+          "sha256": "5c36953714c35a10bf04f9d49a9149a4740e111982a3bebf35bd066942342f3d"
         },
         {
           "path": "frontend/src/pages/Ansible/run-viewer/adapter.test.ts",
@@ -193,7 +193,7 @@
         },
         {
           "path": "backend/internal/api/v2/handlers/runner_agent.go",
-          "sha256": "d1fd940ec6795ad40959f16e265506a19ba9ba904a2a655b8995f6ced800e3dd"
+          "sha256": "2872798fae9e4468f14b7d766226bda8811a944d8b221bda9a107f6026ed9cfa"
         },
         {
           "path": "core/services/ansible/playbook_sync.go",
@@ -204,7 +204,7 @@
     {
       "id": "ansible-schedules",
       "guide": "features/ansible/execution-flows.md",
-      "guideHash": "358f64146966f54eb3de47a43f9a82001dbbfd47739b9fc706a5cfcbab83a9fd",
+      "guideHash": "63d6454ad2b7f7ad8fc7c4f9877039c8742ca09bd8b8e3b02dad2448a9528cd8",
       "metadataHash": "676e5b25fe099d05175712ff6caaea7c8ca86bd52914ec39315aadb6b004d61a",
       "evidence": [
         {
@@ -220,12 +220,12 @@
     {
       "id": "ansible-webhook-launches",
       "guide": "features/ansible/execution-flows.md",
-      "guideHash": "358f64146966f54eb3de47a43f9a82001dbbfd47739b9fc706a5cfcbab83a9fd",
+      "guideHash": "63d6454ad2b7f7ad8fc7c4f9877039c8742ca09bd8b8e3b02dad2448a9528cd8",
       "metadataHash": "16ec619025fa07fb7850dea60ae670377f50857406cb28e349de1712bc2bda4c",
       "evidence": [
         {
           "path": "backend/internal/api/v2/handlers/vcs_app_installation.go",
-          "sha256": "4bd6b1e4797912222886508245c75ad060d23b65e48711cb84d1a4fd53f7a628"
+          "sha256": "97aac4bb6baf024244cd07434ce8c443fe3bd12976c9fa687d8e94ee1a018bb3"
         },
         {
           "path": "backend/internal/api/v2/handlers/vcs_push_ansible_sync_test.go",
@@ -236,7 +236,7 @@
     {
       "id": "ansible-workflows",
       "guide": "features/ansible/execution-flows.md",
-      "guideHash": "358f64146966f54eb3de47a43f9a82001dbbfd47739b9fc706a5cfcbab83a9fd",
+      "guideHash": "63d6454ad2b7f7ad8fc7c4f9877039c8742ca09bd8b8e3b02dad2448a9528cd8",
       "metadataHash": "c033f353314396c2c02d39dd8ab3cd395127b2d184c6dac62fc6ae4283e6b0a0",
       "evidence": [
         {
@@ -256,7 +256,7 @@
     {
       "id": "cloud-inventories",
       "guide": "user-guides/ansible/dynamic-inventories/README.md",
-      "guideHash": "657fa6b7ab03a87129d3eb303614c8d555a247eda736657525e1c6f81bf3eb22",
+      "guideHash": "3126aa30ff79b40320b3171ea9332a0b73b9eeed5a4fe0aa30a50af7cbfe19bd",
       "metadataHash": "35857ae0a102b23bf81e2181c428d4c0544c52802552b546e193a191906da1fd",
       "evidence": [
         {
@@ -265,11 +265,11 @@
         },
         {
           "path": "core/services/ansible/inventory_source.go",
-          "sha256": "8c28e59e416cd8b504b2e6f6281c642d5184f533b8cf424f8d88e0b5a78002cb"
+          "sha256": "abf33eec3bdf7153d2d61a5396685a42157ae58d49d55015cfc93b97e03310ff"
         },
         {
           "path": "core/services/ansible/inventory_source_sync_test.go",
-          "sha256": "8b3c41b572240959481183c05f233f99a4e20e548b5a1d1eb22183ebf5650e08"
+          "sha256": "06885e1fde4df949e07ee1bc98d2992eb477323be8fe7a7d53b304d3c89e528c"
         }
       ]
     },
@@ -509,7 +509,7 @@
         },
         {
           "path": "core/services/ansible/inventory.go",
-          "sha256": "c32586c53a2c820f3848cdb620078f0327fbce202dc60f78cf4b064374e442be"
+          "sha256": "b00980fbe9676d168fab206af5f1644513569f3a65d26b4576d2d621a59c9dd7"
         }
       ]
     },
@@ -521,7 +521,7 @@
       "evidence": [
         {
           "path": "backend/internal/api/v2/handlers/vcs_app_installation.go",
-          "sha256": "4bd6b1e4797912222886508245c75ad060d23b65e48711cb84d1a4fd53f7a628"
+          "sha256": "97aac4bb6baf024244cd07434ce8c443fe3bd12976c9fa687d8e94ee1a018bb3"
         },
         {
           "path": "backend/internal/api/v2/handlers/vcs_connections.go",

@@ -1,7 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import type { ReactElement } from 'react';
-import { CheckCircle, Loader2, XCircle, AlertCircle, RefreshCw, Clock } from 'lucide-react';
+import { CheckCircle, Loader2, XCircle, AlertCircle, RefreshCw, Clock, Ban } from 'lucide-react';
 import {
   Tooltip,
   TooltipTrigger,
@@ -51,6 +51,7 @@ const STATE_META: Record<
   success: { label: 'Synced', icon: CheckCircle, iconClass: 'text-green-600 dark:text-green-400' },
   syncing: { label: 'Syncing…', icon: Loader2, iconClass: 'text-blue-600 dark:text-blue-400', spin: true },
   failed: { label: 'Sync failed', icon: XCircle, iconClass: 'text-red-600 dark:text-red-400' },
+  canceled: { label: 'Sync canceled', icon: Ban, iconClass: 'text-amber-600 dark:text-amber-400' },
   never: { label: 'Never synced', icon: AlertCircle, iconClass: 'text-muted-foreground' },
 };
 
@@ -73,7 +74,7 @@ function truncateError(error: string): { text: string; truncated: boolean } {
 
 /**
  * Small inline sync-status indicator for list cards: a colored icon that reveals
- * the status (and, on failure, the `last_sync_error`) in an accessible tooltip.
+ * the status (and, on failure or cancel, the `last_sync_error`) in an accessible tooltip.
  * Renders nothing for the 'unknown' state so never-touched manual resources stay
  * clean. Keep it inline with existing card metadata - it never expands card height.
  */
@@ -97,6 +98,9 @@ export function SyncStatusIndicator({
   const spin = 'spin' in meta && meta.spin;
   const { text: errorText, truncated } = error ? truncateError(error) : { text: '', truncated: false };
   const relative = syncedAt && state !== 'never' ? formatRelative(syncedAt) : undefined;
+  // A failed or canceled sync shows its reason and offers a retry.
+  const stopped = state === 'failed' || state === 'canceled';
+  const stoppedText = state === 'canceled' ? 'text-amber-600 dark:text-amber-400' : 'text-red-600 dark:text-red-400';
 
   return (
     <TooltipProvider delayDuration={150}>
@@ -104,11 +108,11 @@ export function SyncStatusIndicator({
         <TooltipTrigger asChild>
           <span
             className={cn('inline-flex items-center', showLabel && 'gap-1', className)}
-            aria-label={state === 'failed' ? `Sync failed: ${error || 'unknown error'}` : meta.label}
+            aria-label={stopped ? `${meta.label}: ${error || 'unknown error'}` : meta.label}
           >
             <Icon className={cn('h-3.5 w-3.5 shrink-0', meta.iconClass, spin && 'animate-spin')} />
             {showLabel && (
-              <span className={cn(state === 'failed' ? 'text-red-600 dark:text-red-400' : 'text-muted-foreground')}>
+              <span className={cn(stopped ? stoppedText : 'text-muted-foreground')}>
                 {meta.label}
                 {relative ? ` ${relative}` : ''}
               </span>
@@ -117,19 +121,19 @@ export function SyncStatusIndicator({
         </TooltipTrigger>
         <TooltipContent side="top" className="max-w-sm">
           <div className="space-y-1.5">
-            <p className={cn('font-medium', state === 'failed' && 'text-red-600 dark:text-red-400')}>
+            <p className={cn('font-medium', stopped && stoppedText)}>
               {meta.label}
             </p>
             {relative && (
               <p className="text-xs text-muted-foreground">Last synced {relative}</p>
             )}
-            {state === 'failed' && error && (
+            {stopped && error && (
               <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-xs text-muted-foreground">
                 {errorText}
                 {truncated && '\n…'}
               </pre>
             )}
-            {state === 'failed' && truncated && detailHref && (
+            {stopped && truncated && detailHref && (
               <a
                 href={detailHref}
                 className="text-xs text-blue-600 hover:underline dark:text-blue-400"
@@ -138,7 +142,7 @@ export function SyncStatusIndicator({
                 View details
               </a>
             )}
-            {state === 'failed' && onRetry && (
+            {stopped && onRetry && (
               <button
                 type="button"
                 onClick={(e) => {

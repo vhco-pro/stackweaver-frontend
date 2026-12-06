@@ -82,6 +82,7 @@ import {
   ChevronDown,
   Search,
   Terminal,
+  Ban,
 } from 'lucide-react';
 import { vcsConnectionsApi, azureOIDCConfigApi, type VCSConnection, type AzureOIDCConfiguration } from '@/api/client';
 import { InventorySyncsCard } from '@/components/ansible/InventorySyncsCard';
@@ -816,6 +817,8 @@ export default function InventoryDetail() {
                 }
               } else if (updated.last_sync_status === 'failed') {
                 toast.error(`Inventory sync failed: ${updated.last_sync_error || 'Unknown error'}`);
+              } else if (updated.last_sync_status === 'canceled') {
+                toast.warning(`Inventory sync canceled: ${updated.last_sync_error || 'no reason recorded'}`);
               } else {
                 // Fallback for any other status
                 toast.info(`Inventory sync completed with status: ${updated.last_sync_status}`);
@@ -874,6 +877,8 @@ export default function InventoryDetail() {
                 }
               } else if (syncedSource.status === 'failed') {
                 toast.error(`Source sync failed: ${syncedSource.last_sync_error || 'Unknown error'}`);
+              } else if (syncedSource.status === 'canceled') {
+                toast.warning(`Source sync canceled: ${syncedSource.last_sync_error || 'no reason recorded'}`);
               }
             } else {
               // Still syncing - refetch to update UI with intermediate state
@@ -1003,6 +1008,8 @@ export default function InventoryDetail() {
         return <Badge variant="secondary"><Loader2 className="h-3 w-3 mr-1 animate-spin" />Syncing</Badge>;
       case 'failed':
         return <Badge variant="destructive"><AlertCircle className="h-3 w-3 mr-1" />Failed</Badge>;
+      case 'canceled':
+        return <Badge variant="outline" className="text-amber-600 dark:text-amber-400 border-amber-500/40"><Ban className="h-3 w-3 mr-1" />Canceled</Badge>;
       default:
         return <Badge variant="outline"><Clock className="h-3 w-3 mr-1" />Never Synced</Badge>;
     }
@@ -1464,6 +1471,10 @@ export default function InventoryDetail() {
                   )
                 ) : inventory.last_sync_status === 'failed' ? (
                   <XCircle className="h-4 w-4 text-red-500 shrink-0" />
+                ) : inventory.last_sync_status === 'canceled' ? (
+                  <span title={`Sync canceled: ${inventory.last_sync_error || 'no reason recorded'}`} className="inline-flex shrink-0">
+                    <Ban className="h-4 w-4 text-amber-500" aria-label={`Sync canceled: ${inventory.last_sync_error || 'no reason recorded'}`} />
+                  </span>
                 ) : (
                   <RefreshCw className="h-4 w-4 text-muted-foreground shrink-0" />
                 )}
@@ -1681,18 +1692,22 @@ export default function InventoryDetail() {
           )}
 
           {/* Sync error/warning for VCS inventories */}
-          {inventory.type === 'vcs' && inventory.last_sync_status === 'failed' && inventory.last_sync_error && (
-            <Card className="bg-red-500/5 border-red-500/20">
+          {inventory.type === 'vcs' && (inventory.last_sync_status === 'failed' || inventory.last_sync_status === 'canceled') && inventory.last_sync_error && (
+            <Card className={inventory.last_sync_status === 'canceled' ? 'bg-amber-500/5 border-amber-500/20' : 'bg-red-500/5 border-red-500/20'}>
               <CardContent className="py-4">
                 <div className="flex items-center gap-3">
-                  <XCircle className="h-5 w-5 text-red-500 shrink-0" />
+                  {inventory.last_sync_status === 'canceled' ? (
+                    <Ban className="h-5 w-5 text-amber-500 shrink-0" />
+                  ) : (
+                    <XCircle className="h-5 w-5 text-red-500 shrink-0" />
+                  )}
                   <button
                     type="button"
                     className="flex-1 text-left cursor-pointer"
                     onClick={() => { setErrorBannerOpen(!errorBannerOpen); }}
                   >
-                    <p className="text-sm font-medium text-red-600 dark:text-red-400">
-                      Sync Failed
+                    <p className={inventory.last_sync_status === 'canceled' ? 'text-sm font-medium text-amber-600 dark:text-amber-400' : 'text-sm font-medium text-red-600 dark:text-red-400'}>
+                      {inventory.last_sync_status === 'canceled' ? 'Sync Canceled' : 'Sync Failed'}
                     </p>
                   </button>
                   <div className="flex items-center gap-1 shrink-0">
@@ -2669,7 +2684,7 @@ export default function InventoryDetail() {
                         </DropdownMenu>
                       </div>
                     </CardContent>
-                    {source.last_sync_error && source.status === 'failed' && (
+                    {source.last_sync_error && (source.status === 'failed' || source.status === 'canceled') && (
                       <CardContent className="pt-0 pb-4">
                         <div className="text-sm text-destructive bg-destructive/10 p-3 rounded-md relative">
                           <div className="flex items-start gap-2">
