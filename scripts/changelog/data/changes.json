@@ -4457,5 +4457,32 @@
       "frontend"
     ],
     "availability": []
+  },
+  {
+    "id": "frontend-and-ansible-dependency-update-2026-12",
+    "title": "Frontend and Ansible images include updated sanitizer, router and file lock libraries",
+    "area": "Platform",
+    "kind": "Security",
+    "reviewed": true,
+    "audience": "Operators running the frontend and Ansible execution images.",
+    "before": "The frontend image bundled DOMPurify 3.4.17 and React Router 7.18.4. The Ansible image included filelock 4.2.1.",
+    "after": "The frontend image bundles DOMPurify 3.5.1 and React Router 7.18.7. The Ansible image includes filelock 4.3.0.",
+    "action": "Update the frontend and Ansible images when this change is published. No configuration change is required. Rebuild derived Ansible images with the updated base or dependency lockfile.",
+    "details": [
+      "The updates preserve existing configuration, playbooks and inventories."
+    ],
+    "guides": [
+      {
+        "title": "Run images and execution environments",
+        "path": "/docs/user-guides/launchers/run-images-and-execution-environments"
+      }
+    ],
+    "sourceCommits": [],
+    "draftCommits": [],
+    "requiredComponents": [
+      "frontend",
+      "ansible-runner"
+    ],
+    "availability": []
   }
 ]
