@@ -1,5 +1,51 @@
 [
   {
+    "id": "module-parser-per-publication",
+    "title": "Publishing module versions at the same time no longer stops the API",
+    "area": "Registry",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Anyone who publishes private registry module versions, by tag pushes or by hand, several at a time.",
+    "before": "Two module versions whose files were read at the same moment could stop the API process with a fatal error, ending every request in flight. A version published from a path an earlier publication had used could also show the earlier version's inputs and outputs.",
+    "after": "Each publication reads its module's files on its own, so publications can run at the same time, and each shows the inputs and outputs of its own files.",
+    "action": "Update the API to pick up the change.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Organization settings",
+        "path": "/docs/user-guides/administration/organization-settings"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
+  },
+  {
+    "id": "capture-report-after-run-deleted",
+    "title": "A configuration capture ends when its run is deleted meanwhile",
+    "area": "Runners",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Anyone who deletes runs that are still waiting for their configuration from VCS.",
+    "before": "A run deleted while its configuration was being captured left its capture unable to end: the API refused the capture's report and its artifacts with 500, and the launcher kept retrying, holding one of its job slots until the job token expired.",
+    "after": "The capture's report and artifacts request are accepted and the capture ends as failed, so the launcher's slot is free again at once.",
+    "action": "Update the API to pick up the change.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Understand OpenTofu runs",
+        "path": "/docs/user-guides/opentofu/understanding-opentofu-runs"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
+  },
+  {
     "id": "launcher-deregister-settle-grace",
     "title": "A job a launcher stopped on its way out can still save its state",
     "area": "Runners",
