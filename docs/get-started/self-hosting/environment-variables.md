@@ -221,9 +221,27 @@ These settings apply to the whole installation. The API reads them and serves th
 | `RUNNER_RATE_LIMIT_RPS` / `RUNNER_RATE_LIMIT_BURST` | Rate budget of each launcher on the `/api/v2/runner` routes, in requests per second and burst. These routes are exempt from the per-IP limit, so many launchers behind one address do not share a budget. | `20` / `40` |
 | `JOB_RATE_LIMIT_RPS` / `JOB_RATE_LIMIT_BURST` | Rate budget of each job's process on the same routes. | `20` / `40` |
 
+### Hosted capacity identity binding
+
+These variables declare the one identity binding the hosted capacity offers every organization, described in [Hosted capacity binding](../../user-guides/launchers/identity-bindings-and-pull-secrets.md#hosted-capacity-binding). Enabling it lets every organization on the installation run jobs with the cloud access of the identity behind it, so enable it only where organizations may share that access. On Kubernetes, the chart sets them from `launcher.hostedIdentity` when `launcher.hostedIdentity.enabled` is `true`; on Docker Compose, set them in the `environment:` block of the `api` service. An invalid binding stops the API at startup with the reason.
+
+| Variable | Description | Default |
+|---|---|---|
+| `STACKWEAVER_HOSTED_IDENTITY_NAME` | Name of the one identity binding the hosted capacity offers every organization; empty offers none. The binding's ID comes from the name, so a new name refuses every new run, job and sync that still selects the old one, until the selection is changed or the old name is configured again. Helm: `launcher.hostedIdentity.name` | (unset) |
+| `STACKWEAVER_HOSTED_IDENTITY_MECHANISM` | The hosted binding's mechanism: `azure-workload-identity`, `aws-irsa`, `aws-pod-identity` or `gcp-workload-identity`. Helm: `launcher.hostedIdentity.mechanism` | (unset) |
+| `STACKWEAVER_HOSTED_IDENTITY_SERVICE_ACCOUNT` | The ServiceAccount hosted job pods run as when they select the hosted binding. It must exist in the job namespace of every hosted launcher that may serve those jobs. Helm: `launcher.hostedIdentity.serviceAccount.name` | (unset) |
+| `STACKWEAVER_HOSTED_IDENTITY_ANNOTATIONS` | The ServiceAccount's annotations, as a YAML mapping of annotation keys to string values, for example `azure.workload.identity/client-id: 00000000-0000-0000-0000-000000000000`. `azure-workload-identity` needs a client ID and `aws-irsa` needs `eks.amazonaws.com/role-arn`. Helm: `launcher.hostedIdentity.serviceAccount.annotations`, which the chart renders as JSON, a form YAML reads the same way | (unset) |
+
+Write the annotations as YAML, on one line or across several, for example in a Compose file:
+
+```yaml
+STACKWEAVER_HOSTED_IDENTITY_ANNOTATIONS: |
+  azure.workload.identity/client-id: 00000000-0000-0000-0000-000000000000
+```
+
 ### Job mirrors, proxy and CA
 
-The mirror block tells every job, and every launcher verifying cache entries, where to fetch what it installs. An air-gapped or egress-restricted installation points all of it at its own mirrors. The API reads these variables and hands them to each job, so a job in a container does not depend on its launcher host's environment. Set them where the settings above go: the `api` service's `environment:` block on Docker Compose, or `api.env` on Kubernetes (`TOFU_RELEASES_URL` and `TOFU_VERSION_INDEX_URL` also have the chart values `tofu.releasesUrl` and `tofu.versionIndexUrl`). Unset values mean the public upstream.
+The mirror block tells every job, and every launcher verifying cache entries, where to fetch what it installs. An air-gapped or egress-restricted installation points all of it at its own mirrors. The API reads these variables and hands them to each job, so a job in a container does not depend on its launcher host's environment. Set them where the settings under [Runs, jobs and launchers](#runs-jobs-and-launchers) go: the `api` service's `environment:` block on Docker Compose, or `api.env` on Kubernetes (`TOFU_RELEASES_URL` and `TOFU_VERSION_INDEX_URL` also have the chart values `tofu.releasesUrl` and `tofu.versionIndexUrl`). Unset values mean the public upstream.
 
 | Variable | Description | Default |
 |---|---|---|

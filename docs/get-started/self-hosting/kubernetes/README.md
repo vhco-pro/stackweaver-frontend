@@ -373,7 +373,8 @@ platform mints, or with an identity binding a pool offers (see
 [Set up launchers](../../../user-guides/launchers/identity-bindings-and-pull-secrets.md#identity-bindings)).
 
 The launchers serve every organization's hosted capacity: runs and jobs in remote execution
-mode, and every sync that captures a snapshot from a VCS provider. `launcher.replicas` and
+mode, every sync that captures a snapshot from a VCS provider, and every VCS inventory file sync
+whose identity binding does not place it on an agent pool. `launcher.replicas` and
 `launcher.maxConcurrentJobs` (8 by default, shared by both engines) size it. Each launcher runs
 under its own ServiceAccount, bound to a Role in the job namespace. The Role lets the launcher read, create, patch and delete job pods and their
 Secrets and ServiceAccounts, and read pod logs and ConfigMaps. It grants no exec and no
@@ -486,6 +487,52 @@ without all three.
 Keep the platform encryption key consistent across the API and orchestrator; launchers and
 job pods never hold it. The chart creates a strong key by default; a BYO key is a
 64-character hex representation of 32 bytes. Keep it with recovery backups.
+
+### Hosted capacity identity binding
+
+`launcher.hostedIdentity` gives the hosted capacity one
+[identity binding](../../../user-guides/launchers/identity-bindings-and-pull-secrets.md#hosted-capacity-binding),
+off by default, which every organization can select for its runs, jobs and syncs on the hosted
+capacity.
+
+> [!WARNING]
+> Enabling `launcher.hostedIdentity` lets every organization on the installation run jobs with the
+> cloud access of the identity behind it, such as an Azure managed identity. Enable it only on an
+> installation whose organizations may share that access. To keep organizations apart, give each
+> one a binding on its own agent pool instead.
+
+```yaml
+launcher:
+  hostedIdentity:
+    enabled: true
+    name: hosted-workload-identity
+    mechanism: azure-workload-identity
+    serviceAccount:
+      create: true
+      name: stackweaver-hosted-identity
+      annotations:
+        azure.workload.identity/client-id: "<managed identity client ID>"
+```
+
+| Value | Default | Meaning |
+| --- | --- | --- |
+| `launcher.hostedIdentity.enabled` | `false` | Offer the hosted binding. |
+| `launcher.hostedIdentity.name` | `hosted-workload-identity` | The name organizations see. The chart refuses an empty name. The binding's ID comes from it, so renaming it refuses every new run, job and sync that still selects the old name until the selection is changed; configuring the old name again makes those selections valid again. |
+| `launcher.hostedIdentity.mechanism` | `azure-workload-identity` | `azure-workload-identity`, `aws-irsa`, `aws-pod-identity` or `gcp-workload-identity`. |
+| `launcher.hostedIdentity.serviceAccount.create` | `true` | Create the ServiceAccount in the job namespace, with no mounted token. Set `false` when it is declared elsewhere. |
+| `launcher.hostedIdentity.serviceAccount.name` | `stackweaver-hosted-identity` | The ServiceAccount hosted job pods run as when they select the binding. |
+| `launcher.hostedIdentity.serviceAccount.annotations` | `{}` | Its annotations. `azure-workload-identity` needs `azure.workload.identity/client-id`, and `aws-irsa` needs `eks.amazonaws.com/role-arn`. |
+
+The chart passes the binding to the API as the `STACKWEAVER_HOSTED_IDENTITY_*` variables
+(see [Hosted capacity identity binding](../environment-variables.md#hosted-capacity-identity-binding)) and, with
+`serviceAccount.create`, creates the ServiceAccount in the job namespace. It refuses to render the
+binding with `launcher.hostedStrict` or with a `launcher.driver` other than `kubernetes`. For Azure,
+federate the managed identity with the subject
+`system:serviceaccount:<launcher.jobNamespace>:<serviceAccount.name>`, where an empty
+`launcher.jobNamespace` means the release namespace; the full Azure steps are in
+[Set up Azure workload identity](../../../user-guides/launchers/identity-bindings-and-pull-secrets.md#set-up-azure-workload-identity).
+A hosted launcher you run outside the chart must place job pods in a namespace that holds the same
+ServiceAccount, or the jobs it places for the hosted binding fail.
 
 ## API health probes
 
@@ -1271,7 +1318,8 @@ Chart version 0.16.1 is the first with launchers.
 
 Each organization's verified cache in object storage takes the place of the per-project Galaxy
 cache, and fills again as jobs run. An Ansible inventory sync that used AKS workload identity
-through `ansibleRunner.workloadIdentity` uses an identity binding of an agent pool instead; see
+through `ansibleRunner.workloadIdentity` uses an identity binding of an agent pool, or the
+[hosted capacity identity binding](#hosted-capacity-identity-binding), instead; see
 [Dynamic inventories](../../../user-guides/ansible/dynamic-inventories/cloud-sources.md#choose-azure-source-authentication).
 
 ### Upgrading to server-side browser sessions

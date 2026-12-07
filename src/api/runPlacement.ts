@@ -4,7 +4,8 @@
 // and the effective settings of a launching object, each the client of its /api/v2 route.
 
 import { apiClient } from './client';
-import type { JsonApiResource } from '@/utils/jsonapi';
+import { fetchAllPages } from '@/lib/pagination';
+import type { JsonApiListResponse, JsonApiResource } from '@/utils/jsonapi';
 
 /** The engine a run image serves. */
 export type RunImageKind = 'tofu' | 'ansible';
@@ -94,6 +95,8 @@ export type IdentityMechanism = 'aws-irsa' | 'aws-pod-identity' | 'gcp-workload-
 export interface IdentityBinding {
   id: string;
   agent_pool_id: string;
+  /** The name of the pool, as the organization list carries it; the per-pool list leaves it out. */
+  agent_pool_name?: string;
   name: string;
   mechanism: string;
   service_account: string;
@@ -105,6 +108,10 @@ export interface IdentityBinding {
   object_present: boolean | null;
   reported_at: string | null;
   created_at: string;
+  /** The binding hosted capacity offers every organization, read-only (#1113, D3). */
+  hosted: boolean;
+  /** Defined by the deployment's configuration rather than by an organization member. */
+  deployment_managed: boolean;
 }
 
 /** The writable attributes of an identity binding. */
@@ -130,6 +137,7 @@ export function identityBindingFromJsonApi(item: JsonApiResource): IdentityBindi
   return {
     id: item.id,
     agent_pool_id: pool && typeof pool === 'object' && 'id' in pool && typeof pool.id === 'string' ? pool.id : '',
+    agent_pool_name: typeof a['agent-pool-name'] === 'string' && a['agent-pool-name'] !== '' ? a['agent-pool-name'] : undefined,
     name: str(a['name']),
     mechanism: str(a['mechanism']),
     service_account: str(a['service-account']),
@@ -141,6 +149,8 @@ export function identityBindingFromJsonApi(item: JsonApiResource): IdentityBindi
     object_present: typeof a['object-present'] === 'boolean' ? a['object-present'] : null,
     reported_at: typeof a['reported-at'] === 'string' ? a['reported-at'] : null,
     created_at: str(a['created-at']),
+    hosted: a['hosted'] === true,
+    deployment_managed: a['deployment-managed'] === true,
   };
 }
 
@@ -156,6 +166,20 @@ function identityBindingAttributes(input: IdentityBindingInput): Record<string, 
 }
 
 export const identityBindingsApi = {
+  /**
+   * Every binding the organization's objects may select, its pools' and the hosted one, read across
+   * every page (#1113, D3, D5). With an inventory, only the hosted binding and the bindings of pools
+   * that inventory may use.
+   */
+  listOrganization: async (orgName: string, inventoryId?: string): Promise<IdentityBinding[]> => {
+    const filter = inventoryId ? `&filter%5Binventory%5D=${encodeURIComponent(inventoryId)}` : '';
+    const { items } = await fetchAllPages((page, pageSize) =>
+      apiClient.get<JsonApiListResponse>(
+        `/organizations/${encodeURIComponent(orgName)}/identity-bindings?page%5Bnumber%5D=${page}&page%5Bsize%5D=${pageSize}${filter}`,
+      ),
+    );
+    return items.map(identityBindingFromJsonApi);
+  },
   list: (poolId: string): Promise<IdentityBinding[]> =>
     apiClient
       .get<{ data: JsonApiResource[] }>(`/agent-pools/${encodeURIComponent(poolId)}/identity-bindings`)
@@ -250,7 +274,7 @@ export const pullSecretsApi = {
 };
 
 /** A level of the level rule a setting resolved at. */
-export type SettingLevel = 'workspace' | 'job-template' | 'inventory-source' | 'project' | 'organization' | 'deployment';
+export type SettingLevel = 'workspace' | 'job-template' | 'inventory-source' | 'inventory' | 'project' | 'organization' | 'deployment';
 
 /** One resolved setting and the level it came from; level is null when nothing sets it. */
 export interface EffectiveSetting<T> {
@@ -258,7 +282,7 @@ export interface EffectiveSetting<T> {
   level: SettingLevel | null;
 }
 
-/** The resolved multi-level settings of a workspace, job template or inventory source. */
+/** The resolved multi-level settings of a workspace, job template, inventory source or VCS inventory. */
 export interface EffectiveSettings {
   execution_mode?: EffectiveSetting<string>;
   agent_pool_id?: EffectiveSetting<string | null>;
@@ -268,7 +292,7 @@ export interface EffectiveSettings {
   identity_binding_id?: EffectiveSetting<string | null>;
 }
 
-const LEVELS: readonly SettingLevel[] = ['workspace', 'job-template', 'inventory-source', 'project', 'organization', 'deployment'];
+const LEVELS: readonly SettingLevel[] = ['workspace', 'job-template', 'inventory-source', 'inventory', 'project', 'organization', 'deployment'];
 
 function setting<T>(raw: unknown, read: (v: unknown) => T): EffectiveSetting<T> | undefined {
   if (!raw || typeof raw !== 'object') return undefined;
@@ -290,12 +314,13 @@ export function effectiveSettingsFromJsonApi(item: JsonApiResource): EffectiveSe
 }
 
 /** The launching objects that have effective settings. */
-export type LaunchingObject = 'workspace' | 'job-template' | 'inventory-source';
+export type LaunchingObject = 'workspace' | 'job-template' | 'inventory-source' | 'inventory';
 
 const EFFECTIVE_PATHS: Record<LaunchingObject, (id: string) => string> = {
   workspace: id => `/workspaces/${encodeURIComponent(id)}/effective-settings`,
   'job-template': id => `/ansible/job-templates/${encodeURIComponent(id)}/effective-settings`,
   'inventory-source': id => `/ansible/inventory-sources/${encodeURIComponent(id)}/effective-settings`,
+  inventory: id => `/ansible/inventories/${encodeURIComponent(id)}/effective-settings`,
 };
 
 export const effectiveSettingsApi = {

@@ -237,6 +237,8 @@ export interface Organization {
   tofu_run_image_id?: string | null;
   ansible_run_image_id?: string | null;
   identity_binding_id?: string | null;
+  /** Whether file syncs of inventories whose connection holds a stored credential may run on agent pools (#1113, D2). */
+  allow_stored_vcs_credentials_on_agent_pools?: boolean;
   /** Bytes; 0 uses the deployment's cache size limit (D7). */
   cache_size_limit?: number;
   created_at: string;
@@ -519,6 +521,7 @@ function organizationFromJsonApi(item: JsonApiResource): Organization {
     tofu_run_image_id: (item.attributes?.['tofu-run-image-id'] as string | null | undefined) ?? null,
     ansible_run_image_id: (item.attributes?.['ansible-run-image-id'] as string | null | undefined) ?? null,
     identity_binding_id: (item.attributes?.['identity-binding-id'] as string | null | undefined) ?? null,
+    allow_stored_vcs_credentials_on_agent_pools: item.attributes?.['allow-stored-vcs-credentials-on-agent-pools'] === true,
     cache_size_limit: Number(item.attributes?.['cache-size-limit']) || 0,
     created_at: (item.attributes?.['created-at'] ?? '') as string,
     updated_at: (item.attributes?.['updated-at'] ?? '') as string,

@@ -1,6 +1,6 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-import { useQuery } from '@tanstack/react-query';
+import { queryOptions, useQuery } from '@tanstack/react-query';
 import { type EffectivePermissions, permissionsApi } from '@/api/client';
 
 interface UsePermissionsResult {
@@ -32,6 +32,19 @@ interface UsePermissionsResult {
 }
 
 /**
+ * The query for the caller's effective permissions in an organization, shared by the hook and by
+ * query functions that must read them first (`queryClient.ensureQueryData`), so both use one cache
+ * entry.
+ */
+export function effectivePermissionsQuery(orgName: string) {
+  return queryOptions<EffectivePermissions>({
+    queryKey: ['effective-permissions', orgName],
+    queryFn: () => permissionsApi.getEffective(orgName),
+    staleTime: 5 * 60_000,
+  });
+}
+
+/**
  * Hook to fetch and cache the authenticated user's effective permissions for an organization.
  * Returns the union of all permissions from all teams the user is a member of.
  *
@@ -45,11 +58,9 @@ interface UsePermissionsResult {
  *   if (!canManagePlaybooks) return <ReadOnlyView />;
  */
 export function usePermissions(orgName: string | undefined): UsePermissionsResult {
-  const query = useQuery<EffectivePermissions>({
-    queryKey: ['effective-permissions', orgName],
-    queryFn: () => permissionsApi.getEffective(orgName!),
+  const query = useQuery({
+    ...effectivePermissionsQuery(orgName ?? ''),
     enabled: Boolean(orgName),
-    staleTime: 5 * 60_000,
   });
 
   const p = query.data ?? null;

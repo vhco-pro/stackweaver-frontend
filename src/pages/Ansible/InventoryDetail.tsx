@@ -2,7 +2,7 @@
 
 // eslint-disable-next-line no-restricted-imports -- legitimate dependency-based effect
 import { useEffect, useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { 
   ansibleInventoriesApi, 
@@ -85,13 +85,14 @@ import {
   Ban,
 } from 'lucide-react';
 import { vcsConnectionsApi, azureOIDCConfigApi, type VCSConnection, type AzureOIDCConfiguration } from '@/api/client';
+import { effectivePermissionsQuery } from '@/hooks/usePermissions';
 import { InventorySyncsCard } from '@/components/ansible/InventorySyncsCard';
 import { RunCommandDialog } from '@/components/ansible/RunCommandDialog';
 import { getVcsProviderIcon, getVcsRepoUrl, getVcsFileUrl } from '@/lib/vcs';
 import { InventoryFileViewer } from '@/components/code/InventoryFileViewer';
 import { toast } from 'sonner';
 import { effectiveSettingsApi } from '@/api/runPlacement';
-import { IdentityBindingSelect, InheritedHint, RunImageSelect } from '@/components/settings/RunPlacementFields';
+import { IdentityBindingSelect, InheritedBindingHint, InheritedHint, RunImageSelect } from '@/components/settings/RunPlacementFields';
 import { useIdentityBindingOptions, useRunImages } from '@/hooks/useRunPlacement';
 import { bindingLabel, formatSeconds, runImageLabel } from '@/lib/runPlacement';
 import { dangerOutline } from '@/lib/surfaces';
@@ -220,7 +221,7 @@ export default function InventoryDetail() {
   // Edit inventory state
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [editForm, setEditForm] = useState({ name: '', description: '', source_vars: '', constructed_limit: '', input_inventory_ids: [] as string[] });
+  const [editForm, setEditForm] = useState({ name: '', description: '', source_vars: '', constructed_limit: '', input_inventory_ids: [] as string[], identity_binding_id: '' });
   // All org inventories, fetched lazily when editing a constructed inventory's inputs.
   const { data: allInventories = [] } = useQuery({
     queryKey: ['allInventoriesForConstructed', orgName],
@@ -290,6 +291,12 @@ export default function InventoryDetail() {
     queryFn: () => effectiveSettingsApi.get('inventory-source', sourceToEdit!.id),
     enabled: !!sourceToEdit && editSourceDialogOpen,
   });
+  // What a VCS inventory's file syncs inherit where it selects no binding (#1113, D1).
+  const { data: inventoryEffective } = useQuery({
+    queryKey: ['effectiveSettings', 'inventory', inventoryId],
+    queryFn: () => effectiveSettingsApi.get('inventory', inventoryId!),
+    enabled: !!inventoryId && editDialogOpen,
+  });
   const { data: runImages } = useRunImages(orgName || '');
   const { data: bindingOptions } = useIdentityBindingOptions(orgName || '');
   const [editSourceForm, setEditSourceForm] = useState<CreateInventorySourceInput>({
@@ -332,6 +339,16 @@ export default function InventoryDetail() {
   // Fetch inventory details. Polls while a sync/rebuild is in flight so
   // statuses, host counts, and the last-sync bar update without a manual
   // page refresh (syncs can be triggered here, by schedules, or by launches).
+  const queryClient = useQueryClient();
+  // The organization's OIDC configurations are readable only with the permission to manage VCS
+  // settings, so the page asks for them only when the caller's effective permissions grant it; an
+  // inventory editor without it is not sent a request the API answers with 403.
+  const listAzureOIDCConfigsIfReadable = async (): Promise<{ data: AzureOIDCConfiguration[] }> => {
+    const none = { data: [] as AzureOIDCConfiguration[] };
+    const permissions = await queryClient.ensureQueryData(effectivePermissionsQuery(orgName!)).catch(() => null);
+    if (!permissions?.['org:manage-vcs-settings']) return none;
+    return azureOIDCConfigApi.list(orgName!).catch(() => none);
+  };
   const { isLoading: loading, data: queryData, refetch } = useQuery({
     queryKey: ['inventoryDetail', inventoryId, orgName],
     refetchInterval: (query) => {
@@ -350,7 +367,7 @@ export default function InventoryDetail() {
         fetchAllPages((page, pageSize) => ansibleGroupsApi.list(inventoryId!, { page, pageSize })),
         fetchAllPages((page, pageSize) => ansibleInventorySourcesApi.list(inventoryId!, { page, pageSize })),
         vcsConnectionsApi.list(orgName ?? '').catch(() => [] as VCSConnection[]),
-        azureOIDCConfigApi.list(orgName ?? '').catch(() => ({ data: [] as AzureOIDCConfiguration[] })),
+        listAzureOIDCConfigsIfReadable(),
         ansibleCredentialsApi.list(orgName!).catch((err: unknown) => {
           console.warn('Failed to load credentials:', err);
           return { data: [] as JsonApiResource[] };
@@ -486,7 +503,7 @@ export default function InventoryDetail() {
   // effect.
   if (inventory && !activeTabInitialized) {
     setActiveTabInitialized(true);
-    setEditForm({ name: inventory.name, description: inventory.description || '', source_vars: inventory.source_vars || '', constructed_limit: inventory.constructed_limit || '', input_inventory_ids: (inventory.input_inventories || []).map((i) => i.id) });
+    setEditForm({ name: inventory.name, description: inventory.description || '', source_vars: inventory.source_vars || '', constructed_limit: inventory.constructed_limit || '', input_inventory_ids: (inventory.input_inventories || []).map((i) => i.id), identity_binding_id: inventory.identity_binding_id || '' });
     setInlineDescription(inventory.description || '');
     if (inventory.type === 'dynamic') {
       setActiveTab('sources');
@@ -537,6 +554,7 @@ export default function InventoryDetail() {
           constructed_limit: editForm.constructed_limit,
           input_inventory_ids: editForm.input_inventory_ids,
         } : {}),
+        ...(inventory.type === 'vcs' ? { identity_binding_id: editForm.identity_binding_id } : {}),
       });
       await refetch();
       setEditDialogOpen(false);
@@ -1199,7 +1217,7 @@ export default function InventoryDetail() {
             )}
             <Dialog open={editDialogOpen} onOpenChange={(open) => {
                 if (open && inventory) {
-                  setEditForm({ name: inventory.name, description: inventory.description || '', source_vars: inventory.source_vars || '', constructed_limit: inventory.constructed_limit || '', input_inventory_ids: (inventory.input_inventories || []).map((i) => i.id) });
+                  setEditForm({ name: inventory.name, description: inventory.description || '', source_vars: inventory.source_vars || '', constructed_limit: inventory.constructed_limit || '', input_inventory_ids: (inventory.input_inventories || []).map((i) => i.id), identity_binding_id: inventory.identity_binding_id || '' });
                 }
                 setEditDialogOpen(open);
               }}>
@@ -1209,7 +1227,7 @@ export default function InventoryDetail() {
                   Edit
                 </Button>
               </DialogTrigger>
-              <DialogContent>
+              <DialogContent className="max-h-[85vh] overflow-y-auto">
                 <DialogHeader>
                   <DialogTitle>Edit Inventory</DialogTitle>
                   <DialogDescription>
@@ -1284,6 +1302,33 @@ export default function InventoryDetail() {
                         />
                       </div>
                     </>
+                  )}
+                  {inventory.type === 'vcs' && (
+                    /* Placement (#1113, D1): the identity this inventory's file syncs run with. */
+                    <div className="space-y-4 rounded-xl border border-gray-200 dark:border-white/10 p-4">
+                      <div>
+                        <h4 className="text-sm font-semibold">Placement</h4>
+                        <p className="text-xs text-muted-foreground">
+                          The identity this inventory&apos;s file syncs run with. A binding of an agent pool runs them on that pool, which must reach the repository. Leave it to inherit.
+                        </p>
+                      </div>
+                      <IdentityBindingSelect
+                        id="edit-inventory-identity-binding"
+                        orgName={orgName || ''}
+                        inventoryId={inventory.id}
+                        value={editForm.identity_binding_id}
+                        onChange={v => setEditForm({ ...editForm, identity_binding_id: v })}
+                        hint={!editForm.identity_binding_id && (
+                          <InheritedBindingHint
+                            orgName={orgName || ''}
+                            inventoryId={inventory.id}
+                            setting={inventoryEffective?.identity_binding_id}
+                            ownLevel="inventory"
+                            testId="inventory-identity-binding-inherited"
+                          />
+                        )}
+                      />
+                    </div>
                   )}
                 </div>
                 <DialogFooter>

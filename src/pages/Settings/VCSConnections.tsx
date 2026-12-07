@@ -2,9 +2,9 @@
 
 import { useState } from 'react';
 import { useMountEffect } from '@/hooks/useMountEffect';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { GitBranch, Plus, Trash2, CheckCircle2, ExternalLink } from 'lucide-react';
+import { GitBranch, Plus, Trash2, CheckCircle2, ExternalLink, AlertCircle, RefreshCw } from 'lucide-react';
 import { getVcsProviderIcon, getVcsProviderLabel, getVcsManageUrl } from '@/lib/vcs';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
@@ -14,7 +14,9 @@ import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { vcsConnectionsApi, type VCSConnection } from '@/api/client';
+import { organizationsApi, vcsConnectionsApi, type Organization, type VCSConnection } from '@/api/client';
+import { usePermissions } from '@/hooks/usePermissions';
+import { Switch } from '@/components/ui/switch';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import {
@@ -55,6 +57,35 @@ export default function VCSConnections() {
     },
     enabled: !!orgName,
   });
+
+  // The organization setting that lets a stored credential reach agent pools (#1113, D2). It shares
+  // the Organization settings page's query, so both pages show the saved value.
+  const queryClient = useQueryClient();
+  const { data: org, isLoading: orgLoading, isError: orgLoadFailed, refetch: refetchOrg } = useQuery({
+    queryKey: ['orgSettings', orgName],
+    queryFn: async (): Promise<Organization> => organizationsApi.get(orgName!),
+    enabled: !!orgName,
+  });
+  // The API lets only a member who may manage the organization (the owners team, or a team that
+  // manages membership) change an organization setting, and the effective permissions say the same.
+  const { permissions, loading: permissionsLoading } = usePermissions(orgName);
+  const canManageOrganization = permissions?.['org:manage-membership'] ?? false;
+  const storedCredentials = useMutation({
+    mutationFn: (allow: boolean) => organizationsApi.update(orgName!, {
+      data: { type: 'organizations', attributes: { 'allow-stored-vcs-credentials-on-agent-pools': allow } },
+    }),
+    onSuccess: (saved) => {
+      queryClient.setQueryData(['orgSettings', orgName], saved);
+      void queryClient.invalidateQueries({ queryKey: ['orgSettings', orgName] });
+      void queryClient.invalidateQueries({ queryKey: ['organizations'] });
+    },
+    onError: (error: unknown) => {
+      toast.error(error instanceof Error ? error.message : 'Failed to save the organization setting');
+    },
+  });
+  const allowStoredCredentials = storedCredentials.isPending
+    ? storedCredentials.variables
+    : org?.allow_stored_vcs_credentials_on_agent_pools ?? false;
 
   // GitHub returns an installation to the App's Setup URL page, which carries it on to the App's
   // authorization. An installation id that arrives here instead is forwarded there unchanged.
@@ -339,6 +370,48 @@ export default function VCSConnections() {
             </TableBody>
           </Table>
         )}
+      </div>
+
+      {/* Organization setting: stored credentials on agent pools */}
+      <div className="border rounded-lg p-6">
+        <h2 className="text-xl font-semibold">Organization</h2>
+        <div className="mt-4 flex items-start justify-between gap-6">
+          <div className="space-y-1">
+            <Label htmlFor="allow-stored-vcs-credentials" className="font-medium">
+              Allow stored VCS credentials on agent pools
+            </Label>
+            <p className="text-sm text-muted-foreground">
+              A stored credential (from a GitHub token, GitLab, Bitbucket or Azure DevOps connection) then reaches
+              the agent pools that run this organization&apos;s file syncs. GitHub App connections always give file
+              syncs a read-only token for one repository.
+            </p>
+            {!permissionsLoading && !canManageOrganization && (
+              <p className="text-sm text-amber-700 dark:text-amber-300">
+                Only members who may manage the organization can change this setting.
+              </p>
+            )}
+          </div>
+          {/* A failed read, also of a cached value, shows no switch: a stale value is never offered as the saved one. */}
+          {orgLoadFailed ? (
+            <div className="flex items-center gap-3 rounded-xl border border-red-500/30 bg-red-500/5 px-4 py-3 text-sm text-red-700 dark:text-red-400">
+              <span className="flex items-center gap-2"><AlertCircle className="h-4 w-4" /> Could not load the organization setting.</span>
+              <Button variant="outline" size="sm" onClick={() => { void refetchOrg(); }}>
+                <RefreshCw className="h-4 w-4 mr-1" /> Retry
+              </Button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              {storedCredentials.isPending && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />}
+              <Switch
+                id="allow-stored-vcs-credentials"
+                aria-label="Allow stored VCS credentials on agent pools"
+                checked={allowStoredCredentials}
+                disabled={orgLoading || !org || !canManageOrganization || storedCredentials.isPending}
+                onCheckedChange={(value) => { storedCredentials.mutate(value); }}
+              />
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Azure DevOps Connect Dialog */}
