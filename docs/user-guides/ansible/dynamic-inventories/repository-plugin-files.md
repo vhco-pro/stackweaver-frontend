@@ -34,17 +34,19 @@ dynamic source does not authenticate a VCS inventory, and this path mints no Sta
 OIDC inventory token.
 
 The sync runs with the [identity binding](../../launchers/identity-bindings-and-pull-secrets.md#identity-bindings)
-the inventory selects, or inherits from its project or organization. With a binding of an
-agent pool it runs on that pool, which must let the inventory's project use it and reach the
-repository to clone it; with none, it runs on the hosted capacity. See
+the inventory selects under **Placement** in its **Edit** dialog, or inherits from its project or
+organization. With a binding of an agent pool it runs on that pool, which must let the
+inventory's project use it, have a Kubernetes launcher that serves Ansible, and reach the
+repository to clone it. With the hosted capacity binding, or with none, it runs on the hosted
+capacity. See
 [Where a VCS inventory's file sync runs](../../launchers/identity-bindings-and-pull-secrets.md#where-a-vcs-inventorys-file-sync-runs).
 On an agent pool, a GitHub App connection's sync gets a read-only token for this repository
 only. A GitHub token, GitLab, Bitbucket or Azure DevOps connection holds a stored credential,
 which reaches the pool only when the organization turns on
 **Allow stored VCS credentials on agent pools**; see
 [Repository credentials on agent pools](../../launchers/identity-bindings-and-pull-secrets.md#repository-credentials-on-agent-pools).
-An `azure-workload-identity` binding lets an `azure_rm` file authenticate with no credential;
-see [Set up Azure workload identity](../../launchers/identity-bindings-and-pull-secrets.md#set-up-azure-workload-identity).
+An `azure-workload-identity` binding lets an `azure_rm` file authenticate with no credential:
+keep `auth_source: auto` and name the subscription with `subscription_id`. See [Set up Azure workload identity](../../launchers/identity-bindings-and-pull-secrets.md#set-up-azure-workload-identity).
 
 Without a binding the sync runs with the platform identity. A runtime identity from a cloud
 metadata service (Azure managed identity, Google Application Default Credentials from the

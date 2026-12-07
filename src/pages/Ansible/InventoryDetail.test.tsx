@@ -7,7 +7,7 @@
 // rows come from instead. A static inventory offers both.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -18,7 +18,7 @@ import {
   ansibleInventorySourcesApi,
   ansibleCredentialsApi,
 } from '@/api/ansible';
-import { vcsConnectionsApi, azureOIDCConfigApi } from '@/api/client';
+import { vcsConnectionsApi, azureOIDCConfigApi, permissionsApi, type EffectivePermissions } from '@/api/client';
 import InventoryDetail from './InventoryDetail';
 
 vi.mock('@/api/ansible', () => ({
@@ -32,6 +32,7 @@ vi.mock('@/api/ansible', () => ({
 vi.mock('@/api/client', () => ({
   vcsConnectionsApi: { list: vi.fn() },
   azureOIDCConfigApi: { list: vi.fn() },
+  permissionsApi: { getEffective: vi.fn() },
 }));
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -109,6 +110,7 @@ describe('InventoryDetail add controls', () => {
     vi.mocked(ansibleCredentialsApi.list).mockResolvedValue({ data: [] });
     vi.mocked(vcsConnectionsApi.list).mockResolvedValue([] as never);
     vi.mocked(azureOIDCConfigApi.list).mockResolvedValue({ data: [] });
+    vi.mocked(permissionsApi.getEffective).mockResolvedValue({} as EffectivePermissions);
   });
 
   describe('a constructed inventory', () => {
@@ -165,6 +167,47 @@ describe('InventoryDetail add controls', () => {
       expect(await screen.findByText('Create groups to organize hosts for targeted playbook runs.')).toBeInTheDocument();
       expect(screen.getAllByRole('button', { name: /Add Group/ }).length).toBeGreaterThan(0);
     });
+  });
+});
+
+// The organization's OIDC configurations are readable only with the permission to manage VCS
+// settings (GET /organizations/:name/oidc-configurations answers 403 otherwise). An inventory
+// editor without it must not be sent to read them: the page asks only once the caller's effective
+// permissions grant it, so the browser logs no 403.
+describe('InventoryDetail organization OIDC configuration', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(ansibleInventoriesApi.list).mockResolvedValue(page([]) as never);
+    vi.mocked(ansibleInventorySourcesApi.list).mockResolvedValue(page([]) as never);
+    vi.mocked(ansibleCredentialsApi.list).mockResolvedValue({ data: [] });
+    vi.mocked(vcsConnectionsApi.list).mockResolvedValue([] as never);
+    vi.mocked(azureOIDCConfigApi.list).mockResolvedValue({ data: [] });
+    mockInventory('static', true);
+  });
+
+  it('is not requested for a caller who may not manage VCS settings', async () => {
+    vi.mocked(permissionsApi.getEffective).mockResolvedValue({
+      'org:manage-ansible': true,
+      'ansible:inventory:write': true,
+    } as unknown as EffectivePermissions);
+    renderPage();
+
+    expect(await screen.findByText('web1')).toBeInTheDocument();
+    await waitFor(() => { expect(permissionsApi.getEffective).toHaveBeenCalledWith('acme'); });
+    // Give any dependent query the chance to fire before asserting it did not.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(azureOIDCConfigApi.list).not.toHaveBeenCalled();
+  });
+
+  it('is requested for a caller who may manage VCS settings', async () => {
+    vi.mocked(permissionsApi.getEffective).mockResolvedValue({
+      'org:manage-ansible': true,
+      'org:manage-vcs-settings': true,
+    } as unknown as EffectivePermissions);
+    renderPage();
+
+    expect(await screen.findByText('web1')).toBeInTheDocument();
+    await waitFor(() => { expect(azureOIDCConfigApi.list).toHaveBeenCalledWith('acme'); });
   });
 });
 

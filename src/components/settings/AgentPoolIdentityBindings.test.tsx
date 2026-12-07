@@ -19,7 +19,7 @@ function binding(over: Partial<IdentityBinding>): IdentityBinding {
   return {
     id: 'ib-1', agent_pool_id: 'pool-1', name: 'deploy', mechanism: 'aws-irsa', service_account: 'sw-deploy',
     annotations: {}, per_job_sa: false, reference: false, declared_externally: false, external_manager: '',
-    object_present: null, reported_at: null, created_at: '', ...over,
+    object_present: null, reported_at: null, created_at: '', hosted: false, deployment_managed: false, ...over,
   };
 }
 

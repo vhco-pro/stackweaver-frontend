@@ -232,7 +232,9 @@
       }
     ],
     "sourceCommits": [],
-    "requiredComponents": ["frontend"],
+    "requiredComponents": [
+      "frontend"
+    ],
     "availability": []
   },
   {
@@ -253,7 +255,9 @@
       }
     ],
     "sourceCommits": [],
-    "requiredComponents": ["frontend"],
+    "requiredComponents": [
+      "frontend"
+    ],
     "availability": []
   },
   {
@@ -274,7 +278,9 @@
       }
     ],
     "sourceCommits": [],
-    "requiredComponents": ["frontend"],
+    "requiredComponents": [
+      "frontend"
+    ],
     "availability": []
   },
   {
@@ -3825,12 +3831,16 @@
     "audience": "Operators who give Ansible jobs and syncs cloud access through a Kubernetes workload identity, such as Azure Workload Identity on AKS.",
     "before": "A VCS inventory file sync always ran on hosted capacity with the platform identity, whatever identity binding its project or organization selected, and hosted capacity offered no identity binding at all.",
     "after": "A VCS inventory has its own identity binding setting, inherited from its project and organization. A file sync whose binding belongs to an agent pool runs on that pool with that identity, when the pool lets the inventory's project use it. A file sync clones with a read-only token for the inventory's repository when its connection is a GitHub App; a GitHub token, GitLab, Bitbucket or Azure DevOps connection holds a stored credential, which reaches an agent pool only when the organization turns on Allow stored VCS credentials on agent pools. An operator can declare one hosted binding through the Helm chart (launcher.hostedIdentity), off by default, which every organization's hosted capacity offers.",
-    "action": "An organization or project that already selects an agent pool's identity binding as its default now runs its VCS file syncs on that pool, which must reach the VCS host. Where those inventories use a stored credential, their file syncs on the pool are refused until an organization owner turns on Allow stored VCS credentials on agent pools, or the inventory moves to a GitHub App connection or hosted capacity.",
+    "action": "An organization or project that already selects an agent pool's identity binding as its default now runs its VCS file syncs on that pool, which must reach the VCS host. Where those inventories use a stored credential, their file syncs on the pool are refused until a member who may manage the organization, an owner or a member of a team with delegated membership management, turns on Allow stored VCS credentials on agent pools, or the inventory moves to a GitHub App connection or hosted capacity.",
     "details": [
-      "Renaming or disabling the hosted binding refuses every new run, job and sync that still selects it until the selection is cleared.",
+      "Renaming or disabling the hosted binding refuses what still selects it: Ansible jobs and syncs still queue and start and are refused at their first token, and an OpenTofu run is refused when it is created. Restoring the former name makes the retained selections valid again.",
       "The API refuses a job that resolves an identity binding when the claiming launcher runs strict hosted isolation or uses a driver other than Kubernetes.",
       "Enabling the hosted binding lets every organization on the installation run jobs with the managed identity's cloud access; use an agent pool binding to keep organizations apart.",
-      "Core module: IdentityBindingRepository.Offered takes the organization first, InventoryService.CreateInventory and UpdateInventory take an IdentityChange, and AnsibleInventory, JobPlacement and Organization gain fields that break unkeyed struct literals. RequestInventorySync returns ErrPoolNotAllowed or ErrStoredCredentialNotAllowed for placements it used to accept, keeps one designated file sync per inventory and cancels the others, and placement reports no longer write the identity binding."
+      "Deleting a project that another request deleted first answers 404 and records no deletion. Selecting an identity binding on an inventory of another type than vcs is refused with a reason that says every file sync inherits its binding.",
+      "A file sync's artifacts request is handed its credential only when, in the final authorization after the token fetch, its claim still holds and the inventory still has the VCS source it read on a connection that still exists; otherwise it is refused and the sync fails. Deleting a VCS connection or uninstalling the GitHub App cancels the file syncs of the inventories on it when it starts; an inventory attached to the connection or moved off it during the delete is not covered by the cancellation, though its sync gets no credential, and a delete that meets lost-launcher recovery of the same syncs can fail and be retried.",
+      "A push delivery counts an inventory when it queued a sync for it, recorded its refusal or failure, or left it to a sync already active, and not when the inventory's source changed or the request failed. Only VCS inventories are matched by a push; a static or dynamic inventory with a VCS source syncs when it is created or when a sync is requested.",
+      "A file sync request keeps one designated sync per inventory: it cancels the inventory's other waiting syncs and leaves those a launcher already holds.",
+      "Core module: IdentityBindingRepository.Offered takes the organization first, InventoryService.CreateInventory and UpdateInventory take an IdentityChange, and AnsibleInventory, IdentityBinding (DeploymentManaged), JobPlacement and Organization gain fields that break unkeyed struct literals. JobPlacement.Merge no longer copies IdentityBindingID (both first in v0.630.0). RequestInventorySync returns ErrPoolNotAllowed or ErrStoredCredentialNotAllowed for placements it used to accept, keeps one designated file sync per inventory and cancels the others, and placement reports no longer write the identity binding. ProjectRepository.Delete returns the new ErrProjectNotFound when the project is already gone. RecordFileSyncFailure returns ErrSyncSourceChanged and writes nothing when the inventory no longer has the source the request matched, also while a sync of the inventory is active."
     ],
     "guides": [
       {
@@ -3925,10 +3935,10 @@
     "area": "Organizations",
     "kind": "Fixed",
     "reviewed": true,
-    "audience": "Organization owners and automation that update organization settings through the web app, the API or the Terraform provider.",
+    "audience": "Organization owners and automation that update organization settings through the web app, the API or the Terraform provider, and Go callers of the core module.",
     "before": "An update of other organization settings also wrote Allow stored VCS credentials on agent pools with the value the update read at its start, so a change another update made to that setting in the meantime could be reverted.",
     "after": "Allow stored VCS credentials on agent pools changes only when an update supplies it. An update of other organization settings leaves it as stored.",
-    "action": "No action is required.",
+    "action": "Web app, API and Terraform users need no action. In the core module, the method types of OrganizationRepository.Update and UpdateWithRename changed in v0.630.6 with a trailing ...OrganizationColumn parameter: a caller that stores either as a method value or declares an interface with the old signature updates that type, and a caller that means to write the setting passes AllowStoredVCSCredentialsOnAgentPoolsColumn.",
     "details": [],
     "guides": [
       {

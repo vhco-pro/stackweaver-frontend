@@ -1,7 +1,8 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { describe, expect, it } from 'vitest';
-import { annotationProblem, bindingLabel, formatAnnotations, formatBytes, formatSeconds, parseAnnotations, parseGiB, runImageLabel } from './runPlacement';
+import { annotationProblem, bindingLabel, bindingOptions, formatAnnotations, formatBytes, formatSeconds, parseAnnotations, parseGiB, runImageLabel } from './runPlacement';
+import type { IdentityBinding } from '@/api/runPlacement';
 
 describe('run placement helpers', () => {
   it('reads annotations one key=value per line and writes them back', () => {
@@ -45,5 +46,19 @@ describe('annotationProblem', () => {
   it('names a line that would be dropped instead of saving without it', () => {
     expect(annotationProblem('a=b\nbare')).toMatch(/line 2/);
     expect(annotationProblem('=no-key')).toMatch(/line 1/);
+  });
+});
+
+describe('bindingOptions', () => {
+  const binding = (id: string, pool: string, hosted: boolean): IdentityBinding => ({
+    id, agent_pool_id: pool, name: id, mechanism: 'azure-workload-identity', service_account: 'sw', annotations: {}, per_job_sa: false,
+    reference: hosted, declared_externally: false, external_manager: '', object_present: null, reported_at: null, created_at: '',
+    hosted, deployment_managed: hosted,
+  });
+
+  it('names a customer binding by its pool and the hosted one as hosted capacity', () => {
+    const options = bindingOptions([binding('deploy', 'pool-1', false), binding('hosted', 'pool-h', true)], new Map([['pool-1', 'build-pool']]));
+    expect(options.map(o => o.poolName)).toEqual(['build-pool', 'hosted capacity']);
+    expect(bindingLabel(options, 'hosted')).toBe('hosted (hosted capacity)');
   });
 });

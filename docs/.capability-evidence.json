@@ -225,7 +225,7 @@
       "evidence": [
         {
           "path": "backend/internal/api/v2/handlers/vcs_app_installation.go",
-          "sha256": "97aac4bb6baf024244cd07434ce8c443fe3bd12976c9fa687d8e94ee1a018bb3"
+          "sha256": "fb922597bd1a92aeee960f7c95245e13cd3f3861bf40236cad0acba44bde2ebe"
         },
         {
           "path": "backend/internal/api/v2/handlers/vcs_push_ansible_sync_test.go",
@@ -516,12 +516,12 @@
     {
       "id": "vcs-connections",
       "guide": "user-guides/vcs/README.md",
-      "guideHash": "d69b29701d491779afb850053d62018f6a7cebc15fcf4cb75daf056995975683",
+      "guideHash": "a0b7d3ec094a1875db986b5f135ee253978533655ac450f18ed4d1390383a995",
       "metadataHash": "a4026e312400f47bd34ca3857c09dd2343b98beaab9f1eb72aea2d05418883d2",
       "evidence": [
         {
           "path": "backend/internal/api/v2/handlers/vcs_app_installation.go",
-          "sha256": "97aac4bb6baf024244cd07434ce8c443fe3bd12976c9fa687d8e94ee1a018bb3"
+          "sha256": "fb922597bd1a92aeee960f7c95245e13cd3f3861bf40236cad0acba44bde2ebe"
         },
         {
           "path": "backend/internal/api/v2/handlers/vcs_connections.go",
@@ -536,7 +536,7 @@
     {
       "id": "workload-identity",
       "guide": "user-guides/workload-identity/README.md",
-      "guideHash": "6a0a7d37cfdad863545d58b9ae0f0fcaf70fd8ce26a2d204a3b61239edc3d091",
+      "guideHash": "490e8f44c7bc5b099d7b9ae687438477fcae8809f41860532eafc51369c31f2a",
       "metadataHash": "f883e77c516cacae6bb134352fa12a7d2345aa1f53ee189974bcdff3f6061c2c",
       "evidence": [
         {
@@ -577,7 +577,7 @@
         },
         {
           "path": "frontend/src/api/client.ts",
-          "sha256": "4ee3ddc69af329b007a65f87d2172856fa2e63c0f970d7f3efb25d04909992d3"
+          "sha256": "80c3a25e6ca54fd275dcedf03a8c08088791c037265d7c09fa7904984964398d"
         },
         {
           "path": "frontend/src/components/workspace/WorkspaceChangeRequests.tsx",

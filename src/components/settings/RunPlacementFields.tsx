@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { Layers } from 'lucide-react';
 import type { EffectiveSetting, RunImageKind, SettingLevel } from '@/api/runPlacement';
 import { useIdentityBindingOptions, useRunImages } from '@/hooks/useRunPlacement';
-import { INHERIT, bindingsForPool } from '@/lib/runPlacement';
+import { INHERIT, bindingLabel, bindingsForPool } from '@/lib/runPlacement';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
@@ -12,6 +12,7 @@ const LEVEL_LABELS: Record<SettingLevel, string> = {
   workspace: 'the workspace',
   'job-template': 'the job template',
   'inventory-source': 'the inventory source',
+  inventory: 'the inventory',
   project: 'the project',
   organization: 'the organization',
   deployment: 'the platform default',
@@ -20,17 +21,19 @@ const LEVEL_LABELS: Record<SettingLevel, string> = {
 /**
  * InheritedHint names the value a launching object gets when it sets none, and the level it comes
  * from, in the "Inherited from ..." pattern of the workspace tags. It renders nothing when the
- * object's own level supplies the value.
+ * object's own level supplies the value. A note, when given, follows the value.
  */
 export function InheritedHint<T>({
   setting,
   ownLevel,
   describe,
+  note,
   testId,
 }: {
   setting: EffectiveSetting<T> | undefined;
   ownLevel: SettingLevel;
   describe: (value: T) => string;
+  note?: ReactNode;
   testId?: string;
 }) {
   if (!setting || setting.level === ownLevel) return null;
@@ -40,8 +43,49 @@ export function InheritedHint<T>({
       <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span>
         Inherited from {from}: <span className="font-medium text-foreground">{describe(setting.value)}</span>
+        {note && <> {note}</>}
       </span>
     </p>
+  );
+}
+
+/**
+ * InheritedBindingHint is the inherited hint of an identity binding. It names the binding by name
+ * and pool from the organization's whole list, so a binding the inventory's pool restriction keeps
+ * out of its options is still named, and then says the inventory may not use it (#1113, D5).
+ */
+export function InheritedBindingHint({
+  orgName,
+  inventoryId,
+  setting,
+  ownLevel,
+  testId,
+}: {
+  orgName: string;
+  /** The inventory whose pool restriction narrows the options; without it no note is added. */
+  inventoryId?: string;
+  setting: EffectiveSetting<string | null> | undefined;
+  ownLevel: SettingLevel;
+  testId?: string;
+}) {
+  const { data: all } = useIdentityBindingOptions(orgName);
+  const { data: usable } = useIdentityBindingOptions(inventoryId ? orgName : '', inventoryId);
+  const id = setting?.value ?? null;
+  // A binding missing from the unfiltered list no longer exists (deleted, or a hosted binding the
+  // deployment renamed or disabled); only a binding that exists can be excluded by the restriction.
+  const gone = !!id && !!all && !all.some(o => o.binding.id === id);
+  const excluded = !gone && !!inventoryId && !!id && !!usable && !usable.some(o => o.binding.id === id);
+  const note = gone
+    ? 'This binding no longer exists; clear the selection where it is set.'
+    : excluded && "The inventory's pool restriction does not let it use this binding.";
+  return (
+    <InheritedHint
+      setting={setting}
+      ownLevel={ownLevel}
+      describe={v => bindingLabel(all, v)}
+      note={note}
+      testId={testId}
+    />
   );
 }
 
@@ -93,6 +137,8 @@ interface IdentityBindingSelectProps {
   orgName: string;
   /** The pool the object runs on when it chooses one itself; only that pool's bindings are offered. */
   poolId?: string;
+  /** The inventory the binding is for; only the bindings of pools it may use, and the hosted one, are offered. */
+  inventoryId?: string;
   /** The selected binding id, or '' to inherit. */
   value: string;
   onChange: (value: string) => void;
@@ -101,8 +147,8 @@ interface IdentityBindingSelectProps {
 }
 
 /** IdentityBindingSelect picks an identity binding one of the organization's pools offers, or inherits. */
-export function IdentityBindingSelect({ id, orgName, poolId, value, onChange, hint, inheritLabel = 'Inherit' }: IdentityBindingSelectProps) {
-  const { data: all = [], isLoading } = useIdentityBindingOptions(orgName);
+export function IdentityBindingSelect({ id, orgName, poolId, inventoryId, value, onChange, hint, inheritLabel = 'Inherit' }: IdentityBindingSelectProps) {
+  const { data: all = [], isLoading } = useIdentityBindingOptions(orgName, inventoryId);
   const options = bindingsForPool(all, poolId);
   return (
     <div className="space-y-2">

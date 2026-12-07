@@ -166,6 +166,14 @@ describe('getAnsibleInventoryFromJsonApi', () => {
     expect(inv.organization_id).toBe('org-1');
   });
 
+  it('reads a VCS inventory\'s identity binding, null when it inherits', () => {
+    const relationships = { organization: { data: { id: 'org-1', type: 'organizations' } } };
+    const selected = makeResource('ansible-inventories', { 'inventory-type': 'vcs', 'identity-binding-id': 'ib-1', 'created-at': '', 'updated-at': '' }, relationships);
+    const inheriting = makeResource('ansible-inventories', { 'inventory-type': 'vcs', 'identity-binding-id': null, 'created-at': '', 'updated-at': '' }, relationships);
+    expect(getAnsibleInventoryFromJsonApi(selected).identity_binding_id).toBe('ib-1');
+    expect(getAnsibleInventoryFromJsonApi(inheriting).identity_binding_id).toBeNull();
+  });
+
   it('maps scm type to vcs for backward compat', () => {
     const resource = makeResource('ansible-inventories', {
       'inventory-type': 'scm',

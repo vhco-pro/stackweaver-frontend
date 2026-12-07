@@ -161,6 +161,7 @@ export function getAnsibleInventoryFromJsonApi(resource: JsonApiResource): Ansib
     vcs_repository: getAttribute<string>(resource, 'vcs_repository'),
     vcs_branch: getAttribute<string>(resource, 'vcs_branch'),
     inventory_path: getAttribute<string>(resource, 'inventory_path'),
+    identity_binding_id: getAttribute<string | null>(resource, 'identity-binding-id') ?? null,
     last_sync_at: getAttribute<string>(resource, 'last-sync-at'),
     last_sync_status: getAttribute<string>(resource, 'last-sync-status'),
     last_sync_error: getAttribute<string>(resource, 'last-sync-error'),

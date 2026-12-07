@@ -2,7 +2,7 @@
 
 // Shared helpers of the run placement controls (#933, D0, D15).
 
-import type { RunImage } from '@/api/runPlacement';
+import type { IdentityBinding, RunImage } from '@/api/runPlacement';
 import type { BindingOption } from '@/hooks/useRunPlacement';
 
 /** The select value that means "inherit": an empty attribute on save. */
@@ -19,6 +19,17 @@ export function bindingLabel(options: BindingOption[] | undefined, id: string | 
   if (!id) return 'the platform identity';
   const o = options?.find(b => b.binding.id === id);
   return o ? `${o.binding.name} (${o.poolName})` : 'an identity binding';
+}
+
+/** The label of the hosted binding's "pool": hosted capacity offers it, not an agent pool (#1113, D3). */
+export const HOSTED_CAPACITY = 'hosted capacity';
+
+/** The organization's bindings as select options, each named by its agent pool, the hosted one as hosted capacity. */
+export function bindingOptions(bindings: IdentityBinding[], poolNames: Map<string, string>): BindingOption[] {
+  return bindings.map(binding => ({
+    binding,
+    poolName: binding.hosted ? HOSTED_CAPACITY : (poolNames.get(binding.agent_pool_id) ?? 'an agent pool'),
+  }));
 }
 
 /** A duration in seconds, written the short way (90 minutes is "1h 30m"). */

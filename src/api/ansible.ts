@@ -44,6 +44,8 @@ export interface AnsibleInventory {
   vcs_repository?: string;
   vcs_branch?: string;
   inventory_path?: string;
+  /** The identity binding a VCS inventory's file syncs run with; null inherits (#1113, D1). */
+  identity_binding_id?: string | null;
   last_sync_at?: string;
   last_sync_status?: string;
   last_sync_error?: string;
@@ -411,6 +413,8 @@ export const ansibleInventoriesApi = {
             'constructed-limit': data.constructed_limit,
             'constructed-cache-timeout': data.constructed_cache_timeout,
             'input-inventory-ids': data.input_inventory_ids,
+            // Absent leaves the binding; null inherits it from the project and organization.
+            'identity-binding-id': data.identity_binding_id === undefined ? undefined : (data.identity_binding_id || null),
           },
           relationships: data.project_id ? {
             project: {

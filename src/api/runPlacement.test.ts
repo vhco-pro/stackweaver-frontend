@@ -3,11 +3,16 @@
 // The run placement resources read and write their JSON:API shapes (#933, D6, D8, D0): what an
 // empty choice puts on the wire, and how a resolved setting and its level read back.
 
+import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { renderHook, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useIdentityBindingOptions } from '@/hooks/useRunPlacement';
 import {
   effectiveSettingsApi,
   effectiveSettingsFromJsonApi,
   identityBindingFromJsonApi,
+  identityBindingsApi,
   runImageFromJsonApi,
   runImagesApi,
 } from './runPlacement';
@@ -71,5 +76,72 @@ describe('run placement resources', () => {
     expect(s.identity_binding_id).toEqual({ value: 'ib-1', level: 'organization' });
     expect(s.execution_mode).toBeUndefined();
     expect(effectiveSettingsFromJsonApi({ id: 'x', type: 'effective-settings', attributes: { 'run-timeout': { value: 1, level: 'bogus' } } }).run_timeout?.level).toBeNull();
+  });
+
+  it('lists an organization\'s bindings, the hosted one marked', async () => {
+    const fetchMock = stubFetch({
+      data: [
+        { id: 'ib-1', type: 'identity-bindings', attributes: { name: 'deploy', hosted: false, 'deployment-managed': false }, relationships: { 'agent-pool': { data: { id: 'pool-1', type: 'agent-pools' } } } },
+        { id: 'ib-h', type: 'identity-bindings', attributes: { name: 'hosted-workload-identity', hosted: true, 'deployment-managed': true }, relationships: { 'agent-pool': { data: { id: 'pool-h', type: 'agent-pools' } } } },
+      ],
+    });
+    const list = await identityBindingsApi.listOrganization('acme');
+    expect((fetchMock.mock.calls[0] as [string])[0]).toContain('/organizations/acme/identity-bindings');
+    expect(list[0]).toMatchObject({ id: 'ib-1', agent_pool_id: 'pool-1', hosted: false, deployment_managed: false });
+    expect(list[1]).toMatchObject({ id: 'ib-h', agent_pool_id: 'pool-h', hosted: true, deployment_managed: true });
+  });
+
+  it('reads an inventory\'s effective identity binding at the inventory level', async () => {
+    const fetchMock = stubFetch({
+      data: { id: 'inv-1', type: 'effective-settings', attributes: { 'identity-binding-id': { value: 'ib-1', level: 'inventory' } } },
+    });
+    const s = await effectiveSettingsApi.get('inventory', 'inv-1');
+    expect((fetchMock.mock.calls[0] as [string])[0]).toContain('/ansible/inventories/inv-1/effective-settings');
+    expect(s.identity_binding_id).toEqual({ value: 'ib-1', level: 'inventory' });
+  });
+
+  it('reads every page of an inventory\'s binding options and keys them by organization and inventory', async () => {
+    // Two pages of the organization list, as an editor who cannot manage pools reads it (#1113, D5).
+    const binding = (id: string, pool: string, poolName: string, hosted = false) => ({
+      id,
+      type: 'identity-bindings',
+      attributes: { name: id, hosted, 'deployment-managed': hosted, 'agent-pool-name': poolName },
+      relationships: { 'agent-pool': { data: { id: pool, type: 'agent-pools' } } },
+    });
+    const urls: string[] = [];
+    vi.stubGlobal('fetch', vi.fn((input: string | URL | Request) => {
+      const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      urls.push(decodeURIComponent(href));
+      const page = new URL(href, 'http://localhost').searchParams.get('page[number]');
+      const body = page === '2'
+        ? { data: [binding('ib-h', 'pool-h', 'hosted', true)], meta: { pagination: { 'current-page': 2, 'next-page': null, 'total-count': 3 } } }
+        : { data: [binding('ib-1', 'pool-1', 'build-pool'), binding('ib-2', 'pool-2', 'edge-pool')], meta: { pagination: { 'current-page': 1, 'next-page': 2, 'total-count': 3 } } };
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children);
+
+    const { result } = renderHook(() => useIdentityBindingOptions('acme', 'inv-1'), { wrapper });
+    await waitFor(() => { expect(result.current.isSuccess).toBe(true); });
+
+    expect(result.current.data?.map(o => [o.binding.id, o.poolName])).toEqual([
+      ['ib-1', 'build-pool'],
+      ['ib-2', 'edge-pool'],
+      ['ib-h', 'hosted capacity'],
+    ]);
+    expect(urls).toHaveLength(2);
+    expect(urls.every(u => u.includes('/organizations/acme/identity-bindings') && u.includes('filter[inventory]=inv-1'))).toBe(true);
+    expect(urls.some(u => u.includes('page[number]=2'))).toBe(true);
+    // The pool names come from the list itself, so no pool read (which needs pool management) is made.
+    expect(urls.some(u => u.includes('/agent-pools'))).toBe(false);
+
+    // Another inventory, and the unfiltered list, are cached apart, so no inventory reuses another's choices.
+    const other = renderHook(() => useIdentityBindingOptions('acme', 'inv-2'), { wrapper });
+    const all = renderHook(() => useIdentityBindingOptions('acme'), { wrapper });
+    await waitFor(() => { expect(other.result.current.isSuccess && all.result.current.isSuccess).toBe(true); });
+    expect(urls.filter(u => u.includes('filter[inventory]=inv-2'))).toHaveLength(2);
+    expect(urls.filter(u => !u.includes('filter[inventory]'))).toHaveLength(2);
+    const keys = client.getQueryCache().findAll({ queryKey: ['identityBindingOptions', 'acme'] }).map(q => q.queryKey);
+    expect(keys).toHaveLength(3);
   });
 });
