@@ -4494,5 +4494,31 @@
       "ansible-runner"
     ],
     "availability": []
+  },
+  {
+    "id": "docs-docker-logo",
+    "title": "Docker Compose sections in the docs show the Docker logo",
+    "area": "Documentation",
+    "kind": "Changed",
+    "reviewed": true,
+    "audience": "People reading the installation and single sign-on guides.",
+    "before": "Docker Compose headings in the docs had no logo, while Kubernetes / Helm headings beside them showed the Kubernetes logo.",
+    "after": "Docker Compose headings show the Docker logo, matching the Kubernetes / Helm headings.",
+    "action": "No action is required.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Microsoft Entra ID",
+        "path": "/docs/user-guides/sso/azure-ad"
+      }
+    ],
+    "sourceCommits": [
+      "a9c938651454a3cff8d6c4df7d57a84f40b88235"
+    ],
+    "draftCommits": [],
+    "requiredComponents": [
+      "frontend"
+    ],
+    "availability": []
   }
 ]
