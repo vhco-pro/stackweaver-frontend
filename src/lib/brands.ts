@@ -72,7 +72,8 @@ export const BRANDS: readonly Brand[] = [
   { id: 'vault', name: 'Vault', aliases: ['HashiCorp Vault'], light: vault, dark: vaultDark, usage: 'restricted' },
   { id: 'kubernetes', name: 'Kubernetes', aliases: [], light: kubernetes, usage: 'permitted' },
   { id: 'helm', name: 'Helm', aliases: [], light: helm, dark: helmDark, usage: 'permitted' },
-  { id: 'docker', name: 'Docker', aliases: ['Docker Compose'], light: docker, usage: 'restricted' },
+  // Owner decision 2026-12-07: shown although Docker's guidelines reserve the logo; see docs/internal/research/brand-logo-usage-policies.md.
+  { id: 'docker', name: 'Docker', aliases: ['Docker Compose'], light: docker, usage: 'permitted' },
   { id: 'okta', name: 'Okta', aliases: [], light: okta, dark: oktaDark, usage: 'permitted' },
   { id: 'auth0', name: 'Auth0', aliases: [], light: auth0, dark: auth0Dark, usage: 'permitted' },
   { id: 'zitadel', name: 'Zitadel', aliases: [], light: zitadel, dark: zitadelDark, usage: 'permitted' },
