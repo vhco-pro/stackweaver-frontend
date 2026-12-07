@@ -40,13 +40,14 @@ describe('brand headings', () => {
 
   it('shows only logos whose owners permit it unless the collection allows all or none', () => {
     expect(brandForHeading('Azure DevOps Integration')?.id).toBe('azure-devops');
-    expect(brandForHeading('Docker Compose')).toBeUndefined();
+    expect(brandForHeading('Docker Compose')?.id).toBe('docker');
+    expect(brandForHeading('PostgreSQL')).toBeUndefined();
     expect(brandForHeading('OpenTofu')?.id).toBe('opentofu');
     expect(brandById('aws')).toBeUndefined();
     expect(brandById('zitadel')?.id).toBe('zitadel');
     expect(brandById('aws', 'all')?.id).toBe('aws');
     expect(brandById('azure', 'none')).toBeUndefined();
-    expect(BRANDS.filter(brand => brand.usage === 'permitted').map(brand => brand.id).sort()).toEqual(['argo', 'auth0', 'azure', 'azure-devops', 'flux', 'github', 'helm', 'kubernetes', 'microsoft-entra', 'okta', 'opentofu', 'redis', 'zitadel']);
+    expect(BRANDS.filter(brand => brand.usage === 'permitted').map(brand => brand.id).sort()).toEqual(['argo', 'auth0', 'azure', 'azure-devops', 'docker', 'flux', 'github', 'helm', 'kubernetes', 'microsoft-entra', 'okta', 'opentofu', 'redis', 'zitadel']);
   });
 
   it('gives every brand a unique id and artwork', () => {

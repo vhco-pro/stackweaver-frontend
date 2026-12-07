@@ -54,7 +54,7 @@ it('gives the page title the brand named by the icon frontmatter, and honours he
 });
 
 it('shows only permitted logos by default, so a public page never carries a restricted one', () => {
-  const result = staticDocument('---\nicon: okta\n---\n# Set up Okta SSO\n\n## Docker Compose\n\n## Azure DevOps Integration\n\n## Microsoft Entra ID');
+  const result = staticDocument('---\nicon: okta\n---\n# Set up Okta SSO\n\n## PostgreSQL\n\n## Azure DevOps Integration\n\n## Microsoft Entra ID');
   expect([...result.querySelectorAll('.brand-icon')].map(icon => icon.getAttribute('data-brand'))).toEqual(['okta', 'azure-devops', 'microsoft-entra']);
   expect(staticDocument('## Azure', 'none').querySelector('.brand-icon')).toBeNull();
 });
