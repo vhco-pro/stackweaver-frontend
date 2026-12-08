@@ -3930,6 +3930,37 @@
     "availability": []
   },
   {
+    "id": "api-reference-error-responses",
+    "title": "The API reference shows named examples for recorded error cases",
+    "area": "API and integrations",
+    "kind": "Changed",
+    "reviewed": true,
+    "audience": "People integrating Stackweaver with automation and API clients, and anyone generating a client from the OpenAPI description.",
+    "before": "The API reference showed at most one error response per operation, and error schemas shared across operations could describe the wrong types, such as listing JSON:API errors as strings.",
+    "after": "An operation lists every error status it documents, with a named example for each recorded error case, and each error response has a schema built from that operation's own recorded bodies. The host, group and inventory source operations now show the 409 a constructed inventory returns.",
+    "action": "Regenerate any client built from the OpenAPI description to pick up the per-operation error schemas.",
+    "details": [
+      "The API's responses are unchanged; only their description in the reference changes."
+    ],
+    "guides": [
+      {
+        "title": "Using the API",
+        "path": "/docs/architecture/using-the-api"
+      }
+    ],
+    "sourceCommits": [],
+    "draftCommits": [
+      "82b3a771774b63efd8d018cfa1769ad38a34d105",
+      "56f9fd60332ef9439a45e1152679551e45952dd0",
+      "3cf85bd299f3934cb6efd46135b021d5a19b606e"
+    ],
+    "requiredComponents": [
+      "api",
+      "frontend"
+    ],
+    "availability": []
+  },
+  {
     "id": "organization-update-keeps-stored-vcs-setting",
     "title": "Updating organization settings keeps Allow stored VCS credentials on agent pools as stored",
     "area": "Organizations",
@@ -4586,6 +4617,34 @@
       {
         "title": "Environment variables",
         "path": "/docs/get-started/self-hosting/environment-variables#redis"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
+  },
+  {
+    "id": "api-pool-minimum",
+    "title": "Concurrent Ansible launches no longer hang the API's database pool",
+    "area": "Platform",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Operators of every installation, and anyone who imports the published core module.",
+    "before": "A burst of launches of Ansible templates that disallow simultaneous runs, about as many as the API's database pool has connections (25 by default), could leave every connection waiting for another, and the API stopped answering anything that needed the database until it was restarted. The scheduler, inventory and inventory source edits, dynamic source syncs and pull request webhooks had smaller versions of the same wait. The API accepted a pool of one connection, which hung at its first scheduler tick.",
+    "after": "Each of those operations runs on the one database connection it already holds, so a burst of launches queues and finishes at any pool size the API accepts. The API needs at least 2 database connections and refuses to start with 1, with an error that names DATABASE_MAX_OPEN_CONNS. A value of 0 or less still means no limit.",
+    "action": "If DATABASE_MAX_OPEN_CONNS or database.max_open_conns is 1, raise it to 2 or more before upgrading. If your API config file sets database.max_open_conns, database.max_idle_conns or database.conn_max_lifetime, check those values: the API now reads them. Before rolling back to an earlier release, set the pool to 25 or more.",
+    "details": [
+      "The API config file's database.max_open_conns, database.max_idle_conns and database.conn_max_lifetime keys are read; earlier releases ignored them and used the environment variables or the defaults.",
+      "Core module, removed: repository.AnsibleJobRepository.RunWithTemplateLock; take the lock with AnsibleJobRepository.LockTemplate on a repository built on the caller's transaction.",
+      "Core module, changed: the apply callback of AnsibleInventoryRepository.UpdateWithBinding and AnsibleInventorySourceRepository.UpdateLocked receives the update's transaction as its first parameter.",
+      "Core module, changed: the supersede callback of RunRepository.CreateCapturedContext receives the capture's transaction as its first parameter; the deprecated CreateCaptured keeps its signature."
+    ],
+    "guides": [
+      {
+        "title": "Environment variables",
+        "path": "/docs/get-started/self-hosting/environment-variables"
       }
     ],
     "sourceCommits": [],

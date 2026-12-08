@@ -322,5 +322,9 @@
   {
     "commit": "a65126f4111764820ad921779fe0b24fcff9714a",
     "reason": "No customer-visible change of its own. It merges main into the central Azure workload identity feature branch, bringing the executor fix for slow job output, which its own jobs-not-failed-by-slow-output record covers; the feature's changes stay covered by the central-azure-workload-identity record."
+  },
+  {
+    "commit": "1e2c116b98ecfe42df7aa3d1b8b71acecc1e82c2",
+    "reason": "Internal test tooling: the golden write recorder drops a database copy whose setup fails and numbers every copy from one counter. No product, API, image, chart or public documentation changes."
   }
 ]
