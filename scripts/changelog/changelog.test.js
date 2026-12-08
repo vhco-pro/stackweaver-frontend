@@ -153,6 +153,22 @@ test('collector rejects skipped artifact, failed publication and ambiguous sync 
   ]) { const f = fixture(); mutation(f); await assert.rejects(() => collectRelease('api', config, [entry()], f.io)); }
 });
 
+test('a satellite-only release without source sync falls back to the newest synced release', async () => {
+  const f = fixture(), repo = config.components.api.repository, synced = f.api[`repos/${repo}/releases/latest`];
+  const ciOnly = { ...structuredClone(synced), tag_name: '1.2.4', html_url: `https://github.com/${repo}/releases/tag/1.2.4`, published_at: '2026-12-08T02:15:04Z' };
+  f.api[`repos/${repo}/releases/latest`] = ciOnly;
+  f.api[`repos/${repo}/commits/1.2.4`] = { sha: 'f'.repeat(40) };
+  f.api[`repos/${repo}/commits/${'f'.repeat(40)}/pulls`] = [{ merged_at: ciOnly.published_at, merge_commit_sha: 'f'.repeat(40), html_url: `https://github.com/${repo}/pull/85`, body: 'fix(ci): start sync auto-approval from workflow_run' }];
+  f.api[`repos/${repo}/releases?per_page=30`] = [ciOnly, { ...synced, prerelease: true, tag_name: '1.2.5' }, synced];
+  const result = await collectRelease('api', config, [entry()], f.io);
+  assert.equal(result.tag, synced.tag_name);
+  assert.equal(result.tagCommit, tagSha);
+  delete f.api[`repos/${repo}/releases?per_page=30`];
+  await assert.rejects(() => collectRelease('api', config, [entry()], f.io), /Missing source-sync provenance/);
+  f.api[`repos/${repo}/commits/${'f'.repeat(40)}/pulls`].push(...f.api[`repos/${repo}/commits/${tagSha}/pulls`], ...f.api[`repos/${repo}/commits/${tagSha}/pulls`]);
+  await assert.rejects(() => collectRelease('api', config, [entry()], f.io), /Ambiguous/);
+});
+
 test('reverted ancestry does not imply availability; reapplication requires reviewed presence evidence', async () => {
   const f = fixture(); f.io.reverts = () => ['e'.repeat(40)];
   const reverted = await collectRelease('api', config, [entry()], f.io);

@@ -155,13 +155,31 @@ async function collectRelease(componentId, config, changes, io) {
   const component = config.components[componentId];
   requireValue(component && REPO.test(component.repository), 'Invalid component');
   const repo = component.repository, prefix = `repos/${repo}/`;
-  const release = await io.api(prefix + 'releases/latest');
-  requireValue(release && !release.draft && !release.prerelease && release.published_at, 'No published stable release');
-  const commit = await io.api(prefix + 'commits/' + encodeURIComponent(release.tag_name));
-  const pulls = await io.api(prefix + `commits/${commit.sha}/pulls`);
-  const matches = pulls.map(pr => ({ pr, match: pr.body?.match(new RegExp('Automated sync from ' + config.repository.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '@([a-f0-9]{7,40})\\b')) })).filter(x => x.pr.merged_at && x.match);
-  requireValue(matches.length === 1, 'Missing or ambiguous source-sync provenance at release commit');
-  const { pr, match } = matches[0];
+  const stable = release => release && !release.draft && !release.prerelease && release.published_at;
+  const syncAt = async release => {
+    const commit = await io.api(prefix + 'commits/' + encodeURIComponent(release.tag_name));
+    const pulls = await io.api(prefix + `commits/${commit.sha}/pulls`);
+    const matches = pulls.map(pr => ({ pr, match: pr.body?.match(new RegExp('Automated sync from ' + config.repository.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '@([a-f0-9]{7,40})\\b')) })).filter(x => x.pr.merged_at && x.match);
+    requireValue(matches.length <= 1, 'Ambiguous source-sync provenance at release commit');
+    return matches.length ? { release, commit, ...matches[0] } : null;
+  };
+  let release = await io.api(prefix + 'releases/latest');
+  requireValue(stable(release), 'No published stable release');
+  // A satellite-only merge (CI or dependency change) also publishes a release, with no
+  // source sync. Its artifact carries no new monorepo source, so evidence comes from the
+  // newest stable release that is a sync merge; every check below still applies to it.
+  let synced = await syncAt(release);
+  if (!synced) {
+    const history = (await io.api(prefix + 'releases?per_page=30')) || [];
+    for (const candidate of history.filter(stable).sort((a, b) => b.published_at.localeCompare(a.published_at))) {
+      if (candidate.tag_name === release.tag_name) continue;
+      synced = await syncAt(candidate);
+      if (synced) break;
+    }
+  }
+  requireValue(synced, 'Missing source-sync provenance at release commit');
+  ({ release } = synced);
+  const { commit, pr, match } = synced;
   requireValue(pr.merge_commit_sha === commit.sha, 'Release tag must identify the verified source-sync merge');
   const sourceCommit = await io.resolve(match[1]);
   const runs = await io.api(prefix + `actions/runs?head_sha=${commit.sha}&per_page=100`);

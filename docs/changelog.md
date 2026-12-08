@@ -19,17 +19,18 @@ Confirmed available by is the date of the latest required component publication 
 - API and integrations: [Activity read with an API token stays within the organizations the token may reach](#change-activity-feeds-org-token-binding) · [The API reference shows named examples for recorded error cases](#change-api-reference-error-responses) · [The GitHub App webhook and Ansible provisioning callbacks limit request size](#change-unauthenticated-request-body-limits) · [Timestamps are stored and returned in UTC whatever the server's time zone](#change-utc-timestamps) · [Explore the API through one generated reference](#change-generated-api-reference)
 - Accounts: [Session list no longer shows a placeholder expiry date](#change-session-list-no-expiry) · [Keep the verified email while a new address awaits verification](#change-verified-profile-email)
 - Administration: [Separate install-wide administration from organization ownership](#change-platform-admin-access)
-- Ansible: [Repository pickers select their sole connection after returning](#change-ansible-cached-vcs-selection) · [Cloud inventory files stay out of playbook choices](#change-ansible-cloud-inventory-file-candidates) · [Ansible deletes succeed for jobs that used credentials](#change-ansible-delete-jobs-with-credentials) · [Inventory, inventory source and playbook edits no longer undo a sync or restore deleted rows](#change-ansible-edits-keep-sync-results) · [Short playbook import lists stay selectable](#change-ansible-import-short-list-selection) · [Ansible job details are visible on phones](#change-ansible-job-header-facts-on-phones) · [An Ansible job keeps its sensitive variables encrypted and shows them as $encrypted$](#change-ansible-job-sensitive-variables) · [Ansible launches succeed while Redis is unavailable](#change-ansible-launch-without-redis) · [The Ansible product page loads only the visible screenshot](#change-ansible-product-screenshot-loading) · [Ansible schedules run once across clock changes and apply their launch values](#change-ansible-schedule-dst-and-launch-values) · [Workflow runs and Ansible edits keep changes made meanwhile](#change-ansible-workflow-and-schedule-edits-keep-concurrent-changes) · [A file sync's GitHub App token is confirmed to be for the inventory's repository](#change-clone-token-is-confirmed) · [Overlapping edits of a credential no longer overwrite each other](#change-credential-edit-keeps-concurrent-changes) · [Moving a credential needs write permission in both projects](#change-credential-move-needs-destination-write) · [A file sync's clone inputs follow its current claim](#change-file-sync-handout-follows-its-claim) · [Galaxy server tokens are given only to the Galaxy install](#change-galaxy-token-galaxy-install-only) · [The organization cache keeps git-sourced Ansible content from https repositories](#change-git-source-cache-https-only) · [An inventory edit uses the permission of the project the inventory is in](#change-inventory-edit-follows-its-project) · [Moving an inventory needs write permission in both projects](#change-inventory-move-needs-destination-write) · [The project of an inventory is fixed when it is created](#change-inventory-project-is-fixed) · [Inventory refresh warnings give a short reason and point to the sync history](#change-inventory-refresh-warning-fixed-reasons) · [Changing an inventory's repository cancels its unfinished file syncs](#change-inventory-source-edit-cancels-file-syncs) · [An inventory sync runs in the project it was requested in](#change-inventory-sync-follows-its-project) · [Scheduled and workflow inventory syncs run on a launcher](#change-inventory-sync-triggers-through-launcher) · [Inventory syncs apply in request order, and edits cancel the syncs they invalidate](#change-inventory-syncs-ordered-and-canceled-by-edits) · [Ansible jobs keep their playbook name after an interrupted upgrade](#change-job-playbook-name-backfill-converges) · [Moving an inventory to another project cancels its unfinished syncs](#change-moving-an-inventory-cancels-its-syncs) · [Deleting a playbook keeps the history of its jobs](#change-playbook-delete-keeps-job-history) · [Workflow inventory sync nodes name the source they sync](#change-workflow-sync-node-source) · [Ansible image includes ASN.1 decoder security fixes](#change-ansible-asn1-security-update) · [Ansible image includes locking and OAuth dependency security fixes](#change-ansible-locking-oauth-security-update) · [Configure Ansible repository access through VCS connections](#change-ansible-vcs-credential-boundary) · [Constructed inventories accept derived hosts and groups only](#change-constructed-derived-only) · [Failed inventory syncs preserve the last successful inventory](#change-failed-inventory-sync) · [Jobs warn when inventory refresh did not succeed](#change-inventory-refresh-warning)
-- Authentication: [Abandoned sign-ins no longer leave Zitadel sessions behind](#change-zitadel-session-lifetime) · [Browser sign-in uses a server-side session](#change-browser-sessions-bff)
-- Deployment: [The API reports liveness and readiness, and its image can check its own health](#change-api-health-probes)
+- Ansible: [Repository pickers select their sole connection after returning](#change-ansible-cached-vcs-selection) · [Cloud inventory files stay out of playbook choices](#change-ansible-cloud-inventory-file-candidates) · [Ansible deletes succeed for jobs that used credentials](#change-ansible-delete-jobs-with-credentials) · [Inventory, inventory source and playbook edits no longer undo a sync or restore deleted rows](#change-ansible-edits-keep-sync-results) · [Short playbook import lists stay selectable](#change-ansible-import-short-list-selection) · [Ansible job details are visible on phones](#change-ansible-job-header-facts-on-phones) · [An Ansible job keeps its sensitive variables encrypted and shows them as $encrypted$](#change-ansible-job-sensitive-variables) · [Ansible launches succeed while Redis is unavailable](#change-ansible-launch-without-redis) · [The Ansible product page loads only the visible screenshot](#change-ansible-product-screenshot-loading) · [Ansible schedules run once across clock changes and apply their launch values](#change-ansible-schedule-dst-and-launch-values) · [Workflow runs and Ansible edits keep changes made meanwhile](#change-ansible-workflow-and-schedule-edits-keep-concurrent-changes) · [VCS inventory file syncs and hosted capacity can run with an identity binding](#change-central-azure-workload-identity) · [A file sync's GitHub App token is confirmed to be for the inventory's repository](#change-clone-token-is-confirmed) · [Overlapping edits of a credential no longer overwrite each other](#change-credential-edit-keeps-concurrent-changes) · [Moving a credential needs write permission in both projects](#change-credential-move-needs-destination-write) · [A file sync's clone inputs follow its current claim](#change-file-sync-handout-follows-its-claim) · [Galaxy server tokens are given only to the Galaxy install](#change-galaxy-token-galaxy-install-only) · [The organization cache keeps git-sourced Ansible content from https repositories](#change-git-source-cache-https-only) · [An inventory edit uses the permission of the project the inventory is in](#change-inventory-edit-follows-its-project) · [Moving an inventory needs write permission in both projects](#change-inventory-move-needs-destination-write) · [The project of an inventory is fixed when it is created](#change-inventory-project-is-fixed) · [Inventory refresh warnings give a short reason and point to the sync history](#change-inventory-refresh-warning-fixed-reasons) · [Changing an inventory's repository cancels its unfinished file syncs](#change-inventory-source-edit-cancels-file-syncs) · [An inventory sync runs in the project it was requested in](#change-inventory-sync-follows-its-project) · [Scheduled and workflow inventory syncs run on a launcher](#change-inventory-sync-triggers-through-launcher) · [Inventory syncs apply in request order, and edits cancel the syncs they invalidate](#change-inventory-syncs-ordered-and-canceled-by-edits) · [Ansible jobs keep their playbook name after an interrupted upgrade](#change-job-playbook-name-backfill-converges) · [Moving an inventory to another project cancels its unfinished syncs](#change-moving-an-inventory-cancels-its-syncs) · [Deleting a playbook keeps the history of its jobs](#change-playbook-delete-keeps-job-history) · [Workflow inventory sync nodes name the source they sync](#change-workflow-sync-node-source) · [Ansible image includes ASN.1 decoder security fixes](#change-ansible-asn1-security-update) · [Ansible image includes locking and OAuth dependency security fixes](#change-ansible-locking-oauth-security-update) · [Configure Ansible repository access through VCS connections](#change-ansible-vcs-credential-boundary) · [Constructed inventories accept derived hosts and groups only](#change-constructed-derived-only) · [Failed inventory syncs preserve the last successful inventory](#change-failed-inventory-sync) · [Jobs warn when inventory refresh did not succeed](#change-inventory-refresh-warning)
+- Authentication: [The sign-in discovery document is built from the API's configured public URL](#change-auth-discovery-public-url) · [Abandoned sign-ins no longer leave Zitadel sessions behind](#change-zitadel-session-lifetime) · [Browser sign-in uses a server-side session](#change-browser-sessions-bff)
+- Deployment: [The API reports liveness and readiness, and its image can check its own health](#change-api-health-probes) · [The chart and Compose use the API's liveness and readiness, and pull latest images on every start](#change-chart-compose-api-probes) · [Webhooks and workload identity discovery can be published on a separate public host](#change-public-webhook-host) · [The chart mounts the launcher ServiceAccount token and binds its Role only for the Kubernetes driver](#change-launcher-serviceaccount-kubernetes-driver) · [Bundled Zitadel connects with database passwords that hold spaces, quotes or backslashes](#change-zitadel-database-password-quoting)
 - Documentation: [Collect release history from verified registry provenance](#change-changelog-registry-provenance) · [Documentation shows permitted product logos and a sidebar of page titles](#change-docs-brand-logos-and-sidebar) · [Multi-file code examples use the code block frame and the full content width](#change-docs-code-explorer-frame) · [Code stays in place while syntax colors load](#change-docs-code-viewport-highlighting) · [Docker Compose sections in the docs show the Docker logo](#change-docs-docker-logo) · [Documentation keeps open sections and keyboard focus](#change-docs-highlight-reader-state) · [Inline code keeps documentation articles stable](#change-docs-inline-code-highlighting) · [Documentation overviews fit the screen on phones](#change-docs-overview-inline-code-wrap) · [Documentation reads comfortably on every screen, with framed code blocks](#change-docs-reading-layout-and-code-frames) · [Documentation tables are easier to read](#change-docs-table-type) · [The phone outline marks the section you are reading, and code block title bars are slimmer](#change-docs-toc-drawer-and-code-header) · [Public guides stay readable during startup](#change-public-docs-startup-continuity) · [Read verified component changes in the central changelog](#change-changelog-independent-release-evidence) · [Read product changes and upgrade actions in one changelog](#change-docs-quality-changelog) · [Browse documentation from a generated homepage](#change-generated-docs-homepages) · [Find guides through generated documentation overviews](#change-generated-docs-overviews) · [Clearer guides with maintained visuals and generated references](#change-public-docs-quality-workflow)
 - Frontend: [Launcher and playbook edit forms keep their values on return visits](#change-cached-launcher-playbook-edit-forms) · [Code groups show their code in every language](#change-code-group-plain-text) · [The landing page groups infrastructure, Ansible and execution capabilities](#change-landing-capability-cards) · [Browser notifications are requested only when you open the notification bell](#change-notification-permission-on-bell) · [Stackweaver uses consistent fonts outside macOS](#change-platform-typography) · [Run headers show the committer’s name](#change-run-committer-chip-name)
 - OpenTofu: [Cancelling an apply keeps the state it saved](#change-cancel-keeps-apply-state) · [Run facts show as matching chips with coloured icons](#change-run-header-fact-chips) · [Run pages show platform errors and stop polling finished runs](#change-run-page-platform-errors) · [Encrypt saved plans when encryption at rest is configured](#change-saved-plan-storage)
-- OpenTofu runs: [Terraform CLI remote runs work through the cloud block and the remote backend](#change-cli-remote-runs) · [A run that cannot get its OpenTofu version says why in its own log](#change-opentofu-engine-failure-explained) · [A run reports whether its plan has changes in every status after the plan](#change-run-has-changes-follows-plan) · [Runs report the Terraform Enterprise run statuses and actions](#change-run-statuses-match-tfe) · [JSON run errors appear once](#change-terraform-json-error-deduplication)
+- OpenTofu runs: [Terraform CLI remote runs work through the cloud block and the remote backend](#change-cli-remote-runs) · [A run that cannot get its OpenTofu version says why in its own log](#change-opentofu-engine-failure-explained) · [Workspaces that set no OpenTofu version run the engine the job image carries](#change-opentofu-installation-default-version) · [A run reports whether its plan has changes in every status after the plan](#change-run-has-changes-follows-plan) · [Runs report the Terraform Enterprise run statuses and actions](#change-run-statuses-match-tfe) · [JSON run errors appear once](#change-terraform-json-error-deduplication)
 - Organizations: [Updating organization settings keeps Allow stored VCS credentials on agent pools as stored](#change-organization-update-keeps-stored-vcs-setting)
-- Platform: [Concurrent Ansible launches no longer hang the API's database pool](#change-api-pool-minimum) · [Featured stories in the blog archive](#change-blog-featured-stories) · [Blog articles stay readable while the page loads](#change-blog-startup-continuity) · [Cookie preferences match the current design](#change-cookie-preferences-design) · [Connect to PostgreSQL with any password characters](#change-database-password-quoting) · [Deleting a project or organization removes its stored objects](#change-delete-prunes-object-storage) · [Documentation stays stable while a guide loads](#change-docs-loading-layout-stability) · [Edits write only the fields they change](#change-edits-write-only-changed-fields) · [Formatted documentation headings have anchors in initial HTML](#change-formatted-heading-anchors) · [Frontend and Ansible images include updated sanitizer, router and file lock libraries](#change-frontend-and-ansible-dependency-update-2026-12) · [The homepage answers common Stackweaver questions](#change-homepage-frequently-asked-questions) · [Homepage install cards follow the setup guides](#change-homepage-install-card-guidance) · [Documentation loads indexed source files directly](#change-indexed-docs-source-loading) · [The landing page headline stays visible while the page loads](#change-landing-headline-while-loading) · [The landing page stays visible while it loads](#change-landing-startup-continuity) · [Launcher registration keys need permission to manage agent pools](#change-launcher-registration-key-permission) · [Contact Stackweaver from the public website](#change-official-contact-page) · [Deleting an organization removes its cache records](#change-org-delete-removes-cache) · [The Organizations page and selector list every organization you belong to](#change-organization-list-complete) · [The API requires PostgreSQL 17 or later](#change-postgres-17-required) · [Public pages link Ansible evaluation and a tested walkthrough](#change-public-ansible-discovery) · [Infrastructure automation articles in the public blog](#change-public-infrastructure-articles) · [Public links include branded previews and a reachable licence reference](#change-public-link-preview-images) · [Consistent Blog navigation on mobile](#change-public-mobile-blog-navigation) · [Public pages have clearer navigation and smaller logo downloads](#change-public-site-seo-polish) · [Runner job lookups distinguish database failures from deleted jobs](#change-runner-job-read-errors) · [Run, pool and identity settings are checked when they are saved](#change-settings-validated-on-save) · [Streamed logs no longer add a blank line after each line](#change-streamed-log-blank-lines) · [Article recommendations follow the subject and support links are public](#change-subject-related-public-reading) · [GitHub browse links preserve branch and file names](#change-vcs-browse-path-escaping) · [Prepare frequently visited application screens after the dashboard loads](#change-application-navigation-warmup) · [Show distinct documentation commands correctly](#change-docs-code-block-cache-identity) · [Load public pages independently of application screens](#change-landing-route-loading)
+- Platform: [Concurrent Ansible launches no longer hang the API's database pool](#change-api-pool-minimum) · [Featured stories in the blog archive](#change-blog-featured-stories) · [Blog articles stay readable while the page loads](#change-blog-startup-continuity) · [New installs name their bundled database and its account stackweaver](#change-bundled-database-account-stackweaver) · [Cookie preferences match the current design](#change-cookie-preferences-design) · [Connect to PostgreSQL with any password characters](#change-database-password-quoting) · [Deleting a project or organization removes its stored objects](#change-delete-prunes-object-storage) · [Documentation stays stable while a guide loads](#change-docs-loading-layout-stability) · [Edits write only the fields they change](#change-edits-write-only-changed-fields) · [Formatted documentation headings have anchors in initial HTML](#change-formatted-heading-anchors) · [Frontend and Ansible images include updated sanitizer, router and file lock libraries](#change-frontend-and-ansible-dependency-update-2026-12) · [API, identity setup and Ansible images include glob matching and telemetry security fixes](#change-glob-and-telemetry-security-update) · [The homepage answers common Stackweaver questions](#change-homepage-frequently-asked-questions) · [Homepage install cards follow the setup guides](#change-homepage-install-card-guidance) · [Documentation loads indexed source files directly](#change-indexed-docs-source-loading) · [The landing page headline stays visible while the page loads](#change-landing-headline-while-loading) · [The landing page stays visible while it loads](#change-landing-startup-continuity) · [Launcher registration keys need permission to manage agent pools](#change-launcher-registration-key-permission) · [Contact Stackweaver from the public website](#change-official-contact-page) · [Deleting an organization removes its cache records](#change-org-delete-removes-cache) · [The Organizations page and selector list every organization you belong to](#change-organization-list-complete) · [The API requires PostgreSQL 17 or later](#change-postgres-17-required) · [Public pages link Ansible evaluation and a tested walkthrough](#change-public-ansible-discovery) · [Infrastructure automation articles in the public blog](#change-public-infrastructure-articles) · [Public links include branded previews and a reachable licence reference](#change-public-link-preview-images) · [Consistent Blog navigation on mobile](#change-public-mobile-blog-navigation) · [Public pages and configurable search indexing](#change-public-site-seo-foundations) · [Public pages have clearer navigation and smaller logo downloads](#change-public-site-seo-polish) · [Runner job lookups distinguish database failures from deleted jobs](#change-runner-job-read-errors) · [Run, pool and identity settings are checked when they are saved](#change-settings-validated-on-save) · [Streamed logs no longer add a blank line after each line](#change-streamed-log-blank-lines) · [Article recommendations follow the subject and support links are public](#change-subject-related-public-reading) · [GitHub browse links preserve branch and file names](#change-vcs-browse-path-escaping) · [Garage keeps its metadata on a claim of its own when you bring your own claims](#change-garage-existing-meta-claim) · [A first Docker Compose install survives an interrupted initializer](#change-compose-first-install-initializer) · [Prepare frequently visited application screens after the dashboard loads](#change-application-navigation-warmup) · [Show distinct documentation commands correctly](#change-docs-code-block-cache-identity) · [Load public pages independently of application screens](#change-landing-route-loading)
 - Registry: [Module details show version metadata after returning](#change-module-detail-cached-selection) · [Module controls fit phone screens](#change-module-detail-phone-layout) · [Publishing module versions at the same time no longer stops the API](#change-module-parser-per-publication) · [Module and workspace READMEs render HTML the way GitHub does](#change-readme-html-github-rules) · [Registry follows the organization in the current route](#change-registry-cached-organization-selection) · [Published module inputs preserve empty arrays and tuple types](#change-registry-module-input-metadata) · [Published modules list declared provider requirements](#change-registry-module-provider-requirements) · [Registry modules fit phone screens](#change-registry-phone-layout) · [Provider registry lists page through the providers the caller can see](#change-registry-provider-list-page-size) · [Registry resource metadata stays within its module](#change-registry-root-resource-scope) · [Registry metadata excludes false submodule entries](#change-registry-submodule-source-detection)
-- Runners: [A configuration capture ends when its run is deleted meanwhile](#change-capture-report-after-run-deleted) · [Job credentials follow organization deletion and the stored-credential setting at the moment they are handed out](#change-credential-handout-ordered-against-organization-changes) · [Hosted job pods get CPU, memory and ephemeral-storage requests and limits](#change-hosted-job-pod-resources) · [In-process launchers retain jobs until they stop](#change-in-process-launcher-stop-confirmation) · [Jobs that succeed are no longer reported failed when their output is slow to deliver](#change-jobs-not-failed-by-slow-output) · [Deleting launchers and agent pools answers correctly when deletes overlap, and takes the launcher's key with it](#change-launcher-delete-race-not-found) · [A launcher that is running work cannot be deleted](#change-launcher-delete-refuses-active-work) · [A job a launcher stopped on its way out can still save its state](#change-launcher-deregister-settle-grace) · [Launchers read their inventory and reap intervals from the environment and log each inventory read](#change-launcher-inventory-and-reap-intervals) · [A launcher stops only the work of a lost launcher that is already settled](#change-launcher-lost-peer-sweep) · [A launcher reports every Kubernetes job that ends without its executor reporting](#change-launcher-sweep-supervised-jobs) · [One launcher binary serves OpenTofu and Ansible](#change-one-launcher-binary) · [Launcher requests share a bounded number of credential checks](#change-runner-credential-check-limit) · [Clearer add-runner dialog and pool settings](#change-runner-settings-wording) · [The runner type filter includes launchers that serve both engines](#change-runner-type-filter-combined) · [Hosted capacity, Agent pool and Launcher everywhere](#change-standard-names) · [Require explicit registration scopes and confirmed runner bindings](#change-runner-registration-boundaries)
+- Runners: [A configuration capture ends when its run is deleted meanwhile](#change-capture-report-after-run-deleted) · [Job credentials follow organization deletion and the stored-credential setting at the moment they are handed out](#change-credential-handout-ordered-against-organization-changes) · [Hosted job pods get CPU, memory and ephemeral-storage requests and limits](#change-hosted-job-pod-resources) · [In-process launchers retain jobs until they stop](#change-in-process-launcher-stop-confirmation) · [Jobs that succeed are no longer reported failed when their output is slow to deliver](#change-jobs-not-failed-by-slow-output) · [Deleting launchers and agent pools answers correctly when deletes overlap, and takes the launcher's key with it](#change-launcher-delete-race-not-found) · [A launcher that is running work cannot be deleted](#change-launcher-delete-refuses-active-work) · [A job a launcher stopped on its way out can still save its state](#change-launcher-deregister-settle-grace) · [Launchers drain before a restart and verify pinned Python packages](#change-launcher-drain-and-cache) · [Launchers read their inventory and reap intervals from the environment and log each inventory read](#change-launcher-inventory-and-reap-intervals) · [A launcher stops only the work of a lost launcher that is already settled](#change-launcher-lost-peer-sweep) · [A launcher reports every Kubernetes job that ends without its executor reporting](#change-launcher-sweep-supervised-jobs) · [One launcher binary serves OpenTofu and Ansible](#change-one-launcher-binary) · [One launcher service runs both engines in Compose and the chart](#change-one-launcher-service) · [Launcher requests share a bounded number of credential checks](#change-runner-credential-check-limit) · [Launchers replace the queue runners and agent mode](#change-runner-launchers) · [Clearer add-runner dialog and pool settings](#change-runner-settings-wording) · [The runner type filter includes launchers that serve both engines](#change-runner-type-filter-combined) · [Keep job startup and completion bound to the original claim](#change-runner-upgrade-recovery) · [Hosted capacity, Agent pool and Launcher everywhere](#change-standard-names) · [Require explicit registration scopes and confirmed runner bindings](#change-runner-registration-boundaries)
+- SSO: [The initializer repairs the address of SSO group webhooks](#change-sso-actions-target-repair)
 - Terraform: [Creating a configuration version takes the same permissions as creating a run](#change-configuration-version-create-run-permissions) · [A variable set keeps the organization or project that owns it](#change-variable-set-owner-is-fixed)
 - VCS: [Azure DevOps connections prove their token against the Azure DevOps organization they name](#change-azure-devops-connection-token-proof) · [An organization can connect several GitHub accounts and Azure DevOps organizations](#change-multiple-vcs-connections) · [Reject unsupported VCS providers when creating connections](#change-supported-vcs-connections)
 - Website: [Public guides have distinct titles and public pages identify their main content](#change-public-seo-basics)
@@ -415,6 +416,30 @@ An operation lists every error status it documents, with a named example for eac
 
 [Using the API](/docs/architecture/using-the-api)
 
+<a id="change-auth-discovery-public-url" style="scroll-margin-top: 7rem"></a>
+
+### The sign-in discovery document is built from the API's configured public URL
+
+Authentication · Security
+
+**For:** Operators of Helm and Docker Compose installs, and anyone who lists extra hosts in STACKWEAVER\_TRUSTED\_HOSTS.
+
+The Helm chart sets STACKWEAVER\_PUBLIC\_URL to the origin of the API's public URL, and the Compose example defaults it to STACKWEAVER\_APP\_URL, so the discovery document always names the configured origin. A trusted-host entry with a port matches only that port; an entry without one matches the host with no port or its scheme's default port.
+
+**Action:** No action is required for the chart or the Compose example. If you set STACKWEAVER\_TRUSTED\_HOSTS and your proxy forwards a host with a non-default port, add that port to the entry.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136) · [helm 0.16.17](https://github.com/vhco-pro/stackweaver-helm/releases/tag/0.16.17)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The Helm chart and the Compose files did not set STACKWEAVER\_PUBLIC\_URL, so the API built the issuer and endpoint URLs of its OIDC discovery document (/auth/oidc/discovery) from forwarding headers, limited to trusted hosts. The trusted-host check ignored ports, so a trusted host on any port could be advertised.
+
+
+</details>
+
+[Environment variables](/docs/get-started/self-hosting/environment-variables)
+
 <a id="change-azure-devops-connection-token-proof" style="scroll-margin-top: 7rem"></a>
 
 ### Azure DevOps connections prove their token against the Azure DevOps organization they name
@@ -487,6 +512,30 @@ The text stays visible while the interactive page downloads.
 </details>
 
 [Public pages and search indexing](/docs/get-started/self-hosting/public-site)
+
+<a id="change-bundled-database-account-stackweaver" style="scroll-margin-top: 7rem"></a>
+
+### New installs name their bundled database and its account stackweaver
+
+Platform · Changed
+
+**For:** Operators installing Stackweaver with the Helm chart's bundled PostgreSQL or the Docker Compose example.
+
+The bundled database and its account are both named \`stackweaver\`, the Compose example's default password is \`stackweaver\_password\`, and the orchestrator falls back to these names. The Helm values \`postgresql.auth.username\` and \`postgresql.auth.database\`, and the Compose example's \`POSTGRES\_USER\`, \`POSTGRES\_PASSWORD\` and \`POSTGRES\_DB\`, still override them.
+
+**Action:** New installs need no action. An existing install must keep its old names: set \`postgresql.auth.username: iac\` and \`postgresql.auth.database: iac\_platform\` in your Helm values, or keep \`POSTGRES\_USER=iac\`, \`POSTGRES\_PASSWORD=iac\_password\` and \`POSTGRES\_DB=iac\_platform\` in your Compose \`.env\` and the \`iac\` account in \`zitadel-defaults.yaml\`. An orchestrator you run without the \`DATABASE\_\*\` variables needs them set to the old names.
+
+**Confirmed in:** [helm 0.16.17](https://github.com/vhco-pro/stackweaver-helm/releases/tag/0.16.17) · [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The Helm chart's bundled PostgreSQL and the Docker Compose example created a database named \`iac\_platform\` owned by an \`iac\` account, and the Compose example's default password was \`iac\_password\`. The orchestrator fell back to the same names when \`DATABASE\_USER\`, \`DATABASE\_PASSWORD\` or \`DATABASE\_NAME\` was unset.
+
+
+</details>
+
+[Self-host with Docker Compose](/docs/get-started/self-hosting/docker-compose) · [Self-host on Kubernetes](/docs/get-started/self-hosting/kubernetes)
 
 <a id="change-cached-launcher-playbook-edit-forms" style="scroll-margin-top: 7rem"></a>
 
@@ -562,6 +611,38 @@ The capture's report and artifacts request are accepted and the capture ends as 
 
 [Understand OpenTofu runs](/docs/user-guides/opentofu/understanding-opentofu-runs)
 
+<a id="change-central-azure-workload-identity" style="scroll-margin-top: 7rem"></a>
+
+### VCS inventory file syncs and hosted capacity can run with an identity binding
+
+Ansible · Added
+
+**For:** Operators who give Ansible jobs and syncs cloud access through a Kubernetes workload identity, such as Azure Workload Identity on AKS.
+
+A VCS inventory has its own identity binding setting, inherited from its project and organization. A file sync whose binding belongs to an agent pool runs on that pool with that identity, when the pool lets the inventory's project use it. A file sync clones with a read-only token for the inventory's repository when its connection is a GitHub App; a GitHub token, GitLab, Bitbucket or Azure DevOps connection holds a stored credential, which reaches an agent pool only when the organization turns on Allow stored VCS credentials on agent pools. An operator can declare one hosted binding through the Helm chart (launcher.hostedIdentity), off by default, which every organization's hosted capacity offers.
+
+**Action:** An organization or project that already selects an agent pool's identity binding as its default now runs its VCS file syncs on that pool, which must reach the VCS host. Where those inventories use a stored credential, their file syncs on the pool are refused until a member who may manage the organization, an owner or a member of a team with delegated membership management, turns on Allow stored VCS credentials on agent pools, or the inventory moves to a GitHub App connection or hosted capacity.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136) · [frontend 0.84.11](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.11) · [launcher 0.0.67](https://github.com/vhco-pro/stackweaver-launcher/releases/tag/0.0.67) · [helm 0.16.17](https://github.com/vhco-pro/stackweaver-helm/releases/tag/0.16.17)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A VCS inventory file sync always ran on hosted capacity with the platform identity, whatever identity binding its project or organization selected, and hosted capacity offered no identity binding at all.
+
+- Renaming or disabling the hosted binding refuses what still selects it: Ansible jobs and syncs still queue and start and are refused at their first token, and an OpenTofu run is refused when it is created. Restoring the former name makes the retained selections valid again.
+- The API refuses a job that resolves an identity binding when the claiming launcher runs strict hosted isolation or uses a driver other than Kubernetes.
+- Enabling the hosted binding lets every organization on the installation run jobs with the managed identity's cloud access; use an agent pool binding to keep organizations apart.
+- Deleting a project that another request deleted first answers 404 and records no deletion. Selecting an identity binding on an inventory of another type than vcs is refused with a reason that says every file sync inherits its binding.
+- A file sync's artifacts request is handed its credential only when, in the final authorization after the token fetch, its claim still holds and the inventory still has the VCS source it read on a connection that still exists; otherwise it is refused and the sync fails. Deleting a VCS connection or uninstalling the GitHub App cancels the file syncs of the inventories on it when it starts; an inventory attached to the connection or moved off it during the delete is not covered by the cancellation, though its sync gets no credential, and a delete that meets lost-launcher recovery of the same syncs can fail and be retried.
+- A push delivery counts an inventory when it queued a sync for it, recorded its refusal or failure, or left it to a sync already active, and not when the inventory's source changed or the request failed. Only VCS inventories are matched by a push; a static or dynamic inventory with a VCS source syncs when it is created or when a sync is requested.
+- A file sync request keeps one designated sync per inventory: it cancels the inventory's other waiting syncs and leaves those a launcher already holds.
+- Core module: IdentityBindingRepository.Offered takes the organization first, InventoryService.CreateInventory and UpdateInventory take an IdentityChange, and AnsibleInventory, IdentityBinding (DeploymentManaged), JobPlacement and Organization gain fields that break unkeyed struct literals. JobPlacement.Merge no longer copies IdentityBindingID (both first in v0.630.0). RequestInventorySync returns ErrPoolNotAllowed or ErrStoredCredentialNotAllowed for placements it used to accept, keeps one designated file sync per inventory and cancels the others, and placement reports no longer write the identity binding. ProjectRepository.Delete returns the new ErrProjectNotFound when the project is already gone. RecordFileSyncFailure returns ErrSyncSourceChanged and writes nothing when the inventory no longer has the source the request matched, also while a sync of the inventory is active.
+
+</details>
+
+[Identity bindings and pull Secrets](/docs/user-guides/launchers/identity-bindings-and-pull-secrets)
+
 <a id="change-changelog-registry-provenance" style="scroll-margin-top: 7rem"></a>
 
 ### Collect release history from verified registry provenance
@@ -587,6 +668,33 @@ The read-only refresh can verify published OCI provenance with the exact release
 </details>
 
 [Verify released artifacts](/docs/security/verifying-releases)
+
+<a id="change-chart-compose-api-probes" style="scroll-margin-top: 7rem"></a>
+
+### The chart and Compose use the API's liveness and readiness, and pull latest images on every start
+
+Deployment · Changed
+
+**For:** Operators who install Stackweaver with the Helm chart, the Kustomize example or the Docker Compose example.
+
+The chart gives the API a startup probe on /livez with a 15 minute budget, liveness on /livez and readiness on /readyz, so an API pod that cannot reach Postgres turns unready within about 36 seconds, Kubernetes then withdraws it from its Service, and it returns without a restart. The API Deployment's progress deadline follows the startup budget plus 5 minutes. The API, frontend, orchestrator, launcher, secrets-init and zitadel-init images pull Always when their tag is latest and IfNotPresent for any other tag. The production Kustomize example follows the latest published chart. Both Compose files report the API's health with /stackweaver-api healthcheck, and the example starts zitadel-api-urls only once the API is healthy.
+
+**Action:** Pass helm install or helm upgrade --wait a --timeout that covers the whole rollout, including the startup budget. If you override an API image, it must serve /livez and /readyz. Very large installs can widen api.startupProbe.failureThreshold.
+
+**Confirmed in:** [helm 0.16.17](https://github.com/vhco-pro/stackweaver-helm/releases/tag/0.16.17) · [frontend 0.84.11](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.11)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The chart probed the API's /health for both liveness and readiness, so an API that lost Postgres stayed in its Service, and with no startup probe a long migration could be restarted about a minute into a start. Stackweaver's own images defaulted to IfNotPresent, so a node kept running an old latest image. The production Kustomize example pinned chart 0.16.4. Docker Compose reported no health for the API.
+
+- Set an explicit pullPolicy to keep the earlier behavior for an image.
+- The startup budget is api.startupProbe.failureThreshold times api.startupProbe.periodSeconds; api.progressDeadlineSeconds replaces the derived deadline.
+- Compose health orders the first start and shows status; it does not restart a container or withdraw its port.
+
+</details>
+
+[Kubernetes](/docs/get-started/self-hosting/kubernetes) · [Kustomize](/docs/get-started/self-hosting/kubernetes/kustomize) · [Docker Compose](/docs/get-started/self-hosting/docker-compose)
 
 <a id="change-cli-remote-runs" style="scroll-margin-top: 7rem"></a>
 
@@ -1250,6 +1358,31 @@ A launcher caches a git-sourced collection or role only from an https repository
 
 [Galaxy collections and roles](/docs/features/ansible/galaxy-collections)
 
+<a id="change-glob-and-telemetry-security-update" style="scroll-margin-top: 7rem"></a>
+
+### API, identity setup and Ansible images include glob matching and telemetry security fixes
+
+Platform · Security
+
+**For:** Operators running the platform API, identity setup and Ansible execution images.
+
+The API and identity setup images include OpenTelemetry 1.47.0. The Ansible image includes wcmatch 11.2.
+
+**Action:** Update the API, identity setup and Ansible images when this change is published. No configuration change is required. Rebuild derived Ansible images with the updated base or dependency lockfile.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136) · [zitadel init 0.9.6](https://github.com/vhco-pro/stackweaver-zitadel-init/releases/tag/0.9.6) · [ansible runner 0.6.200](https://github.com/vhco-pro/stackweaver-ansible-runner/releases/tag/0.6.200)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The API and identity setup images included an OpenTelemetry trace library whose attribute length limit could be bypassed. The Ansible image included a wcmatch version with a polynomial-time pattern matching issue.
+
+- The updates preserve existing configuration, playbooks and inventories.
+
+</details>
+
+[Run images and execution environments](/docs/user-guides/launchers/run-images-and-execution-environments)
+
 <a id="change-homepage-frequently-asked-questions" style="scroll-margin-top: 7rem"></a>
 
 ### The homepage answers common Stackweaver questions
@@ -1780,6 +1913,33 @@ After a launcher deregisters, the jobs it stopped keep their job tokens for 3 mi
 
 [Drivers and network modes](/docs/user-guides/launchers/drivers-and-network-modes)
 
+<a id="change-launcher-drain-and-cache" style="scroll-margin-top: 7rem"></a>
+
+### Launchers drain before a restart and verify pinned Python packages
+
+Runners · Fixed
+
+**For:** Operators who run launchers with Docker Compose, Helm or docker run, and users of hash-pinned Python requirements.
+
+Launchers get time to drain: the Compose files stop them with a 6 minute 30 second grace and the chart gives launcher pods a 390-second termination grace. The populator verifies a pinned package from the package index's published hashes without pip. Firewall containers a stopped launcher left behind are removed.
+
+**Action:** On Docker Compose, replace docker-compose.yml with this release's file. On Helm, nothing is required; raise launcher.terminationGracePeriodSeconds if you raise RUNNER\_DRAIN\_GRACE. Start docker run launchers with --stop-timeout 390.
+
+**Confirmed in:** [opentofu runner 0.2.104](https://github.com/vhco-pro/stackweaver-opentofu-runner/releases/tag/0.2.104) · [ansible runner 0.6.200](https://github.com/vhco-pro/stackweaver-ansible-runner/releases/tag/0.6.200) · [helm 0.16.17](https://github.com/vhco-pro/stackweaver-helm/releases/tag/0.16.17)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Compose and Kubernetes stopped a launcher after 10 and 30 seconds, before it had drained, so an upgrade or restart with jobs in flight ended running Ansible jobs as lost. The cache populator could not verify pinned Python packages, because the launcher images have no pip, and recorded each attempt as a poisoning. A launcher stopped while starting could leave a firewall container behind.
+
+- A failed ansible-playbook with no error output reports its exit code without a trailing colon.
+- A launcher told to stop sends no new claim and finishes placing and running a job it had already claimed, so a stop or upgrade that arrives as a run is claimed waits for that run instead of ending it as runner lost.
+- A container launcher replaces the host firewall rules another jobs network left on the same subnet, in either firewall form, before it writes its own, so jobs reach the endpoints their own launcher allows after a launcher stopped without removing its rules and the engine handed its subnet to a new network.
+
+</details>
+
+[Launchers](/docs/user-guides/launchers)
+
 <a id="change-launcher-inventory-and-reap-intervals" style="scroll-margin-top: 7rem"></a>
 
 ### Launchers read their inventory and reap intervals from the environment and log each inventory read
@@ -2076,6 +2236,35 @@ Both job images and the new stackweaver-launcher image carry one launcher binary
 
 [Set up self-hosted runners](/docs/user-guides/launchers)
 
+<a id="change-one-launcher-service" style="scroll-margin-top: 7rem"></a>
+
+### One launcher service runs both engines in Compose and the chart
+
+Runners · Changed
+
+**For:** Operators who install Stackweaver with Docker Compose or the Helm chart, or run launchers that pull private job images.
+
+Compose runs one launcher service and the chart one launcher Deployment, both from the stackweaver-launcher image, placing each job in its engine's job image. A launcher pulls private job images with its own registry credential, read from the Docker config files RUNNER\_DOCKER\_CONFIG names.
+
+**Action:** Compose: stop the old Ansible launcher with docker compose stop --timeout 390 ansible-launcher, copy registry-auth.json.example to registry-auth.json, then run docker compose up -d --remove-orphans. Helm: upgrade to chart 0.16.2 first, then move runner.\* and ansibleRunner.\* values under launcher.
+
+**Confirmed in:** [launcher 0.0.67](https://github.com/vhco-pro/stackweaver-launcher/releases/tag/0.0.67) · [opentofu runner 0.2.104](https://github.com/vhco-pro/stackweaver-opentofu-runner/releases/tag/0.2.104) · [ansible runner 0.6.200](https://github.com/vhco-pro/stackweaver-ansible-runner/releases/tag/0.6.200) · [helm 0.16.17](https://github.com/vhco-pro/stackweaver-helm/releases/tag/0.16.17)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Compose ran two hosted launcher services and the chart two launcher Deployments, one per engine, each from its engine's job image.
+
+- The chart translates every runner.\* and ansibleRunner.\* value onto the launcher for two minor releases and lists each one in the install notes.
+- With launcher.driver set to inprocess, the chart runs one launcher Deployment per engine from that engine's job image; launcher.inprocess.opentofu and launcher.inprocess.ansible size each.
+- The chart mounts launcher.jobImages.pullSecrets, by default global.imagePullSecrets, into the launcher, which copies the matching credential into a pull Secret of each job's own, keyed by the job image's repository.
+- Compose and the chart run 8 jobs at once on the one launcher, shared by both engines, and pull job images on every placement.
+- The Compose example adds a registry-auth.json file, the launcher's credential for private job images.
+
+</details>
+
+[Set up self-hosted runners](/docs/user-guides/launchers)
+
 <a id="change-opentofu-engine-failure-explained" style="scroll-margin-top: 7rem"></a>
 
 ### A run that cannot get its OpenTofu version says why in its own log
@@ -2099,6 +2288,30 @@ A run whose OpenTofu version cannot be obtained fails before tofu init, and its 
 </details>
 
 [Using an internal OpenTofu mirror](/docs/get-started/self-hosting/environment-variables#using-an-internal-opentofu-mirror)
+
+<a id="change-opentofu-installation-default-version" style="scroll-margin-top: 7rem"></a>
+
+### Workspaces that set no OpenTofu version run the engine the job image carries
+
+OpenTofu runs · Changed
+
+**For:** Operators of every installation and organization owners who manage OpenTofu versions; terraform-provider-tfe users reading a workspace's terraform-version.
+
+A workspace runs the version set on the workspace, else on its project, else on its organization, else the installation default. TOFU\_DEFAULT\_VERSION (chart value tofu.defaultVersion) sets the installation default: unset means the version the published job image bakes, latest means the newest enabled catalogue version, and an exact version means that version. New organizations and workspaces store no version and follow it. A workspace read always returns the version the workspace runs. A JSON null for terraform-version or default-terraform-version on PATCH clears the stored version; the edit dialog's Inherit choice and the organization's Installation default choice send it. The catalogue always holds the installation default, refuses to disable or delete it, and reports it in meta.installation-default-version.
+
+**Action:** Organizations and workspaces created before this release keep the version they stored. To make one follow the installation default, choose Installation default in its organization settings or Inherit in the workspace's edit dialog. Before you roll back to a release whose job image bakes an older engine, set tofu.defaultVersion (or TOFU\_DEFAULT\_VERSION) to the version your workspaces last ran.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136) · [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9) · [helm 0.16.17](https://github.com/vhco-pro/stackweaver-helm/releases/tag/0.16.17)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A new organization's default OpenTofu version was the newest release in the live OpenTofu index, and a new workspace stored that version. Since OpenTofu 1.13.2 that was a version the job image does not carry, so every Kubernetes or container job downloaded it from GitHub before init. A workspace's stored version could not be cleared through the API or the edit dialog.
+
+
+</details>
+
+[OpenTofu installation default version](/docs/get-started/self-hosting/environment-variables#opentofu-installation-default-version) · [Organization settings](/docs/user-guides/administration/organization-settings)
 
 <a id="change-org-delete-removes-cache" style="scroll-margin-top: 7rem"></a>
 
@@ -2397,6 +2610,33 @@ The three troubleshooting guides have distinct page titles. The home, privacy an
 
 [Troubleshoot Ansible dynamic inventories](/docs/user-guides/ansible/dynamic-inventories/troubleshooting) · [Troubleshoot common issues](/docs/user-guides/troubleshooting-common-issues) · [Troubleshoot workload identity](/docs/user-guides/workload-identity/troubleshooting)
 
+<a id="change-public-site-seo-foundations" style="scroll-margin-top: 7rem"></a>
+
+### Public pages and configurable search indexing
+
+Platform · Added
+
+**For:** People evaluating Stackweaver and operators publishing its public pages.
+
+Public product pages and documentation have initial HTML, page metadata and canonical URLs. A shared catalogue generates the sitemap; private application routes retain the application shell and noindex policy. Unknown public pages and missing assets return 404.
+
+**Action:** Search indexing is opt-in. Configure the installation HTTPS URL and enable public indexing when you intend to publish it. Helm uses frontend.publicSite.url and frontend.publicSite.indexing; the Compose guide provides an optional nginx settings override. Review callbacks and trusted origins separately when changing the app hostname.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9) · [helm 0.16.17](https://github.com/vhco-pro/stackweaver-helm/releases/tag/0.16.17)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Public routes depended on the browser application shell, and missing crawler files could return successful HTML.
+
+- Self-hosted deployments retain their own domain. An unconfigured installation requests noindex and does not expose a sitemap.
+- Only published articles enter the production blog and sitemap. Draft comparisons remain excluded.
+- Documentation and articles use the same code-block presentation; deployment and static-render adapters stay separate from application services.
+
+</details>
+
+[Public pages and search indexing](/docs/get-started/self-hosting/public-site)
+
 <a id="change-public-site-seo-polish" style="scroll-margin-top: 7rem"></a>
 
 ### Public pages have clearer navigation and smaller logo downloads
@@ -2421,6 +2661,30 @@ The privacy link describes its destination, guides open the current API explorer
 </details>
 
 [Using the API](/docs/architecture/using-the-api)
+
+<a id="change-public-webhook-host" style="scroll-margin-top: 7rem"></a>
+
+### Webhooks and workload identity discovery can be published on a separate public host
+
+Deployment · Added
+
+**For:** Operators of Kubernetes installs whose app host is internal, and operators who connect Azure DevOps repositories.
+
+The ingress.public Helm values add an Ingress for a public host that routes only the Azure DevOps and GitHub App webhook receivers and, with ingress.public.oidcDiscovery, the discovery document and JWKS. The chart sets STACKWEAVER\_WEBHOOK\_BASE\_URL, and with oidcDiscovery the default workload identity issuer, to that host's origin. Without a webhook base URL, the API logs a warning at startup and each time a linked resource is saved, and creates or refreshes no subscription.
+
+**Action:** No action is required. To keep the app internal while Azure DevOps or a cloud token service reaches Stackweaver, set ingress.public.host. If the API logs that service hooks were not registered, set STACKWEAVER\_WEBHOOK\_BASE\_URL and save each linked resource again.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136) · [helm 0.16.17](https://github.com/vhco-pro/stackweaver-helm/releases/tag/0.16.17)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The Helm chart routed the webhook receivers and the workload identity discovery document only on the app host. When STACKWEAVER\_WEBHOOK\_BASE\_URL was not set, Azure DevOps service hooks were not registered and nothing reported it.
+
+
+</details>
+
+[Public host for webhooks and discovery](/docs/get-started/self-hosting/public-endpoints)
 
 <a id="change-readme-html-github-rules" style="scroll-margin-top: 7rem"></a>
 
@@ -2789,6 +3053,35 @@ Runner job and artifact lookups return server errors for unexpected database fai
 
 [Monitor and operate launchers](/docs/user-guides/launchers/operate)
 
+<a id="change-runner-launchers" style="scroll-margin-top: 7rem"></a>
+
+### Launchers replace the queue runners and agent mode
+
+Runners · Changed
+
+**For:** Everyone who runs OpenTofu runs or Ansible jobs, self-hosted agent pool operators, and operators who install Stackweaver with Helm or Docker Compose.
+
+Every run, job and sync runs through a launcher that claims it from the API and places an executor with a token for that job alone: in its own process, in a container, or in a Kubernetes pod. Launchers hold no database, storage or Redis credential. Hosted capacity, agent pools, run images and execution environments, identity bindings, registry pull Secrets and the organization's verified cache work the same way on every driver.
+
+**Action:** Back up PostgreSQL and the object storage before upgrading, because the upgrade is forward-only and rolling back is a restore. On Helm, remove the runner and Galaxy cache values the upgrade guide lists and set the launcher network ranges before helm upgrade. On Docker Compose, replace docker-compose.yml with the new release's file, which replaces the runner services with launchers. Upgrade self-hosted agents to the launcher image. The API and the orchestrator must share ENCRYPTION\_KEY: existing plan JSON is encrypted in the background at the first API start. Job pods use scheduling gates, which need Kubernetes 1.27 or later. If an Ansible job uses a workload identity, update its cloud trust to the job's new subject: a template job and its relaunches use the template's name and an ad hoc command uses adhoc-&lt;module&gt;. Rename any organization, project, workspace, template or job whose name contains a colon, because a run or job with a configured identity now fails when that identity cannot be minted.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136) · [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9) · [opentofu runner 0.2.104](https://github.com/vhco-pro/stackweaver-opentofu-runner/releases/tag/0.2.104) · [ansible runner 0.6.132](https://github.com/vhco-pro/stackweaver-ansible-runner/releases/tag/0.6.132) · [zitadel init 0.9.6](https://github.com/vhco-pro/stackweaver-zitadel-init/releases/tag/0.9.6) · [helm 0.16.17](https://github.com/vhco-pro/stackweaver-helm/releases/tag/0.16.17)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Platform runners took work from a Redis queue and held the database, object storage and Redis credentials, self-hosted agents ran a separate agent mode, and the Helm chart kept runner and Galaxy cache volumes.
+
+- A lost launcher's running plan or sync is offered again, while a lost apply or Ansible job ends for a person to re-queue, so an apply never runs twice.
+- A job launched from a template without a pool runs on the project's or organization's agent-mode default pool, as its effective settings show.
+- Private registry modules install in jobs with a token the job receives for the registry host, and git sources in requirements.yml are cached by the commit their branch or tag resolves to.
+- Jobs on the container and Kubernetes drivers never reach Azure's platform address 168.63.129.16, in any network mode, and on rootful Podman the jobs network is firewalled through nftables, so the firewall image needs nft.
+- Ansible jobs receive the Azure, AWS, GCP and Vault per-run identities, under a subject that stays the same across launches, and any run or job fails with the reason when an identity its organization configured cannot be minted.
+
+</details>
+
+[Launchers](/docs/user-guides/launchers) · [Upgrade a Kubernetes install](/docs/get-started/self-hosting/kubernetes) · [Upgrade a Docker Compose install](/docs/get-started/self-hosting/docker-compose) · [Configure workload identity](/docs/user-guides/workload-identity)
+
 <a id="change-runner-settings-wording" style="scroll-margin-top: 7rem"></a>
 
 ### Clearer add-runner dialog and pool settings
@@ -2836,6 +3129,48 @@ filter\[runner\_type\]=tofu returns the OpenTofu launchers and the launchers tha
 </details>
 
 [Set up self-hosted runners](/docs/user-guides/launchers)
+
+<a id="change-runner-upgrade-recovery" style="scroll-margin-top: 7rem"></a>
+
+### Keep job startup and completion bound to the original claim
+
+Runners · Fixed
+
+**For:** Operators running Ansible jobs, OpenTofu runs and inventory or project syncs through launchers.
+
+The API returns the committed claim identity and accepts matching start replays. Token acquisition and failed-start reports validate that identity. A guarded failed-start report can consume an eligible unstarted candidate and fences a delayed start. Ordinary completion commits its outcome and SQL cleanup together, and a replay preserves the first outcome.
+
+**Action:** Schedule a quiet maintenance window, finish active work and pause incoming jobs and external launchers. Update the API, launcher, job images and chart together. For this first release, prepare native Recreate at the unchanged source version before every Kubernetes upgrade, retain it through target readiness, then restore the captured original strategy. Follow the selected Helm, local Kustomize, Argo CD or Flux procedure and retain the matching pre-upgrade recovery set.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136) · [launcher 0.0.67](https://github.com/vhco-pro/stackweaver-launcher/releases/tag/0.0.67) · [ansible runner 0.6.200](https://github.com/vhco-pro/stackweaver-ansible-runner/releases/tag/0.6.200) · [opentofu runner 0.2.104](https://github.com/vhco-pro/stackweaver-opentofu-runner/releases/tag/0.2.104) · [helm 0.16.17](https://github.com/vhco-pro/stackweaver-helm/releases/tag/0.16.17)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Start returned a status without the committed attempt or operation identity. Repeating a committed start received a conflict, leaving a launcher unable to resolve a lost acknowledgement. Completion outcome and cleanup writes could succeed independently.
+
+- Update launchers and job images together for retry and restart recovery.
+- Previous-release start bodies and empty token requests remain supported for legacy claims. Unbound launcher-key completions receive HTTP 400.
+- Ordinary successful completion and job-data routes retain their job-token authorization.
+- Database failures leave completion retryable. SQL cleanup completes before the next phase acquires credentials and its lock. Post-commit log finalization targets the completed phase. Ordered OpenTofu artifact retries replace registry credentials atomically. A delayed older request preserves the newer credential.
+- Active jobs continue through an HTTP 404 status response unless it explicitly identifies the job as deleted.
+- Jobs retry completion delivery and ordinary control operations for up to two minutes, with attempts bounded to 20 seconds or the remaining allowance.
+- Required artifact acquisition allows five minutes, including storage and hashing before headers. Interrupted transfers share the original acquisition deadline. Successful bodies remain bounded by the job context and size limit.
+- Updated claims can refetch configuration and state with a strong content validator while their original claim remains active. Legacy claims keep one-fetch delivery. Required input failures return retryable errors before a successful artifact document.
+- An optional remote cache read has a separate two-minute acquisition allowance. After the first exhaustion, later entries use source fallback for that job. Verified local copies remain available, and the next job has a fresh reader.
+- A completion is confirmed by HTTP 200 headers. An explicit revoked, terminal or deleted response stops that job process and records its terminal disposition separately from delivery confirmation.
+- Output, event, state, saved-plan and snapshot uploads keep their existing retry and failure behavior. An outage affecting those writes can lose output or fail an upload-dependent operation.
+- Playbook snapshots have a 32 MiB compressed limit. For an oversized snapshot, reduce the repository content captured and refresh the snapshot before starting a new run.
+- Artifact input requests use fresh HTTP/1 connections to keep every retry and followed redirect under sequence control.
+- Launchers keep heartbeats progressing while replaying startup and acquiring credentials. Each operation has a separate two-minute budget. A failed startup uses a fresh, exact-attempt report and retains its capacity reservation until the API confirms or classifies the outcome.
+- Restarted launchers join complete placement and active-claim inventories before accepting new work. Surviving jobs retain their original operation and capacity through read failures. Claims without placements receive exact-attempt startup failures. Completed placements release capacity after an original-claim terminal response.
+- The API grants 150 seconds of recovery grace at startup and after database health returns. Health observations and settlement cycles have five-second bounds. Lost-work settlement, state-lock release and SQL credential cleanup commit together before a later claim can start.
+- New database connections default to describe\_exec when no query mode is specified. The source API needs that fix for compatible migration overlap. Earlier or unidentified source APIs require Recreate, including additive migrations. The first-release guides apply that transition to every upgrade until the verified fixed API component boundary is documented after publication.
+- The chart retains the Kubernetes RollingUpdate default. Its temporary Recreate transition causes an API outage during image pull and startup. An older executor finishing then can lose its completion report. Preparation, target version and original-strategy restoration are separate operations with namespace, installation and Deployment UID checks. Failed upgrades retain their recovery state and use matching backups before restoration.
+
+</details>
+
+[Monitor and operate launchers](/docs/user-guides/launchers/operate) · [Plan and verify an upgrade](/docs/get-started/self-hosting/upgrading) · [Kubernetes API strategy transition](/docs/get-started/self-hosting/kubernetes#api-strategy-transition) · [Kustomize and GitOps API upgrades](/docs/get-started/self-hosting/kubernetes/kustomize#api-upgrades)
 
 <a id="change-session-list-no-expiry" style="scroll-margin-top: 7rem"></a>
 
@@ -3131,6 +3466,134 @@ Every Zitadel session Stackweaver creates or updates during sign-in expires 15 m
 </details>
 
 [Browser sessions and confidential-client setup](/docs/user-guides/authentication/zitadel-setup)
+
+## Confirmed available by 2026-12-07
+
+<a id="change-garage-existing-meta-claim" style="scroll-margin-top: 7rem"></a>
+
+### Garage keeps its metadata on a claim of its own when you bring your own claims
+
+Platform · Fixed
+
+**For:** Operators who install with the Helm chart and set garage.storage.existingClaim.
+
+garage.storage.existingMetaClaim names a second claim for the metadata. The chart refuses to render with only one of the two claims, or with the same claim for both.
+
+**Action:** If you set garage.storage.existingClaim, do not restart the Garage pod. Before you upgrade, copy the metadata from the running pod to a new claim and set garage.storage.existingMetaClaim, as the Kubernetes guide describes under Upgrading with an existing Garage claim. Other installs need no action.
+
+**Confirmed in:** [helm 0.16.17](https://github.com/vhco-pro/stackweaver-helm/releases/tag/0.16.17)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** With garage.storage.existingClaim, the chart kept Garage's metadata on an emptyDir. Replacing the Garage pod lost the buckets and the index of every stored object, including state, plans, logs and configuration archives.
+
+- helm upgrade stops with an error, and changes nothing in the cluster, until both claims are set.
+- Objects whose metadata an earlier pod replacement lost are not recovered.
+
+</details>
+
+[Kubernetes with Helm](/docs/get-started/self-hosting/kubernetes)
+
+<a id="change-launcher-serviceaccount-kubernetes-driver" style="scroll-margin-top: 7rem"></a>
+
+### The chart mounts the launcher ServiceAccount token and binds its Role only for the Kubernetes driver
+
+Deployment · Changed
+
+**For:** Operators who install Stackweaver with the Helm chart.
+
+With launcher.driver: kubernetes the launcher ServiceAccount mounts its token and is bound to the launcher Role in the job namespace, as before. With launcher.driver: inprocess the launcher pods mount no ServiceAccount token and the chart renders no launcher Role or RoleBinding. Any other launcher.driver value fails the install with a message naming the supported values.
+
+**Action:** Upgrade the chart. If launcher.driver is set to a value other than kubernetes or inprocess, set it to one of those before upgrading. If you ran chart versions 0.16.1 to 0.16.12 with launcher.driver: inprocess, rotate the Secrets in the release namespace after upgrading.
+
+**Confirmed in:** [helm 0.16.17](https://github.com/vhco-pro/stackweaver-helm/releases/tag/0.16.17)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The chart rendered the same launcher ServiceAccount settings for every launcher.driver value and did not check the value.
+
+
+</details>
+
+[Kubernetes with Helm](/docs/get-started/self-hosting/kubernetes)
+
+<a id="change-zitadel-database-password-quoting" style="scroll-margin-top: 7rem"></a>
+
+### Bundled Zitadel connects with database passwords that hold spaces, quotes or backslashes
+
+Deployment · Fixed
+
+**For:** Operators who run bundled Zitadel, with the Helm chart or the Docker Compose example, and choose their own PostgreSQL password.
+
+Before each Zitadel start, a short-lived container writes Zitadel's database connection as one connection string with every value quoted, from the same PostgreSQL settings the API uses, and creates the zitadel database when it is missing. In Kubernetes this is the Zitadel pod's database-config init container, which keeps the file in memory; in Docker Compose it is the zitadel-database-config service, which reads POSTGRES\_USER and POSTGRES\_PASSWORD from .env.
+
+**Action:** Docker Compose: download the current example bundle, which adds zitadel-database-config.sh and the zitadel-database-config service, and keep your .env. The database settings in zitadel-defaults.yaml are no longer read and can be removed. Kubernetes: no action is required; when your cluster cannot pull from Docker Hub, mirror the postgresql.image image, which the Zitadel pod now also runs. With an external PostgreSQL, the database user needs CREATEDB on a new installation, or create the zitadel database for it first.
+
+**Confirmed in:** [helm 0.16.17](https://github.com/vhco-pro/stackweaver-helm/releases/tag/0.16.17)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Bundled Zitadel received the database host, user and password as separate settings and could not connect when the password held a space, a quote or a backslash, while the API and orchestrator connected with the same password. The installation then did not start.
+
+
+</details>
+
+[Environment variables](/docs/get-started/self-hosting/environment-variables) · [Deploy on Kubernetes](/docs/get-started/self-hosting/kubernetes)
+
+## Confirmed available by 2026-11-24
+
+<a id="change-compose-first-install-initializer" style="scroll-margin-top: 7rem"></a>
+
+### A first Docker Compose install survives an interrupted initializer
+
+Platform · Fixed
+
+**For:** Operators installing Stackweaver with Docker Compose.
+
+The initializer records each generated value in .env the moment Zitadel returns it, replacing the file atomically, so the next run recovers a run that stopped part-way. While the API's host does not resolve, it creates the sign-in app without the back-channel logout URI and the Actions targets at a holding address on Zitadel, and its api-urls run (ZITADEL\_INIT\_MODE=api-urls), or its next full run, registers the API's addresses once the API is up.
+
+**Action:** No action is required. To register the back-channel logout URI and Actions targets on a first install, run the initializer with ZITADEL\_INIT\_MODE=api-urls after the API is healthy, or run the initializer again.
+
+**Confirmed in:** [zitadel init 0.9.6](https://github.com/vhco-pro/stackweaver-zitadel-init/releases/tag/0.9.6)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The initializer wrote its generated client secrets and login token to .env only at the end of a successful run, so a run that stopped part-way lost values Zitadel returns only once, and a first install whose back-channel logout or Actions address named the API failed, because Zitadel cannot save an address on a host that is not running yet.
+
+- ZITADEL\_INIT\_ENV\_FILE names another path for the generated values; the default is deploy/.env under the initializer's PROJECT\_ROOT.
+- Because .env is replaced rather than rewritten in place, a container that bind-mounts .env as a single file sees the version that existed when it started.
+
+</details>
+
+[Environment variables](/docs/get-started/self-hosting/environment-variables)
+
+<a id="change-sso-actions-target-repair" style="scroll-margin-top: 7rem"></a>
+
+### The initializer repairs the address of SSO group webhooks
+
+SSO · Fixed
+
+**For:** Operators syncing SSO groups to teams through Zitadel Actions.
+
+When ACTIONS\_API\_BASE\_URL is set, each initializer run moves the idp-sync and complement-token targets to that address and keeps their signing keys. Without it, existing targets keep their address.
+
+**Action:** If SSO groups do not reach Stackweaver, set ACTIONS\_API\_BASE\_URL to the API address Zitadel can reach and run the initializer again.
+
+**Confirmed in:** [zitadel init 0.9.6](https://github.com/vhco-pro/stackweaver-zitadel-init/releases/tag/0.9.6)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Rerunning the initializer kept an existing Actions target at the address it was first registered with, so a corrected ACTIONS\_API\_BASE\_URL did not reach Zitadel.
+
+
+</details>
+
+[SSO team mapping](/docs/user-guides/sso/team-mapping)
 
 ## Confirmed available by 2026-11-08
 
