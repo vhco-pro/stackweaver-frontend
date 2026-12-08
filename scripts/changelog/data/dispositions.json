@@ -326,5 +326,9 @@
   {
     "commit": "1e2c116b98ecfe42df7aa3d1b8b71acecc1e82c2",
     "reason": "Internal test tooling: the golden write recorder drops a database copy whose setup fails and numbers every copy from one counter. No product, API, image, chart or public documentation changes."
+  },
+  {
+    "commit": "3cf85bd299f3934cb6efd46135b021d5a19b606e",
+    "reason": "No customer-visible change of its own. It fixes generator edge cases in the API reference error responses before release; the committed reference is byte-identical, and the feature stays covered by the api-reference-error-responses record."
   }
 ]
