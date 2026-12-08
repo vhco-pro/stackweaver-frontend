@@ -334,5 +334,13 @@
   {
     "commit": "56f9fd60332ef9439a45e1152679551e45952dd0",
     "reason": "No customer-visible change of its own. It fixes generator edge cases in the API reference error responses before release; the committed reference is byte-identical, and the feature stays covered by the api-reference-error-responses record."
+  },
+  {
+    "id": "changelog-collector-skips-unsynced-releases",
+    "reason": "Changelog tooling internals: release evidence collection falls back to the newest synced satellite release when the latest release came from a satellite-only merge. Product code, images, the chart and the API are unchanged; the generated changelog only gains records whose components now verify."
+  },
+  {
+    "commit": "7f0a1aa1477e1d68b956f66f81bf9060221cfd09",
+    "reason": "No customer-visible change of its own. It merges main into the runner upgrade recovery branch; the feature is covered by the runner-upgrade-recovery record."
   }
 ]

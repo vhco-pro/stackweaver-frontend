@@ -1607,7 +1607,9 @@
     "requiredComponents": [
       "zitadel-init"
     ],
-    "availability": []
+    "availability": [
+      "zitadel-init@0.9.6"
+    ]
   },
   {
     "id": "public-site-seo-foundations",
@@ -1637,7 +1639,10 @@
       "frontend",
       "helm"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9",
+      "helm@0.16.17"
+    ]
   },
   {
     "id": "blog-featured-stories",
@@ -1751,7 +1756,9 @@
     "requiredComponents": [
       "zitadel-init"
     ],
-    "availability": []
+    "availability": [
+      "zitadel-init@0.9.6"
+    ]
   },
   {
     "id": "ansible-delete-jobs-with-credentials",
@@ -2333,7 +2340,14 @@
       "zitadel-init",
       "helm"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136",
+      "frontend@0.84.9",
+      "opentofu-runner@0.2.104",
+      "ansible-runner@0.6.132",
+      "zitadel-init@0.9.6",
+      "helm@0.16.17"
+    ]
   },
   {
     "id": "docs-highlight-reader-state",
@@ -2648,7 +2662,11 @@
       "ansible-runner",
       "helm"
     ],
-    "availability": []
+    "availability": [
+      "opentofu-runner@0.2.104",
+      "ansible-runner@0.6.200",
+      "helm@0.16.17"
+    ]
   },
   {
     "id": "org-delete-removes-cache",
@@ -3057,7 +3075,12 @@
       "ansible-runner",
       "helm"
     ],
-    "availability": []
+    "availability": [
+      "launcher@0.0.67",
+      "opentofu-runner@0.2.104",
+      "ansible-runner@0.6.200",
+      "helm@0.16.17"
+    ]
   },
   {
     "id": "runner-type-filter-combined",
@@ -3314,7 +3337,11 @@
       "frontend",
       "helm"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136",
+      "frontend@0.84.9",
+      "helm@0.16.17"
+    ]
   },
   {
     "id": "organization-list-complete",
@@ -3524,10 +3551,6 @@
         "path": "/docs/get-started/self-hosting/kubernetes/kustomize#api-upgrades"
       }
     ],
-    "draftCommits": [
-      "7f0a1aa1477e1d68b956f66f81bf9060221cfd09",
-      "f52a9bf6ba2b14fdddca0e0197222ab810c956a8"
-    ],
     "sourceCommits": [
       "09e257164291ab99573e47ce07022e8a0b0fea91",
       "0f0e4b99dd862101f8e25739cf96617bc1c6a17d",
@@ -3553,6 +3576,7 @@
       "c7ea1880717a16ed830b82d175f0fc6b4d646e02",
       "d1d119d94fc16b036c26c158746ae940ffd24a03",
       "f2b96b60213edb53c775f414b4994b5ae87efe75",
+      "f52a9bf6ba2b14fdddca0e0197222ab810c956a8",
       "f94270308279ca625cfc317bd8730cd4220015ec"
     ],
     "requiredComponents": [
@@ -3562,7 +3586,13 @@
       "opentofu-runner",
       "helm"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136",
+      "launcher@0.0.67",
+      "ansible-runner@0.6.200",
+      "opentofu-runner@0.2.104",
+      "helm@0.16.17"
+    ]
   },
   {
     "id": "launcher-delete-race-not-found",
@@ -3626,7 +3656,10 @@
       "helm",
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "helm@0.16.17",
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "launcher-inventory-and-reap-intervals",
@@ -3877,7 +3910,10 @@
       "api",
       "helm"
     ],
-    "availability": [],
+    "availability": [
+      "api@0.17.136",
+      "helm@0.16.17"
+    ],
     "reviewed": true,
     "draftCommits": [],
     "sourceCommits": [
@@ -3936,16 +3972,17 @@
       }
     ],
     "sourceCommits": [
-      "45a0528bd502b0c9cf8b5246b7786b1d23bd86a5"
-    ],
-    "draftCommits": [
+      "45a0528bd502b0c9cf8b5246b7786b1d23bd86a5",
       "6d4fe1ab67aba0b9c8e657e497815b3ee4c5b955"
     ],
     "requiredComponents": [
       "api",
       "helm"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136",
+      "helm@0.16.17"
+    ]
   },
   {
     "id": "public-seo-basics",
@@ -4086,9 +4123,7 @@
       }
     ],
     "sourceCommits": [
-      "5236b34a4e04bc462ce623d65ddfc08951099d49"
-    ],
-    "draftCommits": [
+      "5236b34a4e04bc462ce623d65ddfc08951099d49",
       "facdf6bba33eae48d59709a68a530384c908e959",
       "fcd27cae4dd0b7b559f64a6ee00bbc60854ee928"
     ],
@@ -4096,7 +4131,10 @@
       "helm",
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "helm@0.16.17",
+      "frontend@0.84.11"
+    ]
   },
   {
     "id": "hosted-job-pod-resources",
@@ -4262,7 +4300,11 @@
       "zitadel-init",
       "ansible-runner"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136",
+      "zitadel-init@0.9.6",
+      "ansible-runner@0.6.200"
+    ]
   },
   {
     "id": "edits-write-only-changed-fields",
@@ -4450,6 +4492,7 @@
       "12c06b5ecb75ce8e66c9b066e84ae42390fb4c8a",
       "1a26ad4c3f2279e91d047d0d8151243b415ac5a8",
       "22b59720d388143bd92c6c5e234bec3301d24a66",
+      "265418fcf288c5c04387a3f780bfd125b4a44208",
       "33dc274b7e40e566e7d199cbe8e9fd9c73e6aca2",
       "3631e83bcc6be91bb5d38c7ff1195d989e6e996d",
       "45730a43494f5e1b2daaae57dbb2cae5d0c415da",
@@ -4486,16 +4529,18 @@
       "ee12393c053bc3332bfa62ef619ac8c62f6f9276",
       "fbbcc91368fadf7494307a19f81edf59eeaab2e1"
     ],
-    "draftCommits": [
-      "265418fcf288c5c04387a3f780bfd125b4a44208"
-    ],
     "requiredComponents": [
       "api",
       "frontend",
       "launcher",
       "helm"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136",
+      "frontend@0.84.11",
+      "launcher@0.0.67",
+      "helm@0.16.17"
+    ]
   },
   {
     "id": "configuration-version-create-run-permissions",
@@ -4665,7 +4710,9 @@
     "requiredComponents": [
       "helm"
     ],
-    "availability": []
+    "availability": [
+      "helm@0.16.17"
+    ]
   },
   {
     "id": "inventory-edit-follows-its-project",
@@ -5038,7 +5085,9 @@
     "requiredComponents": [
       "helm"
     ],
-    "availability": []
+    "availability": [
+      "helm@0.16.17"
+    ]
   },
   {
     "id": "launcher-sweep-supervised-jobs",
@@ -5150,7 +5199,9 @@
     "requiredComponents": [
       "helm"
     ],
-    "availability": []
+    "availability": [
+      "helm@0.16.17"
+    ]
   },
   {
     "id": "landing-headline-while-loading",
