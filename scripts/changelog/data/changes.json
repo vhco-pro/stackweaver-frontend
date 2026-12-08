@@ -4538,7 +4538,9 @@
         "path": "/docs/user-guides/reading-the-dashboard"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "069b0666566950a73c5115c822066ba339980c2e"
+    ],
     "requiredComponents": [
       "api"
     ],
