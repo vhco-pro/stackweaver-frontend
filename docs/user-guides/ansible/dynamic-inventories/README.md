@@ -203,16 +203,18 @@ not guaranteed protection from later overwrite pruning.
 > minutes ago also stops holding the job. Check the job's inventory-refresh warning before
 > trusting that its targets were freshly discovered.
 
-The warning names each affected source, the failure and last successful refresh, or says
-that it has never synced and contributed no hosts. It appears above the job's tabs and at
+The warning names each affected source, gives a short reason (the sync failed, was
+canceled, did not finish within 30 minutes or could not be requested) and the last
+successful refresh, or says that it has never synced and contributed no hosts. The warning
+does not repeat the sync's output; open the source's sync history for the details. It appears above the job's tabs and at
 the start of its output, wherever the job runs. A source whose sync could not be started at
 all is named too; its own status stays as it was, so the job's warning is where that shows.
 
 <details>
 <summary>Refresh warnings in the API and notifications</summary>
 
-The job API exposes `inventory-sync-warnings`, including each source's ID/name, failure,
-and `last-successful-sync-at` (null when there is none). Notifications sent by the template
+The job API exposes `inventory-sync-warnings`, including each source's ID/name, the short
+reason, and `last-successful-sync-at` (null when there is none). Notifications sent by the template
 carry the warning in `warnings` and `extra.inventory_sync_warnings`. A channel subscribed
 only to failures will not receive a successful job's warning. Check the job or sync history
 when you need to establish which inventory was used.
