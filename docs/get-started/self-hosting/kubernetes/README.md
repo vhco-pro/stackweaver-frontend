@@ -1393,6 +1393,7 @@ Use an explicit reviewed inventory instead of a broad label-delete command.
 | An API pod stays running but not Ready | Readiness fails: the pool cannot ping Postgres within 2 seconds. Check Postgres, the database credentials and `DATABASE_MAX_OPEN_CONNS`; see [What readiness checks](#what-readiness-checks). |
 | `helm --wait` times out while the API is still starting | Helm's `--timeout` is shorter than the rollout; see [Waiting deployments](#waiting-deployments). |
 | The orchestrator logs `Waiting for the API to migrate the database` | The API migrates the schema when it starts, and the orchestrator waits for it after an upgrade. Check that the new API pods start and become ready: `kubectl logs --namespace stackweaver deployment/stackweaver-api`. |
+| The API or orchestrator logs `the database schema is at version N, newer than this release's version M` and exits | A later release migrated the database, or started to. Run that release or a later one. To return to an earlier release, restore the pre-upgrade backup; see [Upgrading](../upgrading.md). |
 
 For bundled identity, the initial administrator PAT file is transient. Later restarts use
 the persisted `admin-pat` key in the identity Secret when that file is absent. A missing

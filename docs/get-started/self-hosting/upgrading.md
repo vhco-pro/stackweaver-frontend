@@ -60,6 +60,10 @@ Automation uses `tfe-` API tokens; a Zitadel access token is not an API credenti
    launchers for the maintenance window. Confirm no pending run, job or update-on-launch sync
    remains. The orchestrator fails an OpenTofu run that is still pending 30 minutes after it
    was created, so queue any such run again after the upgrade.
+5. Keep the orchestrator running until the maintenance window starts, so it delivers the run
+   triggers and notifications of finished work. On the first start of a release that records a
+   schema version, the API marks as delivered any trigger or notification that was still pending
+   from more than an hour earlier.
 
 For Kubernetes, the first-release procedure uses Recreate on every API upgrade, including
 intermediate hops. It stops the source API before the target migrates the database and causes
@@ -72,6 +76,23 @@ until acceptance checks pass.
 > or identity changes: rolling back is a restore of the pre-upgrade backup with the previous
 > versions. Keep a tested, matching pre-upgrade recovery set. Never use `docker compose down -v` as an
 > upgrade step or delete Kubernetes Secrets/PVCs to make a rollout proceed.
+
+The database records the schema version of the release that last migrated it. An API or
+orchestrator older than that version, or older than a migration that started and did not
+finish, refuses to start and logs:
+
+```text
+the database schema is at version N, newer than this release's version M
+```
+
+Start that release or a later one. To return to an earlier release, restore the pre-upgrade
+backup. Releases without a schema version do not check it, so never start one against a database
+that a later release has migrated.
+
+The API migrates through one database session that holds a lock for the whole migration, so API
+replicas that start together migrate once: one migrates while the others wait. Connect the API to
+PostgreSQL directly or through a pooler in session mode. A pooler in transaction mode fails the
+migration.
 
 ## 3. Apply the selected deployment procedure
 
