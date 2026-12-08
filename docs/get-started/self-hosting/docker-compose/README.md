@@ -205,11 +205,9 @@ proxy `/readyz`.
 Concurrent `/readyz` requests share one ping through the API's existing pool, and a finished
 ping answers later requests for 1 second, so readiness holds at most one connection at a time.
 Each ping has 2 seconds, counted from when it starts. A full pool (`DATABASE_MAX_OPEN_CONNS`, 25 by default) fails
-readiness. Small pools are not supported: with very few connections the API's own background
-work can wait for a connection it already holds, and the API stops serving anything that needs
-the database, which readiness then reports. Many concurrent Ansible launches can do the same to a
-larger pool, so no size is guaranteed safe; do not lower `DATABASE_MAX_OPEN_CONNS` below its
-default of 25. Keep
+readiness. The API needs at least 2 connections: with `DATABASE_MAX_OPEN_CONNS` set to 1 it
+refuses to start and names the variable, and 0 or less means no limit. On an earlier release, keep
+25 or more. Keep
 `SERVER_WRITE_TIMEOUT` at 3 seconds or more, or about 8 seconds with TLS to Postgres, so the
 server does not cut off the answer. The Kubernetes guide lists the
 [remaining readiness limits](../kubernetes/README.md#what-readiness-checks), which apply to

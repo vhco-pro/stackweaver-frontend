@@ -609,11 +609,10 @@ Know these limits when you read a readiness result:
 - A full pool fails readiness. When all of the pool's connections (`DATABASE_MAX_OPEN_CONNS`,
   25 by default) are busy, the ping waits for one and answers `503` at the timeout, so an API
   saturated that long turns unready.
-- Small pools are not supported. With very few connections, the API's own background work can
-  wait for a connection it already holds, and the API stops serving anything that needs the
-  database; readiness then correctly reports it unready. Many concurrent Ansible launches can do the
-  same to a larger pool, so no pool size is guaranteed safe from this. Do not lower
-  `DATABASE_MAX_OPEN_CONNS` below its default of 25.
+- The API needs at least 2 connections. With `DATABASE_MAX_OPEN_CONNS` set to 1 it refuses to
+  start and names the variable; 0 or less means no limit. A pool of 2 or more serves concurrent
+  launches without deadlocking, though a small pool turns unready sooner under load. On an earlier
+  release, keep 25 or more.
 - A ping costs one round trip, or two when the driver checks the reused connection's session
   (more than a second after it last reset that session), plus a new connection when the reused
   one is bad. Database load is at most about one ping a second, whatever the probe rate.
