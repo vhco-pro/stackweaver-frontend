@@ -211,6 +211,49 @@ describe('Landing: structure', () => {
   });
 });
 
+describe('Landing: hero background cost', () => {
+  const css = read('index.css');
+  /** Every rule whose selector names the aurora layers, and every aurora keyframe block. */
+  const auroraRules = [...css.matchAll(/([^{}]*aurora[^{}]*)\{([^{}]*)\}/g)].map((m) => ({ selector: m[1].trim(), body: m[2] }));
+  const auroraKeyframes = [...css.matchAll(/@keyframes\s+(aurora[\w-]*)\s*\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}/g)].map((m) => ({ name: m[1], body: m[2] }));
+
+  it('draws the aurora pre-blurred, with no live filter to re-rasterize every frame', () => {
+    expect(auroraRules.length).toBeGreaterThan(0);
+    for (const rule of auroraRules) expect(rule.body, rule.selector).not.toMatch(/(^|[;\s])filter\s*:/);
+  });
+
+  it('animates the aurora only through transform and opacity, which the compositor moves without repainting', () => {
+    expect(auroraKeyframes.length).toBeGreaterThan(0);
+    for (const frames of auroraKeyframes) {
+      const properties = [...frames.body.matchAll(/([a-z-]+)\s*:/g)].map((m) => m[1]);
+      expect(properties.filter((p) => p !== 'transform' && p !== 'opacity'), frames.name).toEqual([]);
+    }
+  });
+
+  it('stops the aurora for a visitor who asks for reduced motion, and when the hero holds still', () => {
+    const reduced = css.match(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{([^{}]*\{[^{}]*\})*[^{}]*\}/g) ?? [];
+    expect(reduced.some((block) => /\.aurora-bg[^{]*\{[^}]*animation\s*:\s*none/.test(block))).toBe(true);
+    expect(css).toMatch(/\[data-hero-motion=["']?still["']?\]\s+\.aurora-bg[^{]*\{[^}]*animation-play-state\s*:\s*paused/);
+  });
+
+  it('marks the hero background still for a visitor who asks for reduced motion', () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query === '(prefers-reduced-motion: reduce)',
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    try {
+      const { container } = renderPage();
+      const backgrounds = container.querySelectorAll('[data-hero-motion]');
+      expect(backgrounds.length).toBeGreaterThan(0);
+      for (const b of backgrounds) expect(b.getAttribute('data-hero-motion')).toBe('still');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
+
 describe('Landing: tour progress controls', () => {
   it('exposes labelled, keyboard-native progress buttons for every screen', () => {
     const { container } = renderPage();

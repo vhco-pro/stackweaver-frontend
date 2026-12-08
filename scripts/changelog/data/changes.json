@@ -5514,5 +5514,51 @@
       "api"
     ],
     "availability": []
+  },
+  {
+    "id": "scoped-token-permission-attributes",
+    "title": "Permission attributes describe what a scoped token may do",
+    "area": "Platform",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Anyone who reads workspace, run or task stage permissions with a team token, a project-scoped key or a read-level organization key.",
+    "before": "The permissions attributes of workspaces, runs and task stages were computed for the token owner. A team token, a project-scoped key or an organization key with read scope could be shown rights such as can-queue-run or can-apply that the matching request then refused.",
+    "after": "The permissions attributes are computed for the same principal and token scope as the matching requests: a team token as its team, a project-scoped key within its project and level, and a read-scoped organization key without write rights.",
+    "action": "Update the API component when this correction is available.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Using the API",
+        "path": "/docs/architecture/using-the-api"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
+  },
+  {
+    "id": "landing-hero-without-gpu",
+    "title": "The dark landing hero stays smooth without a GPU",
+    "area": "Website",
+    "kind": "Performance",
+    "reviewed": true,
+    "audience": "People visiting the Stackweaver landing page in the dark theme, and self-hosters who serve it.",
+    "before": "In the dark theme the landing hero repainted and re-blurred two large aurora layers on every frame. A browser that rasterizes without a GPU drew the page at 5 to 10 frames per second while the hero was on screen.",
+    "after": "The aurora is drawn once and animates only by scaling, which the browser's compositor handles. The hero background holds a still frame that looks the same when the browser rasterizes in software, when the visitor asks for reduced motion and while the hero is off screen.",
+    "action": "No configuration change is required.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Get started",
+        "path": "/docs/get-started"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "frontend"
+    ],
+    "availability": []
   }
 ]
