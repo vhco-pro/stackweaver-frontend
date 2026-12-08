@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState, useMemo } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMountEffect } from '@/hooks/useMountEffect';
+import { useHeroMotion } from '@/hooks/useHeroMotion';
 import { ArrowRight, Zap, Server, Cloud, GitBranch, ShieldCheck, PlugZap, Container, Copy, Check, ExternalLink } from 'lucide-react';
 import { getVcsProviderIcon } from '@/lib/vcs';
 import { Button } from '@/components/ui/button';
@@ -67,14 +68,7 @@ export default function Landing() {
 
       {/* The hero and the product tour, one pinned scroll sequence. It renders the navigation too. */}
       <Stage
-        background={
-          <>
-            {/* Animated "aurora" background (stacked layers + canvas) - DARK MODE ONLY */}
-            <div className="aurora-bg z-0 hidden dark:block dark:opacity-100" />
-            <div className="aurora-bg alt z-0 hidden dark:block dark:opacity-100" />
-            <AuroraCanvas className="absolute inset-0 z-0 pointer-events-none hidden dark:block" theme={resolvedTheme} />
-          </>
-        }
+        background={<HeroBackground theme={resolvedTheme} />}
       >
         <Compatibility />
 
@@ -319,9 +313,30 @@ kustomize build overlays/production --enable-helm > rendered.yaml`,
 /* ------------------------------------------------------------
  * Animated Aurora Canvas (visible fancy background)
  * ----------------------------------------------------------*/
-function AuroraCanvas({ className = '', theme = 'dark' }: { className?: string; theme?: 'light' | 'dark' }) {
+/**
+ * The hero's animated "aurora" background, dark theme only: two gradient layers and a star canvas.
+ * It animates only where that is cheap (see useHeroMotion) and otherwise holds a still frame, so a
+ * browser without a GPU or a visitor who asks for reduced motion pays nothing per frame.
+ */
+function HeroBackground({ theme }: { theme: 'light' | 'dark' }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const animate = useHeroMotion(ref) && theme === 'dark';
+  return (
+    <div ref={ref} data-hero-motion={animate ? 'running' : 'still'} className="absolute inset-0 pointer-events-none">
+      <div className="aurora-bg z-0 hidden dark:block dark:opacity-100" />
+      <div className="aurora-bg alt z-0 hidden dark:block dark:opacity-100" />
+      <AuroraCanvas className="absolute inset-0 z-0 pointer-events-none hidden dark:block" theme={theme} animate={animate} />
+    </div>
+  );
+}
+
+function AuroraCanvas({ className = '', theme = 'dark', animate }: { className?: string; theme?: 'light' | 'dark'; animate: boolean }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const dpr = useMemo(() => (typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1), []);
+  /** Whether the loop keeps scheduling frames; read by the loop, so a change needs no re-setup. */
+  const animateRef = useRef(animate);
+  /** Restarts a stopped loop; set by the setup effect below. */
+  const startRef = useRef<() => void>(() => undefined);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -341,6 +356,8 @@ function AuroraCanvas({ className = '', theme = 'dark' }: { className?: string; 
     resize();
     const onResize = () => {
       resize();
+      // A still canvas has no next frame to repaint what the resize cleared.
+      if (!raf) draw();
     };
     window.addEventListener('resize', onResize);
 
@@ -599,16 +616,32 @@ function AuroraCanvas({ className = '', theme = 'dark' }: { className?: string; 
         }
       }
 
-      raf = requestAnimationFrame(draw);
     };
 
-    raf = requestAnimationFrame(draw);
+    const tick = () => {
+      draw();
+      raf = animateRef.current ? requestAnimationFrame(tick) : 0;
+    };
+    startRef.current = () => {
+      if (!raf) raf = requestAnimationFrame(tick);
+    };
+    // Paint one frame now, so a still background shows its stars, then run on if allowed.
+    draw();
+    if (animateRef.current) startRef.current();
 
     return () => {
       cancelAnimationFrame(raf);
+      raf = 0;
+      startRef.current = () => undefined;
       window.removeEventListener('resize', onResize);
     };
   }, [dpr, theme]);
+
+  // Resume a stopped loop when the background may animate again; the loop stops itself otherwise.
+  useEffect(() => {
+    animateRef.current = animate;
+    if (animate) startRef.current();
+  }, [animate]);
 
   return <canvas ref={canvasRef} className={className} />;
 }
