@@ -457,7 +457,7 @@
       "evidence": [
         {
           "path": "backend/cmd/orchestrator/main.go",
-          "sha256": "36e4b74b05b2bb61e0f8365ba9fcb1ab31710b8e7b33a9ab312d9e5aed798069"
+          "sha256": "223337588fb296183f8f2451f6f224e029ef17814d17353522c7d00b0a12bd77"
         },
         {
           "path": "backend/cmd/orchestrator/task_stages.go",

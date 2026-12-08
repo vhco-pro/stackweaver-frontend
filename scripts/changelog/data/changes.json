@@ -5487,5 +5487,32 @@
     "availability": [
       "api@0.17.136"
     ]
+  },
+  {
+    "id": "crash-safe-database-upgrades",
+    "title": "Database upgrades finish after an interrupted start, run once across replicas and refuse an older release",
+    "area": "Platform",
+    "kind": "Added",
+    "reviewed": true,
+    "audience": "Operators who install or upgrade Stackweaver.",
+    "before": "Each API start migrated the database without a lock or a record of what it had done. A start stopped part way through an upgrade could skip a one-time data step for good, a failing step only logged a warning, two replicas could migrate at once, and an earlier release could be started against a database a later one had migrated.",
+    "after": "The API migrates under one database-wide lock, so replicas that start together migrate once. Each one-time data step is recorded when it completes, so the next start finishes any step an interrupted start left, and a failing step stops the start. The database records the schema version of the release that migrated it, and an API or orchestrator older than that version refuses to start. The orchestrator starts its work only once the database records its own version. The new `stackweaver-api migrate` command runs the same migration and exits.",
+    "action": "Connect the API to PostgreSQL directly or through a pooler in session mode. Keep the orchestrator running until the maintenance window starts. To return to an earlier release, restore the pre-upgrade backup.",
+    "details": [
+      "API: the migration moves to schema.Migrate in backend/internal/services/schema, with the schema_migration_steps, schema_version and schema_migration_seed tables.",
+      "Core module, changed: RunRepository.MigrateRunStatuses marks the triggers of every run it rewrites to applied as fired.",
+      "The API no longer drops the legacy state_versions.state_data, ansible_jobs.credential_id and ansible_job_templates.credential_id columns, and no longer adds a template's current credentials to historical jobs."
+    ],
+    "guides": [
+      {
+        "title": "Plan and verify an upgrade",
+        "path": "/docs/get-started/self-hosting/upgrading"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
   }
 ]
