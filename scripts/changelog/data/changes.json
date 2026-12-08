@@ -4545,5 +4545,30 @@
       "api"
     ],
     "availability": []
+  },
+  {
+    "id": "inventory-refresh-warning-fixed-reasons",
+    "title": "Inventory refresh warnings give a short reason and point to the sync history",
+    "area": "Ansible",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Everyone who runs Ansible jobs on inventories with sources that update on launch.",
+    "before": "When a source did not refresh a job's inventory, the job's warning, its first output line and its notifications quoted the end of the sync's own error output.",
+    "after": "The warning gives a short reason: the sync failed, was canceled, did not finish within 30 minutes or could not be requested. It names the source and its last successful refresh and points to the source's sync history for the details. Warnings stored on earlier jobs are rewritten the same way when the API starts.",
+    "action": "Deploy the updated API. No configuration change is required.",
+    "details": [
+      "Core module, new: ansible.RewriteStoredSyncWarnings, which the API runs at startup after the migrations; it rewrites the error of each job's stored inventory_sync_warnings and the text of each inventory_sync_warning output event, and a later run changes nothing."
+    ],
+    "guides": [
+      {
+        "title": "Dynamic inventories",
+        "path": "/docs/user-guides/ansible/dynamic-inventories#when-an-update-on-launch-sync-fails"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
   }
 ]
