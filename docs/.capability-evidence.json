@@ -13,7 +13,7 @@
         },
         {
           "path": "core/services/ansible/job.go",
-          "sha256": "5c36953714c35a10bf04f9d49a9149a4740e111982a3bebf35bd066942342f3d"
+          "sha256": "169ab39052034b2f6af5f8c1c2ae87abc315b0b9eb612c9e167cf3052417db9a"
         },
         {
           "path": "core/services/ansible/job_test.go",
@@ -37,7 +37,7 @@
         },
         {
           "path": "core/services/ansible/job.go",
-          "sha256": "5c36953714c35a10bf04f9d49a9149a4740e111982a3bebf35bd066942342f3d"
+          "sha256": "169ab39052034b2f6af5f8c1c2ae87abc315b0b9eb612c9e167cf3052417db9a"
         }
       ]
     },
@@ -149,7 +149,7 @@
         },
         {
           "path": "core/services/ansible/job.go",
-          "sha256": "5c36953714c35a10bf04f9d49a9149a4740e111982a3bebf35bd066942342f3d"
+          "sha256": "169ab39052034b2f6af5f8c1c2ae87abc315b0b9eb612c9e167cf3052417db9a"
         },
         {
           "path": "frontend/src/pages/Ansible/run-viewer/adapter.test.ts",
@@ -381,7 +381,7 @@
       "evidence": [
         {
           "path": "backend/internal/api/v2/routes/routes.go",
-          "sha256": "03dd1f9e55e022d8015e2c5cbda93ec4f41e14fcb6b54217697ae80c94d0c7ab"
+          "sha256": "7725ee34841ef718b99c8fd9486a719dc6440fd56a529b8c5c44190bdf8cb52f"
         },
         {
           "path": "frontend/src/pages/Docs/ApiReferenceExplorer.tsx",
