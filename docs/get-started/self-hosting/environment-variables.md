@@ -68,7 +68,7 @@ refuses to start on an older server, naming the version it found.
 | `DATABASE_PASSWORD` | PostgreSQL password | `iac_password` (from config.yaml) |
 | `DATABASE_NAME` | Database name | `iac_platform` (from config.yaml) |
 | `DATABASE_SSLMODE` | SSL mode (`disable`, `require`, `verify-full`) | `disable` (from config.yaml) |
-| `DATABASE_MAX_OPEN_CONNS` | Most connections the API's pool opens. Readiness (`/readyz`) pings through this pool, so a full pool fails it. Small pools are not supported: the API's background work can wait for a connection it already holds and stop the API serving anything that needs the database, and many concurrent Ansible launches can do the same to a larger pool. Do not lower it below the default | `25` (from config.yaml) |
+| `DATABASE_MAX_OPEN_CONNS` | Most connections the API's pool opens. Readiness (`/readyz`) pings through this pool, so a full pool fails it. The API needs at least 2 connections: with 1 it refuses to start and names this variable. 0 or less means no limit. The config file key is `database.max_open_conns`; this variable overrides it. On an earlier release, keep 25 or more | `25` (from config.yaml) |
 | `DATABASE_MAX_IDLE_CONNS` | Most idle connections the pool keeps | `5` (from config.yaml) |
 | `DATABASE_CONN_MAX_LIFETIME` | Longest time a pooled connection is reused, as a Go duration | `5m` (from config.yaml) |
 

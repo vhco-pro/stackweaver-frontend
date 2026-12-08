@@ -330,5 +330,9 @@
   {
     "commit": "3cf85bd299f3934cb6efd46135b021d5a19b606e",
     "reason": "No customer-visible change of its own. It fixes generator edge cases in the API reference error responses before release; the committed reference is byte-identical, and the feature stays covered by the api-reference-error-responses record."
+  },
+  {
+    "commit": "56f9fd60332ef9439a45e1152679551e45952dd0",
+    "reason": "No customer-visible change of its own. It fixes generator edge cases in the API reference error responses before release; the committed reference is byte-identical, and the feature stays covered by the api-reference-error-responses record."
   }
 ]
