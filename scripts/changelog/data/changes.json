@@ -16,11 +16,15 @@
         "path": "/docs/user-guides/administration/organization-settings"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "5949e9ee108c5e0914503de010ad19de8ee61a4a"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "capture-report-after-run-deleted",
@@ -39,11 +43,15 @@
         "path": "/docs/user-guides/opentofu/understanding-opentofu-runs"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "8eff2aca1a60406cd0626fb76cddd1e68d5f5407"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "launcher-deregister-settle-grace",
@@ -65,11 +73,15 @@
         "path": "/docs/user-guides/launchers/drivers-and-network-modes"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "5649e2aae378b75f455235dfbc2ed40fe67f6b26"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "launcher-delete-refuses-active-work",
@@ -91,11 +103,15 @@
         "path": "/docs/user-guides/launchers/operate"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "1b45104b3a044de46dd9a04bde01fa01907747aa"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "job-playbook-name-backfill-converges",
@@ -114,11 +130,17 @@
         "path": "/docs/user-guides/ansible"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "c7ae569bc32681aa88e0a9079525836cfff3b912",
+      "d7a8ba5a2ce1dd737c0d0e50a6219b23c8075dc4",
+      "e5c2695e56e788c68e75df9e74c302fbb1deec61"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "ansible-job-sensitive-variables",
@@ -139,11 +161,15 @@
         "path": "/docs/features/ansible/execution-flows"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "5ff9ad14f4e0c6ec939030f9701b71102d621cb6"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "runner-credential-check-limit",
@@ -162,11 +188,15 @@
         "path": "/docs/user-guides/launchers"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "d2f0d03f6a76eacca34e782a5eef78590e2258ef"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "unauthenticated-request-body-limits",
@@ -185,11 +215,15 @@
         "path": "/docs/architecture/using-the-api"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "5a86ea34c4c75d417f0b1903310ed79ddcf97220"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "registry-provider-list-page-size",
@@ -208,11 +242,15 @@
         "path": "/docs/architecture/using-the-api"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "eda39db3f1446b48c8a64455cf7424b39c0e3b30"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "ansible-job-header-facts-on-phones",
@@ -231,11 +269,15 @@
         "path": "/docs/user-guides/ansible/managing-ansible-playbooks"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "eeb0d56713e34db1e9cd22482e499f8cd8a32b32"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "run-committer-chip-name",
@@ -254,11 +296,15 @@
         "path": "/docs/user-guides/opentofu/understanding-opentofu-runs"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "7ffbcc41f8175bfd16fe80487e4414af2aa5e638"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "cached-launcher-playbook-edit-forms",
@@ -277,11 +323,15 @@
         "path": "/docs/user-guides/ansible/managing-ansible-playbooks"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "874a23fb6de3388f006ac86335ac6777e60582d2"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "platform-typography",
@@ -302,11 +352,15 @@
         "path": "/docs/get-started"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "c53efe4d712b4a2ebedfcdf414fae177939a4923"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "postgres-17-required",
@@ -329,12 +383,16 @@
         "path": "/docs/get-started/self-hosting/docker-compose"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "e341391bb74a19754289a1a87ab746b2abafee36"
+    ],
     "draftCommits": [],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "run-header-fact-chips",
@@ -355,11 +413,15 @@
         "path": "/docs/user-guides/opentofu/understanding-opentofu-runs"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "fbd5cf9d20c417c2b4a7ce92a913e9d7524bbbed"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "opentofu-output-icons",
@@ -464,11 +526,15 @@
         "path": "/docs/user-guides/launchers"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "06fabe7a8e25550f1cafb79b587158effb18a070"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "docs-brand-logos-and-sidebar",
@@ -494,7 +560,9 @@
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "blog-article-details",
@@ -539,11 +607,15 @@
         "path": "/docs/get-started/self-hosting/public-site"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "f93abc39769b2cf748052f38a0467e7a5fc145cf"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "docs-table-type",
@@ -562,11 +634,15 @@
         "path": "/docs/user-guides/launchers"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "f4b886882eafa7371bf50f7aabcadce14e2ec1dd"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "docs-code-explorer-frame",
@@ -591,7 +667,9 @@
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "docs-toc-drawer-and-code-header",
@@ -610,11 +688,15 @@
         "path": "/docs/get-started/your-first-ansible-job"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "2a8af974607e88b3e8301488c77165d7d0bb39c5"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "docs-reading-layout-and-code-frames",
@@ -636,11 +718,15 @@
         "path": "/docs/get-started/your-first-ansible-job"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "eb79baac7b3ac829c34671d93710800241a50d20"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "homepage-frequently-asked-questions",
@@ -661,11 +747,15 @@
         "path": "/docs/get-started/self-hosting"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "b391d9c0bec6fd28af6f3d2c0cd904d9e622e4b5"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "homepage-install-card-guidance",
@@ -694,11 +784,15 @@
         "path": "/docs/get-started/self-hosting/kubernetes/kustomize"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "60a827ca516e78373cf9e7e1910ae0b1b2c5b522"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "blog-startup-continuity",
@@ -717,11 +811,15 @@
         "path": "/docs/get-started/self-hosting/public-site"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "fd78919b9d16b58d3be21e8e4da63948f284f558"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "ansible-product-screenshot-loading",
@@ -742,11 +840,15 @@
         "path": "/docs/features/ansible"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "968869e46f203480c0b772e49aec6bffbb646ed4"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "docs-loading-layout-stability",
@@ -767,11 +869,15 @@
         "path": "/docs/get-started/self-hosting/public-site"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "1508c047288f7ed0195c3c46f6ba7b5630cd3bd7"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "indexed-docs-source-loading",
@@ -793,11 +899,15 @@
         "path": "/docs/get-started/self-hosting/public-site"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "f14becc1a294b5bc242cd1b9930d4ef086c1277b"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "inventory-refresh-warning",
@@ -1437,11 +1547,15 @@
         "path": "/docs/security/verifying-releases"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "5383332c4e836fe7c33f59042186df7f314f49da"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "session-list-no-expiry",
@@ -1460,11 +1574,15 @@
         "path": "/docs/user-guides/authentication/zitadel-setup"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "010bcddf7faa61aa8ef8a78b9c1fa3e0838881e6"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "sso-actions-target-repair",
@@ -1483,7 +1601,9 @@
         "path": "/docs/user-guides/sso/team-mapping"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "010bcddf7faa61aa8ef8a78b9c1fa3e0838881e6"
+    ],
     "requiredComponents": [
       "zitadel-init"
     ],
@@ -1510,7 +1630,9 @@
         "path": "/docs/get-started/self-hosting/public-site"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "72186d3cbc5d250b29cda47839c282986b1cfd64"
+    ],
     "requiredComponents": [
       "frontend",
       "helm"
@@ -1536,11 +1658,15 @@
         "path": "/docs/get-started"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "dbbe28556650a53a2c0b85cacb8398f0dbd21458"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "public-infrastructure-articles",
@@ -1562,11 +1688,15 @@
         "path": "/docs/get-started/self-hosting/public-site"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "c4dd7268ce427e0b76da7f4fa88895ace47e17f5"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "public-mobile-blog-navigation",
@@ -1585,11 +1715,15 @@
         "path": "/docs/get-started/self-hosting/public-site"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "97602668055397e8b41f9cd3ad3ebfdde4273fcf"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "compose-first-install-initializer",
@@ -1611,7 +1745,9 @@
         "path": "/docs/get-started/self-hosting/environment-variables"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "4e48af0f3e59bfe4f974617ad713df178bebde90"
+    ],
     "requiredComponents": [
       "zitadel-init"
     ],
@@ -1645,11 +1781,15 @@
         "path": "/docs/user-guides/ansible/dynamic-inventories#deleting-an-inventory"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "7c8f4641480ca9edb0e554707d61ce79015c965f"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "cookie-preferences-design",
@@ -1668,11 +1808,16 @@
         "path": "/docs/get-started/self-hosting/public-site"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "13be962b8b9ba34b51ddaf9d50e6683231b6d7b8",
+      "17acec2bfd27c888e176b0a034dae7535513c444"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "playbook-delete-keeps-job-history",
@@ -1699,13 +1844,19 @@
         "path": "/docs/features/ansible/roadmap#attachment-and-deletion-rules"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "9fea74ea5366024af997a9f677f8973d210fab73"
+    ],
     "requiredComponents": [
       "api",
       "frontend",
       "ansible-runner"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136",
+      "frontend@0.84.9",
+      "ansible-runner@0.6.132"
+    ]
   },
   {
     "id": "delete-prunes-object-storage",
@@ -1727,11 +1878,15 @@
         "path": "/docs/user-guides/administration/organization-settings#what-a-delete-removes"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "0768630225e509127dee860ab520f341ca108758"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "public-site-seo-polish",
@@ -1752,11 +1907,15 @@
         "path": "/docs/architecture/using-the-api"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "be2ea0227d7594bf60a6421330a3daa2d13414ff"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "public-ansible-discovery",
@@ -1775,11 +1934,15 @@
         "path": "/docs/get-started/your-first-ansible-job"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "be2ea0227d7594bf60a6421330a3daa2d13414ff"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "docs-inline-code-highlighting",
@@ -1800,11 +1963,15 @@
         "path": "/docs/architecture"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "8a6ff34e04b820a7f3c033c86626cf29e45de5df"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "formatted-heading-anchors",
@@ -1823,11 +1990,15 @@
         "path": "/docs/user-guides/sso/okta"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "39fb55f12ddb31950c23048209596b23c2d065f2"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "ansible-cached-vcs-selection",
@@ -1848,11 +2019,15 @@
         "path": "/docs/user-guides/ansible/managing-ansible-playbooks"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "de873925c43dfd2f8ef80ed41d44237dbd41674a"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "public-link-preview-images",
@@ -1871,11 +2046,15 @@
         "path": "/docs/get-started/self-hosting/public-site"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "84d047c98975cb1e6afac8d5d1f8a21e0a60f948"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "registry-cached-organization-selection",
@@ -1894,11 +2073,15 @@
         "path": "/docs/user-guides/administration/organization-settings"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "979f9bc5ffbca895eefc3adb43de36d42c02a352"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "subject-related-public-reading",
@@ -1919,11 +2102,15 @@
         "path": "/docs/user-guides/troubleshooting-common-issues"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "f225b40fbbe864dbd436bda60c01a8ab1eac7e96"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "registry-phone-layout",
@@ -1942,11 +2129,15 @@
         "path": "/docs/user-guides/administration/organization-settings"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "5735382baa2d763fa04e5fec94d5e044511f789c"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "module-detail-cached-selection",
@@ -1967,11 +2158,15 @@
         "path": "/docs/user-guides/administration/organization-settings"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "7da4dd98c3d4e69f7c596b4ca0403df9d058f630"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "module-detail-phone-layout",
@@ -1992,11 +2187,15 @@
         "path": "/docs/user-guides/administration/organization-settings"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "f63c79acb88d9a127f8e4abd82ab83949dfa0054"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "registry-module-input-metadata",
@@ -2017,11 +2216,15 @@
         "path": "/docs/architecture/using-the-api"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "4cc41bc8d10b9e8fbcf6668462941a1d7f7818b8"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "registry-module-provider-requirements",
@@ -2043,11 +2246,15 @@
         "path": "/docs/architecture/using-the-api"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "4cc41bc8d10b9e8fbcf6668462941a1d7f7818b8"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "zitadel-session-lifetime",
@@ -2066,11 +2273,15 @@
         "path": "/docs/user-guides/authentication/zitadel-setup"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "719d496554687d2a6ac9aad19405e56fcb472454"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "runner-launchers",
@@ -2107,7 +2318,13 @@
         "path": "/docs/user-guides/workload-identity"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "288785854453f54bfe7a99e05e09697b6cd1a43a",
+      "43bd9323e9079c81f0111e6eb5ab2e5bef0f539c",
+      "680cffb61298f2bd88a5ff9a6f15cc08eb694eec",
+      "a3ebafa3d258edca67897dcf98e9e4838a64c2ff",
+      "ada57b274a7b6f19b4c354769351be739291acd2"
+    ],
     "requiredComponents": [
       "api",
       "frontend",
@@ -2138,11 +2355,16 @@
         "path": "/docs/user-guides/opentofu/understanding-opentofu-runs"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "69279fbf1e5702bb20ee5189fa7f44a892be7fb7",
+      "aeb625f3a7ec75d738863de046310d5deb5fb3cf"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "cancel-keeps-apply-state",
@@ -2164,11 +2386,16 @@
         "path": "/docs/features/opentofu/run-cancellation"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "0b20c93089bb176dd5ecf54a1bc54c44a0674aa0",
+      "920bcd77872bab1a3fa8b0871e884431a87273bf"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "ansible-cloud-inventory-file-candidates",
@@ -2190,11 +2417,15 @@
         "path": "/docs/user-guides/ansible/managing-ansible-playbooks"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "35e8b65638a5ecf6d6b33c0a4038ceadec4e4900"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "ansible-import-short-list-selection",
@@ -2215,11 +2446,15 @@
         "path": "/docs/user-guides/ansible/managing-ansible-playbooks"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "35e8b65638a5ecf6d6b33c0a4038ceadec4e4900"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "docs-code-viewport-highlighting",
@@ -2238,14 +2473,18 @@
         "path": "/docs/get-started"
       }
     ],
-    "sourceCommits": [],
-    "draftCommits": [
+    "sourceCommits": [
+      "3ee485d609654d5e1be40bededcc554845d97cbb",
+      "3f244b776dc720e3d6fe84b6e972ad7077590972",
+      "6c45250aaad274d189fec2f7fdc0c11f72b384dc",
       "977c2f466544078953a54c0079ce0ddedd2329e9"
     ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "public-docs-startup-continuity",
@@ -2267,11 +2506,17 @@
         "path": "/docs/get-started"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "133c171f2e822e11784747c5d4d91d5330adb426",
+      "2b20b5e6f7ead848934c81368e7b101d4e095e71",
+      "5b78dd2891fc7c8200fdcddc467459d941608bde"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "run-page-platform-errors",
@@ -2290,11 +2535,17 @@
         "path": "/docs/user-guides/opentofu/understanding-opentofu-runs"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "6d761e373c6c5407ae1da71f5f58dc22dcbfece6",
+      "755288a5e0cb58eaebe5ab5f0061a2455ba42d54",
+      "b705f5bc5a125c18fd6f12bb2caefe4840056716"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "settings-validated-on-save",
@@ -2320,12 +2571,21 @@
         "path": "/docs/user-guides/administration/organization-settings"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "2af21290aa7737da7acd39677c804f00406d2f97",
+      "403902545775a43f9de63d9dcdafe4d7ce165e25",
+      "5fb323395916c4893b3a92fac2874c8c1ac8cca9",
+      "b811db76da2b48de7e0df025c5309d71ec7c732d",
+      "c057b370cd9ceddc48a76ba7b99a337dd7615f31"
+    ],
     "requiredComponents": [
       "api",
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136",
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "streamed-log-blank-lines",
@@ -2344,11 +2604,15 @@
         "path": "/docs/user-guides/opentofu/understanding-opentofu-runs"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "013fe4c3eccbceab561e73fc0eaf8e8a3acd5d12"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "launcher-drain-and-cache",
@@ -2371,7 +2635,14 @@
         "path": "/docs/user-guides/launchers"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "40f05486def016c947885f5122067a0e7d8d2965",
+      "4ff254703dcce9468a7bfe559f1e46c6e5e4cb1a",
+      "9ba0762185ce239c5bebbfe0ceea48b5206be91b",
+      "aab8fa2c5d8bf5b9e3a796efa959d8484d6ceea2",
+      "add50890787ff84195310ac0acfed4a2794ee942",
+      "d7d437b6582350eb3e51616513e90eaace7b342d"
+    ],
     "requiredComponents": [
       "opentofu-runner",
       "ansible-runner",
@@ -2396,11 +2667,15 @@
         "path": "/docs/user-guides/launchers"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "fff2859e60559790ae6614204c1948d1f7df0ec2"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "runner-settings-wording",
@@ -2419,11 +2694,17 @@
         "path": "/docs/user-guides/launchers"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "4ff254703dcce9468a7bfe559f1e46c6e5e4cb1a",
+      "a8a70ba2759f07a0f4fbe93199d6633110ba034a",
+      "b705f5bc5a125c18fd6f12bb2caefe4840056716"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "terraform-json-error-deduplication",
@@ -2444,11 +2725,15 @@
         "path": "/docs/user-guides/opentofu/understanding-opentofu-runs"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "af44f5ca671f6e32db4fc10b0c886dab72c42632"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "vcs-browse-path-escaping",
@@ -2467,11 +2752,15 @@
         "path": "/docs/user-guides/ansible/managing-ansible-playbooks"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "340bd16136b80f5120131be2eb681754770af2e9"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "registry-submodule-source-detection",
@@ -2492,11 +2781,16 @@
         "path": "/docs/architecture/using-the-api"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "7d2ca12e68d18d1fd8c57e681dd9dfa3d9541884",
+      "da2b60f8e9bd3079500cbe4c5f7ae6304ec7e8d4"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "registry-root-resource-scope",
@@ -2517,11 +2811,16 @@
         "path": "/docs/architecture/using-the-api"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "5c0307242ce7669a10d88795cca7a7f1e72b6e72",
+      "8b1d059d60d2687202be4af27c7723aa69270d3b"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "ansible-asn1-security-update",
@@ -2543,11 +2842,15 @@
         "path": "/docs/user-guides/launchers/run-images-and-execution-environments"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "ad21e58bd47b20725674fe1ab679e39d039ac18a"
+    ],
     "requiredComponents": [
       "ansible-runner"
     ],
-    "availability": []
+    "availability": [
+      "ansible-runner@0.6.132"
+    ]
   },
   {
     "id": "inventory-sync-triggers-through-launcher",
@@ -2574,12 +2877,20 @@
         "path": "/docs/user-guides/ansible/dynamic-inventories"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "191de28cc6667f20cbcb77ac5888dffc59676694",
+      "437f81dcdb3347edff1ad60c8d3c5ed123032edd",
+      "ad999f26fbe9d43b7a079b0a93e16a041d2f9eff",
+      "f9f64b4f18e6267cf7ced6b478d8a0068489caed"
+    ],
     "requiredComponents": [
       "api",
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136",
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "workflow-sync-node-source",
@@ -2600,11 +2911,15 @@
         "path": "/docs/features/ansible/roadmap"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "40a3d54c73a3f7ae9e4d6e56a91f5e1aa7ba4f7e"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "ansible-locking-oauth-security-update",
@@ -2661,7 +2976,30 @@
         "path": "/docs/user-guides/launchers"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "128767613f2fd1aeb118ea650f24dbe9f0b424dd",
+      "1a25359015f069ebd84e2df3a825ba022e57e4ef",
+      "29426fd16d57fc56a3721e17f4634b640077e8b8",
+      "390228f1e09bd5a748d2d1b12630af0561064d80",
+      "41ea58c41581f58a2b2e02584657d56ba73c573e",
+      "4446e720969c3bf6d661167342d844990132ad1f",
+      "527a7331b009baeb130e5c9faa9e312164103cea",
+      "5c0dc7e6fe21553b8227b0ae1dfcdf9f71564cb5",
+      "6cc60b72fcd3d6da306f5ba69d8cf9b5d74d2713",
+      "80c00e5ea93ad3e22c50db2c526450fa9bc944ac",
+      "855c82784c60ffb60a63666e8bcfd1f8b5e37285",
+      "99dbb8fff336302ec5012f989208d8a0f234dcf9",
+      "a77853567fb165b75073fbfed0031cef19903806",
+      "b008ad566dd304d9027a8f3ab5adbb4052e062a2",
+      "b8d5b623381ef70b5eb7d2882cbab1187a61f24f",
+      "c138eb6a01942ee8849104c95b42e0a4a6ad1dc3",
+      "c77b88a31b685b9bf6c2da52301e7f4351b40d97",
+      "ccec4acbd4da48b75e5ee71ce672071b3ee1d4da",
+      "cd1dbc8e2ffe358e2cef0a200bc67c1e38000652",
+      "d50ec079244da79c4bfc7a0637d2af0e856f387b",
+      "d9176fc3e0f4460fc0681fa7e1e085ec44a5c41d",
+      "ed3a4f5880e617309340a131fc78fdc07d738b8b"
+    ],
     "draftCommits": [
       "0230e3ebddf5e95bbdb7289f0ff3d3810e0e4d9b"
     ],
@@ -2670,7 +3008,11 @@
       "ansible-runner",
       "launcher"
     ],
-    "availability": []
+    "availability": [
+      "opentofu-runner@0.2.104",
+      "ansible-runner@0.6.200",
+      "launcher@0.0.67"
+    ]
   },
   {
     "id": "one-launcher-service",
@@ -2695,7 +3037,19 @@
         "path": "/docs/user-guides/launchers"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "18db637882c29894d567719137f83a9c60514224",
+      "5a9e78e285d59350a72846100373cc891c65171b",
+      "6579d41251f01aefbba8362fe468efac6dffea5b",
+      "7e2fc3f3abbe13cd0dbe42642b71df82e7149a9d",
+      "992591a3e5b597c8a6a20e4ae774d7c9ae545851",
+      "9d435a8c065ad689bc1e71bdd1020d06d7f62487",
+      "c9a77a2e9794df445d242af35ea084f2ac4f7771",
+      "ccfcdee7edfea19dae2592cc6fa5d592f79c26da",
+      "d254fe82688cd7cc648de095a6600dd0fae37f8c",
+      "d2da4de61204ea6ff9b66d87d01f39c31a119836",
+      "deff6c5ff4e2a43105515a1c8423763480bca8c3"
+    ],
     "draftCommits": [],
     "requiredComponents": [
       "launcher",
@@ -2722,12 +3076,16 @@
         "path": "/docs/user-guides/launchers"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "d92872349f486f858910074512d29719a61d9668"
+    ],
     "draftCommits": [],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "standard-names",
@@ -2746,14 +3104,33 @@
         "path": "/docs/user-guides/launchers"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "05a9779ce11ad620b786272349c92c5bdd91de71",
+      "06ebaa90ba7c869fdb70ef43c6938a562b0ed87a",
+      "40be9d8d96cfc286bb374205ebd396508b795991",
+      "47b8d5e05040c1da38595f500191622ee3991d73",
+      "5074a0815152be7f846d05b862ff964f6985638f",
+      "52b8fe23d9fc4161b7d20deb3df0c0314bd57cd9",
+      "8f4ac76156240f882263a110ffba4cfdd1781292",
+      "99e6737c42071da02a42c9946eab099cc0ab5c30",
+      "9ad7d6f9e5e97881aa5b61032e3cea21cb466aa6",
+      "c011e6c329bf1c54201ad0ab0978bf56196ff151",
+      "cb0a4441ba57da086716f41865ca010421e1689f",
+      "cd7c5bd21680aa54da7b3fca5cb3b606afaa5978",
+      "d16e825b34ece2227314dff57c72072fa7dca8ef",
+      "dad58f866e0664bcdc0e50aabe357458f0191205"
+    ],
     "draftCommits": [],
     "requiredComponents": [
       "api",
       "frontend",
       "launcher"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136",
+      "frontend@0.84.9",
+      "launcher@0.0.67"
+    ]
   },
   {
     "id": "utc-timestamps",
@@ -2775,11 +3152,17 @@
         "path": "/docs/get-started/self-hosting/upgrading"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "c6f4cc46a2077d546e9ac28a99bfe1b3ffb3940e",
+      "c980ce6918e1720246271f31f4ddf1df5b153e5b",
+      "fee62c3b0705f202f1dc8d05e3ce6c946d0866a3"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "run-has-changes-follows-plan",
@@ -2798,12 +3181,16 @@
         "path": "/docs/user-guides/opentofu/understanding-opentofu-runs"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "2f1d52f6a28e79e5e13255c955726c5eeedf53bf"
+    ],
     "draftCommits": [],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "run-statuses-match-tfe",
@@ -2822,13 +3209,19 @@
         "path": "/docs/user-guides/opentofu/understanding-opentofu-runs"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "8b22008a73b7e73f907cb6318460d91339b1afc5",
+      "e3c5bcb6c7c819a38f11b9165520e052969c09fb"
+    ],
     "draftCommits": [],
     "requiredComponents": [
       "api",
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136",
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "cli-remote-runs",
@@ -2847,12 +3240,16 @@
         "path": "/docs/get-started/your-first-opentofu-workspace"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "e3c5bcb6c7c819a38f11b9165520e052969c09fb"
+    ],
     "draftCommits": [],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "opentofu-engine-failure-explained",
@@ -2871,13 +3268,19 @@
         "path": "/docs/get-started/self-hosting/environment-variables#using-an-internal-opentofu-mirror"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "11dfb7687d1fc8f16b14813b6450c9d477576671",
+      "c842029ca53a36b208ce7183646bbaa30885f63b"
+    ],
     "draftCommits": [],
     "requiredComponents": [
       "opentofu-runner",
       "launcher"
     ],
-    "availability": []
+    "availability": [
+      "opentofu-runner@0.2.104",
+      "launcher@0.0.67"
+    ]
   },
   {
     "id": "opentofu-installation-default-version",
@@ -2900,7 +3303,11 @@
         "path": "/docs/user-guides/administration/organization-settings"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "040cdb740ab879812a6d0a2086bb283eac7b085b",
+      "11dfb7687d1fc8f16b14813b6450c9d477576671",
+      "c474b71855b93cf30dfc773a0a10baed3950f729"
+    ],
     "draftCommits": [],
     "requiredComponents": [
       "api",
@@ -2926,13 +3333,19 @@
         "path": "/docs/user-guides/administration/organization-settings"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "2c262b2435cb6db65af140452606ed6d8ebfa2d4",
+      "a1ea958f5ade8248329ed5a087685667a553b8e9"
+    ],
     "draftCommits": [],
     "requiredComponents": [
       "api",
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136",
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "azure-devops-connection-token-proof",
@@ -2951,12 +3364,16 @@
         "path": "/docs/user-guides/vcs/azure-devops"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "7bb6b684b9528737bb521df1f04c2da28753c522"
+    ],
     "draftCommits": [],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "multiple-vcs-connections",
@@ -2975,15 +3392,60 @@
         "path": "/docs/user-guides/vcs/github-app"
       }
     ],
-    "sourceCommits": [],
-    "draftCommits": [
-      "79831fcfffae967b211f893d5fb2bfeb062f9a05"
+    "sourceCommits": [
+      "1e7e8c89907acdb28160b3d2fc5780501e391787",
+      "21b6c7f2ef00675540925bee8795c37b48deadbe",
+      "26a55ba8fec0a31ca78510b0d94ce560f4521842",
+      "2ed87ccf13c58c32e08025fa65f452f95740c760",
+      "3d67172c8f7fce66a314fc7b4e521777ee12a111",
+      "43cd15f1d40e8e79e8b549a5d239be056f235853",
+      "467cac81e8682feef44461d472380578c91cef4c",
+      "46909937f4ef7c0258b06c7a2c43ca3ea6bc452b",
+      "498354d45d5d1a4a378510abff124d1be653608d",
+      "4ce1a12873c4faed7e91a91b6b4067ef24f493ef",
+      "560f3c8458c4fb2c0bd1a58be9bb72d43468ac2c",
+      "5783cbb2d75b4c717e588b0f5536f3afe3b135c8",
+      "64645b5b1870bec76a0bee913e95ee3fe809f6d7",
+      "64723a935c364982e16bbb3405f83f7c873ce4aa",
+      "76238199db28f4c0713c77fb7f4ebc00b348398a",
+      "76d1c7b834484d196323c61d6be390cbf89a599d",
+      "79831fcfffae967b211f893d5fb2bfeb062f9a05",
+      "7b8155d4c9a1180961fc36ba9eb144a4c432203f",
+      "7d0533a3a12a603b97cb7e619b01d82809ce21dd",
+      "7d11c121de9732652270117843b7dfb305d9bb1e",
+      "7e1251f7794b2d4116c5d7d786f3a508c2371017",
+      "811e22aa8f0a9cdba3a826d2e36bbb49bfaec318",
+      "8358353bca3ff4c4af81569aaf1671b6912bf745",
+      "83b33b603322994801b37ae1d4b5e126134b1671",
+      "863dd44ee406863d479435861958a007503a248a",
+      "9222b42876455609255b28b870a411b44672f6e0",
+      "9714df4d00ca56df15c39d786618800136327881",
+      "99351bdd95ddb0687727cc952557ca605bc47b25",
+      "99e4d4ccfaccafdccfb1c15f1d6fcd603bf4d650",
+      "9b90e6730fc0189058e21ee5e7c7159d496b6aaf",
+      "9f59891e51bc3324382720e3ac5a587c56d3039a",
+      "b26f61519a93c226098b3130def38b26f1b6c452",
+      "b7b3b79c7465f4a698eb5b6a1ced5de6ff1dc6a1",
+      "bf12456514ead6cfeace184579bdcf7c532c4691",
+      "c27291738023fef152eebff8a845f559de4e5732",
+      "d58109062b367651c70ecf87f4b9419c27462ff2",
+      "d5e251bea5d8ad8713babae8d6792e9a6d301add",
+      "d7dcbfeac1e98ce6345eef23755482b6454c2b85",
+      "d7fe8c728b7fe2986c9a8aeeff0b3750801179d4",
+      "e7e92822ca1c96df935901fc2525886b3f9cb63f",
+      "e971d9054dc4c84e7a8aa5482b7b1402d99b2a01",
+      "f202b9c581d2a00f2d027eed3195420a42211646",
+      "f63bba2b33480a5057246e34294ffe578ccd96a7",
+      "faf31c8c8a96740085d1b96c1cc13f4408a413c8"
     ],
     "requiredComponents": [
       "api",
       "launcher"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136",
+      "launcher@0.0.67"
+    ]
   },
   {
     "id": "runner-job-read-errors",
@@ -3004,11 +3466,15 @@
         "path": "/docs/user-guides/launchers/operate"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "57ccf49a6aee89c3a7841f61753cc615e980174a"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "runner-upgrade-recovery",
@@ -3062,7 +3528,33 @@
       "7f0a1aa1477e1d68b956f66f81bf9060221cfd09",
       "f52a9bf6ba2b14fdddca0e0197222ab810c956a8"
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "09e257164291ab99573e47ce07022e8a0b0fea91",
+      "0f0e4b99dd862101f8e25739cf96617bc1c6a17d",
+      "11b9eeefe9acf6defb28c720b63d78de9a6c4aba",
+      "1380173b1689becf628587630666accd560a7bc6",
+      "1943f09aab35784a54cffd0591eea857a2cf35d7",
+      "1a9ccf2c1c4dcfd762c5f268ef43189d9c831427",
+      "2ea41e2b92701e4417058da8c4c14ec34d4adf10",
+      "3ae710ee52e56fcecb2a6ae1a49c79e9ac3948db",
+      "49f7b43c3ae63bf3181cbb0751391a7ea0f389af",
+      "57f3ed8ac600c0b11e6ef43aa6be59ac6ff83a39",
+      "6c72349ebbb7b4c157954b777a4a77a4c4722bdb",
+      "6d6813a233a6637bc878cf0a4b32c9a8325f21d5",
+      "72d3f7c355f1406faed98a4f36d24ad6ab890771",
+      "7388321bed55b67c1ee79007e3208c8c188d1123",
+      "7860b66ca99a0df1906079f44749a8327f37c2a0",
+      "904690fbdfd3c2daca2ac45cb45315dd8ffddbe7",
+      "a43520e4399eefb46ab7bb636a82d876c7ab8936",
+      "a5add217bb41078f3bef6088b98561b3098293d3",
+      "aac1db32d7d1103b1675967b3df5103e09549c7c",
+      "c0adcf7aa3d188b39c7ec5ab1ec4caa284526173",
+      "c64318555799f54b630248c1e4039f2972519102",
+      "c7ea1880717a16ed830b82d175f0fc6b4d646e02",
+      "d1d119d94fc16b036c26c158746ae940ffd24a03",
+      "f2b96b60213edb53c775f414b4994b5ae87efe75",
+      "f94270308279ca625cfc317bd8730cd4220015ec"
+    ],
     "requiredComponents": [
       "api",
       "launcher",
@@ -3089,15 +3581,20 @@
         "path": "/docs/user-guides/launchers/operate"
       }
     ],
-    "sourceCommits": [],
-    "draftCommits": [
+    "sourceCommits": [
+      "7b47028e3126d2365803d76ec9eddcd838918c11",
+      "a753f4fc5c3d68669e93223b35f0ac87663e796b",
+      "ad69e0e1c6ebbc932f9abae9b2318f6b3ec2b2e9",
       "b5d32b13f915aa53414fb839e9cb413608b03675"
     ],
     "requiredComponents": [
       "api",
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136",
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "bundled-database-account-stackweaver",
@@ -3120,7 +3617,10 @@
         "path": "/docs/get-started/self-hosting/kubernetes"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "74a4d62ee31de61696d59c8dfc4361aa4d7a071e",
+      "835b450dffd515a3e1c1a5ba7e7e58acab4b0312"
+    ],
     "draftCommits": [],
     "requiredComponents": [
       "helm",
@@ -3147,14 +3647,16 @@
         "path": "/docs/get-started/self-hosting/environment-variables"
       }
     ],
-    "sourceCommits": [],
-    "draftCommits": [
-      "569da9ef076a6ebfe0e340d749949921d15b2eb6"
+    "sourceCommits": [
+      "569da9ef076a6ebfe0e340d749949921d15b2eb6",
+      "8972c200ee31c769ef062b1b330a777157cb4807"
     ],
     "requiredComponents": [
       "launcher"
     ],
-    "availability": []
+    "availability": [
+      "launcher@0.0.67"
+    ]
   },
   {
     "id": "workspace-patch-keeps-omitted-attributes",
@@ -3281,12 +3783,21 @@
         "path": "/docs/user-guides/launchers/agent-pools"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "1b4a4d9c96802b54c33fb81e4378868dd3675af0",
+      "1b9ff0f968237bcee33e88822b1f30ad57f49b5e",
+      "2fd4aa8bbc4b3fc556aa44b37ca7d0bfd381633b",
+      "6dee8e1ef9290870cd72e453edd4cc13ed974674",
+      "b3ccd2f45dbc67b60f76f1b7087a8f26b614774d",
+      "d6257eeaeffb72467db96104b1ef874c8f998ab2"
+    ],
     "draftCommits": [],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "ansible-image-winrm",
@@ -3369,7 +3880,10 @@
     "availability": [],
     "reviewed": true,
     "draftCommits": [],
-    "sourceCommits": []
+    "sourceCommits": [
+      "072e523390df016bd13d2264119c97044e6c1b27",
+      "2bfec8716f08014d1c5b225d5d7263009e9992e0"
+    ]
   },
   {
     "id": "ansible-edits-keep-sync-results",
@@ -3392,12 +3906,17 @@
         "path": "/docs/user-guides/ansible/managing-ansible-playbooks"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "2804655250be0cc317cb57a573c31426c2a75422",
+      "fe1bc6ae63cb996f4cef17179d9f4ae1c1f9f282"
+    ],
     "draftCommits": [],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "auth-discovery-public-url",
@@ -3416,7 +3935,9 @@
         "path": "/docs/get-started/self-hosting/environment-variables"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "45a0528bd502b0c9cf8b5246b7786b1d23bd86a5"
+    ],
     "draftCommits": [
       "6d4fe1ab67aba0b9c8e657e497815b3ee4c5b955"
     ],
@@ -3453,15 +3974,17 @@
         "path": "/docs/user-guides/workload-identity/troubleshooting"
       }
     ],
-    "sourceCommits": [],
-    "draftCommits": [
+    "sourceCommits": [
+      "0f09fac0efc6c7288abe07556e873423b8c017f4",
       "d90796d1d70a05e9816066f9bc7ab948dc853ea8",
       "fccc37a225a49d44714f6d6f10d5f6312720af7c"
     ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "database-password-quoting",
@@ -3482,12 +4005,16 @@
         "path": "/docs/get-started/self-hosting/kubernetes"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "83623613bed70ec67a484bbd5f42985879d5f93f"
+    ],
     "draftCommits": [],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "api-health-probes",
@@ -3511,15 +4038,23 @@
         "path": "/docs/get-started/self-hosting/environment-variables"
       }
     ],
-    "sourceCommits": [],
-    "draftCommits": [
-      "ada9d750fc0b1591f2c4947a3289509376d026b9"
+    "sourceCommits": [
+      "0080d77e28aa3b0ced38c7df7362c3787516dd68",
+      "6fdcd9b3a8a744c9ad3d38b92bee88c839091736",
+      "aa114b6a7d3d2c7546b08f0eb68a5d085c72d295",
+      "ada9d750fc0b1591f2c4947a3289509376d026b9",
+      "b010a77dbfe59255e01ade115c653794d7fc31d9",
+      "b1eab9791076272e484421c488a3ff8d606b5724",
+      "cb5eed6a94a1a2f0929c5a800d8e2732f9392301"
     ],
     "requiredComponents": [
       "api",
       "launcher"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136",
+      "launcher@0.0.67"
+    ]
   },
   {
     "id": "chart-compose-api-probes",
@@ -3550,7 +4085,9 @@
         "path": "/docs/get-started/self-hosting/docker-compose"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "5236b34a4e04bc462ce623d65ddfc08951099d49"
+    ],
     "draftCommits": [
       "facdf6bba33eae48d59709a68a530384c908e959",
       "fcd27cae4dd0b7b559f64a6ee00bbc60854ee928"
@@ -3586,11 +4123,22 @@
         "path": "/docs/get-started/self-hosting/environment-variables"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "01ec608311951560f45dfcb127a84295b098677c",
+      "024aa0bb8b911483869be13003801964d75ee418",
+      "388e66edc5ae21068c415cabf5bad0169262bf48",
+      "c92de30f4cae54708f9d23c386a6f6b77c46b0cb",
+      "ce15242a2d2b801afe99feea26171e0b804be6be",
+      "de3fe44fcd9d66fdefc8266d74585716f8e227ac",
+      "e725818c79a45c299fabd6f00251fa3ede102358",
+      "e751c2c90a95d39d6a61065dc6a8b4b2b344012e"
+    ],
     "requiredComponents": [
       "launcher"
     ],
-    "availability": []
+    "availability": [
+      "launcher@0.0.67"
+    ]
   },
   {
     "id": "in-process-launcher-stop-confirmation",
@@ -3609,13 +4157,21 @@
         "path": "/docs/user-guides/launchers/drivers-and-network-modes"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "058f49d8cddbeaf37efb0174e6664d0d9730785a",
+      "77176167364fae9b7c75500631517bc59fcc81b7",
+      "bbd8c54ae54e4d56b2ef3721e041693dff97a3a9"
+    ],
     "requiredComponents": [
       "launcher",
       "ansible-runner",
       "opentofu-runner"
     ],
-    "availability": []
+    "availability": [
+      "launcher@0.0.67",
+      "ansible-runner@0.6.200",
+      "opentofu-runner@0.2.104"
+    ]
   },
   {
     "id": "ansible-workflow-and-schedule-edits-keep-concurrent-changes",
@@ -3634,12 +4190,17 @@
         "path": "/docs/user-guides/ansible/dynamic-inventories"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "9cacc67f61e2275106e6d1be6ddb392f5450e50d",
+      "be102f2447c4ea6b80afb4f9fc91528506e9e7c2"
+    ],
     "draftCommits": [],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "ansible-schedule-dst-and-launch-values",
@@ -3661,12 +4222,17 @@
         "path": "/docs/features/ansible/execution-flows"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "3eec741735b0f709255630ae2838cf2847431578",
+      "8f8db808523e0e62ff84a4ecc8f5280a9e754848"
+    ],
     "draftCommits": [],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "glob-and-telemetry-security-update",
@@ -3687,7 +4253,9 @@
         "path": "/docs/user-guides/launchers/run-images-and-execution-environments"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "189ab2137dab63013b9def9bb998abda5319aee6"
+    ],
     "draftCommits": [],
     "requiredComponents": [
       "api",
@@ -3717,12 +4285,17 @@
         "path": "/docs/user-guides/opentofu/managing-workspace-variables"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "5e7e61b8869f967218d4b4c167f44c0bd23c2063",
+      "6e9b1cc45e1610148a8c3c1e5606d73a376498f3"
+    ],
     "draftCommits": [],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "jobs-not-failed-by-slow-output",
@@ -3741,13 +4314,19 @@
         "path": "/docs/user-guides/launchers/operate"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "0cfe8d39ef20938e1278098a41cae4b21fcccc96"
+    ],
     "requiredComponents": [
       "launcher",
       "ansible-runner",
       "opentofu-runner"
     ],
-    "availability": []
+    "availability": [
+      "launcher@0.0.67",
+      "ansible-runner@0.6.200",
+      "opentofu-runner@0.2.104"
+    ]
   },
   {
     "id": "readme-html-github-rules",
@@ -3766,11 +4345,15 @@
         "path": "/docs/user-guides/administration/organization-settings"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "d7ca05eff9d2a506289e6bb72f5a7de9a9c8d8b7"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "galaxy-token-galaxy-install-only",
@@ -3789,13 +4372,19 @@
         "path": "/docs/get-started/self-hosting/environment-variables"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "5a5ce0e670ad25a2561213a1d984dd4f951ac268"
+    ],
     "requiredComponents": [
       "launcher",
       "ansible-runner",
       "opentofu-runner"
     ],
-    "availability": []
+    "availability": [
+      "launcher@0.0.67",
+      "ansible-runner@0.6.200",
+      "opentofu-runner@0.2.104"
+    ]
   },
   {
     "id": "git-source-cache-https-only",
@@ -3814,13 +4403,19 @@
         "path": "/docs/features/ansible/galaxy-collections"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "520095e4131823435efcf6e9024fad65f1f881d2"
+    ],
     "requiredComponents": [
       "launcher",
       "ansible-runner",
       "opentofu-runner"
     ],
-    "availability": []
+    "availability": [
+      "launcher@0.0.67",
+      "ansible-runner@0.6.200",
+      "opentofu-runner@0.2.104"
+    ]
   },
   {
     "id": "central-azure-workload-identity",
@@ -3848,7 +4443,49 @@
         "path": "/docs/user-guides/launchers/identity-bindings-and-pull-secrets"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "0406cda1a4c3a26ed996fb59196a5666733034e3",
+      "081b5966bda593531e2e0418a14f30f3931ced77",
+      "123d84fe312e062cac24bfbae476e7089f7bc8cc",
+      "12c06b5ecb75ce8e66c9b066e84ae42390fb4c8a",
+      "1a26ad4c3f2279e91d047d0d8151243b415ac5a8",
+      "22b59720d388143bd92c6c5e234bec3301d24a66",
+      "33dc274b7e40e566e7d199cbe8e9fd9c73e6aca2",
+      "3631e83bcc6be91bb5d38c7ff1195d989e6e996d",
+      "45730a43494f5e1b2daaae57dbb2cae5d0c415da",
+      "4fc5e317e941770913e4ac8f0adb9abd4a74da83",
+      "53a2f61cae4e8fec7967859d385018f3d7989124",
+      "5470b989e72337ba112c0415e578a2756615dab1",
+      "5814bdb90159cab79480b9abe5d39705bfe1918e",
+      "6293c2823ca50050c652a4beebd2d305dde44940",
+      "705170c54eea73914b3bf91e09577aa292175f1c",
+      "8a01eb3abf7fb0eb801ef74773e820f7b80bbc1a",
+      "8c757d2c5950042bd59bfa0a016c1bf7d0f3d302",
+      "9772cba02bb151c6e743f58d2e1ee379bf4ef476",
+      "9ee09f993715ff3add59f87eb7af9a87bacc2c6b",
+      "a1fb58ffa50d0d3b98f09ff4f6600db39e14d40c",
+      "a28d9a869a38013cca0972a9862c58731f4eb35d",
+      "a44d3b47d8ab80cc267e45d9e7f5d6f97c3b8985",
+      "a734f80c3ecc6ad17073479d389cd4b6b01940d8",
+      "a7cc4ef7f2d5ee7faa71ec29a96049b0d55aeb6b",
+      "a8b25afb3761bdc359448b38a70876db858b5a7f",
+      "b0183c6a0ba50d245ee4b5561d82e60df8a16098",
+      "b5ae0ac0f5ac44d42ceac53f339ca29b01fb1985",
+      "c12145f3f76d02aa2507083c10a1aaf37388b3ac",
+      "c22614122dd5688cec63727d37b0fc727a2f0b0b",
+      "c8361467bd1991312e3036e974396615dbfdd31c",
+      "d15971a8f7bf3a6ef19427342c682d6ec467d845",
+      "d32db195585fafe93b491164e6ca021430f7bd30",
+      "d4fd01fc2f1a5b65c36194eafda0ff41e531aa7e",
+      "dbe067676ddace351cac74948a1466403b8627f3",
+      "dd5744dbc9a4a47a03bc63ed843715ebc913e955",
+      "e12cb53b8dc7c244a004eb9de7efd6ee2711a309",
+      "e4095d03e36e65ec283de993e679040ca1390a6a",
+      "e8b1e68b8546afc266498ed13c65dd1b6273e98b",
+      "ec8c52574325a57bd99905b000473d8fb3767da3",
+      "ee12393c053bc3332bfa62ef619ac8c62f6f9276",
+      "fbbcc91368fadf7494307a19f81edf59eeaab2e1"
+    ],
     "draftCommits": [
       "265418fcf288c5c04387a3f780bfd125b4a44208"
     ],
@@ -3877,11 +4514,15 @@
         "path": "/docs/user-guides/opentofu/understanding-opentofu-runs"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "abbb7477a58d7928e863516081cb8f9c608a06fe"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "notification-permission-on-bell",
@@ -3900,11 +4541,15 @@
         "path": "/docs/user-guides/reading-the-dashboard"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "3d39778a108f05086c943cf578e0f3bab8899a5b"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "landing-startup-continuity",
@@ -3923,11 +4568,15 @@
         "path": "/docs/get-started/self-hosting/public-site"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "3631b9de1270e2dc69df908d58e2394eb0bbbc6b"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "api-reference-error-responses",
@@ -3948,9 +4597,12 @@
         "path": "/docs/architecture/using-the-api"
       }
     ],
-    "sourceCommits": [],
-    "draftCommits": [
+    "sourceCommits": [
+      "421179aa151958f6b64455868e108a51e6fce6be",
       "82b3a771774b63efd8d018cfa1769ad38a34d105",
+      "9eb9a350417d7d79c00d05efca577e43ae41aee1"
+    ],
+    "draftCommits": [
       "56f9fd60332ef9439a45e1152679551e45952dd0",
       "3cf85bd299f3934cb6efd46135b021d5a19b606e"
     ],
@@ -3958,7 +4610,10 @@
       "api",
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136",
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "organization-update-keeps-stored-vcs-setting",
@@ -3977,11 +4632,15 @@
         "path": "/docs/user-guides/administration/organization-settings"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "a607ffc11da25a9417615e613d05aba1b8907b3a"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "launcher-serviceaccount-kubernetes-driver",
@@ -4000,7 +4659,9 @@
         "path": "/docs/get-started/self-hosting/kubernetes"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "426f03a399a7846f0d6ce8ec36721a077b8bffb1"
+    ],
     "requiredComponents": [
       "helm"
     ],
@@ -4025,11 +4686,15 @@
         "path": "/docs/user-guides/ansible/dynamic-inventories/constructed-inventories"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "314cef15d8109ffe4bbc9dc9c906bce2086bca2e"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "inventory-move-needs-destination-write",
@@ -4048,11 +4713,15 @@
         "path": "/docs/user-guides/ansible/dynamic-inventories"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "dbcfcc23b2037e39310bd4576ef9d08f6b04680d"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "code-group-plain-text",
@@ -4071,11 +4740,15 @@
         "path": "/docs/features/opentofu"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "390d332f8cc142363b7a100268f9ae264fb585ca"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "variable-set-owner-is-fixed",
@@ -4094,11 +4767,15 @@
         "path": "/docs/user-guides/opentofu/managing-workspace-variables"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "fe51c27bcc464dd6744c8ba65515551803af89bb"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "file-sync-handout-follows-its-claim",
@@ -4119,11 +4796,15 @@
         "path": "/docs/user-guides/ansible"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "82b249f17582e56f9f843a1cfda26d2b8578cf64"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "inventory-source-edit-cancels-file-syncs",
@@ -4144,11 +4825,17 @@
         "path": "/docs/user-guides/ansible"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "0725b5adc8d1485f6a64bd83978029ccf20b0a0e",
+      "842e38b32e846e692f149846f0595c52f8bb9d87",
+      "ee62e4c4f3956fbe2bb5997105ac7d4fb5f4e5e8"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "clone-token-is-confirmed",
@@ -4170,11 +4857,15 @@
         "path": "/docs/user-guides/launchers/identity-bindings-and-pull-secrets#repository-credentials-on-agent-pools"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "fc4a4e8d50b74bb678f3082493930735481c185f"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "inventory-project-is-fixed",
@@ -4196,11 +4887,15 @@
         "path": "/docs/user-guides/ansible"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "4a6258c07edf3766a707a3a7da0dba0598f94930"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "moving-an-inventory-cancels-its-syncs",
@@ -4221,11 +4916,15 @@
         "path": "/docs/user-guides/ansible"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "cb9035db6ee91af481dbb82d8fe7dea5f739393c"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "inventory-sync-follows-its-project",
@@ -4246,11 +4945,15 @@
         "path": "/docs/user-guides/ansible"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "588f4bc20ca9a4aaccfbfe1ab222abe8078d6d79"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "credential-edit-keeps-concurrent-changes",
@@ -4271,11 +4974,15 @@
         "path": "/docs/user-guides/ansible"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "7cc9ad6517065ebf5db7c27ed9c73490fdec2976"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "credential-move-needs-destination-write",
@@ -4294,11 +5001,15 @@
         "path": "/docs/user-guides/ansible"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "990b063dd374e9947e00280ffef184cdb1ca811f"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "zitadel-database-password-quoting",
@@ -4321,7 +5032,9 @@
         "path": "/docs/get-started/self-hosting/kubernetes"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "e6d619a349fc80a842a07b7b7ba4d0cea795cb6c"
+    ],
     "requiredComponents": [
       "helm"
     ],
@@ -4344,11 +5057,15 @@
         "path": "/docs/user-guides/launchers/drivers-and-network-modes"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "b6b54b21081dcd03be177a02b2861d7374bff4bd"
+    ],
     "requiredComponents": [
       "launcher"
     ],
-    "availability": []
+    "availability": [
+      "launcher@0.0.67"
+    ]
   },
   {
     "id": "docs-overview-inline-code-wrap",
@@ -4367,11 +5084,15 @@
         "path": "/docs/user-guides/launchers/identity-bindings-and-pull-secrets#repository-credentials-on-agent-pools"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "845c3ccab35005a7ab77ad3ed9f0d9f96e7095c9"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "launcher-lost-peer-sweep",
@@ -4390,12 +5111,18 @@
         "path": "/docs/user-guides/launchers/drivers-and-network-modes"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "026d302f54cd9a4997f856797a7ce7f6c21d2a71",
+      "da8b842d699d55ab0eef05558b76914e37d870dc"
+    ],
     "requiredComponents": [
       "api",
       "launcher"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136",
+      "launcher@0.0.67"
+    ]
   },
   {
     "id": "garage-existing-meta-claim",
@@ -4417,7 +5144,9 @@
         "path": "/docs/get-started/self-hosting/kubernetes"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "5e9b2892cd6117eec46ad7ee7d1a11ca5b4ff960"
+    ],
     "requiredComponents": [
       "helm"
     ],
@@ -4440,11 +5169,15 @@
         "path": "/docs/get-started/self-hosting/public-site"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "74f9e89d125b02e6278eb719137ef3e4983cce14"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "credential-handout-ordered-against-organization-changes",
@@ -4463,11 +5196,18 @@
         "path": "/docs/user-guides/launchers/identity-bindings-and-pull-secrets#repository-credentials-on-agent-pools"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "23ab24b6bedf46b37d955254b70da1103e568b93",
+      "565055b2d9671511644db239b60458a2518ef7f9",
+      "6bf94661315897743cbffd778b2bbd5807f3b5b0",
+      "d8f25d3fb8bc4dd7a52150a3c297d86af7ae7276"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "inventory-syncs-ordered-and-canceled-by-edits",
@@ -4492,12 +5232,31 @@
         "path": "/docs/user-guides/ansible/dynamic-inventories#overlapping-and-canceled-syncs"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "0679fd3c74e2b52b4ef7fe09f52b046a6eac0a00",
+      "39341cf0ce0eb52e6b34252792570034407b1d3b",
+      "4ec7d2e4c875c3c4925a66f13100ea51e6ea643d",
+      "4fa76ca36bffb9ad22919cbfce49ec3041a7a770",
+      "79b7366b8ee0244b275987e55915323e36319aaa",
+      "7fb2e2a2053b1878b12e8c6c21be51aa4514c44b",
+      "9bb5fbb938a4f5f435a8ba92b04709f7f639fe1b",
+      "af0ff9fa4748f9fcd640575ed4ad8c37c6881ec3",
+      "bace78473ed73a2682aebb23eeba9f4415887469",
+      "bcb9242730da7f2c654015636c44366568596ab5",
+      "dcf1e27b755ee4f705845c8db346f0b50b77fb56",
+      "e21db70319a48e871f57c77af3bbc253f577629e",
+      "e2fae13a76ec11392533bf54adf5096ed721b6e1",
+      "e9dfed37aacaebdacbce26ded7759311f5a09b62",
+      "f4ecfcafa08fb39deaf7b43dd6f7de81df36daaa"
+    ],
     "requiredComponents": [
       "api",
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136",
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "frontend-and-ansible-dependency-update-2026-12",
@@ -4518,13 +5277,18 @@
         "path": "/docs/user-guides/launchers/run-images-and-execution-environments"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "28171f116052b349d1b070e412d9eaeb7c88fffc"
+    ],
     "draftCommits": [],
     "requiredComponents": [
       "frontend",
       "ansible-runner"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9",
+      "ansible-runner@0.6.200"
+    ]
   },
   {
     "id": "docs-docker-logo",
@@ -4550,7 +5314,9 @@
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.9"
+    ]
   },
   {
     "id": "activity-feeds-org-token-binding",
@@ -4575,7 +5341,9 @@
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "inventory-refresh-warning-fixed-reasons",
@@ -4596,11 +5364,15 @@
         "path": "/docs/user-guides/ansible/dynamic-inventories#when-an-update-on-launch-sync-fails"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "78bdae489533bebd635f0e774632098cf288c2f4"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "ansible-launch-without-redis",
@@ -4619,11 +5391,15 @@
         "path": "/docs/get-started/self-hosting/environment-variables#redis"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "21c3766f94fd2454267c039837f79eb45d0cda4a"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   },
   {
     "id": "api-pool-minimum",
@@ -4647,10 +5423,18 @@
         "path": "/docs/get-started/self-hosting/environment-variables"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "255449fc88053cbea38f75e8169a766541bad6e3",
+      "46d643c4d14174b98c75256b8fbfa52c215a9c73",
+      "78631c9fd50ad35b0750ce715fd23d6aee837f39",
+      "c2f9fa0844be9208552074d678f600cba49686ef",
+      "e407495f9ba766486a9ae4ea90bce19c84450b0c"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.136"
+    ]
   }
 ]

@@ -16,18 +16,3149 @@ Confirmed available by is the date of the latest required component publication 
 
 ## Browse by area
 
-- API and integrations: [Explore the API through one generated reference](#change-generated-api-reference)
-- Accounts: [Keep the verified email while a new address awaits verification](#change-verified-profile-email)
+- API and integrations: [Activity read with an API token stays within the organizations the token may reach](#change-activity-feeds-org-token-binding) · [The API reference shows named examples for recorded error cases](#change-api-reference-error-responses) · [The GitHub App webhook and Ansible provisioning callbacks limit request size](#change-unauthenticated-request-body-limits) · [Timestamps are stored and returned in UTC whatever the server's time zone](#change-utc-timestamps) · [Explore the API through one generated reference](#change-generated-api-reference)
+- Accounts: [Session list no longer shows a placeholder expiry date](#change-session-list-no-expiry) · [Keep the verified email while a new address awaits verification](#change-verified-profile-email)
 - Administration: [Separate install-wide administration from organization ownership](#change-platform-admin-access)
-- Ansible: [Ansible image includes locking and OAuth dependency security fixes](#change-ansible-locking-oauth-security-update) · [Configure Ansible repository access through VCS connections](#change-ansible-vcs-credential-boundary) · [Constructed inventories accept derived hosts and groups only](#change-constructed-derived-only) · [Failed inventory syncs preserve the last successful inventory](#change-failed-inventory-sync) · [Jobs warn when inventory refresh did not succeed](#change-inventory-refresh-warning)
-- Authentication: [Browser sign-in uses a server-side session](#change-browser-sessions-bff)
-- Documentation: [Read verified component changes in the central changelog](#change-changelog-independent-release-evidence) · [Read product changes and upgrade actions in one changelog](#change-docs-quality-changelog) · [Browse documentation from a generated homepage](#change-generated-docs-homepages) · [Find guides through generated documentation overviews](#change-generated-docs-overviews) · [Clearer guides with maintained visuals and generated references](#change-public-docs-quality-workflow)
-- OpenTofu: [Encrypt saved plans when encryption at rest is configured](#change-saved-plan-storage)
-- Platform: [Prepare frequently visited application screens after the dashboard loads](#change-application-navigation-warmup) · [Show distinct documentation commands correctly](#change-docs-code-block-cache-identity) · [Load public pages independently of application screens](#change-landing-route-loading)
-- Runners: [Require explicit registration scopes and confirmed runner bindings](#change-runner-registration-boundaries)
-- VCS: [Reject unsupported VCS providers when creating connections](#change-supported-vcs-connections)
+- Ansible: [Repository pickers select their sole connection after returning](#change-ansible-cached-vcs-selection) · [Cloud inventory files stay out of playbook choices](#change-ansible-cloud-inventory-file-candidates) · [Ansible deletes succeed for jobs that used credentials](#change-ansible-delete-jobs-with-credentials) · [Inventory, inventory source and playbook edits no longer undo a sync or restore deleted rows](#change-ansible-edits-keep-sync-results) · [Short playbook import lists stay selectable](#change-ansible-import-short-list-selection) · [Ansible job details are visible on phones](#change-ansible-job-header-facts-on-phones) · [An Ansible job keeps its sensitive variables encrypted and shows them as $encrypted$](#change-ansible-job-sensitive-variables) · [Ansible launches succeed while Redis is unavailable](#change-ansible-launch-without-redis) · [The Ansible product page loads only the visible screenshot](#change-ansible-product-screenshot-loading) · [Ansible schedules run once across clock changes and apply their launch values](#change-ansible-schedule-dst-and-launch-values) · [Workflow runs and Ansible edits keep changes made meanwhile](#change-ansible-workflow-and-schedule-edits-keep-concurrent-changes) · [A file sync's GitHub App token is confirmed to be for the inventory's repository](#change-clone-token-is-confirmed) · [Overlapping edits of a credential no longer overwrite each other](#change-credential-edit-keeps-concurrent-changes) · [Moving a credential needs write permission in both projects](#change-credential-move-needs-destination-write) · [A file sync's clone inputs follow its current claim](#change-file-sync-handout-follows-its-claim) · [Galaxy server tokens are given only to the Galaxy install](#change-galaxy-token-galaxy-install-only) · [The organization cache keeps git-sourced Ansible content from https repositories](#change-git-source-cache-https-only) · [An inventory edit uses the permission of the project the inventory is in](#change-inventory-edit-follows-its-project) · [Moving an inventory needs write permission in both projects](#change-inventory-move-needs-destination-write) · [The project of an inventory is fixed when it is created](#change-inventory-project-is-fixed) · [Inventory refresh warnings give a short reason and point to the sync history](#change-inventory-refresh-warning-fixed-reasons) · [Changing an inventory's repository cancels its unfinished file syncs](#change-inventory-source-edit-cancels-file-syncs) · [An inventory sync runs in the project it was requested in](#change-inventory-sync-follows-its-project) · [Scheduled and workflow inventory syncs run on a launcher](#change-inventory-sync-triggers-through-launcher) · [Inventory syncs apply in request order, and edits cancel the syncs they invalidate](#change-inventory-syncs-ordered-and-canceled-by-edits) · [Ansible jobs keep their playbook name after an interrupted upgrade](#change-job-playbook-name-backfill-converges) · [Moving an inventory to another project cancels its unfinished syncs](#change-moving-an-inventory-cancels-its-syncs) · [Deleting a playbook keeps the history of its jobs](#change-playbook-delete-keeps-job-history) · [Workflow inventory sync nodes name the source they sync](#change-workflow-sync-node-source) · [Ansible image includes ASN.1 decoder security fixes](#change-ansible-asn1-security-update) · [Ansible image includes locking and OAuth dependency security fixes](#change-ansible-locking-oauth-security-update) · [Configure Ansible repository access through VCS connections](#change-ansible-vcs-credential-boundary) · [Constructed inventories accept derived hosts and groups only](#change-constructed-derived-only) · [Failed inventory syncs preserve the last successful inventory](#change-failed-inventory-sync) · [Jobs warn when inventory refresh did not succeed](#change-inventory-refresh-warning)
+- Authentication: [Abandoned sign-ins no longer leave Zitadel sessions behind](#change-zitadel-session-lifetime) · [Browser sign-in uses a server-side session](#change-browser-sessions-bff)
+- Deployment: [The API reports liveness and readiness, and its image can check its own health](#change-api-health-probes)
+- Documentation: [Collect release history from verified registry provenance](#change-changelog-registry-provenance) · [Documentation shows permitted product logos and a sidebar of page titles](#change-docs-brand-logos-and-sidebar) · [Multi-file code examples use the code block frame and the full content width](#change-docs-code-explorer-frame) · [Code stays in place while syntax colors load](#change-docs-code-viewport-highlighting) · [Docker Compose sections in the docs show the Docker logo](#change-docs-docker-logo) · [Documentation keeps open sections and keyboard focus](#change-docs-highlight-reader-state) · [Inline code keeps documentation articles stable](#change-docs-inline-code-highlighting) · [Documentation overviews fit the screen on phones](#change-docs-overview-inline-code-wrap) · [Documentation reads comfortably on every screen, with framed code blocks](#change-docs-reading-layout-and-code-frames) · [Documentation tables are easier to read](#change-docs-table-type) · [The phone outline marks the section you are reading, and code block title bars are slimmer](#change-docs-toc-drawer-and-code-header) · [Public guides stay readable during startup](#change-public-docs-startup-continuity) · [Read verified component changes in the central changelog](#change-changelog-independent-release-evidence) · [Read product changes and upgrade actions in one changelog](#change-docs-quality-changelog) · [Browse documentation from a generated homepage](#change-generated-docs-homepages) · [Find guides through generated documentation overviews](#change-generated-docs-overviews) · [Clearer guides with maintained visuals and generated references](#change-public-docs-quality-workflow)
+- Frontend: [Launcher and playbook edit forms keep their values on return visits](#change-cached-launcher-playbook-edit-forms) · [Code groups show their code in every language](#change-code-group-plain-text) · [The landing page groups infrastructure, Ansible and execution capabilities](#change-landing-capability-cards) · [Browser notifications are requested only when you open the notification bell](#change-notification-permission-on-bell) · [Stackweaver uses consistent fonts outside macOS](#change-platform-typography) · [Run headers show the committer’s name](#change-run-committer-chip-name)
+- OpenTofu: [Cancelling an apply keeps the state it saved](#change-cancel-keeps-apply-state) · [Run facts show as matching chips with coloured icons](#change-run-header-fact-chips) · [Run pages show platform errors and stop polling finished runs](#change-run-page-platform-errors) · [Encrypt saved plans when encryption at rest is configured](#change-saved-plan-storage)
+- OpenTofu runs: [Terraform CLI remote runs work through the cloud block and the remote backend](#change-cli-remote-runs) · [A run that cannot get its OpenTofu version says why in its own log](#change-opentofu-engine-failure-explained) · [A run reports whether its plan has changes in every status after the plan](#change-run-has-changes-follows-plan) · [Runs report the Terraform Enterprise run statuses and actions](#change-run-statuses-match-tfe) · [JSON run errors appear once](#change-terraform-json-error-deduplication)
+- Organizations: [Updating organization settings keeps Allow stored VCS credentials on agent pools as stored](#change-organization-update-keeps-stored-vcs-setting)
+- Platform: [Concurrent Ansible launches no longer hang the API's database pool](#change-api-pool-minimum) · [Featured stories in the blog archive](#change-blog-featured-stories) · [Blog articles stay readable while the page loads](#change-blog-startup-continuity) · [Cookie preferences match the current design](#change-cookie-preferences-design) · [Connect to PostgreSQL with any password characters](#change-database-password-quoting) · [Deleting a project or organization removes its stored objects](#change-delete-prunes-object-storage) · [Documentation stays stable while a guide loads](#change-docs-loading-layout-stability) · [Edits write only the fields they change](#change-edits-write-only-changed-fields) · [Formatted documentation headings have anchors in initial HTML](#change-formatted-heading-anchors) · [Frontend and Ansible images include updated sanitizer, router and file lock libraries](#change-frontend-and-ansible-dependency-update-2026-12) · [The homepage answers common Stackweaver questions](#change-homepage-frequently-asked-questions) · [Homepage install cards follow the setup guides](#change-homepage-install-card-guidance) · [Documentation loads indexed source files directly](#change-indexed-docs-source-loading) · [The landing page headline stays visible while the page loads](#change-landing-headline-while-loading) · [The landing page stays visible while it loads](#change-landing-startup-continuity) · [Launcher registration keys need permission to manage agent pools](#change-launcher-registration-key-permission) · [Contact Stackweaver from the public website](#change-official-contact-page) · [Deleting an organization removes its cache records](#change-org-delete-removes-cache) · [The Organizations page and selector list every organization you belong to](#change-organization-list-complete) · [The API requires PostgreSQL 17 or later](#change-postgres-17-required) · [Public pages link Ansible evaluation and a tested walkthrough](#change-public-ansible-discovery) · [Infrastructure automation articles in the public blog](#change-public-infrastructure-articles) · [Public links include branded previews and a reachable licence reference](#change-public-link-preview-images) · [Consistent Blog navigation on mobile](#change-public-mobile-blog-navigation) · [Public pages have clearer navigation and smaller logo downloads](#change-public-site-seo-polish) · [Runner job lookups distinguish database failures from deleted jobs](#change-runner-job-read-errors) · [Run, pool and identity settings are checked when they are saved](#change-settings-validated-on-save) · [Streamed logs no longer add a blank line after each line](#change-streamed-log-blank-lines) · [Article recommendations follow the subject and support links are public](#change-subject-related-public-reading) · [GitHub browse links preserve branch and file names](#change-vcs-browse-path-escaping) · [Prepare frequently visited application screens after the dashboard loads](#change-application-navigation-warmup) · [Show distinct documentation commands correctly](#change-docs-code-block-cache-identity) · [Load public pages independently of application screens](#change-landing-route-loading)
+- Registry: [Module details show version metadata after returning](#change-module-detail-cached-selection) · [Module controls fit phone screens](#change-module-detail-phone-layout) · [Publishing module versions at the same time no longer stops the API](#change-module-parser-per-publication) · [Module and workspace READMEs render HTML the way GitHub does](#change-readme-html-github-rules) · [Registry follows the organization in the current route](#change-registry-cached-organization-selection) · [Published module inputs preserve empty arrays and tuple types](#change-registry-module-input-metadata) · [Published modules list declared provider requirements](#change-registry-module-provider-requirements) · [Registry modules fit phone screens](#change-registry-phone-layout) · [Provider registry lists page through the providers the caller can see](#change-registry-provider-list-page-size) · [Registry resource metadata stays within its module](#change-registry-root-resource-scope) · [Registry metadata excludes false submodule entries](#change-registry-submodule-source-detection)
+- Runners: [A configuration capture ends when its run is deleted meanwhile](#change-capture-report-after-run-deleted) · [Job credentials follow organization deletion and the stored-credential setting at the moment they are handed out](#change-credential-handout-ordered-against-organization-changes) · [Hosted job pods get CPU, memory and ephemeral-storage requests and limits](#change-hosted-job-pod-resources) · [In-process launchers retain jobs until they stop](#change-in-process-launcher-stop-confirmation) · [Jobs that succeed are no longer reported failed when their output is slow to deliver](#change-jobs-not-failed-by-slow-output) · [Deleting launchers and agent pools answers correctly when deletes overlap, and takes the launcher's key with it](#change-launcher-delete-race-not-found) · [A launcher that is running work cannot be deleted](#change-launcher-delete-refuses-active-work) · [A job a launcher stopped on its way out can still save its state](#change-launcher-deregister-settle-grace) · [Launchers read their inventory and reap intervals from the environment and log each inventory read](#change-launcher-inventory-and-reap-intervals) · [A launcher stops only the work of a lost launcher that is already settled](#change-launcher-lost-peer-sweep) · [A launcher reports every Kubernetes job that ends without its executor reporting](#change-launcher-sweep-supervised-jobs) · [One launcher binary serves OpenTofu and Ansible](#change-one-launcher-binary) · [Launcher requests share a bounded number of credential checks](#change-runner-credential-check-limit) · [Clearer add-runner dialog and pool settings](#change-runner-settings-wording) · [The runner type filter includes launchers that serve both engines](#change-runner-type-filter-combined) · [Hosted capacity, Agent pool and Launcher everywhere](#change-standard-names) · [Require explicit registration scopes and confirmed runner bindings](#change-runner-registration-boundaries)
+- Terraform: [Creating a configuration version takes the same permissions as creating a run](#change-configuration-version-create-run-permissions) · [A variable set keeps the organization or project that owns it](#change-variable-set-owner-is-fixed)
+- VCS: [Azure DevOps connections prove their token against the Azure DevOps organization they name](#change-azure-devops-connection-token-proof) · [An organization can connect several GitHub accounts and Azure DevOps organizations](#change-multiple-vcs-connections) · [Reject unsupported VCS providers when creating connections](#change-supported-vcs-connections)
+- Website: [Public guides have distinct titles and public pages identify their main content](#change-public-seo-basics)
+
+## Confirmed available by 2026-12-08
+
+<a id="change-activity-feeds-org-token-binding" style="scroll-margin-top: 7rem"></a>
+
+### Activity read with an API token stays within the organizations the token may reach
+
+API and integrations · Security
+
+**For:** Anyone who reads /api/v2/activities or /api/v2/activities/recent with an API token.
+
+A token bound to an organization reads only its creator's activity in that organization, limited to the workspaces and projects the token may read, and a filter naming another organization is refused. A user token leaves out organizations that disable user tokens, unless its owner owns the organization, and a filter naming one is refused. Browser sessions are unchanged.
+
+**Action:** Update the API to pick up the fix. No configuration change is needed.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Read with a token bound to one organization, the personal activity list and recent activity returned the token creator's activity in every organization they belonged to, and recent activity accepted another organization in its organization filter. A user token also returned its owner's activity in organizations that disable user tokens.
+
+
+</details>
+
+[Read the dashboard](/docs/user-guides/reading-the-dashboard)
+
+<a id="change-ansible-cached-vcs-selection" style="scroll-margin-top: 7rem"></a>
+
+### Repository pickers select their sole connection after returning
+
+Ansible · Fixed
+
+**For:** People browsing playbook repositories with one VCS connection.
+
+A sole connection is selected from cached or newly loaded data. Deliberate connection choices and clears survive refresh, and repository or branch drafts stay with their original connection.
+
+**Action:** No action is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Returning to a repository picker while its connection list was cached could leave the connection unselected and hide the repository selector.
+
+- With multiple connections, choose the connection to browse.
+
+</details>
+
+[Managing Ansible playbooks](/docs/user-guides/ansible/managing-ansible-playbooks)
+
+<a id="change-ansible-cloud-inventory-file-candidates" style="scroll-margin-top: 7rem"></a>
+
+### Cloud inventory files stay out of playbook choices
+
+Ansible · Fixed
+
+**For:** Users selecting repository files while registering playbooks or choosing a job template source.
+
+The existing aws\_ec2, azure\_rm and gcp\_compute filename suffixes identify cloud inventory configurations with any prefix, while inventory file choices remain available.
+
+**Action:** Update the API and reload the repository file list. Existing registrations are unchanged; review any inventory configurations previously registered as playbooks.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Cloud inventory configurations with names such as prod-aws\_ec2.yml, prod\_azure\_rm.yaml or prodgcp\_compute.yml could also appear as playbook candidates.
+
+- Bare and dot-prefixed names, repository directory filters, supported extensions and ordinary YAML file choices retain their existing behavior.
+- This affects repository discovery only. It does not run inventories, change plugin versions or add other filename aliases.
+
+</details>
+
+[Managing Ansible playbooks](/docs/user-guides/ansible/managing-ansible-playbooks)
+
+<a id="change-ansible-delete-jobs-with-credentials" style="scroll-margin-top: 7rem"></a>
+
+### Ansible deletes succeed for jobs that used credentials
+
+Ansible · Fixed
+
+**For:** Ansible users who delete job templates, playbooks, inventories, projects or organizations, and operators who set a job retention period.
+
+These deletes remove each job together with the record of the credentials it ran with, and complete. The credentials themselves are kept.
+
+**Action:** Deploy the updated API. No configuration change is required.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Deleting a job template failed with a database error when any of its jobs had run with a credential. A force delete of a playbook or inventory, a project or organization delete, and the scheduled removal of expired jobs failed the same way when the jobs they reached had used credentials.
+
+- A credential that a remaining job ran with cannot be deleted on its own. The 409 response names those jobs as the reason. It no longer lists job templates and inventory sources, which do not block the delete.
+- When a job template or job starts using an inventory, or a job template starts using a playbook, while that inventory or playbook is being deleted, the 409 response names that template or job and how to remove it. It no longer lists inventory sources for an inventory or jobs for a playbook at that point, because those do not block the database delete.
+
+</details>
+
+[Ansible attachment and deletion rules](/docs/features/ansible/roadmap#attachment-and-deletion-rules) · [Delete a playbook registration](/docs/user-guides/ansible/managing-ansible-playbooks#deleting-a-playbook) · [Delete an inventory](/docs/user-guides/ansible/dynamic-inventories#deleting-an-inventory)
+
+<a id="change-ansible-edits-keep-sync-results" style="scroll-margin-top: 7rem"></a>
+
+### Inventory, inventory source and playbook edits no longer undo a sync or restore deleted rows
+
+Ansible · Fixed
+
+**For:** Teams that edit Ansible inventories, inventory sources or playbooks while syncs or constructed inventory builds run.
+
+An edit no longer writes the sync status, sync results or cached snapshot, and a sync status is written on its own. Hosts, groups, credentials and VCS connections removed meanwhile stay removed, an inventory, source or playbook deleted meanwhile stays deleted, and the sync results stay as the sync recorded them. An edit that still names a credential or VCS connection deleted meanwhile is refused; reload the page and save again. Two people editing the same configuration fields at once still follow last write wins.
+
+**Action:** No action is required.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Editing an inventory, an inventory source or a playbook, starting a sync, or launching a job against a constructed inventory saved the whole record as it was read at the start of the request. A host removed by a sync that finished meanwhile came back, a credential or VCS connection deleted meanwhile was created again, and the sync status, host count or cached commit the sync had just recorded reverted to the old value.
+
+
+</details>
+
+[Dynamic inventories](/docs/user-guides/ansible/dynamic-inventories) · [Managing Ansible playbooks](/docs/user-guides/ansible/managing-ansible-playbooks)
+
+<a id="change-ansible-import-short-list-selection" style="scroll-margin-top: 7rem"></a>
+
+### Short playbook import lists stay selectable
+
+Ansible · Fixed
+
+**For:** Users selecting playbooks to import on a phone or short viewport.
+
+Short lists retain their row height so each file remains selectable. Longer lists keep their existing scrolling behavior.
+
+**Action:** No action is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A list containing at most three files could collapse inside the import dialog, preventing individual file selection.
+
+- Directory filters and registered-file selection behavior are preserved.
+
+</details>
+
+[Managing Ansible playbooks](/docs/user-guides/ansible/managing-ansible-playbooks)
+
+<a id="change-ansible-job-header-facts-on-phones" style="scroll-margin-top: 7rem"></a>
+
+### Ansible job details are visible on phones
+
+Ansible · Fixed
+
+**For:** Operators who monitor Ansible jobs.
+
+The job header shows those details in chips that wrap as needed. The playbook and inventory still open from the header.
+
+**Action:** No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Narrow screens hid the job’s duration, playbook, inventory, and launcher from the header.
+
+
+</details>
+
+[Manage Ansible playbooks](/docs/user-guides/ansible/managing-ansible-playbooks)
+
+<a id="change-ansible-job-sensitive-variables" style="scroll-margin-top: 7rem"></a>
+
+### An Ansible job keeps its sensitive variables encrypted and shows them as $encrypted$
+
+Ansible · Changed
+
+**For:** Anyone who launches Ansible jobs from templates with sensitive template variables or variable set variables.
+
+A job keeps the values of sensitive template variables and variable set variables encrypted, apart from its extra vars, and the job shows each of them as $encrypted$. Only the job's executor receives the values, through its job token. A relaunch uses the same values.
+
+**Action:** Update the API to pick up the change. Jobs launched before this release keep the values of their sensitive variables in their extra vars, which any user who can read those jobs can see: rotate those values, and delete those jobs when you no longer need them or let job retention remove them.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A job kept every variable it was launched with in its extra vars.
+
+- Core module: GetVariablesForAnsibleJob takes the job's sensitive overrides and also returns the keys whose values are sensitive.
+
+</details>
+
+[Understand Ansible execution](/docs/features/ansible/execution-flows)
+
+<a id="change-ansible-launch-without-redis" style="scroll-margin-top: 7rem"></a>
+
+### Ansible launches succeed while Redis is unavailable
+
+Ansible · Fixed
+
+**For:** Operators whose API started while Redis was unreachable.
+
+The launch answers with the job it created. The API logs that it queued the job without waking a launcher, and a launcher picks the job up on its next heartbeat.
+
+**Action:** Deploy the updated API. No configuration change is required.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** When Redis was unreachable as the API started, every Ansible job launch answered HTTP 500 even though the job had been created and queued, while readiness still reported the API ready.
+
+
+</details>
+
+[Environment variables](/docs/get-started/self-hosting/environment-variables#redis)
+
+<a id="change-ansible-product-screenshot-loading" style="scroll-margin-top: 7rem"></a>
+
+### The Ansible product page loads only the visible screenshot
+
+Ansible · Performance
+
+**For:** People browsing the public Ansible page.
+
+With JavaScript enabled, the browser loads the visible screenshot near the viewport and requests the other image when the reader switches themes.
+
+**Action:** Update the frontend image. No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The page requested both light and dark screenshots as soon as it opened.
+
+- The page reserves space for the screenshot while it loads.
+
+</details>
+
+[Ansible automation](/docs/features/ansible)
+
+<a id="change-ansible-schedule-dst-and-launch-values" style="scroll-margin-top: 7rem"></a>
+
+### Ansible schedules run once across clock changes and apply their launch values
+
+Ansible · Fixed
+
+**For:** Teams with Ansible schedules in a time zone that observes daylight saving time, or with job template schedules that set a limit, tags or a start or end date.
+
+A time in the skipped hour runs once at the end of the gap, a time in the repeated hour runs once at its first occurrence, and schedules that run every hour keep their interval. A job template schedule applies extra\_vars, limit, tags and skip\_tags to each job, and runs only between its start and end dates. Any other config key, including an inventory or credential override, is rejected with 400.
+
+**Action:** Check the config of each job template schedule. A schedule whose config holds a key other than extra\_vars, limit, tags or skip\_tags records a failed run and launches nothing until that key is removed. A schedule with a limit in its config now runs on that limit only.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A schedule set to a time in the hour the clocks skip, such as 02:30 in Europe/Brussels, did not run that day, and one set in the hour the clocks repeat ran twice. A job template schedule applied only the extra variables in its config: a limit, tags or skip tags were ignored, so the job ran against every host of the inventory. Start and end dates were stored but not applied, and unknown config keys were accepted and ignored.
+
+- Expressions that match no date, such as 0 0 30 2 \*, and CRON\_TZ= prefixes are rejected; set the zone in the timezone attribute.
+- Inventory source, playbook sync and workflow schedules accept an empty config only.
+
+</details>
+
+[Execution flows](/docs/features/ansible/execution-flows)
+
+<a id="change-ansible-workflow-and-schedule-edits-keep-concurrent-changes" style="scroll-margin-top: 7rem"></a>
+
+### Workflow runs and Ansible edits keep changes made meanwhile
+
+Ansible · Fixed
+
+**For:** Teams that run Ansible workflows or schedules, or edit workflows, hosts, groups, schedules, credentials, notification templates or job template variables while other changes happen.
+
+Each write changes only the fields it means to change. A workflow node and a workflow run are finished once, and the first outcome stays. Memberships, child groups, schedule run history and notification markers stay as recorded, and a record deleted meanwhile stays deleted. Approving or denying a node that a timeout or another decision already finished returns a conflict. An edit that still names a record deleted meanwhile is refused; reload the page and save again.
+
+**Action:** No action is required.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A workflow run, and an edit of a workflow, workflow node, host, group, schedule, credential, notification template or job template variable, saved the whole record as it was read earlier. A workflow run could announce its start again, and a workflow node finished by an approval or timeout could take another outcome. A host removed from a group, a child group moved elsewhere, or a deleted node, group, playbook or project could come back, and a schedule edit reset the run count and last run. A record deleted meanwhile, including a credential, was created again.
+
+
+</details>
+
+[Dynamic inventories](/docs/user-guides/ansible/dynamic-inventories)
+
+<a id="change-api-health-probes" style="scroll-margin-top: 7rem"></a>
+
+### The API reports liveness and readiness, and its image can check its own health
+
+Deployment · Added
+
+**For:** Operators who run Stackweaver on Kubernetes or Docker Compose, or monitor its API.
+
+The API answers /livez with 200 while its process serves, and /readyz with 200 when its own database pool can ping Postgres within 2 seconds, or 503 with \{"status":"unavailable","failing":\["postgres"\]\} when it cannot. /health keeps its answer. The three probe paths skip the rate limiter and stay out of the request log. The API image runs /stackweaver-api healthcheck, which probes /readyz on the API's own address and exits 0 only on a 200. The launcher also answers /livez.
+
+**Action:** No action is required. Monitors that check whether the API can serve should use /readyz on the API's own port.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136) · [launcher 0.0.67](https://github.com/vhco-pro/stackweaver-launcher/releases/tag/0.0.67)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The API answered /health with 200 without checking anything, and that route was rate limited per address like any other request. The published API image had no command to check its health, because it has no shell or wget. The launcher answered /healthz and /readyz.
+
+- Readiness checks only Postgres; Redis does not affect it.
+- Concurrent /readyz requests share one database ping, and a finished ping answers later requests for 1 second, so readiness uses at most one database connection per API process however often it is probed.
+- /readyz has no ingress route; reach it on the API Service, a pod or the published Compose port.
+- A bare IPv6 SERVER\_HOST such as :: now works: the API brackets IPv6 hosts when it binds, and the healthcheck command reaches a wildcard host on its family's loopback address.
+
+</details>
+
+[Environment variables](/docs/get-started/self-hosting/environment-variables)
+
+<a id="change-api-pool-minimum" style="scroll-margin-top: 7rem"></a>
+
+### Concurrent Ansible launches no longer hang the API's database pool
+
+Platform · Fixed
+
+**For:** Operators of every installation, and anyone who imports the published core module.
+
+Each of those operations runs on the one database connection it already holds, so a burst of launches queues and finishes at any pool size the API accepts. The API needs at least 2 database connections and refuses to start with 1, with an error that names DATABASE\_MAX\_OPEN\_CONNS. A value of 0 or less still means no limit.
+
+**Action:** If DATABASE\_MAX\_OPEN\_CONNS or database.max\_open\_conns is 1, raise it to 2 or more before upgrading. If your API config file sets database.max\_open\_conns, database.max\_idle\_conns or database.conn\_max\_lifetime, check those values: the API now reads them. Before rolling back to an earlier release, set the pool to 25 or more.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A burst of launches of Ansible templates that disallow simultaneous runs, about as many as the API's database pool has connections (25 by default), could leave every connection waiting for another, and the API stopped answering anything that needed the database until it was restarted. The scheduler, inventory and inventory source edits, dynamic source syncs and pull request webhooks had smaller versions of the same wait. The API accepted a pool of one connection, which hung at its first scheduler tick.
+
+- The API config file's database.max\_open\_conns, database.max\_idle\_conns and database.conn\_max\_lifetime keys are read; earlier releases ignored them and used the environment variables or the defaults.
+- Core module, removed: repository.AnsibleJobRepository.RunWithTemplateLock; take the lock with AnsibleJobRepository.LockTemplate on a repository built on the caller's transaction.
+- Core module, changed: the apply callback of AnsibleInventoryRepository.UpdateWithBinding and AnsibleInventorySourceRepository.UpdateLocked receives the update's transaction as its first parameter.
+- Core module, changed: the supersede callback of RunRepository.CreateCapturedContext receives the capture's transaction as its first parameter; the deprecated CreateCaptured keeps its signature.
+
+</details>
+
+[Environment variables](/docs/get-started/self-hosting/environment-variables)
+
+<a id="change-api-reference-error-responses" style="scroll-margin-top: 7rem"></a>
+
+### The API reference shows named examples for recorded error cases
+
+API and integrations · Changed
+
+**For:** People integrating Stackweaver with automation and API clients, and anyone generating a client from the OpenAPI description.
+
+An operation lists every error status it documents, with a named example for each recorded error case, and each error response has a schema built from that operation's own recorded bodies. The host, group and inventory source operations now show the 409 a constructed inventory returns.
+
+**Action:** Regenerate any client built from the OpenAPI description to pick up the per-operation error schemas.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136) · [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The API reference showed at most one error response per operation, and error schemas shared across operations could describe the wrong types, such as listing JSON:API errors as strings.
+
+- The API's responses are unchanged; only their description in the reference changes.
+
+</details>
+
+[Using the API](/docs/architecture/using-the-api)
+
+<a id="change-azure-devops-connection-token-proof" style="scroll-margin-top: 7rem"></a>
+
+### Azure DevOps connections prove their token against the Azure DevOps organization they name
+
+VCS · Fixed
+
+**For:** Organizations that connect Azure DevOps, and API clients that create Azure DevOps connections directly.
+
+Creating an Azure DevOps connection through the API checks the token against the named Azure DevOps organization and answers 422 when it cannot reach it. Service-hook deliveries reach a connection only after its token has proven access to the Azure DevOps organization. A connection made before this check proves it with its stored token on its first delivery and keeps that proof.
+
+**Action:** No action is required for connections made through the Connect Azure DevOps flow. An API-created connection whose token cannot reach its Azure DevOps organization no longer receives deliveries; reconnect it with a valid token.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Creating an Azure DevOps connection through the API stored the access token and Azure DevOps organization name without checking that the token could reach that organization. Service-hook deliveries were matched to connections by the Azure DevOps organization name alone.
+
+
+</details>
+
+[Azure DevOps](/docs/user-guides/vcs/azure-devops)
+
+<a id="change-blog-featured-stories" style="scroll-margin-top: 7rem"></a>
+
+### Featured stories in the blog archive
+
+Platform · Added
+
+**For:** Readers and maintainers of the public Stackweaver blog.
+
+Published stories can be featured explicitly, topic filters follow available articles, and vision articles have their own cover and banner wording.
+
+**Action:** No action is required for existing articles. Authors may set featured: true in article metadata; draft articles remain excluded from production.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The first source-file entry always occupied the lead card, and every article cover used a comparison label.
+
+- Editorial manuscripts and present-tense launch copy remain drafts until separately published.
+
+</details>
+
+[Get started with Stackweaver](/docs/get-started)
+
+<a id="change-blog-startup-continuity" style="scroll-margin-top: 7rem"></a>
+
+### Blog articles stay readable while the page loads
+
+Platform · Fixed
+
+**For:** Readers opening the blog index or a published article, including comparisons.
+
+The text stays visible while the interactive page downloads.
+
+**Action:** Update the frontend image. No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The page could briefly replace visible text with a loading screen while its interactive controls downloaded.
+
+
+</details>
+
+[Public pages and search indexing](/docs/get-started/self-hosting/public-site)
+
+<a id="change-cached-launcher-playbook-edit-forms" style="scroll-margin-top: 7rem"></a>
+
+### Launcher and playbook edit forms keep their values on return visits
+
+Frontend · Fixed
+
+**For:** Operators who edit launchers or Ansible playbooks.
+
+The edit dialog opens with the values shown by the current record. Draft changes stay in the form while the page refreshes.
+
+**Action:** No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Returning to a recently visited detail page could open a blank edit form even while the page showed the saved record. A launcher status refresh could also erase unsaved edits.
+
+
+</details>
+
+[Manage Ansible playbooks](/docs/user-guides/ansible/managing-ansible-playbooks)
+
+<a id="change-cancel-keeps-apply-state" style="scroll-margin-top: 7rem"></a>
+
+### Cancelling an apply keeps the state it saved
+
+OpenTofu · Fixed
+
+**For:** Anyone who cancels an OpenTofu run while it applies.
+
+The state OpenTofu saves when an apply is cancelled becomes the workspace's current state version, the apply log keeps OpenTofu's interrupt output and ends with a cancel marker, and the run stays canceled.
+
+**Action:** Deploy the updated API. No configuration change is required. For a run cancelled during its apply before this version, check the workspace against the real resources before the next run.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Cancelling a run during its apply interrupted OpenTofu, but the platform refused the state it saved on interrupt and the final log. Resources the apply had already created, changed or destroyed were missing from the workspace's state, and the log ended without saying the run was canceled.
+
+- Only the cancelled attempt's final state, log and completion are accepted; every other request for that run is still refused.
+- A canceled Ansible job keeps its last output and its log ends with a cancel marker, in the same way.
+
+</details>
+
+[Cancel a run](/docs/features/opentofu/run-cancellation)
+
+<a id="change-capture-report-after-run-deleted" style="scroll-margin-top: 7rem"></a>
+
+### A configuration capture ends when its run is deleted meanwhile
+
+Runners · Fixed
+
+**For:** Anyone who deletes runs that are still waiting for their configuration from VCS.
+
+The capture's report and artifacts request are accepted and the capture ends as failed, so the launcher's slot is free again at once.
+
+**Action:** Update the API to pick up the change.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A run deleted while its configuration was being captured left its capture unable to end: the API refused the capture's report and its artifacts with 500, and the launcher kept retrying, holding one of its job slots until the job token expired.
+
+
+</details>
+
+[Understand OpenTofu runs](/docs/user-guides/opentofu/understanding-opentofu-runs)
+
+<a id="change-changelog-registry-provenance" style="scroll-margin-top: 7rem"></a>
+
+### Collect release history from verified registry provenance
+
+Documentation · Fixed
+
+**For:** Contributors refreshing the central changelog.
+
+The read-only refresh can verify published OCI provenance with the exact release identity when the GitHub Release has no provenance attachment.
+
+**Action:** Use the current GitHub CLI and review the refreshed evidence snapshot before publication. No running-deployment change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Releases without an attached provenance file could not establish availability even when they published valid GitHub artifact attestations.
+
+- The artifact digest, tag commit, source sync and successful release run must agree.
+- An invalid attachment or failed cryptographic verification still fails closed.
+
+</details>
+
+[Verify released artifacts](/docs/security/verifying-releases)
+
+<a id="change-cli-remote-runs" style="scroll-margin-top: 7rem"></a>
+
+### Terraform CLI remote runs work through the cloud block and the remote backend
+
+OpenTofu runs · Fixed
+
+**For:** Teams that run terraform plan and terraform apply against a Stackweaver workspace.
+
+terraform plan, apply, destroy and plan -detailed-exitcode stream their logs and exit as they do against Terraform Enterprise, through both the cloud block and the remote backend, and terraform plan creates a speculative plan-only run.
+
+**Action:** No action is required.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Every remote terraform plan and apply failed with Failed to read logs: unauthorized, the cloud block was refused as an unsupported Terraform Enterprise version, and terraform plan created a run that could be applied.
+
+
+</details>
+
+[Your first OpenTofu workspace](/docs/get-started/your-first-opentofu-workspace)
+
+<a id="change-clone-token-is-confirmed" style="scroll-margin-top: 7rem"></a>
+
+### A file sync's GitHub App token is confirmed to be for the inventory's repository
+
+Ansible · Changed
+
+**For:** Anyone who syncs VCS inventories through a GitHub App connection, and Go callers of the core module.
+
+Each artifacts request gets its own token, and it is handed over only when GitHub's answer lists exactly the inventory's repository. Otherwise the sync fails with that reason.
+
+**Action:** Update the API to pick up the change. When a sync fails because GitHub did not confirm the repository, check the repository's full name on the inventory, for example after an account was renamed.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The API requested a read-only token for the inventory's repository by its name and reused it until shortly before it expired.
+
+- A refused project delete is no longer recorded as a deletion in the activity log, and a page number far beyond a list answers an empty page.
+- Core module: GitHubAppService.GenerateRepositoryReadToken returns ErrRepositoryTokenRefused when GitHub's answer does not list exactly the requested repository and never reuses a token; its signature is unchanged. ProjectRepository.HasInventories is removed.
+
+</details>
+
+[Identity bindings and pull Secrets](/docs/user-guides/launchers/identity-bindings-and-pull-secrets#repository-credentials-on-agent-pools)
+
+<a id="change-code-group-plain-text" style="scroll-margin-top: 7rem"></a>
+
+### Code groups show their code in every language
+
+Frontend · Fixed
+
+**For:** Anyone who reads READMEs or documentation that group code blocks in tabs.
+
+A code group shows its code as plain text until it is highlighted, and keeps the plain text when the language has no highlighting.
+
+**Action:** Update the frontend to pick up the change.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A code group showed a placeholder until its code was highlighted, and did not show code in a language without highlighting as written.
+
+
+</details>
+
+[OpenTofu](/docs/features/opentofu)
+
+<a id="change-configuration-version-create-run-permissions" style="scroll-margin-top: 7rem"></a>
+
+### Creating a configuration version takes the same permissions as creating a run
+
+Terraform · Fixed
+
+**For:** Anyone who creates configuration versions through the API, the Terraform or OpenTofu remote backend, or the tfe provider.
+
+Creating a configuration version in a workspace requires permission to create runs there, the same runs and workspace write permissions a run create checks. A caller without them gets 403 and no configuration version is created.
+
+**Action:** Update the API to pick up the change. A caller that uploads configuration needs a team or token with permission to create runs in the workspace.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Creating a configuration version in a workspace checked only that the workspace belonged to the caller's organization.
+
+
+</details>
+
+[Understanding runs](/docs/user-guides/opentofu/understanding-opentofu-runs)
+
+<a id="change-cookie-preferences-design" style="scroll-margin-top: 7rem"></a>
+
+### Cookie preferences match the current design
+
+Platform · Changed
+
+**For:** Visitors choosing cookie preferences on the public website.
+
+The banner and preferences panel use the current shared design, named keyboard-accessible switches and larger action controls. The category list scrolls on short screens while the actions remain visible.
+
+**Action:** Deploy the updated frontend. Existing saved consent choices are preserved; no configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The cookie banner used older styling, small controls and custom toggles without accessible names.
+
+
+</details>
+
+[Public pages and search indexing](/docs/get-started/self-hosting/public-site)
+
+<a id="change-credential-edit-keeps-concurrent-changes" style="scroll-margin-top: 7rem"></a>
+
+### Overlapping edits of a credential no longer overwrite each other
+
+Ansible · Fixed
+
+**For:** Anyone who edits Ansible credentials, and Go callers of the core module.
+
+An edit changes only the fields it supplies, on the credential as it is stored when the edit is applied.
+
+**Action:** Update the API to pick up the change. Go callers of the core module replace AnsibleCredentialRepository.Update with UpdateLocked.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** When two edits of one credential overlapped, the later write could restore the values the edit had read at its start, including the project.
+
+- Core module: AnsibleCredentialRepository.Update is replaced by UpdateLocked, and UpdateCredentialInput gains an Authorize field that breaks unkeyed struct literals.
+
+</details>
+
+[Ansible](/docs/user-guides/ansible)
+
+<a id="change-credential-handout-ordered-against-organization-changes" style="scroll-margin-top: 7rem"></a>
+
+### Job credentials follow organization deletion and the stored-credential setting at the moment they are handed out
+
+Runners · Fixed
+
+**For:** Operators of self-hosted launchers and agent pools, and organizations that use "Allow stored VCS credentials on agent pools".
+
+Each job token and artifact response is authorized at the moment it is handed out: after an organization is deleted, or after stored VCS credentials are turned off for agent pools, no later handout delivers them. A refused work item artifact request ends the work item with its reason and gets a terminal answer, so the launcher stops without a failed-start report.
+
+**Action:** Update the API image. No configuration change is required.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A job token or artifact response that was already being prepared when an organization was deleted, or when stored VCS credentials were turned off for agent pools, could still be delivered. A refused work item artifact request answered 409, after which the launcher reported a failed start for a work item that had already ended.
+
+
+</details>
+
+[Identity bindings and pull Secrets](/docs/user-guides/launchers/identity-bindings-and-pull-secrets#repository-credentials-on-agent-pools)
+
+<a id="change-credential-move-needs-destination-write" style="scroll-margin-top: 7rem"></a>
+
+### Moving a credential needs write permission in both projects
+
+Ansible · Fixed
+
+**For:** Anyone who moves Ansible credentials between projects.
+
+Moving a credential also needs Ansible credential write permission in the destination project. Without it the API answers 403 and changes nothing.
+
+**Action:** Update the API to pick up the change. A caller that moves credentials needs credential write permission in both projects.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Moving a credential needed write permission on the credential and checked only that the destination project is in the same organization.
+
+
+</details>
+
+[Ansible](/docs/user-guides/ansible)
+
+<a id="change-database-password-quoting" style="scroll-margin-top: 7rem"></a>
+
+### Connect to PostgreSQL with any password characters
+
+Platform · Fixed
+
+**For:** Operators whose PostgreSQL password, user or database name contains a space, quotes or backslashes, or whose password is empty.
+
+The API and orchestrator connect with any characters in the database password, user and database name, including an empty password.
+
+**Action:** No action is required.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The API and orchestrator could not connect when the database password, user or database name contained a space, or when the password was empty. Some values combining quotes and backslashes were also misread.
+
+- Database settings and their environment variables are unchanged.
+
+</details>
+
+[Kubernetes with Helm](/docs/get-started/self-hosting/kubernetes)
+
+<a id="change-delete-prunes-object-storage" style="scroll-margin-top: 7rem"></a>
+
+### Deleting a project or organization removes its stored objects
+
+Platform · Fixed
+
+**For:** Anyone who deletes workspaces, projects or organizations, and operators who manage the object storage bucket.
+
+A workspace, project or organization delete removes the objects of everything it deleted once the delete has committed. Objects that other workspaces, projects or organizations still use are kept. If storage cannot be reached the delete still succeeds, the failure is logged, and those objects stay.
+
+**Action:** Deploy the updated API. No configuration change is required. Objects left by deletes made before this version stay in storage.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Deleting a project or organization removed its rows and left its objects in storage: state files, run logs, saved plans, configuration uploads and playbook content, and for an organization its registry modules and providers. Deleting a workspace removed its state and run objects and left its configuration uploads.
+
+- Deleting a project keeps the organization's registry modules and providers, which belong to the organization.
+- An organization's registry objects are removed by the paths its versions recorded, so versions published before the organization was renamed are included.
+
+</details>
+
+[What a delete removes](/docs/user-guides/administration/organization-settings#what-a-delete-removes)
+
+<a id="change-docs-brand-logos-and-sidebar" style="scroll-margin-top: 7rem"></a>
+
+### Documentation shows permitted product logos and a sidebar of page titles
+
+Documentation · Changed
+
+**For:** People reading Stackweaver documentation, and operators who host the documentation viewer.
+
+The sidebar lists page and section titles under section labels, without icons. Headings and page titles about a product such as OpenTofu, Kubernetes, Helm, GitHub, Okta, Azure or Microsoft Entra ID show that product's logo, unless its owner requires permission first. Every page has its own title.
+
+**Action:** Update the frontend image. No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The documentation sidebar listed file and folder names with file and folder icons, such as get-started and workload-identity, and some pages showed their file name as their title.
+
+
+</details>
+
+[Workload identity](/docs/user-guides/workload-identity)
+
+<a id="change-docs-code-explorer-frame" style="scroll-margin-top: 7rem"></a>
+
+### Multi-file code examples use the code block frame and the full content width
+
+Documentation · Fixed
+
+**For:** People reading Stackweaver documentation that includes a multi-file example with a file tree, such as the Docker Compose install and the SSO guides.
+
+A multi-file example uses the same frame, title bar and scrollbars as a code block and takes the full content width. Its file tree is as wide as its longest file name, up to a share of the example, and scrolls beyond that. Its download, copy and expand buttons have labels for screen readers and 44 pixel touch targets.
+
+**Action:** Update the frontend image. No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A multi-file example kept an older frame with an uppercase title, so it looked different from the code blocks around it, and it stayed in the text column while code blocks and tables grew wider. Long file names were cut off in its file tree.
+
+
+</details>
+
+[Install with Docker Compose](/docs/get-started/self-hosting/docker-compose)
+
+<a id="change-docs-code-viewport-highlighting" style="scroll-margin-top: 7rem"></a>
+
+### Code stays in place while syntax colors load
+
+Documentation · Fixed
+
+**For:** Readers of guides and articles with code examples.
+
+Ordinary code fences request highlighting as you approach them and keep their size and scroll position when colors appear. You can read and copy plain code while the colors load.
+
+**Action:** Update the frontend. No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Opening a guide could load syntax highlighting for code well below the viewport, and code blocks changed height when colors appeared.
+
+
+</details>
+
+[Get started](/docs/get-started)
+
+<a id="change-docs-docker-logo" style="scroll-margin-top: 7rem"></a>
+
+### Docker Compose sections in the docs show the Docker logo
+
+Documentation · Changed
+
+**For:** People reading the installation and single sign-on guides.
+
+Docker Compose headings show the Docker logo, matching the Kubernetes / Helm headings.
+
+**Action:** No action is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Docker Compose headings in the docs had no logo, while Kubernetes / Helm headings beside them showed the Kubernetes logo.
+
+
+</details>
+
+[Microsoft Entra ID](/docs/user-guides/sso/azure-ad)
+
+<a id="change-docs-highlight-reader-state" style="scroll-margin-top: 7rem"></a>
+
+### Documentation keeps open sections and keyboard focus
+
+Documentation · Fixed
+
+**For:** Readers of documentation and articles containing highlighted code.
+
+Code blocks update without replacing the surrounding document. Open sections and keyboard focus survive those updates.
+
+**Action:** No action is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Completing code highlighting, showing copy feedback or changing theme could replace the document and reset open sections or keyboard focus.
+
+- Existing code-block styling, language labels, copy text and theme-aware highlighting are preserved.
+- Code blocks keep their shared frame and copy button while highlighting refreshes.
+
+</details>
+
+[Read OpenTofu runs](/docs/user-guides/opentofu/understanding-opentofu-runs)
+
+<a id="change-docs-inline-code-highlighting" style="scroll-margin-top: 7rem"></a>
+
+### Inline code keeps documentation articles stable
+
+Documentation · Fixed
+
+**For:** Readers of documentation containing inline code.
+
+Inline code renders directly. Articles without asynchronously highlighted fenced blocks keep their existing content and keyboard focus.
+
+**Action:** No action is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Inline code triggered asynchronous block highlighting, replacing the article after its first render and losing selection or keyboard focus.
+
+- Fenced code continues to highlight asynchronously and retains its language labels and copy controls.
+
+</details>
+
+[Architecture overview](/docs/architecture)
+
+<a id="change-docs-loading-layout-stability" style="scroll-margin-top: 7rem"></a>
+
+### Documentation stays stable while a guide loads
+
+Platform · Fixed
+
+**For:** People opening documentation in the frontend.
+
+The loading placeholder reserves at least one viewport of space, keeping navigation and the footer below the initial viewport until content is available.
+
+**Action:** Update the frontend image. No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Document navigation and the footer could briefly appear in the visible loading area, then move when the guide arrived.
+
+- Loaded guides keep their existing layout and shared code presentation.
+
+</details>
+
+[Public pages and search indexing](/docs/get-started/self-hosting/public-site)
+
+<a id="change-docs-overview-inline-code-wrap" style="scroll-margin-top: 7rem"></a>
+
+### Documentation overviews fit the screen on phones
+
+Documentation · Fixed
+
+**For:** Readers of the documentation on a phone or in a narrow window.
+
+Long code terms on documentation overview pages wrap when the page is narrow, as they do in articles.
+
+**Action:** Update the frontend image. No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A long code term on a documentation overview page could make the whole page scroll sideways.
+
+
+</details>
+
+[Identity bindings and pull Secrets](/docs/user-guides/launchers/identity-bindings-and-pull-secrets#repository-credentials-on-agent-pools)
+
+<a id="change-docs-reading-layout-and-code-frames" style="scroll-margin-top: 7rem"></a>
+
+### Documentation reads comfortably on every screen, with framed code blocks
+
+Documentation · Changed
+
+**For:** People reading Stackweaver documentation, blog articles and module READMEs in the frontend.
+
+Guide text sits in a centred column that widens with the space available, from about 74 characters per line on a laptop to about 120 on a wide display, and code blocks, tables and diagrams grow beyond it when their content needs the room. Code blocks have a framed look with a tinted title bar, and blocks without a language show window dots. Tables use row lines and a tinted header, and the selected sidebar page and the search box use the same faint tint.
+
+**Action:** Update the frontend image. No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Guide text ran the full width of the content column, so lines grew very long on wide screens. Code blocks had a transparent body, tables drew a line between every column, and the selected page in the docs sidebar used a flat grey.
+
+- Collapsing or narrowing a docs sidebar pane gives the text longer lines.
+- Code inside a numbered step stays at the step's width and scrolls when a line is longer.
+
+</details>
+
+[Run your first Ansible job](/docs/get-started/your-first-ansible-job)
+
+<a id="change-docs-table-type" style="scroll-margin-top: 7rem"></a>
+
+### Documentation tables are easier to read
+
+Documentation · Changed
+
+**For:** People reading Stackweaver documentation, blog articles and module READMEs in the frontend.
+
+Table text is the same size as the surrounding text, with the same generous line spacing, and the header row is a smaller label above it. Tables keep their frame and tinted header row.
+
+**Action:** Update the frontend image. No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Table text was set a size smaller than the surrounding text, with tighter line spacing.
+
+
+</details>
+
+[Set up self-hosted runners](/docs/user-guides/launchers)
+
+<a id="change-docs-toc-drawer-and-code-header" style="scroll-margin-top: 7rem"></a>
+
+### The phone outline marks the section you are reading, and code block title bars are slimmer
+
+Documentation · Fixed
+
+**For:** People reading Stackweaver documentation, blog articles and module READMEs in the frontend.
+
+The On this page drawer marks the section you are reading as soon as it opens and shows its title once. A framed code block's title bar is as tall as its copy button.
+
+**Action:** Update the frontend image. No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** On a phone or narrow window, the On this page drawer opened with no section marked, and it showed its title twice. The title bar of a framed code block was taller than the copy button it holds.
+
+
+</details>
+
+[Run your first Ansible job](/docs/get-started/your-first-ansible-job)
+
+<a id="change-edits-write-only-changed-fields" style="scroll-margin-top: 7rem"></a>
+
+### Edits write only the fields they change
+
+Platform · Fixed
+
+**For:** Everyone who edits workspaces, projects, teams, variable sets, launchers, pool objects, providers or account details while other changes happen.
+
+Each edit writes only the fields it changes. Changes made meanwhile stay, and a record deleted meanwhile stays deleted. A workspace lock is taken by one request at a time. A workspace's agent pool can be cleared, and a variable set can be moved to the organization.
+
+**Action:** No action is required.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Many edits saved the whole record as it was read at the start of the request, together with records loaded alongside it. A change made meanwhile by another request or by the platform, such as a resource count, a launcher drain, a download count or a membership change, could be reverted, and a record deleted meanwhile could be created again. A workspace's agent pool could not be cleared, and a variable set could not be moved from a project to the organization.
+
+
+</details>
+
+[Read OpenTofu runs](/docs/user-guides/opentofu/understanding-opentofu-runs) · [Manage workspace variables](/docs/user-guides/opentofu/managing-workspace-variables)
+
+<a id="change-file-sync-handout-follows-its-claim" style="scroll-margin-top: 7rem"></a>
+
+### A file sync's clone inputs follow its current claim
+
+Ansible · Fixed
+
+**For:** Anyone who syncs VCS inventories, deletes VCS connections or uninstalls the GitHub App, and Go callers of the core module.
+
+A file sync's artifacts request returns clone inputs only while the claim it was made for still holds the sync when the response is written. Deleting a VCS connection or uninstalling the GitHub App cancels the waiting and running file syncs of the inventories it detaches.
+
+**Action:** Update the API to pick up the change. Request a sync again after replacing an inventory's VCS connection.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A file sync's artifacts request could return clone inputs after the sync was requeued or claimed again, after a cancellation that committed during its last database read, or after the inventory's VCS connection was removed.
+
+- Core module: repository.CancelFileSyncsOfDetachedInventories is new, and VCSConnectionRepository.Delete and DeleteByInstallationID cancel the unfinished file syncs of the inventories they detach.
+
+</details>
+
+[Ansible](/docs/user-guides/ansible)
+
+<a id="change-formatted-heading-anchors" style="scroll-margin-top: 7rem"></a>
+
+### Formatted documentation headings have anchors in initial HTML
+
+Platform · Fixed
+
+**For:** Readers following section links in public documentation or articles.
+
+Heading anchors include their complete visible text in initial HTML and browser rendering. Existing plain-text heading anchors are preserved.
+
+**Action:** Update the frontend image. No configuration or documentation-link change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Headings with inline code, emphasis or links had empty anchor IDs in initial HTML. The documentation table of contents repaired them after JavaScript ran.
+
+
+</details>
+
+[Set up Okta SSO](/docs/user-guides/sso/okta)
+
+<a id="change-frontend-and-ansible-dependency-update-2026-12" style="scroll-margin-top: 7rem"></a>
+
+### Frontend and Ansible images include updated sanitizer, router and file lock libraries
+
+Platform · Security
+
+**For:** Operators running the frontend and Ansible execution images.
+
+The frontend image bundles DOMPurify 3.5.1 and React Router 7.18.7. The Ansible image includes filelock 4.3.0.
+
+**Action:** Update the frontend and Ansible images when this change is published. No configuration change is required. Rebuild derived Ansible images with the updated base or dependency lockfile.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9) · [ansible runner 0.6.200](https://github.com/vhco-pro/stackweaver-ansible-runner/releases/tag/0.6.200)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The frontend image bundled DOMPurify 3.4.17 and React Router 7.18.4. The Ansible image included filelock 4.2.1.
+
+- The updates preserve existing configuration, playbooks and inventories.
+
+</details>
+
+[Run images and execution environments](/docs/user-guides/launchers/run-images-and-execution-environments)
+
+<a id="change-galaxy-token-galaxy-install-only" style="scroll-margin-top: 7rem"></a>
+
+### Galaxy server tokens are given only to the Galaxy install
+
+Ansible · Fixed
+
+**For:** Operators who set STACKWEAVER\_GALAXY\_SERVER\_&lt;NAME&gt;\_TOKEN for a private Galaxy or Automation Hub server.
+
+Only the job's ansible-galaxy install receives the deployment's Galaxy server tokens. Playbooks, OpenTofu runs and syncs still receive the server URLs, proxy settings and CA bundle.
+
+**Action:** Update the launcher and job images to pick up the change. A playbook that called ansible-galaxy itself against a private server needs that server's token in its own ansible.cfg or credential.
+
+**Confirmed in:** [launcher 0.0.67](https://github.com/vhco-pro/stackweaver-launcher/releases/tag/0.0.67) · [ansible runner 0.6.200](https://github.com/vhco-pro/stackweaver-ansible-runner/releases/tag/0.6.200) · [opentofu runner 0.2.104](https://github.com/vhco-pro/stackweaver-opentofu-runner/releases/tag/0.2.104)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A deployment's Galaxy server tokens were set in the environment of the whole job: the Galaxy install, the playbook, OpenTofu runs and syncs.
+
+
+</details>
+
+[Configure environment variables](/docs/get-started/self-hosting/environment-variables)
+
+<a id="change-git-source-cache-https-only" style="scroll-margin-top: 7rem"></a>
+
+### The organization cache keeps git-sourced Ansible content from https repositories
+
+Ansible · Fixed
+
+**For:** Anyone whose Ansible requirements install collections or roles from git repositories.
+
+A launcher caches a git-sourced collection or role only from an https repository, and fetches it without the host's git configuration or credential helpers. Sources from other addresses still install in the job; they are not cached.
+
+**Action:** Update the launcher and job images to pick up the change. No configuration change is needed.
+
+**Confirmed in:** [launcher 0.0.67](https://github.com/vhco-pro/stackweaver-launcher/releases/tag/0.0.67) · [ansible runner 0.6.200](https://github.com/vhco-pro/stackweaver-ansible-runner/releases/tag/0.6.200) · [opentofu runner 0.2.104](https://github.com/vhco-pro/stackweaver-opentofu-runner/releases/tag/0.2.104)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A launcher cached a git-sourced collection or role from whatever repository address the job reported, using the git configuration of the launcher's host.
+
+
+</details>
+
+[Galaxy collections and roles](/docs/features/ansible/galaxy-collections)
+
+<a id="change-homepage-frequently-asked-questions" style="scroll-margin-top: 7rem"></a>
+
+### The homepage answers common Stackweaver questions
+
+Platform · Added
+
+**For:** People evaluating Stackweaver for their team.
+
+The homepage groups five answers with links to setup guides, compatibility details, the license and consultancy.
+
+**Action:** Open Frequently asked questions on the homepage.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Setup, compatibility, licensing and help were described on separate pages.
+
+- Use a mouse, touch or keyboard to expand an answer.
+
+</details>
+
+[Self-hosting](/docs/get-started/self-hosting)
+
+<a id="change-homepage-install-card-guidance" style="scroll-margin-top: 7rem"></a>
+
+### Homepage install cards follow the setup guides
+
+Platform · Fixed
+
+**For:** Anyone choosing a self-hosted installation from the homepage.
+
+The cards point to their prerequisites, show a pinned Helm install or a Kustomize render, and open guides within the configured public path.
+
+**Action:** Follow the guide for your deployment method before running the example.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The short examples missed required setup, and guide links could leave a prefixed installation.
+
+- The Compose command assumes the bundle has been configured. The Kustomize command renders a file for review.
+
+</details>
+
+[Docker Compose](/docs/get-started/self-hosting/docker-compose) · [Helm](/docs/get-started/self-hosting/kubernetes) · [Kustomize](/docs/get-started/self-hosting/kubernetes/kustomize)
+
+<a id="change-hosted-job-pod-resources" style="scroll-margin-top: 7rem"></a>
+
+### Hosted job pods get CPU, memory and ephemeral-storage requests and limits
+
+Runners · Added
+
+**For:** Operators who run Stackweaver on Kubernetes, especially on clusters that require container limits, and Go callers of the core module's runnerdriver/kubernetes package.
+
+Six launcher variables, RUNNER\_JOB\_CPU\_REQUEST, RUNNER\_JOB\_CPU\_LIMIT, RUNNER\_JOB\_MEMORY\_REQUEST, RUNNER\_JOB\_MEMORY\_LIMIT, RUNNER\_JOB\_EPHEMERAL\_STORAGE\_REQUEST and RUNNER\_JOB\_EPHEMERAL\_STORAGE\_LIMIT, set the requests and limits of every job pod a Kubernetes-driver launcher places. On Helm, set them in launcher.env. Every scratch volume takes the ephemeral-storage limit as its size limit, the init container carries the job container's resources, a pool's own limits still win, and a readable uppercase K memory limit is written as k.
+
+**Action:** On a Kubernetes-driver launcher in strict hosted mode (launcher.hostedStrict on Helm, or STACKWEAVER\_HOSTED and STACKWEAVER\_HOSTED\_STRICT both set on a launcher outside the chart), set RUNNER\_JOB\_CPU\_LIMIT, RUNNER\_JOB\_MEMORY\_LIMIT and RUNNER\_JOB\_EPHEMERAL\_STORAGE\_LIMIT before the launcher runs this release's image; on Helm, set them in launcher.env. Without strict mode nothing is required: set the six variables to size job pods. Before you enable a policy that denies pods without limits, confirm the launcher pods run this release's image.
+
+**Confirmed in:** [launcher 0.0.67](https://github.com/vhco-pro/stackweaver-launcher/releases/tag/0.0.67)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A Kubernetes-driver launcher placed hosted job pods with no requests, with limits only from a pool's cpu-limit and memory-limit, which hosted pools cannot set, and with unbounded scratch volumes, so a cluster policy that requires limits rejected them. The executor-copy init container of a custom run image had no resources, and a pool memory limit written with an uppercase K failed admission.
+
+- A container-driver or in-process launcher with any of the six variables set refuses to start and names each one.
+- Go callers of core/runnerdriver/kubernetes: Resources gains EphemeralStorageRequest and EphemeralStorageLimit. Unkeyed composite literals and exact-type assignments of Resources stop compiling, and a promoted field selector can become ambiguous when Resources is embedded beside a type with a field of the same name; use keyed literals and qualify an ambiguous selector with the intended embedded field.
+- RenderPod gives the inject-executor init container of a custom run image the job container's requests and limits, including a pool's limits alone.
+
+</details>
+
+[Deploy on Kubernetes](/docs/get-started/self-hosting/kubernetes) · [Environment variables](/docs/get-started/self-hosting/environment-variables)
+
+<a id="change-in-process-launcher-stop-confirmation" style="scroll-margin-top: 7rem"></a>
+
+### In-process launchers retain jobs until they stop
+
+Runners · Fixed
+
+**For:** Operators running Ansible or OpenTofu jobs on in-process launchers.
+
+If the job is still running when the stop grace period ends, the launcher reports that it is waiting for the job to stop. It keeps the job slot, keeps heartbeating and waits for exit before deregistering. The stop deadline of the container or pod still applies.
+
+**Action:** Update the image or binary that runs the in-process launcher to pick up the fix. Keep the stop deadline of its container or pod above the drain grace plus the time your slowest job needs to clean up.
+
+**Confirmed in:** [launcher 0.0.67](https://github.com/vhco-pro/stackweaver-launcher/releases/tag/0.0.67) · [ansible runner 0.6.200](https://github.com/vhco-pro/stackweaver-ansible-runner/releases/tag/0.6.200) · [opentofu runner 0.2.104](https://github.com/vhco-pro/stackweaver-opentofu-runner/releases/tag/0.2.104)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** An in-process launcher could deregister after the stop grace period while a job was still running.
+
+
+</details>
+
+[Drivers and network modes](/docs/user-guides/launchers/drivers-and-network-modes)
+
+<a id="change-indexed-docs-source-loading" style="scroll-margin-top: 7rem"></a>
+
+### Documentation loads indexed source files directly
+
+Platform · Performance
+
+**For:** People browsing documentation in the frontend.
+
+The viewer first requests a source listed in its generated collection index. Folder precedence, relative links and legacy fallbacks for stale or unavailable indexes are preserved.
+
+**Action:** Update the frontend image. No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Leaf articles requested two missing folder README files before loading their actual Markdown source.
+
+- Relative links retain their document or directory context.
+- HTML fallback responses are rejected rather than rendered as Markdown.
+
+</details>
+
+[Public pages and search indexing](/docs/get-started/self-hosting/public-site)
+
+<a id="change-inventory-edit-follows-its-project" style="scroll-margin-top: 7rem"></a>
+
+### An inventory edit uses the permission of the project the inventory is in
+
+Ansible · Fixed
+
+**For:** Anyone who edits Ansible inventories while they are moved between projects.
+
+An inventory edit checks the caller's permission in the project the inventory is in when it is written. A constructed inventory's rules, limit and inputs are saved together with the rest of the edit, so an edit with an invalid input saves nothing.
+
+**Action:** Update the API to pick up the change.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** An inventory edit checked the caller's permission when it started and wrote the inventory after a move to another project without checking it there.
+
+- Core module: InventoryService.UpdateInventory and AnsibleInventoryRepository.UpdateWithBinding take optional trailing parameters. Callers compile unchanged; a function value or interface with the old signature does not.
+
+</details>
+
+[Constructed inventories](/docs/user-guides/ansible/dynamic-inventories/constructed-inventories)
+
+<a id="change-inventory-move-needs-destination-write" style="scroll-margin-top: 7rem"></a>
+
+### Moving an inventory needs write permission in both projects
+
+Ansible · Fixed
+
+**For:** Anyone who moves Ansible inventories between projects.
+
+Moving an inventory also needs Ansible inventory write permission in the destination project. Without it the API answers 403 and changes nothing.
+
+**Action:** No action is required. A later API version fixes an inventory's project when it is created, so inventories cannot be moved.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Moving an inventory needed write permission on the inventory and checked only that the destination project is in the same organization.
+
+
+</details>
+
+[Dynamic inventories](/docs/user-guides/ansible/dynamic-inventories)
+
+<a id="change-inventory-project-is-fixed" style="scroll-margin-top: 7rem"></a>
+
+### The project of an inventory is fixed when it is created
+
+Ansible · Changed
+
+**For:** API callers that change the project of an Ansible inventory or delete projects that hold inventories, Terraform users who delete such projects, and Go callers of the core module.
+
+An inventory update that names another project answers 422 and changes nothing; naming the inventory's own project is still accepted. Deleting a project that still has inventories answers 409 and deletes nothing.
+
+**Action:** Create an inventory again in the other project instead of moving it, and delete a project's inventories before the project. The web app and the Terraform provider never moved an inventory.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The API moved an inventory to another project of its organization, and deleting a project kept its inventories in the organization.
+
+- This replaces the rules for moving inventories of API 0.17.102 to 0.17.109: the write permission in both projects, the check of a sync against the inventory's project, and the cancellation of syncs by a move.
+- Core module: InventoryService.UpdateInventory no longer takes a project, InventoryEdit.Authorize, WorkItemService.RequestInventorySyncInProject, RequestSourceSyncInProject, ErrInventoryMoved and repository.InventoryMovedReason are removed, RecordFileSyncFailure takes the inventory's ID again, AnsibleInventoryRepository.Update and UpdateWithBinding never write the project, and ProjectRepository gains HasInventories and the error ErrProjectHasInventories, which Delete can return.
+
+</details>
+
+[Ansible](/docs/user-guides/ansible)
+
+<a id="change-inventory-refresh-warning-fixed-reasons" style="scroll-margin-top: 7rem"></a>
+
+### Inventory refresh warnings give a short reason and point to the sync history
+
+Ansible · Fixed
+
+**For:** Everyone who runs Ansible jobs on inventories with sources that update on launch.
+
+The warning gives a short reason: the sync failed, was canceled, did not finish within 30 minutes or could not be requested. It names the source and its last successful refresh and points to the source's sync history for the details. Warnings stored on earlier jobs are rewritten the same way when the API starts.
+
+**Action:** Deploy the updated API. No configuration change is required.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** When a source did not refresh a job's inventory, the job's warning, its first output line and its notifications quoted the end of the sync's own error output.
+
+- Core module, new: ansible.RewriteStoredSyncWarnings, which the API runs at startup after the migrations; it rewrites the error of each job's stored inventory\_sync\_warnings and the text of each inventory\_sync\_warning output event, and a later run changes nothing.
+
+</details>
+
+[Dynamic inventories](/docs/user-guides/ansible/dynamic-inventories#when-an-update-on-launch-sync-fails)
+
+<a id="change-inventory-source-edit-cancels-file-syncs" style="scroll-margin-top: 7rem"></a>
+
+### Changing an inventory's repository cancels its unfinished file syncs
+
+Ansible · Changed
+
+**For:** Anyone who edits the VCS source of an inventory or relies on push-triggered inventory syncs, and Go callers of the core module.
+
+Changing an inventory's VCS connection, repository, branch or path cancels its waiting and running file syncs, and the sync history names the change; a canceled sync gets no clone inputs or credential. A push starts a sync only while the inventory still has the source it matched, and a delivery counts only the inventories it started a sync for.
+
+**Action:** Update the API to pick up the change. Request a sync again after changing an inventory's source while a sync was waiting or running.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A file sync that was waiting or running when an inventory's VCS connection, repository, branch or path changed could continue with the new source, and a push that matched the former source could still start a sync.
+
+- Core module (v0.631.8): WorkItemService gains RequestInventorySyncOf, FileSyncSource, SourceOf and the error ErrSyncSourceChanged; AnsibleInventoryRepository.UpdateWithBinding takes the inventory's sync lock first and cancels the file syncs of an inventory whose source it changes; repository.InventorySyncLockKey is new. RecordFileSyncFailure gains a trailing variadic source parameter, which changes its method type: a caller that stores it as a method value or declares an interface with the old signature updates that type, and a direct call compiles unchanged.
+
+</details>
+
+[Ansible](/docs/user-guides/ansible)
+
+<a id="change-inventory-sync-follows-its-project" style="scroll-margin-top: 7rem"></a>
+
+### An inventory sync runs in the project it was requested in
+
+Ansible · Fixed
+
+**For:** Anyone who syncs VCS inventories or inventory sources, or moves inventories between projects, and Go callers of the core module.
+
+A file or source sync waiting when its inventory moves to another project fails with that reason, unless a later request takes over or replaces it. A request made while the inventory moves is decided where the inventory is.
+
+**Action:** No action is required. A later API version fixes an inventory's project when it is created, so inventories cannot be moved.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A file or source sync requested before its inventory moved to another project could run after the move.
+
+- Core module: WorkItemService gains RequestInventorySyncInProject, RequestSourceSyncInProject and the error ErrInventoryMoved, which RequestInventorySync and RequestSourceSync can return.
+
+</details>
+
+[Ansible](/docs/user-guides/ansible)
+
+<a id="change-inventory-sync-triggers-through-launcher" style="scroll-margin-top: 7rem"></a>
+
+### Scheduled and workflow inventory syncs run on a launcher
+
+Ansible · Fixed
+
+**For:** Teams that sync dynamic inventory sources from schedules or workflows, and operators who set ANSIBLE\_SCHEDULER\_ENABLED or run more than one API replica.
+
+Every sync of a dynamic source, whatever triggered it, runs on a launcher of the pool its source resolves to. A schedule shows its sync as Queued and then as the sync's outcome, and a workflow sync node finishes when its sync does. ANSIBLE\_SCHEDULER\_ENABLED=false stops only schedules firing on their cron; workflows, held jobs, schedule outcomes and notifications advance either way, and one API replica at a time does each scheduler tick's work.
+
+**Action:** No configuration change is required. Make sure the pool your inventory sources resolve to has an Ansible launcher online, as it needs for manual syncs.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136) · [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** An inventory source schedule, its Run now and a workflow's inventory sync node ran the inventory plugin inside the API, which ships no Ansible, so those syncs failed on production images. With ANSIBLE\_SCHEDULER\_ENABLED=false a launched workflow did not advance past its first job template node.
+
+- Run now on a schedule of a disabled inventory source answers 409 with the reason.
+- A running workflow node that recorded no job or sync five minutes after it started fails, and the run follows its failure edges.
+- A manual sync keeps showing the source's last host count while it runs.
+
+</details>
+
+[Understand Ansible execution](/docs/features/ansible/execution-flows) · [Dynamic inventories](/docs/user-guides/ansible/dynamic-inventories)
+
+<a id="change-inventory-syncs-ordered-and-canceled-by-edits" style="scroll-margin-top: 7rem"></a>
+
+### Inventory syncs apply in request order, and edits cancel the syncs they invalidate
+
+Ansible · Fixed
+
+**For:** Everyone who syncs VCS, constructed or cloud inventories, and operators upgrading the API.
+
+The status follows the newest requested sync, and an older result never replaces a newer one; its sync row says it was not applied. Editing what a sync reads, disabling a source or deleting an inventory or source cancels the unfinished syncs it invalidates: they show Canceled with the reason and apply nothing. Launches wait for a sync still in progress, and a canceled or failed sync is never treated as fresh. A deleted source's sync history keeps its name.
+
+**Action:** Upgrade the API with the Recreate transition, with no overlap of the old and new API. Syncs that were running during the upgrade show Canceled with "The sync was interrupted by the upgrade; request a sync again": request a sync again for those inventories and sources.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136) · [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** When several syncs of one inventory or source overlapped, an older sync that ended last could replace a newer result and the status could show a sync that was not the newest. Editing an inventory's rules or a source's configuration left running syncs to apply results fetched from the old configuration, and a sync canceled by a source change was shown as failed.
+
+- Database: ansible\_inventories gains last\_sync\_sequence, applied\_sync\_sequence and sync\_status\_version; ansible\_inventory\_sources gains last\_sync\_sequence and applied\_sync\_sequence; work\_items gains sync\_sequence (all NOT NULL DEFAULT 0); ansible\_inventory\_syncs gains the nullable source\_name.
+- Core module, incompatible: AnsibleInventoryRepository.SetSyncStatus is removed; a sync's status is written by the request, cancel and completion paths under the inventory's sync lock.
+- Core module, incompatible: WorkItemService.RecordFileSyncFailure takes ...FailureOption instead of ...\*FileSyncSource. Callers that passed a source pass ansible.ForSource(source); ansible.ObservedVersion(v) records the failure only while the inventory's sync\_status\_version is still v.
+- Core module, changed behavior: RequestSourceSync, RequestInventorySync and RequestInventorySyncOf number each request and reuse only the target's current waiting sync; WorkItemRuntime.Started writes nothing on the inventory or source; FinishedContext applies a result only when it is newer than the last applied one and writes the status only for the current sync.
+- Core module, new: repository.CancelInventorySyncs, CancelSourceSyncs, CancelLegacySyncs, CancelLegacyTargetStatus, LockInventorySync, APIKeyRepository.RevokeJobTokens, JobScopePrefix and JobRegistryScopePrefix; ansible.CancelLegacySyncs and ansible.LockWorkItemInventory; VCSConnection.StoredRefreshToken, which UpdateTokens uses to save a refresh only over the refresh token it started from.
+
+</details>
+
+[Dynamic inventories](/docs/user-guides/ansible/dynamic-inventories#overlapping-and-canceled-syncs)
+
+<a id="change-job-playbook-name-backfill-converges" style="scroll-margin-top: 7rem"></a>
+
+### Ansible jobs keep their playbook name after an interrupted upgrade
+
+Ansible · Fixed
+
+**For:** Operators who upgrade an installation that has Ansible job history.
+
+The API fills the playbook name of any job that has none and still links to its playbook on every start, so a later start completes an interrupted one, and it stops starting when that update fails, so the next start retries it before the API serves. It never changes a name a job already has.
+
+**Action:** No action is required.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Jobs created before the API recorded each job's playbook name took that name only on the start that added it. A start stopped between adding the column and filling it left those jobs without a name, and they lost it for good once the playbook was deleted.
+
+
+</details>
+
+[Manage Ansible playbooks](/docs/user-guides/ansible)
+
+<a id="change-jobs-not-failed-by-slow-output" style="scroll-margin-top: 7rem"></a>
+
+### Jobs that succeed are no longer reported failed when their output is slow to deliver
+
+Runners · Fixed
+
+**For:** Anyone running Ansible jobs, OpenTofu runs or VCS syncs, especially when the API is under load.
+
+A command that finishes on its own always delivers all of its output and keeps its own result, however long the delivery takes. The 10-second limit applies only to a job that is being stopped, so a stopped job still ends even when a leftover process holds its output open.
+
+**Action:** Update the launcher and job images to pick up the fix. Rerun any job that failed with "exec: WaitDelay expired before I/O complete".
+
+**Confirmed in:** [launcher 0.0.67](https://github.com/vhco-pro/stackweaver-launcher/releases/tag/0.0.67) · [ansible runner 0.6.200](https://github.com/vhco-pro/stackweaver-ansible-runner/releases/tag/0.6.200) · [opentofu runner 0.2.104](https://github.com/vhco-pro/stackweaver-opentofu-runner/releases/tag/0.2.104)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A job, run or sync whose command finished successfully could end failed with "exec: WaitDelay expired before I/O complete" when delivering its last output to the API took more than 10 seconds, as it can when many jobs run at once.
+
+
+</details>
+
+[Monitor and operate launchers](/docs/user-guides/launchers/operate)
+
+<a id="change-landing-capability-cards" style="scroll-margin-top: 7rem"></a>
+
+### The landing page groups infrastructure, Ansible and execution capabilities
+
+Frontend · Changed
+
+**For:** People visiting the Stackweaver landing page.
+
+OpenTofu, Ansible and launcher cards describe existing workflows, show example execution paths and link to their guides.
+
+**Action:** No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The landing page listed nine equally sized feature cards, including overlapping compatibility and execution descriptions.
+
+- The presentation changes; product capabilities and APIs are unchanged.
+
+</details>
+
+[Launchers](/docs/user-guides/launchers)
+
+<a id="change-landing-headline-while-loading" style="scroll-margin-top: 7rem"></a>
+
+### The landing page headline stays visible while the page loads
+
+Platform · Fixed
+
+**For:** Visitors opening the public landing page, especially on slower connections and devices.
+
+The headline and description are visible while the code downloads, and the page does not replay its entrance once it is ready. Returning to the landing page from another page in the same tab still plays it.
+
+**Action:** Update the frontend image. No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** While the landing page's code downloaded, its headline and description were invisible, and the page then played its entrance animation over text the visitor could already read.
+
+
+</details>
+
+[Public pages and search indexing](/docs/get-started/self-hosting/public-site)
+
+<a id="change-landing-startup-continuity" style="scroll-margin-top: 7rem"></a>
+
+### The landing page stays visible while it loads
+
+Platform · Fixed
+
+**For:** Visitors opening the public landing page, especially on slower phones and computers.
+
+The generated landing page stays on screen while the interactive tour downloads, instead of a loading screen.
+
+**Action:** Update the frontend image. No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The landing page could briefly replace its content with a loading screen while its interactive tour downloaded.
+
+
+</details>
+
+[Public pages and search indexing](/docs/get-started/self-hosting/public-site)
+
+<a id="change-launcher-delete-race-not-found" style="scroll-margin-top: 7rem"></a>
+
+### Deleting launchers and agent pools answers correctly when deletes overlap, and takes the launcher's key with it
+
+Runners · Fixed
+
+**For:** Administrators and API clients that delete launchers or agent pools, especially from two places at once or with retries.
+
+The overlapping delete answers 404, as a delete of a launcher or pool that no longer exists always has, and the Launchers page counts a launcher that is already gone as deleted. Deleting a launcher removes its key. An error without a detail shows its title, such as "Launcher not found".
+
+**Action:** No action is required. Keys left by launchers deleted earlier stay in the API keys list until you delete them.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136) · [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** When two delete requests for the same launcher or agent pool overlapped, one answered 204 and the other 500, although the launcher or pool was deleted, and the Launchers page reported a failure. Deleting a launcher left the \`runner-&lt;name&gt;\` key its registration created in the registering user's API keys. An error the API sent without a detail showed as "HTTP error\! status: &lt;code&gt;".
+
+
+</details>
+
+[Monitor and operate launchers](/docs/user-guides/launchers/operate)
+
+<a id="change-launcher-delete-refuses-active-work" style="scroll-margin-top: 7rem"></a>
+
+### A launcher that is running work cannot be deleted
+
+Runners · Fixed
+
+**For:** Operators who delete launchers, through the interface or the API.
+
+DELETE /api/v2/runners/:id answers 409 while the launcher runs a run, job or sync, or while a canceled one can still report: up to 10 minutes after its job token ends. Drain or stop the launcher and let it finish, then delete it. A delete that meets work being claimed at that moment answers 409 and can be tried again.
+
+**Action:** Update the API to pick up the change. A script that deletes launchers should drain them first, or retry on 409.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Deleting a launcher removed it even while it ran an apply or another job. That work could no longer upload its state or report its end, and stayed running until its run timeout.
+
+- Database: work\_items.runner\_id gains the foreign key fk\_work\_items\_runner to runners, ON DELETE SET NULL, added NOT VALID, so existing rows are not checked.
+- Core module: RunnerRepository.Delete returns ErrRunnerHasActiveWork or ErrRunnerBusy.
+
+</details>
+
+[Monitor and operate launchers](/docs/user-guides/launchers/operate)
+
+<a id="change-launcher-deregister-settle-grace" style="scroll-margin-top: 7rem"></a>
+
+### A job a launcher stopped on its way out can still save its state
+
+Runners · Fixed
+
+**For:** Operators who stop or upgrade launchers while jobs run, on the Kubernetes driver in particular.
+
+After a launcher deregisters, the jobs it stopped keep their job tokens for 3 minutes. An apply can save its state and report how it ended; work that has not reported by then is handled as lost, as before. A launcher that disappears without deregistering is handled as before.
+
+**Action:** Update the API to pick up the change.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** When a launcher's drain ran out, it stopped its job pods with a 60-second grace and deregistered at once. Within about 30 seconds Stackweaver failed the work as lost and revoked its job tokens, so an apply that was still saving its state could not upload it.
+
+- Database: runners gains the nullable column settle\_after.
+- Core module: RunnerRepository.Deregister and DeregisterSettleGrace; ApplyLostLauncherOutcome leaves a runner's work until its settle\_after.
+
+</details>
+
+[Drivers and network modes](/docs/user-guides/launchers/drivers-and-network-modes)
+
+<a id="change-launcher-inventory-and-reap-intervals" style="scroll-margin-top: 7rem"></a>
+
+### Launchers read their inventory and reap intervals from the environment and log each inventory read
+
+Runners · Added
+
+**For:** Operators running Kubernetes-driver launchers, especially in test or development clusters that need GitOps hand-over and kept-placement sweeps to happen sooner.
+
+RUNNER\_INVENTORY\_INTERVAL sets the least time between two inventory reports and RUNNER\_REAP\_INTERVAL how often kept failed placements are swept. Each takes a positive duration such as 10s and defaults to one minute, and a launcher refuses to start on an unreadable, zero or negative value, naming the variable. Each inventory read logs one line with the object count.
+
+**Action:** No action is required. To change an interval, set the variable through launcher.env in the Helm values.
+
+**Confirmed in:** [launcher 0.0.67](https://github.com/vhco-pro/stackweaver-launcher/releases/tag/0.0.67)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A launcher reported its job namespace's inventory at most once a minute and swept kept failed placements once a minute, with no way to change either. Reading the inventory logged nothing unless it failed.
+
+- A heartbeat resent after a lost response reuses the earlier read and logs no second line.
+
+</details>
+
+[Environment variables](/docs/get-started/self-hosting/environment-variables)
+
+<a id="change-launcher-lost-peer-sweep" style="scroll-margin-top: 7rem"></a>
+
+### A launcher stops only the work of a lost launcher that is already settled
+
+Runners · Fixed
+
+**For:** Operators who run launchers, more than one in a pool or hosted group or with the Kubernetes driver.
+
+A launcher stops or removes only what it found before a heartbeat whose answer still names the other launcher as lost, and the API does not name one that holds active work. The API also does not name one whose canceled job may still be saving state. Leftover running work gets the kill grace of 60 seconds. Cleanup after a lost launcher can take one more heartbeat, and a canceled job's leftover stays until its job token expires. On Kubernetes, a launcher that runs out of drain time or recovers a canceled job gives the pod its full kill grace.
+
+**Action:** Update the API and the launchers to pick up the fix.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136) · [launcher 0.0.67](https://github.com/vhco-pro/stackweaver-launcher/releases/tag/0.0.67)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A launcher could stop work of another launcher that had been marked offline and had come back, when it still held an older list of lost launchers. It stopped the leftover work of lost launchers without a grace period. On Kubernetes it also cut the grace of its own pods short when its drain time ran out or it recovered a canceled job.
+
+
+</details>
+
+[Drivers and network modes](/docs/user-guides/launchers/drivers-and-network-modes)
+
+<a id="change-launcher-registration-key-permission" style="scroll-margin-top: 7rem"></a>
+
+### Launcher registration keys need permission to manage agent pools
+
+Platform · Changed
+
+**For:** Organizations that register launchers with an API key carrying the Launcher registration scope, or that mint just-in-time tokens for launchers.
+
+Creating an API key with the Launcher registration scope needs the permission that creating an agent token needs: owner of the organization, or a team with permission to manage agent pools. A key registers launchers only while its owner holds that permission. A launcher registered before this release keeps working only while the user whose credential registered it holds that permission. A just-in-time token is minted, and registers a launcher, only while the user whose credential minted it holds that permission, and it cannot mint another just-in-time token. Agent tokens still register launchers whatever their creator's role now; minting a just-in-time token with one needs its creator to hold that permission. Job tokens issued to customer launchers before this release are refused, so jobs running on customer launchers during the upgrade are stopped, and private registry tokens issued to jobs before this release no longer download modules.
+
+**Action:** If a launcher fails to register with an API key, or a running launcher reports that its token was issued before this check, have an organization owner or agent pool manager create its registration credential, preferably an agent token of the pool, and restart the launcher. If minting just-in-time tokens with an agent token fails, replace it with an agent token created by an organization owner or agent pool manager. Rerun any job that was running on a customer launcher during the upgrade.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** An API key with the Launcher registration scope registered launchers whatever its owner's role in the organization.
+
+
+</details>
+
+[Agent pools](/docs/user-guides/launchers/agent-pools)
+
+<a id="change-launcher-sweep-supervised-jobs" style="scroll-margin-top: 7rem"></a>
+
+### A launcher reports every Kubernetes job that ends without its executor reporting
+
+Runners · Fixed
+
+**For:** Operators who run launchers with the Kubernetes driver.
+
+The cleanup leaves the placements of jobs the launcher still has in flight to the launcher, which reports how they ended. The cleanup of a restarted launcher's own placements starts once it has taken them over.
+
+**Action:** Update the launchers to pick up the fix.
+
+**Confirmed in:** [launcher 0.0.67](https://github.com/vhco-pro/stackweaver-launcher/releases/tag/0.0.67)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The launcher's periodic cleanup could remove a job pod that had ended without reporting, such as one whose image could not be pulled, before the launcher read the failure. Nothing was reported and the run or job stayed unfinished until its timeout.
+
+
+</details>
+
+[Drivers and network modes](/docs/user-guides/launchers/drivers-and-network-modes)
+
+<a id="change-module-detail-cached-selection" style="scroll-margin-top: 7rem"></a>
+
+### Module details show version metadata after returning
+
+Registry · Fixed
+
+**For:** People browsing private modules in the Registry.
+
+Module pages show the first version's metadata when opened from cached or freshly loaded data. Modules without versions open on Versions.
+
+**Action:** Update the frontend. No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Returning to a recently opened module could show a version in the selector while its inputs, outputs and README were missing. An empty module could return to Inputs instead of Versions.
+
+- Version choices and tabs remain stable on nonempty refreshes. Uploading or deleting a version resets the selection from the refreshed result.
+
+</details>
+
+[Configure organization settings](/docs/user-guides/administration/organization-settings)
+
+<a id="change-module-detail-phone-layout" style="scroll-margin-top: 7rem"></a>
+
+### Module controls fit phone screens
+
+Registry · Fixed
+
+**For:** People reading Registry modules on phones and tablets.
+
+Module metadata and tabs wrap within the page on phones and tablets, and usage instructions sit below the main content. Desktop keeps its right sidebar.
+
+**Action:** Update the frontend. No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Module metadata, tabs and the usage sidebar extended beyond the visible area on narrow screens.
+
+- Tabs, the version selector and sidebar actions are at least 44 pixels high on narrow screens. Long usage lines scroll inside their code block.
+
+</details>
+
+[Configure organization settings](/docs/user-guides/administration/organization-settings)
+
+<a id="change-module-parser-per-publication" style="scroll-margin-top: 7rem"></a>
+
+### Publishing module versions at the same time no longer stops the API
+
+Registry · Fixed
+
+**For:** Anyone who publishes private registry module versions, by tag pushes or by hand, several at a time.
+
+Each publication reads its module's files on its own, so publications can run at the same time, and each shows the inputs and outputs of its own files.
+
+**Action:** Update the API to pick up the change.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Two module versions whose files were read at the same moment could stop the API process with a fatal error, ending every request in flight. A version published from a path an earlier publication had used could also show the earlier version's inputs and outputs.
+
+
+</details>
+
+[Organization settings](/docs/user-guides/administration/organization-settings)
+
+<a id="change-moving-an-inventory-cancels-its-syncs" style="scroll-margin-top: 7rem"></a>
+
+### Moving an inventory to another project cancels its unfinished syncs
+
+Ansible · Changed
+
+**For:** Anyone who moves inventories between projects, and Go callers of the core module.
+
+Moving an inventory cancels its waiting and running syncs, including those of its sources and constructed rebuilds. Their results are not applied and the sync history names the move.
+
+**Action:** No action is required. A later API version fixes an inventory's project when it is created, so inventories cannot be moved.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A sync that was waiting or running when its inventory moved to another project could continue after the move.
+
+- Core module: WorkItemService.RecordFileSyncFailure takes the inventory instead of its ID, and AnsibleInventoryRepository.UpdateWithBinding cancels the syncs of an inventory it moves.
+
+</details>
+
+[Ansible](/docs/user-guides/ansible)
+
+<a id="change-multiple-vcs-connections" style="scroll-margin-top: 7rem"></a>
+
+### An organization can connect several GitHub accounts and Azure DevOps organizations
+
+VCS · Added
+
+**For:** Organizations that use more than one GitHub account or Azure DevOps organization, and operators upgrading an installation.
+
+Each GitHub App installation and each Azure DevOps organization is its own connection, and connecting the same one again updates it. Workspaces, playbooks, inventories and modules keep the connection they were created with. The API runs no git: a VCS run, a webhook run and a module version published from a tag are captured by a launcher with the resource's own connection, and a GitHub pull request triggers only the workspaces whose files it changes, read from GitHub's API.
+
+**Action:** Upgrade the API, the orchestrator and the launchers to this release together, and keep a launcher running: VCS runs and tag publishing wait for one. While older and newer API or orchestrator replicas run side by side during a rolling upgrade, a VCS run created in that window can end errored with its reason; queue it again once every replica runs this release. No data is lost. This upgrade is forward-only: running the API, orchestrator or launchers on an older release afterwards is not supported, so recover from a faulty release by upgrading to a fixed one. On upgrade, connections that share an identity are merged into the most recently updated one, and the API log names every merged connection and each workspace, module, playbook and inventory it moved.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136) · [launcher 0.0.67](https://github.com/vhco-pro/stackweaver-launcher/releases/tag/0.0.67)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** An organization held one connection per VCS provider. Connecting a second GitHub account or Azure DevOps organization silently pointed the existing connection at it.
+
+
+</details>
+
+[GitHub App](/docs/user-guides/vcs/github-app)
+
+<a id="change-notification-permission-on-bell" style="scroll-margin-top: 7rem"></a>
+
+### Browser notifications are requested only when you open the notification bell
+
+Frontend · Fixed
+
+**For:** Everyone who uses the web app, especially in Firefox and Firefox-based browsers.
+
+The app asks for permission to show browser notifications only when you open the notification bell. In-page activity toasts are unchanged, and browser notifications appear only after you have allowed them.
+
+**Action:** No action is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The app asked for permission to show browser notifications as soon as a page with recent activity loaded, and again when new activity arrived. Firefox refused those requests and logged a JavaScript error, and other browsers could show the permission prompt without any action from you.
+
+
+</details>
+
+[Read the dashboard](/docs/user-guides/reading-the-dashboard)
+
+<a id="change-official-contact-page" style="scroll-margin-top: 7rem"></a>
+
+### Contact Stackweaver from the public website
+
+Platform · Added
+
+**For:** People evaluating Stackweaver or looking for help with installation and migration.
+
+The official site can offer a contact page with a message preview and a direct email link. Sending depends on the site's delivery configuration.
+
+**Action:** Use the Contact link in the footer or Get in touch in the FAQ on the official website.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The public website provided an email link in the FAQ.
+
+
+</details>
+
+[Public pages and search indexing](/docs/get-started/self-hosting/public-site)
+
+<a id="change-one-launcher-binary" style="scroll-margin-top: 7rem"></a>
+
+### One launcher binary serves OpenTofu and Ansible
+
+Runners · Changed
+
+**For:** Operators who run launchers for Hosted capacity or for an agent pool.
+
+Both job images and the new stackweaver-launcher image carry one launcher binary that serves both engines. An in-process launcher serves the engines whose toolchain answers on its host, and a container or Kubernetes launcher serves both, placing each job in its engine's job image (RUNNER\_TOFU\_IMAGE, RUNNER\_ANSIBLE\_IMAGE). RUNNER\_ENGINES restricts a launcher to the engines it names, and RUNNER\_JOB\_IMAGE\_PULL decides when job images are pulled.
+
+**Action:** No action is required. A launcher started with only RUNNER\_IMAGE keeps serving its image's engine and pulling its job image as before, and logs a deprecation warning. A Kubernetes install that pins runner.image.tag or ansibleRunner.image.tag needs every node to reach and be allowed to pull those images.
+
+**Confirmed in:** [opentofu runner 0.2.104](https://github.com/vhco-pro/stackweaver-opentofu-runner/releases/tag/0.2.104) · [ansible runner 0.6.200](https://github.com/vhco-pro/stackweaver-ansible-runner/releases/tag/0.6.200) · [launcher 0.0.67](https://github.com/vhco-pro/stackweaver-launcher/releases/tag/0.0.67)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The OpenTofu and Ansible job images each carried their own launcher binary, which served only that image's engine and placed its jobs in the image named by RUNNER\_IMAGE.
+
+- An in-process launcher with neither tofu nor ansible on its PATH refuses to start and names both version probes.
+- Job images are pulled on every placement by default, unless the launcher sets only RUNNER\_IMAGE. When the registry cannot be reached, a container launcher runs a cached default job image with a warning in the job's output; a run image never runs from the cache.
+- A Kubernetes job pod that cannot pull its image fails after RUNNER\_PLACEMENT\_TIMEOUT, five minutes by default, with the kubelet's reason.
+- A container or Kubernetes launcher reports no OpenTofu or Ansible version, since its jobs run in the job images.
+
+</details>
+
+[Set up self-hosted runners](/docs/user-guides/launchers)
+
+<a id="change-opentofu-engine-failure-explained" style="scroll-margin-top: 7rem"></a>
+
+### A run that cannot get its OpenTofu version says why in its own log
+
+OpenTofu runs · Fixed
+
+**For:** Everyone running OpenTofu workspaces, especially on egress-restricted or air-gapped installations and on Kubernetes or container launchers.
+
+A run whose OpenTofu version cannot be obtained fails before tofu init, and its log names the version, each place that was tried (the image, the organization's cache) and the reason, such as the release host's status, a timeout, a connection error or a checksum mismatch, with the number of attempts. A download that fails with a server error, a timeout or a connection error is tried up to three times. Every run log opens with a line naming the engine version and where it came from. An in-process launcher uses its host's own tofu when that reports exactly the version the run needs.
+
+**Action:** No action is required.
+
+**Confirmed in:** [opentofu runner 0.2.104](https://github.com/vhco-pro/stackweaver-opentofu-runner/releases/tag/0.2.104) · [launcher 0.0.67](https://github.com/vhco-pro/stackweaver-launcher/releases/tag/0.0.67)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** When the OpenTofu version a run needed could not be downloaded, the run log read "opentofu init failed: fork/exec /usr/local/bin/tofu-&lt;version&gt;: no such file or directory", and the real reason was only in the job pod or container log, which was already gone. A single failed download failed the run.
+
+
+</details>
+
+[Using an internal OpenTofu mirror](/docs/get-started/self-hosting/environment-variables#using-an-internal-opentofu-mirror)
+
+<a id="change-org-delete-removes-cache" style="scroll-margin-top: 7rem"></a>
+
+### Deleting an organization removes its cache records
+
+Platform · Fixed
+
+**For:** Platform administrators and organization owners who delete organizations.
+
+The records go with the organization, and the cache janitor removes records an earlier delete left behind.
+
+**Action:** No action is required.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Deleting an organization removed its cached objects but left the database records that described them.
+
+
+</details>
+
+[Launchers](/docs/user-guides/launchers)
+
+<a id="change-organization-list-complete" style="scroll-margin-top: 7rem"></a>
+
+### The Organizations page and selector list every organization you belong to
+
+Platform · Fixed
+
+**For:** People who belong to more than 20 organizations, such as platform teams, consultants and managed-service operators.
+
+The Organizations page, the organization selector and every organization-scoped page see all of your organizations. Lists of your organizations are in alphabetical order. The organizations API keeps its page size and pagination.
+
+**Action:** No action is required.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136) · [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The Organizations page, the organization selector and the organization-scoped pages loaded only the first 20 of your organizations, with no way to reach the rest. Opening one of the others showed Organization Not Found, although you were a member. Which 20 were shown could change between visits.
+
+
+</details>
+
+[Organization settings](/docs/user-guides/administration/organization-settings)
+
+<a id="change-organization-update-keeps-stored-vcs-setting" style="scroll-margin-top: 7rem"></a>
+
+### Updating organization settings keeps Allow stored VCS credentials on agent pools as stored
+
+Organizations · Fixed
+
+**For:** Organization owners and automation that update organization settings through the web app, the API or the Terraform provider, and Go callers of the core module.
+
+Allow stored VCS credentials on agent pools changes only when an update supplies it. An update of other organization settings leaves it as stored.
+
+**Action:** Web app, API and Terraform users need no action. In the core module, the method types of OrganizationRepository.Update and UpdateWithRename changed in v0.630.6 with a trailing ...OrganizationColumn parameter: a caller that stores either as a method value or declares an interface with the old signature updates that type, and a caller that means to write the setting passes AllowStoredVCSCredentialsOnAgentPoolsColumn.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** An update of other organization settings also wrote Allow stored VCS credentials on agent pools with the value the update read at its start, so a change another update made to that setting in the meantime could be reverted.
+
+
+</details>
+
+[Organization settings](/docs/user-guides/administration/organization-settings)
+
+<a id="change-platform-typography" style="scroll-margin-top: 7rem"></a>
+
+### Stackweaver uses consistent fonts outside macOS
+
+Frontend · Changed
+
+**For:** Everyone who uses Stackweaver or reads its documentation in a browser.
+
+Outside macOS, headings use Manrope and body text uses Plus Jakarta Sans. macOS continues to use its system font stack.
+
+**Action:** No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Stackweaver used the browser's system font stack on every platform.
+
+- Code and other monospace text keep their existing font stack.
+
+</details>
+
+[Get started with Stackweaver](/docs/get-started)
+
+<a id="change-playbook-delete-keeps-job-history" style="scroll-margin-top: 7rem"></a>
+
+### Deleting a playbook keeps the history of its jobs
+
+Ansible · Fixed
+
+**For:** Ansible users who delete playbook registrations, and API clients that read jobs.
+
+A playbook delete is blocked only by job templates that use the playbook and by jobs using it that are still pending or running. Jobs that ran the playbook keep their logs, results and events, and the job page shows the playbook by the name it had when the job ran, marked as deleted and without a link. A force delete cancels the jobs that have not finished, removes the jobs of the job templates it deletes and keeps the jobs that ran the playbook directly. The playbook's cached snapshot and stored content are removed from object storage.
+
+**Action:** Deploy the updated API, frontend and Ansible runner, including self-hosted Ansible agents. No configuration change is required. Existing jobs take their playbook's current name the first time the updated API starts.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136) · [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9) · [ansible runner 0.6.132](https://github.com/vhco-pro/stackweaver-ansible-runner/releases/tag/0.6.132)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A playbook that any job had run could not be deleted. The delete answered 409 until those jobs were removed, which meant giving up their logs, results and events. A force delete removed every job that had run the playbook.
+
+- A job's playbook-name attribute holds the name of the playbook it ran, recorded at launch. It stays after the playbook is deleted, when the job no longer has a playbook relationship. It is empty for ad hoc jobs.
+- A job whose playbook was deleted cannot be relaunched. The relaunch answers 409 and the job page disables Relaunch.
+- Platform runners and self-hosted agents stop a running job that is deleted, for example with its job template, as they stop a canceled one.
+
+</details>
+
+[Delete a playbook registration](/docs/user-guides/ansible/managing-ansible-playbooks#deleting-a-playbook) · [Ansible attachment and deletion rules](/docs/features/ansible/roadmap#attachment-and-deletion-rules)
+
+<a id="change-postgres-17-required" style="scroll-margin-top: 7rem"></a>
+
+### The API requires PostgreSQL 17 or later
+
+Platform · Changed
+
+**For:** Operators who run Stackweaver against their own PostgreSQL server.
+
+The API reads the server version when it starts and refuses to start on a server older than PostgreSQL 17, naming the version it found. The bundled database already runs PostgreSQL 17.
+
+**Action:** If you use an external PostgreSQL server older than 17, upgrade it to PostgreSQL 17 or later before you upgrade Stackweaver.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The API started against any PostgreSQL server it could connect to.
+
+
+</details>
+
+[Kubernetes with Helm](/docs/get-started/self-hosting/kubernetes) · [Docker Compose](/docs/get-started/self-hosting/docker-compose)
+
+<a id="change-public-ansible-discovery" style="scroll-margin-top: 7rem"></a>
+
+### Public pages link Ansible evaluation and a tested walkthrough
+
+Platform · Changed
+
+**For:** Visitors evaluating Ansible automation and reading the public blog.
+
+Public pages preload their own route, the blog archive loads article summaries, and contextual links lead from the homepage to Ansible comparisons and a tested manual-run and scheduling walkthrough.
+
+**Action:** Update the frontend image to receive the public pages and navigation changes. No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Blog visits loaded homepage presentation code and the archive included full article bodies. The Ansible page did not link its relevant comparisons or a practical walkthrough.
+
+
+</details>
+
+[Your first Ansible job](/docs/get-started/your-first-ansible-job)
+
+<a id="change-public-docs-startup-continuity" style="scroll-margin-top: 7rem"></a>
+
+### Public guides stay readable during startup
+
+Documentation · Fixed
+
+**For:** Readers opening public documentation directly, including on slow connections and customer domains.
+
+The matching public guide starts from the data included with its HTML and waits for its route code before mounting the interactive viewer.
+
+**Action:** Update the frontend. No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The browser replaced the generated article with a loading view while downloading its route code and fetching the documentation index and Markdown again.
+
+- Only the current public documentation page warms its matching cache. Other routes, redirect resolution and customer base paths retain their existing behavior.
+- Failed route imports retain the reload action; older pages without startup data retain normal source loading.
+
+</details>
+
+[Get started](/docs/get-started)
+
+<a id="change-public-infrastructure-articles" style="scroll-margin-top: 7rem"></a>
+
+### Infrastructure automation articles in the public blog
+
+Platform · Added
+
+**For:** Visitors evaluating Stackweaver and maintainers publishing its public frontend.
+
+Five approved articles are included in public initial HTML, blog discovery, article metadata and the sitemap when indexing is enabled. They cover AAP, Semaphore UI, Terraform Cloud alternatives, the founder vision and AI-agent workflows.
+
+**Action:** Deploy the updated frontend to serve the articles. Preserve the deployment-specific public origin and indexing settings; source publication does not configure DNS or change a private installation's default noindex policy.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The production blog excluded the editorial manuscripts as drafts.
+
+- Articles use maintained product images, theme-paired editorial artwork and distinct author pull quotes.
+- The owner approved the launch-day product copy for publication; this content update does not itself release additional product interfaces.
+
+</details>
+
+[Public pages and search indexing](/docs/get-started/self-hosting/public-site)
+
+<a id="change-public-link-preview-images" style="scroll-margin-top: 7rem"></a>
+
+### Public links include branded previews and a reachable licence reference
+
+Platform · Fixed
+
+**For:** Readers sharing links to public pages and operators hosting Stackweaver on their own domain.
+
+Public pages provide the existing Stackweaver logo, image dimensions and descriptive alternative text in Open Graph and Twitter metadata. Image URLs use the configured public origin and base path, including after navigation. The three comparison articles link to the public canonical licence, which anonymous visitors can read.
+
+**Action:** Update the frontend image. Preview services control when they refresh cached links.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Public HTML included preview text without a preview image.
+
+
+</details>
+
+[Public pages and search indexing](/docs/get-started/self-hosting/public-site)
+
+<a id="change-public-mobile-blog-navigation" style="scroll-margin-top: 7rem"></a>
+
+### Consistent Blog navigation on mobile
+
+Platform · Fixed
+
+**For:** Readers using the public website on phones and tablets.
+
+Blog and Docs use matching spacing and typography. The current section is highlighted and identified to assistive technology, and selecting either link closes the mobile menu.
+
+**Action:** Deploy the updated frontend. No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The mobile Blog link was misaligned, and Docs stayed highlighted while reading the blog.
+
+
+</details>
+
+[Public pages and search indexing](/docs/get-started/self-hosting/public-site)
+
+<a id="change-public-seo-basics" style="scroll-margin-top: 7rem"></a>
+
+### Public guides have distinct titles and public pages identify their main content
+
+Website · Fixed
+
+**For:** Visitors searching the documentation or navigating public pages with assistive tools.
+
+The three troubleshooting guides have distinct page titles. The home, privacy and terms pages provide one main landmark around their primary content.
+
+**Action:** No action is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The Ansible inventory, common issues and workload identity troubleshooting guides shared the same page title. The home, privacy and terms pages did not identify their primary content with a main landmark.
+
+- Page URLs, canonical URLs, indexing settings, AI-training crawler policy and legal wording are unchanged.
+
+</details>
+
+[Troubleshoot Ansible dynamic inventories](/docs/user-guides/ansible/dynamic-inventories/troubleshooting) · [Troubleshoot common issues](/docs/user-guides/troubleshooting-common-issues) · [Troubleshoot workload identity](/docs/user-guides/workload-identity/troubleshooting)
+
+<a id="change-public-site-seo-polish" style="scroll-margin-top: 7rem"></a>
+
+### Public pages have clearer navigation and smaller logo downloads
+
+Platform · Fixed
+
+**For:** Visitors reading Stackweaver public pages and installation guides.
+
+The privacy link describes its destination, guides open the current API explorer and credential section, the blog callout has readable colors in both themes, and navigation selects a smaller version of the same logo artwork.
+
+**Action:** Update the frontend image to receive these changes. Existing consent choices and supported deployment configuration are preserved.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A generic privacy link, outdated API-reference links and a low-contrast blog callout made parts of public navigation less clear. Compact navigation logos used the larger hero image.
+
+- Navigation image variants are selected for the rendered size and pixel density; the hero artwork remains available at its existing resolution.
+
+</details>
+
+[Using the API](/docs/architecture/using-the-api)
+
+<a id="change-readme-html-github-rules" style="scroll-margin-top: 7rem"></a>
+
+### Module and workspace READMEs render HTML the way GitHub does
+
+Registry · Fixed
+
+**For:** Anyone who reads module READMEs in the private registry or a workspace README from its repository.
+
+Module and workspace READMEs render the HTML GitHub allows in a README, such as collapsible sections, tables, images and links, and leave out the rest. The product documentation and blog are unchanged.
+
+**Action:** No action is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Module and workspace READMEs rendered any HTML they contained, including elements and attributes that GitHub does not display.
+
+
+</details>
+
+[Configure organization settings](/docs/user-guides/administration/organization-settings)
+
+<a id="change-registry-cached-organization-selection" style="scroll-margin-top: 7rem"></a>
+
+### Registry follows the organization in the current route
+
+Registry · Fixed
+
+**For:** People browsing private modules and switching organizations.
+
+The Registry landing route selects the first available organization from cached or newly loaded data. Organization routes show modules for the organization named in the URL.
+
+**Action:** No action is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A cached organization list could leave the Registry landing route waiting for a selection, or show the previous organization after switching back.
+
+
+</details>
+
+[Organization settings](/docs/user-guides/administration/organization-settings)
+
+<a id="change-registry-module-input-metadata" style="scroll-margin-top: 7rem"></a>
+
+### Published module inputs preserve empty arrays and tuple types
+
+Registry · Fixed
+
+**For:** Operators publishing private Registry modules.
+
+New module versions preserve empty list, set and tuple defaults as arrays and show tuple type constraints with the intended nesting.
+
+**Action:** Update the API and publish a new module version to regenerate affected metadata. Existing stored versions keep their current metadata.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Empty list, set and tuple defaults appeared as null, and tuple type constraints could repeat the tuple constructor.
+
+- Explicit null defaults remain null. Populated defaults and required-input handling are preserved.
+
+</details>
+
+[Using the API](/docs/architecture/using-the-api)
+
+<a id="change-registry-module-provider-requirements" style="scroll-margin-top: 7rem"></a>
+
+### Published modules list declared provider requirements
+
+Registry · Fixed
+
+**For:** Operators publishing private Registry modules.
+
+New module versions include the provider names, sources and version constraints declared in required\_providers blocks.
+
+**Action:** Update the API and publish a new module version to regenerate affected metadata. Existing stored versions keep their current metadata.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Provider requirements declared in modern required\_providers blocks were missing from published module metadata.
+
+- Legacy attribute-form requirements and default provider sources are preserved.
+- Provider requirements are read from versions.tf; terraform.tf is used only when versions.tf is absent.
+
+</details>
+
+[Using the API](/docs/architecture/using-the-api)
+
+<a id="change-registry-phone-layout" style="scroll-margin-top: 7rem"></a>
+
+### Registry modules fit phone screens
+
+Registry · Fixed
+
+**For:** People browsing Registry modules on phones and tablets.
+
+Filters stack above modules on narrow screens. Module names, descriptions and metadata wrap inside their cards, while desktop keeps filters beside modules.
+
+**Action:** No action is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The filters and module cards shared a horizontal row at narrow widths, pushing module details outside the visible area.
+
+
+</details>
+
+[Configure organization settings](/docs/user-guides/administration/organization-settings)
+
+<a id="change-registry-provider-list-page-size" style="scroll-margin-top: 7rem"></a>
+
+### Provider registry lists page through the providers the caller can see
+
+Registry · Fixed
+
+**For:** Anyone who lists or searches providers through the registry protocol.
+
+A provider list or search with a limit below 1 returns the default page of 15, as module lists do, and limits above 100 are still capped at 100. Pages and the next page are counted over the providers the caller can see: every public provider and the private providers of their own organizations.
+
+**Action:** No action is required.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A provider list or search with a limit of zero returned no providers, and a negative limit returned every matching provider in one page. Paging counted providers the caller could not see, so a page could come back short or empty while offering a next page.
+
+
+</details>
+
+[Using the API](/docs/architecture/using-the-api)
+
+<a id="change-registry-root-resource-scope" style="scroll-margin-top: 7rem"></a>
+
+### Registry resource metadata stays within its module
+
+Registry · Fixed
+
+**For:** People publishing Terraform modules with examples or nested directories.
+
+Newly published version metadata lists resource declarations from the selected module directory, without adding resources from unrelated nested directories.
+
+**Action:** Update the API before publishing new module versions. Existing stored version metadata is unchanged.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Resources declared in example or other nested directories could appear in the selected module version metadata.
+
+- Resources in nested modules are not added to their parent's declaration list.
+
+</details>
+
+[Using the API](/docs/architecture/using-the-api)
+
+<a id="change-registry-submodule-source-detection" style="scroll-margin-top: 7rem"></a>
+
+### Registry metadata excludes false submodule entries
+
+Registry · Fixed
+
+**For:** People publishing Terraform modules to the private registry.
+
+A .tf directory name alone does not create a submodule in newly published version metadata. Terraform files and genuine nested modules are still detected.
+
+**Action:** Update the API before publishing new module versions. Existing module-version metadata is unchanged.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A directory whose name ended in .tf could make its parent appear as a nonempty submodule even when the parent contained no Terraform source files.
+
+- This change does not rewrite existing published versions.
+
+</details>
+
+[Using the API](/docs/architecture/using-the-api)
+
+<a id="change-run-committer-chip-name" style="scroll-margin-top: 7rem"></a>
+
+### Run headers show the committer’s name
+
+Frontend · Fixed
+
+**For:** Operators who inspect runs triggered by a repository.
+
+The header shows the committer’s name. The full identity is available in the tooltip.
+
+**Action:** No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Runs triggered by a push showed the committer’s email address in the header.
+
+
+</details>
+
+[Understand OpenTofu runs](/docs/user-guides/opentofu/understanding-opentofu-runs)
+
+<a id="change-run-has-changes-follows-plan" style="scroll-margin-top: 7rem"></a>
+
+### A run reports whether its plan has changes in every status after the plan
+
+OpenTofu runs · Fixed
+
+**For:** API and terraform-provider-tfe users who read a run's has-changes attribute, and teams with post-plan run tasks.
+
+A run's has-changes follows its plan in every status after the plan finishes, including confirmation, run task stages, the apply, and an applied, failed or canceled run. It is false before the plan finishes and for a plan with no changes.
+
+**Action:** No action is required.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A run's has-changes attribute on GET /api/v2/runs/:id and in the workspace list was true only while the run was planned or completed. An applied run read false although its plan had changes, and a run waiting for confirmation after a post-plan run task read false, so tfe\_workspace\_run waited indefinitely and the workspace showed the run as finished.
+
+
+</details>
+
+[Read OpenTofu runs](/docs/user-guides/opentofu/understanding-opentofu-runs)
+
+<a id="change-run-header-fact-chips" style="scroll-margin-top: 7rem"></a>
+
+### Run facts show as matching chips with coloured icons
+
+OpenTofu · Changed
+
+**For:** Everyone who reads OpenTofu run pages, workspace run cards or Ansible job details.
+
+The trigger, pull request, branch, commit, committer, OpenTofu version, launcher and run ID each show as the same neutral chip with a coloured icon, and the version carries the OpenTofu mark. The pull request, branch and commit chips open the VCS page, the launcher chip opens the placement record, and the run ID chip copies the ID.
+
+**Action:** No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The row under a run title mixed plain text, coloured pills, bare monospace and bullets, and a VCS run showed its pull request, branch and commit as orange, purple and blue links.
+
+- The presentation changes; product capabilities and APIs are unchanged.
+
+</details>
+
+[Read OpenTofu runs](/docs/user-guides/opentofu/understanding-opentofu-runs)
+
+<a id="change-run-page-platform-errors" style="scroll-margin-top: 7rem"></a>
+
+### Run pages show platform errors and stop polling finished runs
+
+OpenTofu · Fixed
+
+**For:** Everyone who reads OpenTofu run pages.
+
+The run page shows the platform's error message as reported. Placement polling stops once a run has finished, plan-only runs included, and a run without state outputs takes its outputs from the apply log without an error.
+
+**Action:** No action is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A run that failed before OpenTofu ran, such as a job that could not be placed, showed "Unable to parse error details". A finished plan-only run kept requesting its placement every three seconds, and a run whose apply saved no state logged a client error.
+
+
+</details>
+
+[Read OpenTofu runs](/docs/user-guides/opentofu/understanding-opentofu-runs)
+
+<a id="change-run-statuses-match-tfe" style="scroll-margin-top: 7rem"></a>
+
+### Runs report the Terraform Enterprise run statuses and actions
+
+OpenTofu runs · Fixed
+
+**For:** terraform-provider-tfe, Terraform CLI and API users who read a run's status, actions or timestamps, and anyone who uses tfe\_workspace\_run.
+
+A plan-only run and a plan with nothing to apply end at planned\_and\_finished. Runs report errored, canceled and discarded, actions that match what the action endpoints accept, a status-timestamps key for every status entered, a plan and an apply on every run, the caller's permissions, and the message they were queued with. tfe\_workspace\_run completes a no-change apply and destroy, and can retry an errored plan.
+
+**Action:** Clients that compare a run's status with failed, completed or running read errored, planned\_and\_finished or applied instead. Stored runs are migrated when the API starts.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136) · [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A plan with no changes, and a finished plan-only run, rested at planned and could be confirmed, so tfe\_workspace\_run waited indefinitely for a no-change apply. A failed run reported failed instead of errored, a discarded run reported canceled, the apply and cancel actions answered 400 instead of 409, a destroy run had no apply relationship, run lists reported has-changes false for every run, and a run never kept its message.
+
+
+</details>
+
+[Read OpenTofu runs](/docs/user-guides/opentofu/understanding-opentofu-runs)
+
+<a id="change-runner-credential-check-limit" style="scroll-margin-top: 7rem"></a>
+
+### Launcher requests share a bounded number of credential checks
+
+Runners · Changed
+
+**For:** Operators who run launchers for Hosted capacity or for an agent pool.
+
+Launcher API requests run at most a quarter of the API's database connections in credential checks at once, at least one. A request that finds no free check within 1 second is answered 503 with Retry-After 1, and the launcher retries it. A check holds its place only while the credential is checked, so long-polled heartbeats hold none.
+
+**Action:** No action is required. A larger DATABASE\_MAX\_OPEN\_CONNS raises the number of concurrent checks.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Every launcher API request checked its credential against the database as soon as it arrived, however many arrived at once.
+
+
+</details>
+
+[Set up self-hosted runners](/docs/user-guides/launchers)
+
+<a id="change-runner-job-read-errors" style="scroll-margin-top: 7rem"></a>
+
+### Runner job lookups distinguish database failures from deleted jobs
+
+Platform · Fixed
+
+**For:** Operators running Ansible and OpenTofu jobs through launchers.
+
+Runner job and artifact lookups return server errors for unexpected database failures. The status route identifies a deleted job with the job-deleted error code. Temporary artifact lookup failures preserve the work item and its token for retry.
+
+**Action:** Update the API component when this correction is available.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A temporary database lookup failure could be reported as a deleted job, omit an artifact input or end a synchronization work item.
+
+- Earlier clients continue to receive HTTP 404 for a deleted job.
+
+</details>
+
+[Monitor and operate launchers](/docs/user-guides/launchers/operate)
+
+<a id="change-runner-settings-wording" style="scroll-margin-top: 7rem"></a>
+
+### Clearer add-runner dialog and pool settings
+
+Runners · Fixed
+
+**For:** Agent pool administrators who add launchers or read pool settings.
+
+The dialog asks for a registration token, offers the container driver, and fills in the API's own address. Pool rows stack at phone width, the pull Secret section says which driver uses it, and the deployment panel shows request limits.
+
+**Action:** No action is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The add-runner dialog asked for an API key, offered only the in-process command and filled in the app's address, which a split deployment does not serve the API on. Pool rows overlapped at phone width, and pool settings used internal names.
+
+
+</details>
+
+[Launchers](/docs/user-guides/launchers)
+
+<a id="change-runner-type-filter-combined" style="scroll-margin-top: 7rem"></a>
+
+### The runner type filter includes launchers that serve both engines
+
+Runners · Changed
+
+**For:** API users who list an organization's launchers by runner type.
+
+filter\[runner\_type\]=tofu returns the OpenTofu launchers and the launchers that serve both engines, and filter\[runner\_type\]=ansible the Ansible launchers and the launchers that serve both. filter\[runner\_type\]=combined returns only the launchers that serve both engines. The response format is unchanged.
+
+**Action:** No action is required. A script that expected only single-engine launchers from the filter can check each launcher's runner-type attribute.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** filter\[runner\_type\]=tofu and filter\[runner\_type\]=ansible on GET /api/v2/organizations/:name/runners returned only launchers of exactly that type.
+
+
+</details>
+
+[Set up self-hosted runners](/docs/user-guides/launchers)
+
+<a id="change-session-list-no-expiry" style="scroll-margin-top: 7rem"></a>
+
+### Session list no longer shows a placeholder expiry date
+
+Accounts · Fixed
+
+**For:** People reviewing their signed-in sessions under Settings &gt; Sessions.
+
+A session without an expiration shows no expiry line, and the API leaves out its expiration-date attribute.
+
+**Action:** No action is required.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A session without an expiration showed "Expires: 1/1/1".
+
+
+</details>
+
+[Browser sessions and confidential-client setup](/docs/user-guides/authentication/zitadel-setup)
+
+<a id="change-settings-validated-on-save" style="scroll-margin-top: 7rem"></a>
+
+### Run, pool and identity settings are checked when they are saved
+
+Platform · Fixed
+
+**For:** Organization owners, agent pool administrators and Terraform provider users who configure run defaults, agent pools and identity bindings.
+
+Each is refused with 422 on save, with the reason: CPU and memory limits in the forms both drivers read, an identity binding only from the pool the workspace or job template runs on, a binding name of letters, digits, '.', '\_' and '-' with its mechanism's required annotation, and run timeouts of zero to 24 hours. An organization owner sets the cache limit up to the deployment's limit, and only a platform administrator above it. A duplicate pool name answers 409.
+
+**Action:** No action is required for existing values; they are checked again only when changed.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136) · [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Several settings were accepted on save and failed only when a job used them: CPU and memory limits in any form, an identity binding of another pool, identity bindings without their mechanism's annotation, negative or unbounded run timeouts, and an organization cache limit of any size. A pool named after the hosted pool failed with a server error.
+
+- The identity binding pickers offer only the bindings of the pool the object chooses, and the forms name a negative or over-long timeout and a malformed annotation line instead of saving them.
+- The job template's timeout is entered in minutes, like the project's and the organization's.
+
+</details>
+
+[Launchers](/docs/user-guides/launchers) · [Organization settings](/docs/user-guides/administration/organization-settings)
+
+<a id="change-standard-names" style="scroll-margin-top: 7rem"></a>
+
+### Hosted capacity, Agent pool and Launcher everywhere
+
+Runners · Changed
+
+**For:** Everyone who chooses where runs and jobs execute, and operators who run launchers.
+
+Every surface uses the same names: Hosted capacity for the capacity the installation provides, Agent pool for an organization's own pool of launchers, and Launcher for the process that registers with a pool and starts its jobs. The pool settings show Strict hosted isolation and Launcher request limit, and the Add a launcher dialog recommends the pool's agent token and shows a container launcher command and an in-process command per engine, pointed at the API's own address.
+
+**Action:** No action is required. The API's routes, types, attributes, values, scopes and environment variables are unchanged. A script that matches the text of an error message or a lost run's reason may need the new wording; runs lost before the change keep their old reason.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136) · [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9) · [launcher 0.0.67](https://github.com/vhco-pro/stackweaver-launcher/releases/tag/0.0.67)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The UI, API error messages and docs called the installation's job capacity Platform runner, Default (built-in runner), Default (server-side) or Hosted, called the process that starts jobs a runner or an agent, and showed internal names such as hosted.strict, Customer and Runner rate budget.
+
+
+</details>
+
+[Set up self-hosted runners](/docs/user-guides/launchers)
+
+<a id="change-streamed-log-blank-lines" style="scroll-margin-top: 7rem"></a>
+
+### Streamed logs no longer add a blank line after each line
+
+Platform · Fixed
+
+**For:** Everyone who reads live run or job output.
+
+Streamed output keeps each line's own line break and adds none.
+
+**Action:** No action is required.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Each streamed output line was followed by an empty line in the raw log and the terminal view.
+
+
+</details>
+
+[Read OpenTofu runs](/docs/user-guides/opentofu/understanding-opentofu-runs)
+
+<a id="change-subject-related-public-reading" style="scroll-margin-top: 7rem"></a>
+
+### Article recommendations follow the subject and support links are public
+
+Platform · Fixed
+
+**For:** Readers exploring Stackweaver articles and troubleshooting guidance.
+
+Continue reading selects up to two other published articles by their main subject and shared subjects, with featured and recent articles as fallbacks. The troubleshooting guide links to the public support policy for choosing a component issue tracker.
+
+**Action:** Update the frontend image. No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Continue reading links followed source-file order, including unrelated comparisons. The troubleshooting guide linked to an issue tracker anonymous visitors could not access.
+
+- Recommendations are present in initial HTML and after browser navigation. Drafts and the current article are excluded.
+
+</details>
+
+[Troubleshoot common issues](/docs/user-guides/troubleshooting-common-issues)
+
+<a id="change-terraform-json-error-deduplication" style="scroll-margin-top: 7rem"></a>
+
+### JSON run errors appear once
+
+OpenTofu runs · Fixed
+
+**For:** Users reading errors from Terraform or OpenTofu JSON output.
+
+An error already extracted from a JSON message is shown once. Its complete message and existing plain-text error handling are preserved.
+
+**Action:** No action is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The same JSON error could appear as two error cards and increase the displayed error count.
+
+- Fallback extraction remains available for messages that the primary JSON parser does not recognize.
+
+</details>
+
+[Read OpenTofu runs](/docs/user-guides/opentofu/understanding-opentofu-runs)
+
+<a id="change-unauthenticated-request-body-limits" style="scroll-margin-top: 7rem"></a>
+
+### The GitHub App webhook and Ansible provisioning callbacks limit request size
+
+API and integrations · Fixed
+
+**For:** Operators who receive GitHub App webhooks or use Ansible provisioning callbacks.
+
+The GitHub App webhook refuses a body over 25 MiB and the provisioning callback refuses one over 64 KiB, each with 413 before the body is read. GitHub sends no webhook delivery over 25 MB, and a callback body carries only its key.
+
+**Action:** No action is required.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The GitHub App webhook and the Ansible provisioning callback read a request body of any size.
+
+
+</details>
+
+[Using the API](/docs/architecture/using-the-api)
+
+<a id="change-utc-timestamps" style="scroll-margin-top: 7rem"></a>
+
+### Timestamps are stored and returned in UTC whatever the server's time zone
+
+API and integrations · Fixed
+
+**For:** Operators who run Stackweaver with TZ set, or on a host whose time zone is not UTC, and API clients that read timestamps.
+
+Every timestamp the API writes is the UTC instant in RFC 3339 with whole seconds, ending in Z, whatever the process time zone. The database connection uses UTC, and all six affected columns store an instant.
+
+**Action:** No action is required for an install whose processes always ran in UTC, which is the default for the published images. If you ran a Stackweaver process in another time zone, follow the upgrade guide to correct the values that process stored.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** An API process outside UTC wrote many timestamps as its local wall clock followed by Z, which named a different instant, and wrote others with its local offset. Runner heartbeats, job execution times, API key last use and expiry, and VCS token expiry were stored as the writing process's wall clock.
+
+- Timestamp attributes that carried microseconds now carry whole seconds. Terraform refreshes these computed attributes once without planning a change.
+- The first start after the upgrade changes six columns to timestamp with time zone. On PostgreSQL 12 or later with the session in UTC this changes only the catalog, so no table is rewritten.
+
+</details>
+
+[Upgrading](/docs/get-started/self-hosting/upgrading)
+
+<a id="change-variable-set-owner-is-fixed" style="scroll-margin-top: 7rem"></a>
+
+### A variable set keeps the organization or project that owns it
+
+Terraform · Fixed
+
+**For:** Anyone who updates variable sets through the API.
+
+A variable set keeps the owner it was created with, as in Terraform Cloud. An update that names a different parent answers 422 and changes nothing.
+
+**Action:** Update the API to pick up the change. To give a variable set another owner, delete it and create it in the other organization or project.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Updating a variable set accepted a different owning organization or project.
+
+
+</details>
+
+[Managing workspace variables](/docs/user-guides/opentofu/managing-workspace-variables)
+
+<a id="change-vcs-browse-path-escaping" style="scroll-margin-top: 7rem"></a>
+
+### GitHub browse links preserve branch and file names
+
+Platform · Fixed
+
+**For:** People opening GitHub branch or file links from Stackweaver.
+
+GitHub browse links encode branch and file names while preserving directory separators and literal percent sequences.
+
+**Action:** Update the frontend. No configuration change is required.
+
+**Confirmed in:** [frontend 0.84.9](https://github.com/vhco-pro/stackweaver-frontend/releases/tag/0.84.9)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** A literal \# in a GitHub branch or file name became a URL fragment, truncating the path opened by the link.
+
+
+</details>
+
+[Manage Ansible playbooks](/docs/user-guides/ansible/managing-ansible-playbooks)
+
+<a id="change-workflow-sync-node-source" style="scroll-margin-top: 7rem"></a>
+
+### Workflow inventory sync nodes name the source they sync
+
+Ansible · Fixed
+
+**For:** Teams that build Ansible workflows through the API.
+
+Create and update a node with the inventory-source relationship. An inventory\_sync node requires one, other node types refuse one, and the source must belong to the workflow's organization and to the node's inventory when it names one.
+
+**Action:** Give each existing inventory\_sync node its source with a node update.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** An inventory\_sync workflow node could not be given its inventory source through the API, so such a node failed when its workflow reached it.
+
+- The node read returns the inventory-source relationship.
+
+</details>
+
+[Ansible integration reference](/docs/features/ansible/roadmap)
+
+<a id="change-zitadel-session-lifetime" style="scroll-margin-top: 7rem"></a>
+
+### Abandoned sign-ins no longer leave Zitadel sessions behind
+
+Authentication · Security
+
+**For:** Operators and people reviewing their sessions under Settings &gt; Sessions.
+
+Every Zitadel session Stackweaver creates or updates during sign-in expires 15 minutes after the browser-session absolute limit (12 hours 15 minutes by default), counted from its last sign-in step.
+
+**Action:** No action is required. Zitadel sessions created before this release keep no expiry; end them in Zitadel or under Settings &gt; Sessions if you want them gone.
+
+**Confirmed in:** [API 0.17.136](https://github.com/vhco-pro/stackweaver-api/releases/tag/0.17.136)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** Zitadel sessions created during sign-in had no expiry, so a sign-in that was abandoned or failed stayed in Zitadel indefinitely, including sessions that had passed a password check.
+
+
+</details>
+
+[Browser sessions and confidential-client setup](/docs/user-guides/authentication/zitadel-setup)
 
 ## Confirmed available by 2026-11-08
+
+<a id="change-ansible-asn1-security-update" style="scroll-margin-top: 7rem"></a>
+
+### Ansible image includes ASN.1 decoder security fixes
+
+Ansible · Security
+
+**For:** Operators using the bundled Ansible execution image and its cloud identity dependencies.
+
+The bundled image includes the maintained decoder fixes for constructed strings, binary real values and schemaless tag tracking.
+
+**Action:** Update the Ansible execution image when this change is published. No configuration change is required. Custom execution images need their own dependency updates.
+
+**Confirmed in:** [ansible runner 0.6.132](https://github.com/vhco-pro/stackweaver-ansible-runner/releases/tag/0.6.132)
+
+<details>
+<summary>Previous behavior and scope</summary>
+
+**Before:** The bundled ASN.1 decoder had known resource-exhaustion issues when parsing some crafted values.
+
+- The dependency update preserves existing playbook and inventory configuration.
+- This entry does not establish publication or absence of other dependency findings.
+
+</details>
+
+[Run images and execution environments](/docs/user-guides/launchers/run-images-and-execution-environments)
 
 <a id="change-ansible-locking-oauth-security-update" style="scroll-margin-top: 7rem"></a>
 
