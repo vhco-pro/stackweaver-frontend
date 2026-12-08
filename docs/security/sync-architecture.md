@@ -64,27 +64,33 @@ remain part of the boundary.
 
 ## What the approval workflow checks
 
-The public `auto-approve-sync.yml` runs on `pull_request_target`. Before its job runs,
-three conditions must match:
+The public `auto-approve-sync.yml` starts on `workflow_run` when a pull request check
+completes: `CodeQL` in every satellite except Helm, and `Chart lint` in Helm. A
+`workflow_run` workflow always runs the version on the default branch, so a pull request
+cannot change the workflow that approves it. The job runs only when all of these match:
 
-1. The author is `stackweaver-release-bot[bot]`.
-2. The head branch starts with `sync/`.
-3. The head repository is the same as the base repository.
+1. The completed check ran for a `pull_request` event and succeeded.
+2. The check is the satellite's own `codeql.yml`, or `chart-lint.yml` in Helm.
+3. The tested branch is in the satellite itself, not a fork, and starts with `sync/`.
 
-The job does not check out or execute PR source. It reads PR metadata and the changed-file
-list, mints a reviewer token, posts an approval and requests squash auto-merge. Avoiding
-untrusted code execution reduces one important risk of this privileged event; it does not
-make every use of the token safe automatically.
+The job does not check out or execute PR source. It reads only GitHub API data. Before it
+mints a reviewer token, a guard step requires all of the following and fails otherwise:
 
-> [!WARNING]
-> The workflow-file check currently logs a warning and exits its step successfully when
-> `.github/workflows/` changes. The later approval and auto-merge steps are not conditional
-> on that result. This check is not an enforced fourth gate. Do not rely on the warning to
-> prevent approval or substitute it for GitHub permission and repository-rule checks.
+- Exactly one open, non-draft PR from `stackweaver-release-bot[bot]` targets `main` from
+  that branch, and its head is the exact commit the check tested.
+- The full changed-file list is complete and touches no path under `.github/workflows/`,
+  on either side of a rename.
+- The PR did not change while the guard read it.
 
-The nine public satellites use the same checked auto-approval workflow. Workflow edits
-need explicit maintainer scrutiny, including whether the final approval and merge steps
-are prevented from running. Matching text in a workflow is not proof of that control flow.
+The approval step checks the PR again before and after it posts the approval. If the PR
+changed, it dismisses the approval and does not request a merge. Squash auto-merge is
+requested only for the verified head commit. These checks run in the automation; a
+compromised App credential can still be used outside it.
+
+The nine public satellites use the same auto-approval workflow, apart from the check that
+starts it in Helm. Workflow edits need explicit maintainer scrutiny, including whether the
+final approval and merge steps are prevented from running. Matching text in a workflow is
+not proof of that control flow.
 
 ## What repository protection enforces
 
@@ -131,8 +137,8 @@ gh api apps/stackweaver-release-bot --jq '.permissions'
 gh api apps/stackweaver-pr-reviewer --jq '.permissions'
 ```
 
-Expect the three job-level predicates above and check what happens after the workflow-file
-step. App metadata describes declared permissions; it does not prove which installations
+Expect the job conditions and the guard step described above, and check that a failed guard
+stops the approval and merge steps. App metadata describes declared permissions; it does not prove which installations
 or tokens had access at the time of a specific merge. Follow
 [sync-signature verification](./verifying-releases.md#verify-a-sync-commit) to verify a selected
 PR head's signer.
