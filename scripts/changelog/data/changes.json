@@ -4520,5 +4520,28 @@
       "frontend"
     ],
     "availability": []
+  },
+  {
+    "id": "activity-feeds-org-token-binding",
+    "title": "Activity read with an API token stays within the organizations the token may reach",
+    "area": "API and integrations",
+    "kind": "Security",
+    "reviewed": true,
+    "audience": "Anyone who reads /api/v2/activities or /api/v2/activities/recent with an API token.",
+    "before": "Read with a token bound to one organization, the personal activity list and recent activity returned the token creator's activity in every organization they belonged to, and recent activity accepted another organization in its organization filter. A user token also returned its owner's activity in organizations that disable user tokens.",
+    "after": "A token bound to an organization reads only its creator's activity in that organization, limited to the workspaces and projects the token may read, and a filter naming another organization is refused. A user token leaves out organizations that disable user tokens, unless its owner owns the organization, and a filter naming one is refused. Browser sessions are unchanged.",
+    "action": "Update the API to pick up the fix. No configuration change is needed.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Read the dashboard",
+        "path": "/docs/user-guides/reading-the-dashboard"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
   }
 ]
