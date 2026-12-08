@@ -4570,5 +4570,28 @@
       "api"
     ],
     "availability": []
+  },
+  {
+    "id": "ansible-launch-without-redis",
+    "title": "Ansible launches succeed while Redis is unavailable",
+    "area": "Ansible",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Operators whose API started while Redis was unreachable.",
+    "before": "When Redis was unreachable as the API started, every Ansible job launch answered HTTP 500 even though the job had been created and queued, while readiness still reported the API ready.",
+    "after": "The launch answers with the job it created. The API logs that it queued the job without waking a launcher, and a launcher picks the job up on its next heartbeat.",
+    "action": "Deploy the updated API. No configuration change is required.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Environment variables",
+        "path": "/docs/get-started/self-hosting/environment-variables#redis"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
   }
 ]
