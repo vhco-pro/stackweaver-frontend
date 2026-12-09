@@ -179,9 +179,11 @@ their own rebuild and cache behavior, described below.
 
 The inventory file is authoritative. Each successful VCS sync removes the hosts and
 groups the file no longer lists, so a deleted VM stops being targeted and a host leaves
-a keyed group that disappeared. This applies to hosts and groups added by hand as well:
-keep every host in the file. Hosts and groups a cloud source owns are left to that
-source's **Overwrite** setting.
+a keyed group that disappeared. Keep every host and group in the file: a VCS inventory
+refuses hand edits that the next sync would undo, as
+[Edit hosts and groups of a VCS inventory](#edit-hosts-and-groups-of-a-vcs-inventory)
+describes. Hosts and groups a cloud source owns are left to that source's **Overwrite**
+setting.
 
 | Setting | Effect |
 |---|---|
@@ -220,6 +222,65 @@ only to failures will not receive a successful job's warning. Check the job or s
 when you need to establish which inventory was used.
 
 </details>
+
+## Edit hosts and groups of a VCS inventory
+
+A VCS inventory takes its hosts and groups from its repository file. Change them in the file
+and run **Sync from VCS**. The API answers `409 Conflict` to these writes, for every host and
+group of the inventory, including those a cloud source owns:
+
+- adding a host or a group;
+- adding a host to a group, including one it is already in;
+- moving a group under another parent;
+- renaming a host or a group;
+- changing a host's hostname or variables.
+
+These edits stay open:
+
+- enabling or disabling a host;
+- a host's or group's description, a host's port and a group's variables;
+- deleting a host or a group, and removing a host from a group.
+
+An update that resends the values already stored is accepted. Values are compared as the API
+returns them, so resending the variables you read is not a change. A resent parent is still
+checked: a group whose stored parent belongs to another inventory answers `400` when nothing
+else in the request is refused, and renaming it answers `409` first.
+
+If a sync changed a host's hostname or variables, or a group's parent, after you read it, an
+update that resends the old value answers `409`, as long as the sync saved its change before
+the update read the row. Retry without those fields, or read the row again first.
+
+### What a sync does with the hosts and groups
+
+A successful sync reconciles the inventory with the hosts and groups its parsed output yields:
+
+- When no row of that name exists at the sync's lookup, it adds a host or group back as a new
+  row. A host gets the file's hostname and variables, is enabled, uses port 22, and has no
+  description and no source owner. A group gets its name, no description or variables and no
+  source owner, and a parent only when the parsed inventory gives it exactly one parent group,
+  not counting `all`. Earlier hand settings on such a row are gone.
+- It restores the memberships its parsed effective groups call for, nested groups included.
+- It removes hosts and groups the file does not list and no cloud source owns.
+
+To confirm the result, check the host, group or membership itself. **Syncs** shows the sync's
+own output.
+
+### Clear a group's kept parent
+
+When the file stops giving a group exactly one parent group and that parent stays in the
+inventory, the group keeps it, and a VCS inventory does not let you move it by hand.
+
+1. Delete the group through the API: `DELETE /api/v2/ansible/groups/{id}`. The inventory page
+   offers no group actions on a VCS inventory.
+2. Confirm the delete succeeded and the group is gone. Deleting a group also removes all of its
+   host memberships and detaches the groups under it.
+3. Run **Sync from VCS**. When no group of that name exists at the sync's lookup, the group comes
+   back with a new ID and no description or variables.
+4. Check the group, its parent and its memberships. The sync restores only the memberships and
+   parent edges its parsed output gives, so a child group the file gives no single parent stays
+   without one.
+
+If the old parent was removed by the sync, the group already has no parent.
 
 <a id="running-ad-hoc-commands" style="scroll-margin-top: 7rem"></a>
 
