@@ -1,0 +1,53 @@
+/* Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details. */
+/*
+ * The application code block (components/code/CodeBlock.tsx). The frame, header and copy button
+ * come from the docs code frame in components/docs/code-blocks.css; these rules only place the
+ * frame inside application cards and style the code body, which the docs rules scope to
+ * .markdown-content.
+ */
+
+.app-code-block {
+  min-width: 0;
+}
+
+.app-code-block > .shiki-wrapper {
+  margin: 0;
+}
+
+.app-code-block .app-code-scroll {
+  max-height: var(--app-code-max-height, 24rem);
+  overflow: auto;
+  scrollbar-width: var(--docs-frame-scrollbar-width, thin);
+  scrollbar-color: var(--docs-frame-scrollbar-color, auto);
+}
+
+.app-code-block .app-code-scroll:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+
+/* The scroller owns both scroll axes, so the block inside it is never a second scroller. */
+.app-code-block .app-code-scroll pre {
+  box-sizing: border-box;
+  min-width: 100%;
+  width: max-content;
+  margin: 0;
+  padding: var(--docs-frame-code-padding, 0.75rem);
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent !important;
+  font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  font-size: 0.8125rem;
+  line-height: var(--docs-frame-line-height, 1.6);
+  white-space: pre;
+}
+
+.app-code-block .app-code-scroll pre code {
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  white-space: inherit;
+}

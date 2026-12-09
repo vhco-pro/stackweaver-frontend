@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { jsonTokenColors } from '@/lib/jsonTokenColors';
 
 interface JsonViewerProps {
   data: Record<string, unknown> | unknown[] | string;
@@ -64,13 +65,13 @@ const JsonNode = ({ keyName, value, level, path, searchTerm = '', defaultExpande
   const getValueColor = (type: string): string => {
     switch (type) {
       case 'string':
-        return 'text-green-600 dark:text-green-400';
+        return jsonTokenColors.string;
       case 'number':
-        return 'text-blue-600 dark:text-blue-400';
+        return jsonTokenColors.number;
       case 'boolean':
-        return 'text-purple-600 dark:text-purple-400';
+        return jsonTokenColors.boolean;
       case 'null':
-        return 'text-gray-500 dark:text-gray-400';
+        return jsonTokenColors.null;
       default:
         return 'text-foreground';
     }
@@ -107,13 +108,13 @@ const JsonNode = ({ keyName, value, level, path, searchTerm = '', defaultExpande
                 )}
               </button>
             )}
-            <span className="text-blue-600 dark:text-blue-400 font-mono text-sm">{'{'}</span>
+            <span className={cn(jsonTokenColors.objectBracket, 'font-mono text-sm')}>{'{'}</span>
             {!isExpanded && hasChildren && (
               <span className="text-muted-foreground text-sm">
                 {keys.length} {keys.length === 1 ? 'key' : 'keys'}
               </span>
             )}
-            <span className="text-blue-600 dark:text-blue-400 font-mono text-sm">{hasChildren && isExpanded ? '' : '}'}</span>
+            <span className={cn(jsonTokenColors.objectBracket, 'font-mono text-sm')}>{hasChildren && isExpanded ? '' : '}'}</span>
           </div>
           {isExpanded && hasChildren && (
             <div className="ml-3 mt-1 space-y-0.5 border-l border-border/50 pl-2">
@@ -129,7 +130,7 @@ const JsonNode = ({ keyName, value, level, path, searchTerm = '', defaultExpande
                 />
               ))}
               <div className="flex items-center">
-                <span className="text-blue-600 dark:text-blue-400 font-mono text-sm">{'}'}</span>
+                <span className={cn(jsonTokenColors.objectBracket, 'font-mono text-sm')}>{'}'}</span>
               </div>
             </div>
           )}
@@ -157,13 +158,13 @@ const JsonNode = ({ keyName, value, level, path, searchTerm = '', defaultExpande
                 )}
               </button>
             )}
-            <span className="text-purple-600 dark:text-purple-400 font-mono text-sm">{'['}</span>
+            <span className={cn(jsonTokenColors.arrayBracket, 'font-mono text-sm')}>{'['}</span>
             {!isExpanded && hasChildren && (
               <span className="text-muted-foreground text-sm">
                 {arr.length} {arr.length === 1 ? 'item' : 'items'}
               </span>
             )}
-            <span className="text-purple-600 dark:text-purple-400 font-mono text-sm">{hasChildren && isExpanded ? '' : ']'}</span>
+            <span className={cn(jsonTokenColors.arrayBracket, 'font-mono text-sm')}>{hasChildren && isExpanded ? '' : ']'}</span>
           </div>
           {isExpanded && hasChildren && (
             <div className="ml-3 mt-1 space-y-0.5 border-l border-border/50 pl-2">
@@ -182,7 +183,7 @@ const JsonNode = ({ keyName, value, level, path, searchTerm = '', defaultExpande
                 </div>
               ))}
               <div className="flex items-center">
-                <span className="text-purple-600 dark:text-purple-400 font-mono text-sm">{']'}</span>
+                <span className={cn(jsonTokenColors.arrayBracket, 'font-mono text-sm')}>{']'}</span>
               </div>
             </div>
           )}
@@ -199,7 +200,7 @@ const JsonNode = ({ keyName, value, level, path, searchTerm = '', defaultExpande
       <div className={cn('flex items-center gap-2 group', !isMatch && 'opacity-50')}>
         {keyName && (
           <>
-            <span className="text-orange-600 dark:text-orange-400 font-mono text-sm font-medium">
+            <span className={cn(jsonTokenColors.key, 'font-mono text-sm font-medium')}>
               "{keyName}"
             </span>
             <span className="text-muted-foreground">:</span>

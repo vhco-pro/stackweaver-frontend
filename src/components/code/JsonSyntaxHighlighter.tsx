@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react';
 import { cn } from '@/lib/utils';
+import { jsonTokenColors } from '@/lib/jsonTokenColors';
 
 interface JsonSyntaxHighlighterProps {
   json: string;
@@ -122,18 +123,26 @@ function tokenizeJson(json: string): Token[] {
 }
 
 const getTokenColors = (stringColor: 'green' | 'white' = 'green'): Record<Token['type'], string> => ({
-  key: 'text-orange-600 dark:text-orange-400',           // Keys - orange (exact same as JsonViewer)
-  string: stringColor === 'white' 
-    ? 'text-foreground'                                   // Strings - white (better visibility/accessibility)
-    : 'text-green-600 dark:text-green-400',              // Strings - green (default)
-  number: 'text-blue-600 dark:text-blue-400',             // Numbers - blue (exact same as JsonViewer)
-  boolean: 'text-purple-600 dark:text-purple-400',        // Booleans - purple (exact same as JsonViewer)
-  null: 'text-gray-500 dark:text-gray-400',               // Null - gray (exact same as JsonViewer)
-  objectBracket: 'text-blue-600 dark:text-blue-400',     // Object brackets {} - blue (exact same as JsonViewer)
-  arrayBracket: 'text-purple-600 dark:text-purple-400', // Array brackets [] - purple (exact same as JsonViewer)
-  punctuation: 'text-muted-foreground',                  // Colons, commas - muted (exact same as JsonViewer)
-  whitespace: '',                                         // Whitespace - no color
+  ...jsonTokenColors,
+  // 'white' keeps string values in the foreground colour where green would be too loud.
+  string: stringColor === 'white' ? 'text-foreground' : jsonTokenColors.string,
+  whitespace: '',
 });
+
+/** The tokens of `json` as coloured spans, for a host that supplies its own pre and frame. */
+export function JsonTokens({ json, stringColor = 'green' }: { json: string; stringColor?: 'green' | 'white' }) {
+  const tokens = useMemo(() => tokenizeJson(json), [json]);
+  const tokenColors = useMemo(() => getTokenColors(stringColor), [stringColor]);
+  return (
+    <>
+      {tokens.map((token, idx) => (
+        <span key={idx} className={tokenColors[token.type] || undefined}>
+          {token.value}
+        </span>
+      ))}
+    </>
+  );
+}
 
 export function JsonSyntaxHighlighter({ 
   json, 
@@ -141,9 +150,6 @@ export function JsonSyntaxHighlighter({
   className,
   stringColor = 'green'
 }: JsonSyntaxHighlighterProps) {
-  const tokens = useMemo(() => tokenizeJson(json), [json]);
-  const tokenColors = useMemo(() => getTokenColors(stringColor), [stringColor]);
-  
   const style = maxHeight === 'none' || maxHeight === '' 
     ? {} 
     : { maxHeight };
@@ -174,11 +180,7 @@ export function JsonSyntaxHighlighter({
           border: 'none'
         }}
       >
-        {tokens.map((token, idx) => (
-          <span key={idx} className={tokenColors[token.type]}>
-            {token.value}
-          </span>
-        ))}
+        <JsonTokens json={json} stringColor={stringColor} />
       </pre>
     </div>
   );

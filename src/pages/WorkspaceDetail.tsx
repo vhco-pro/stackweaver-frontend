@@ -107,6 +107,7 @@ import {
 import {
   Checkbox
 } from '@/components/ui/checkbox';
+import { CodeBlock } from '@/components/code/CodeBlock';
 
 // Single source of truth for the tabs. The union and the `?tab=` allowlist are derived from this, so a
 // new tab cannot be deep-linkable in one place and not the other. (They previously drifted: `tags` and
@@ -1502,9 +1503,13 @@ export default function WorkspaceDetail() {
                                     {output.sensitive ? (
                                       <span className="text-muted-foreground italic">(sensitive)</span>
                                     ) : (
-                                      <pre className="text-sm font-mono bg-muted/50 p-2 rounded-sm overflow-x-auto max-w-2xl">
-                                        {JSON.stringify(output.value, null, 2)}
-                                      </pre>
+                                      <CodeBlock
+                                        code={JSON.stringify(output.value, null, 2)}
+                                        language="json"
+                                        maxHeight="16rem"
+                                        label={`Output ${output.name}`}
+                                        className="max-w-2xl"
+                                      />
                                     )}
                                   </div>
                                 </td>

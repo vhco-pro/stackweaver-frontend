@@ -2483,7 +2483,7 @@ Public pages preload their own route, the blog archive loads article summaries, 
 
 </details>
 
-[Your first Ansible job](/docs/get-started/your-first-ansible-job)
+[Run your first Ansible job](/docs/get-started/your-first-ansible-job)
 
 <a id="change-public-docs-startup-continuity" style="scroll-margin-top: 7rem"></a>
 

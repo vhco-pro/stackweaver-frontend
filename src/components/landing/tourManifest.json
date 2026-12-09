@@ -18,13 +18,13 @@
       "id": "workspace",
       "path": "/app/acme/workspaces/prod-cluster",
       "page": "pages/WorkspaceDetail.tsx",
-      "sha256": "0cc73b77572166049d1ec5d94960afa311f98551c2a48aa664a66a69022d5f5d"
+      "sha256": "783843693e90a72fe1588493696d49e2d2332c493996b6c1f2488e80edeaf34d"
     },
     {
       "id": "runs",
       "path": "/app/acme/workspaces/prod-cluster",
       "page": "pages/WorkspaceDetail.tsx",
-      "sha256": "0cc73b77572166049d1ec5d94960afa311f98551c2a48aa664a66a69022d5f5d"
+      "sha256": "783843693e90a72fe1588493696d49e2d2332c493996b6c1f2488e80edeaf34d"
     },
     {
       "id": "run",
@@ -34,9 +34,9 @@
     },
     {
       "id": "job",
-      "path": "/app/acme/ansible/jobs/f53f62a6-255e-4343-9ee2-b2d230544137",
+      "path": "/app/acme/ansible/jobs/0b653298-d9ad-4468-b7fa-8996b115f8b6",
       "page": "pages/Ansible/JobDetail.tsx",
-      "sha256": "ae174516203946d35bbeb20cf6fa07033898edf953f90b6ce10d31bb1a2db0bb"
+      "sha256": "76fd6ec95d19f28231c480139943ef99962c78061ffad4d6de3f0b44c4a60064"
     },
     {
       "id": "runners",
