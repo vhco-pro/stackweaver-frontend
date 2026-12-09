@@ -894,6 +894,46 @@ reconcile Jobs as well as workload readiness. Bootstrap skips existing Secrets r
 adding or rotating keys, and creates any whole Secret a new chart version adds; follow
 release-specific schema migration instructions when needed.
 
+### Migrate the database before an upgrade
+
+With an external PostgreSQL, the chart can migrate the database in a Job before an upgrade
+changes any Deployment. A migration that fails or runs out of time then fails the upgrade or the
+sync, and the running API keeps serving.
+
+The Job needs:
+
+- An external PostgreSQL (`postgresql.enabled=false`). Argo CD runs the Job before every full
+  sync, the first included, when a bundled database does not exist yet.
+- For a custom CA, `customCA.existingSecret` or `customCA.existingConfigMap`. The chart refuses
+  `customCA.cert` with the Job, because Argo CD runs the Job before the chart creates its CA
+  ConfigMap.
+- A database that already records a schema version. On a database an earlier release migrated,
+  the Job exits without changing it, and the API migrates it at its own start with the Recreate
+  strategy. Later upgrades use the Job.
+
+Enable it in your values:
+
+```yaml
+api:
+  migrationJob:
+    enabled: true
+```
+
+| Value | Default | Meaning |
+| --- | --- | --- |
+| `api.migrationJob.enabled` | `false` | Run the database migration in a pre-upgrade Job |
+| `api.migrationJob.backoffLimit` | `1` | Retries of a failed migration before the upgrade fails |
+| `api.migrationJob.activeDeadlineSeconds` | empty | Seconds the migration may run; empty uses the API's startup budget, 900 by default |
+
+Helm runs the Job before every `helm upgrade`, not at install, and waits for it within
+`helm upgrade --timeout`, with or without `--wait`. That timeout is 5 minutes by default, shorter
+than the Job's default deadline of 15 minutes, so pass a longer one, for example `--timeout 20m`.
+Argo CD runs it before every full
+sync; a selective sync skips hooks, so run upgrades as a full sync. The Job runs as the
+namespace's `default` ServiceAccount with no token mounted, or as `serviceAccount.name` when
+`serviceAccount.create` is `false`. The API still migrates at its own start and finds nothing
+left to do.
+
 ### API strategy transition
 
 The chart omits the API Deployment's strategy, so Kubernetes defaults it to RollingUpdate.

@@ -136,6 +136,10 @@ must not use `--wait` or `--atomic`. External Zitadel's BFF credentials must alr
 An upgrade from a chart version before 0.16.1 also follows
 [the launcher upgrade](./kubernetes/README.md#upgrading-to-the-chart-version-with-launchers).
 
+To migrate the database before the new API rolls out, with an external PostgreSQL, enable the
+[migration Job](./kubernetes/README.md#migrate-the-database-before-an-upgrade). It leaves the
+first upgrade onto a release that records a schema version to the API's own start, with Recreate.
+
 If your values set `garage.storage.existingClaim` without `garage.storage.existingMetaClaim`, do
 not restart the Garage pod. First follow
 [the Garage claim upgrade](./kubernetes/README.md#upgrading-with-an-existing-garage-claim).
