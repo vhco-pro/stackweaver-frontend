@@ -5560,5 +5560,29 @@
       "frontend"
     ],
     "availability": []
+  },
+  {
+    "id": "docs-long-tokens-wrap",
+    "title": "Long names in the docs wrap on phones",
+    "area": "Documentation",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "People reading the docs and the changelog on a phone or another narrow screen.",
+    "before": "A long name written as plain text, such as a Go identifier or an environment variable in a changelog record, could be wider than a phone's text column and made the page scroll sideways.",
+    "after": "A name wider than the column breaks onto the next line, so docs pages and the changelog fit the screen. Ordinary text wraps as before.",
+    "action": "No action is required.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Stackweaver changelog",
+        "path": "/docs/changelog"
+      }
+    ],
+    "sourceCommits": [],
+    "draftCommits": [],
+    "requiredComponents": [
+      "frontend"
+    ],
+    "availability": []
   }
 ]

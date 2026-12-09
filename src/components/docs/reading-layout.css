@@ -254,6 +254,15 @@ button.docs-nav-tint:hover {
   }
 }
 
+/*
+ * Prose may name a token wider than the column, such as a Go identifier or an environment variable
+ * written as plain text in a changelog record. Such a token breaks only when it cannot fit a line on
+ * its own, so ordinary text and table sizing are unchanged and the page never scrolls sideways.
+ */
+:is(.markdown-content.docs-article, .docs-overview .markdown-content) :is(p, li, summary) {
+  overflow-wrap: break-word;
+}
+
 .markdown-content.docs-article [role='alert'] :is(.docs-callout-title, .docs-callout-body) {
   font-size: calc(var(--docs-body-size) * 0.875);
 }
