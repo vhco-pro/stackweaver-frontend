@@ -208,6 +208,10 @@ Prepare the [maintenance window and matching recovery set](../../upgrading.md) b
 Retrieve the [database inventory checks](../../upgrading.md#retrieve-the-database-inventory-checks)
 from the verified target chart package for the selected upgrade procedure.
 
+With an external PostgreSQL, the chart's [migration Job](../README.md#migrate-the-database-before-an-upgrade)
+migrates the database in a PreSync hook before any Deployment changes. Run such upgrades as a full
+sync: a selective sync skips hooks.
+
 API component versions, chart versions and monorepo/source tags identify different artifacts.
 The verified fixed API boundary will be added after publication. Use the conservative
 transition until that boundary is documented.

@@ -5663,5 +5663,30 @@
     "availability": [
       "api@0.17.141"
     ]
+  },
+  {
+    "id": "crash-safe-database-migration-job",
+    "title": "The Helm chart can migrate the database in a Job before an upgrade",
+    "area": "Deployment",
+    "kind": "Added",
+    "reviewed": true,
+    "audience": "Operators who install Stackweaver with Helm, Argo CD or Flux and an external PostgreSQL.",
+    "before": "The API migrated the database when its new pods started, so a failed migration surfaced as a rollout that did not become ready.",
+    "after": "With `api.migrationJob.enabled`, the chart runs `stackweaver-api migrate` in a Helm pre-upgrade and Argo CD PreSync Job before any Deployment changes, and a failed migration fails the upgrade or sync while the running API keeps serving. The Job needs an external PostgreSQL and, for a custom CA, an existing Secret or ConfigMap. It leaves a database without a recorded schema version to the API's own start.",
+    "action": "Optional: set `api.migrationJob.enabled: true` with `postgresql.enabled: false`. Run Argo CD upgrades as a full sync. Helm waits for the Job within `helm upgrade --timeout`, 5 minutes by default, so pass a timeout longer than the Job's deadline, for example `--timeout 20m`.",
+    "details": [
+      "Chart: new values api.migrationJob.enabled, backoffLimit and activeDeadlineSeconds, and templates/api/api-migration-job.yaml."
+    ],
+    "guides": [
+      {
+        "title": "Migrate the database before an upgrade",
+        "path": "/docs/get-started/self-hosting/kubernetes#migrate-the-database-before-an-upgrade"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "helm"
+    ],
+    "availability": []
   }
 ]
