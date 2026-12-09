@@ -107,6 +107,7 @@ import { useIdentityBindingOptions, useRunImages } from '@/hooks/useRunPlacement
 import { bindingLabel, formatSeconds, runImageLabel } from '@/lib/runPlacement';
 import { MAX_RUN_TIMEOUT_MINUTES, minutesText, parseTimeoutMinutes } from '@/lib/runTimeout';
 import { ANSIBLE_HOST_STATUSES, hostStatusCount } from '@/components/ansible/hostStatus';
+import { CodeBlock } from '@/components/code/CodeBlock';
 
 // Helper functions for job display
 function formatRelativeTime(dateString: string): string {
@@ -799,9 +800,11 @@ export default function JobTemplateDetail() {
                 <CardTitle className="text-lg">Extra Variables</CardTitle>
               </CardHeader>
               <CardContent>
-                <pre className="bg-muted p-4 rounded-md overflow-auto text-sm">
-                  {JSON.stringify(template.extra_vars, null, 2)}
-                </pre>
+                <CodeBlock
+                  code={JSON.stringify(template.extra_vars, null, 2)}
+                  language="json"
+                  label="Extra variables"
+                />
               </CardContent>
             </Card>
           )}

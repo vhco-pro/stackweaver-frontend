@@ -4,6 +4,7 @@
 @import "tw-animate-css";
 @import "./components/docs/code-blocks.css";
 @import "./components/docs/reading-layout.css";
+@import "./components/code/code-block.css";
 
 /* Self-hosted Latin variable fonts. The system stack fills missing glyphs. */
 @font-face {

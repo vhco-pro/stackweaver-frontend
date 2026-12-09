@@ -36,6 +36,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { HclSyntaxHighlighter } from '@/components/code/HclSyntaxHighlighter';
 import { MarkdownRenderer } from '@/components/docs/MarkdownRenderer';
+import { CodeBlock } from '@/components/code/CodeBlock';
 
 type TabType = 'readme' | 'inputs' | 'outputs' | 'dependencies' | 'resources' | 'versions';
 
@@ -782,9 +783,12 @@ export default function ModuleDetail() {
                   {(dependencies?.dependencies?.length ?? 0) > 0 ? (
                     <div className="space-y-4">
                       {(dependencies?.dependencies ?? []).map((dep, index: number) => (
-                        <div key={index} className="border rounded-lg p-4">
-                          <code className="text-sm font-mono">{JSON.stringify(dep, null, 2)}</code>
-                        </div>
+                        <CodeBlock
+                          key={index}
+                          code={JSON.stringify(dep, null, 2)}
+                          language="json"
+                          label={`Dependency ${index + 1}`}
+                        />
                       ))}
                     </div>
                   ) : (

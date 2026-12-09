@@ -62,6 +62,7 @@ import { canRelaunchJob, jobPlaybookState } from '@/components/ansible/jobPlaybo
 import { PlacementRecord, QueueReasonNotice } from '@/components/runners/PlacementRecord';
 import { hasPlacement } from '@/lib/placement';
 import { ANSIBLE_HOST_STATUSES, type HostStatus } from '@/components/ansible/hostStatus';
+import { CodeBlock } from '@/components/code/CodeBlock';
 
 // Date formatting helpers
 function formatDateTime(dateString: string): string {
@@ -946,10 +947,13 @@ export default function JobDetail() {
               
               {job.extra_vars && Object.keys(job.extra_vars).length > 0 && (
                 <div className="mt-4 pt-4 border-t">
-                  <dt className="text-sm text-muted-foreground mb-2">Extra Variables</dt>
-                  <pre className="text-xs font-mono p-3 bg-muted rounded-lg overflow-auto max-h-48">
-                    {JSON.stringify(job.extra_vars, null, 2)}
-                  </pre>
+                  <p className="text-sm text-muted-foreground mb-2">Extra Variables</p>
+                  <CodeBlock
+                    code={JSON.stringify(job.extra_vars, null, 2)}
+                    language="json"
+                    maxHeight="20rem"
+                    label="Extra variables"
+                  />
                 </div>
               )}
             </CardContent>

@@ -1937,7 +1937,7 @@
     "details": [],
     "guides": [
       {
-        "title": "Your first Ansible job",
+        "title": "Run your first Ansible job",
         "path": "/docs/get-started/your-first-ansible-job"
       }
     ],
@@ -5580,6 +5580,29 @@
     ],
     "sourceCommits": [],
     "draftCommits": [],
+    "requiredComponents": [
+      "frontend"
+    ],
+    "availability": []
+  },
+  {
+    "id": "app-json-code-blocks",
+    "title": "Extra variables and other JSON values are highlighted in a framed code block",
+    "area": "Frontend",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "People reading JSON in the Stackweaver UI: Ansible job and job template extra variables, OpenTofu plans, outputs and state, workspace output values and registry module dependencies.",
+    "before": "Extra variables on Ansible jobs and job templates, workspace output values and module dependencies were shown as plain JSON in a flat grey box, with no syntax colours and no way to copy the value.",
+    "after": "These values show in a framed code block with a header that names the language and a copy button, a scrolling body for long values, and the same JSON colours as the OpenTofu plan, output and state views in both themes. In the light theme, JSON keys and strings in every view use darker orange and green, so they meet the WCAG AA contrast ratio for small text.",
+    "action": "No action is required.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Run your first Ansible job",
+        "path": "/docs/get-started/your-first-ansible-job"
+      }
+    ],
+    "sourceCommits": [],
     "requiredComponents": [
       "frontend"
     ],

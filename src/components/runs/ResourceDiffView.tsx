@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { JsonSyntaxHighlighter } from '@/components/code/JsonSyntaxHighlighter';
+import { jsonTokenColors } from '@/lib/jsonTokenColors';
 
 interface ResourceDiffViewProps {
   before: unknown;
@@ -593,7 +594,7 @@ function DiffLinesRenderer({
                       <span className="text-blue-400 dark:text-blue-300 font-mono">~</span>
                     )}
                   </span>
-                  <span className="text-orange-600 dark:text-orange-400">"{key}"</span>
+                  <span className={jsonTokenColors.key}>"{key}"</span>
                   <span className="text-muted-foreground">: </span>
                   <span className="text-blue-500 dark:text-blue-400 mx-1">→</span>
                   <span className="text-yellow-600 dark:text-yellow-400 italic">unknown (computed at apply time)</span>
@@ -617,7 +618,7 @@ function DiffLinesRenderer({
                       <span className="text-blue-400 dark:text-blue-300 font-mono">~</span>
                     )}
                   </span>
-                  <span className="text-orange-600 dark:text-orange-400">"{key}"</span>
+                  <span className={jsonTokenColors.key}>"{key}"</span>
                   <span className="text-muted-foreground">: </span>
                   <span className="text-blue-600 dark:text-blue-400">{'{'}</span>
                 </div>
@@ -644,7 +645,7 @@ function DiffLinesRenderer({
                       <span className="text-blue-400 dark:text-blue-300 font-mono">~</span>
                     )}
                   </span>
-                  <span className="text-orange-600 dark:text-orange-400">"{key}"</span>
+                  <span className={jsonTokenColors.key}>"{key}"</span>
                   <span className="text-muted-foreground">: </span>
                   <span className="inline-block">
                     <JsonSyntaxHighlighter 
@@ -679,7 +680,7 @@ function DiffLinesRenderer({
                       <span className="text-blue-400 dark:text-blue-300 font-mono">~</span>
                     )}
                   </span>
-                  <span className="text-orange-600 dark:text-orange-400">"{line.key}"</span>
+                  <span className={jsonTokenColors.key}>"{line.key}"</span>
                   <span className="text-muted-foreground">: </span>
                   <span className="inline-block">
                     <JsonSyntaxHighlighter 
@@ -736,7 +737,7 @@ function DiffLinesRenderer({
                         <span className="text-blue-400 dark:text-blue-300 font-mono">~</span>
                       )}
                     </span>
-                    <span className="text-orange-600 dark:text-orange-400">"{key}"</span>
+                    <span className={jsonTokenColors.key}>"{key}"</span>
                     <span className="text-muted-foreground">: </span>
                     <span className="inline-block">
                       <JsonSyntaxHighlighter 

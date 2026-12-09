@@ -493,7 +493,7 @@
         },
         {
           "path": "frontend/src/pages/WorkspaceDetail.tsx",
-          "sha256": "0cc73b77572166049d1ec5d94960afa311f98551c2a48aa664a66a69022d5f5d"
+          "sha256": "783843693e90a72fe1588493696d49e2d2332c493996b6c1f2488e80edeaf34d"
         }
       ]
     },
@@ -621,7 +621,7 @@
         },
         {
           "path": "frontend/src/pages/WorkspaceDetail.tsx",
-          "sha256": "0cc73b77572166049d1ec5d94960afa311f98551c2a48aa664a66a69022d5f5d"
+          "sha256": "783843693e90a72fe1588493696d49e2d2332c493996b6c1f2488e80edeaf34d"
         }
       ]
     },
