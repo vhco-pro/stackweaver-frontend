@@ -5607,5 +5607,31 @@
       "frontend"
     ],
     "availability": []
+  },
+  {
+    "id": "vcs-inventory-hand-edits-refused",
+    "title": "VCS inventories refuse hand edits that the next sync would undo",
+    "area": "Ansible",
+    "kind": "Changed",
+    "reviewed": true,
+    "audience": "Users and automation that add, rename or move hosts and groups of VCS inventories through the UI, the API or the Terraform provider.",
+    "before": "The API accepted hosts, groups and memberships added by hand to a VCS inventory, along with renames, group moves and host hostname or variables changes. The next successful file sync then removed or overwrote them without warning.",
+    "after": "On a VCS inventory the API answers 409 Conflict to adding a host or group, adding a host to a group, moving a group, renaming a host or group, and changing a host's hostname or variables. Enabling or disabling a host, descriptions, a host's port, group variables, deletes and removing a host from a group stay open. Resending the stored values is accepted.",
+    "action": "Make host and group changes of a VCS inventory in its repository file and sync. Automation that changes those fields by hand needs to change the file instead.",
+    "details": [
+      "Static, dynamic and constructed inventories keep their current rules.",
+      "The refusal also applies to hosts and groups a dynamic inventory source owns."
+    ],
+    "guides": [
+      {
+        "title": "Dynamic inventories",
+        "path": "/docs/user-guides/ansible/dynamic-inventories"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
   }
 ]

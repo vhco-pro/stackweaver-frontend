@@ -1107,8 +1107,8 @@ export default function InventoryDetail() {
     (inventory.type === 'dynamic' && sources.some(s => s.status === 'successful' && !!s.last_sync_log));
 
   // A VCS inventory's groups come from its file and a constructed inventory's from its build,
-  // which replaces them all on every run, so neither offers adding a group by hand (the API
-  // refuses it on a constructed inventory). Deleting one stays open.
+  // which replaces them all on every run, so neither offers adding a group by hand, and the API
+  // refuses it on both. Deleting one stays open on a constructed inventory.
   const canAddGroups = inventory.type !== 'vcs' && inventory.type !== 'constructed';
 
   return (

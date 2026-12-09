@@ -342,5 +342,13 @@
   {
     "commit": "7f0a1aa1477e1d68b956f66f81bf9060221cfd09",
     "reason": "No customer-visible change of its own. It merges main into the runner upgrade recovery branch; the feature is covered by the runner-upgrade-recovery record."
+  },
+  {
+    "commit": "7b43708addb63ac94bb1164000b74c4a1951fc9c",
+    "reason": "Go API change of the core module: InventoryService.CreateHost, CreateGroup, AddHostToGroup, UpdateHost and UpdateGroup and InventorySourceService.CreateInventorySourceWithOptions take a leading context. Go callers are told in the core release notes; the product behavior is the reviewed vcs-inventory-hand-edits-refused entry."
+  },
+  {
+    "commit": "5b2f9a67514d37bc350080c9b2f06a0682dc0dca",
+    "reason": "No customer-visible change of its own. It merges main into the VCS inventory hand-edit refusal feature branch; the inventory services adopt main's exported WithContext, a handler test fixture uses the shared test schema, generated evidence, screenshots and changelog data are regenerated, and the feature's changes stay covered by the vcs-inventory-hand-edits-refused record."
   }
 ]

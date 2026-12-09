@@ -4,7 +4,9 @@
 // inventory is derived-only: its hosts and groups come from its build, which replaces them all on
 // every run, and the API refuses a host or group added to one by hand. So the page offers neither
 // "Add Host" nor "Add Group" for it, in the toolbar or in the empty states, and says where its
-// rows come from instead. A static inventory offers both.
+// rows come from instead. A VCS inventory takes its rows from its repository file, and the API
+// refuses adding, attaching, moving and renaming them by hand there, so the page offers no add
+// control and no host or group action menu for it either. A static inventory offers both.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
@@ -37,7 +39,7 @@ vi.mock('@/api/client', () => ({
 
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-type InventoryType = 'static' | 'constructed';
+type InventoryType = 'static' | 'constructed' | 'vcs';
 
 const page = (data: unknown[]) => ({
   data,
@@ -58,6 +60,15 @@ function inventory(type: InventoryType) {
               'input-inventories': [{ id: 'inv-0', name: 'input' }],
               'last-sync-status': 'successful',
               'last-sync-at': '2026-10-16T08:00:00Z',
+            }
+          : {}),
+        ...(type === 'vcs'
+          ? {
+              'vcs-repository': 'acme/inventory',
+              'vcs-branch': 'main',
+              'inventory-path': 'inventory/hosts.yml',
+              'last-sync-status': 'successful',
+              'last-sync-at': '2026-11-21T08:00:00Z',
             }
           : {}),
       },
@@ -137,6 +148,36 @@ describe('InventoryDetail add controls', () => {
 
       await openGroupsTab(user);
       expect(await screen.findByText('Groups will appear here after the inventory is built from its inputs and rules.')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Add Group/ })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('a VCS inventory', () => {
+    it('offers no add control and no row action menu beside its rows', async () => {
+      const user = userEvent.setup();
+      mockInventory('vcs', true);
+      renderPage();
+
+      expect(await screen.findByText('web1')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Add Host/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Host actions' })).not.toBeInTheDocument();
+
+      await openGroupsTab(user);
+      expect(await screen.findByText('prod')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Add Group/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Group actions' })).not.toBeInTheDocument();
+    });
+
+    it('says the rows come from the repository file where the empty states would offer to add them', async () => {
+      const user = userEvent.setup();
+      mockInventory('vcs', false);
+      renderPage();
+
+      expect(await screen.findByText('Hosts will appear here after the inventory file is synced from the repository.')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Add Host/ })).not.toBeInTheDocument();
+
+      await openGroupsTab(user);
+      expect(await screen.findByText('Groups will appear here after the inventory file is synced from the repository.')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /Add Group/ })).not.toBeInTheDocument();
     });
   });
