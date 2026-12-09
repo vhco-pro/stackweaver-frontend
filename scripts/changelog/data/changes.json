@@ -5509,11 +5509,16 @@
         "path": "/docs/get-started/self-hosting/upgrading"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "06944ae012202779325374cfc73ed2b815e0e6c8",
+      "7b13058ed8161a985f256c42aed2ef77e1edc841"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.141"
+    ]
   },
   {
     "id": "scoped-token-permission-attributes",
@@ -5532,11 +5537,15 @@
         "path": "/docs/architecture/using-the-api"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "2d9ab581f402418c77bec347d780f0e98f20ca03"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.141"
+    ]
   },
   {
     "id": "landing-hero-without-gpu",
@@ -5555,11 +5564,15 @@
         "path": "/docs/get-started"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "495ce2defc509b3b3652b9197acb6f2cc715795f"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.17"
+    ]
   },
   {
     "id": "docs-long-tokens-wrap",
@@ -5578,12 +5591,17 @@
         "path": "/docs/changelog"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "2677949ca139839f0848d5cfce4c2ffe0aca135e",
+      "3638652029a514a1678b2791ac865f59118c3f70"
+    ],
     "draftCommits": [],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.17"
+    ]
   },
   {
     "id": "app-json-code-blocks",
@@ -5602,11 +5620,16 @@
         "path": "/docs/get-started/your-first-ansible-job"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "902da130a2552b8fd6baf601ef8e2d4254e7f858",
+      "f62229335e4f1dfac109338138968353465d63dc"
+    ],
     "requiredComponents": [
       "frontend"
     ],
-    "availability": []
+    "availability": [
+      "frontend@0.84.17"
+    ]
   },
   {
     "id": "vcs-inventory-hand-edits-refused",
@@ -5628,10 +5651,17 @@
         "path": "/docs/user-guides/ansible/dynamic-inventories"
       }
     ],
-    "sourceCommits": [],
+    "sourceCommits": [
+      "4faedfccee0585108a572432316de19955f469a8",
+      "7b43708addb63ac94bb1164000b74c4a1951fc9c",
+      "d1642fdd4f8babd870aa25cc6e04e59379d419dc",
+      "fa01eafa7900a55a0ed8b782113f0213b7a4dad3"
+    ],
     "requiredComponents": [
       "api"
     ],
-    "availability": []
+    "availability": [
+      "api@0.17.141"
+    ]
   }
 ]
