@@ -5690,6 +5690,38 @@
     "availability": []
   },
   {
+    "id": "workspace-setting-overwrites",
+    "title": "A workspace can opt out of its project's or organization's agent pool",
+    "area": "OpenTofu",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Anyone who sets a default agent pool on a project or organization and manages workspaces in the UI, with terraform-provider-tfe or with the Stackweaver provider.",
+    "before": "A workspace set to the remote execution mode still ran on its project's or organization's default agent pool, because the API ignored the workspace's setting-overwrites and treated remote as inheriting. tfe_workspace and tfe_workspace_settings with execution_mode = \"remote\" therefore had no effect in such a project, and the workspace reported setting-overwrites false.",
+    "after": "A workspace that sets its own execution mode, remote included, runs where that mode says, and one that does not inherits the project's and then the organization's default. The API stores setting-overwrites from a create or update, treats an explicit execution-mode or agent-pool-id as an overwrite, and reports the flag for both keys. The workspace create and edit dialogs have an Inherit defaults execution choice, the default for a new workspace.",
+    "action": "Existing workspaces keep their current behaviour: a remote workspace still inherits until it is saved with its own execution mode. Terraform does not do that save for you, because a configuration that already sets execution_mode = \"remote\" plans no changes. To keep such a workspace on hosted capacity in a project or organization with an agent pool default, choose Remote in its edit form and save, or run terraform apply -replace on its tfe_workspace_settings resource. Never use -replace on a tfe_workspace resource: it deletes the workspace and its state.",
+    "details": [
+      "API: workspaces gain a nullable execution_overwritten column; a row without it keeps the earlier rule, under which any mode but remote overwrites.",
+      "API: the recorded schema version rises to 2 for the new column, so an API or orchestrator of an earlier release refuses to start against a database this release has migrated.",
+      "Core module, changed: settings.EffectiveExecution uses Workspace.ExecutionSettingsOverwritten, so an overwritten remote workspace resolves to remote at the workspace level.",
+      "Core module, added: models.Workspace.ExecutionOverwritten and Workspace.ExecutionSettingsOverwritten."
+    ],
+    "guides": [
+      {
+        "title": "Route work to a pool",
+        "path": "/docs/user-guides/launchers/route-work"
+      }
+    ],
+    "sourceCommits": [
+      "be62f6baf71f85dc4996f4694c65bb641d5a7d81",
+      "b5bf2362cd2a5d04ce9d445cbbf04db49b15464f"
+    ],
+    "requiredComponents": [
+      "api",
+      "frontend"
+    ],
+    "availability": []
+  },
+  {
     "id": "agent-setup-runbooks",
     "title": "The frontend serves setup instructions for coding agents",
     "area": "Public site",

@@ -1072,7 +1072,7 @@ export default function WorkspaceDetail() {
               <Clock className="h-4 w-4" />
               <span>Updated {formatTimeAgo(new Date(workspace.updated_at))}</span>
             </div>
-            {workspace.execution_mode === 'agent' && workspace.agent_pool_name && (
+            {workspace.execution_overwritten !== false && workspace.execution_mode === 'agent' && workspace.agent_pool_name && (
               <div className="flex items-center gap-1.5 text-teal-600 dark:text-teal-400">
                 <Server className="h-4 w-4" />
                 <span>{workspace.agent_pool_name}</span>
@@ -1562,7 +1562,7 @@ export default function WorkspaceDetail() {
             <div className="space-y-4 text-sm">
               <div>
                 <div className="text-muted-foreground mb-1">Execution Mode</div>
-                <div className="font-medium">{workspace.execution_mode || 'Remote'}</div>
+                <div className="font-medium">{workspace.execution_overwritten === false ? 'Inherited' : workspace.execution_mode || 'Remote'}</div>
               </div>
               <div>
                 <div className="text-muted-foreground mb-1">Auto-apply settings</div>

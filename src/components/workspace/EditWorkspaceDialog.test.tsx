@@ -240,3 +240,55 @@ describe('EditWorkspaceDialog: clearing description and working directory (#1089
     expect(data).toMatchObject({ description: 'Production network', working_directory: 'envs/prod' });
   });
 });
+
+// TFE setting-overwrites: the dialog shows an inheriting workspace as Inherit and keeps it inheriting
+// on save, and choosing Remote makes remote the workspace's own mode.
+describe('EditWorkspaceDialog: execution setting-overwrites', () => {
+  const mode = () => dialog().getByRole('combobox', { name: 'Execution Mode' });
+
+  it('opens an inheriting workspace on Inherit and saves it inheriting', async () => {
+    const { user } = setup({ ...baseWorkspace, execution_mode: 'remote', execution_overwritten: false });
+    expect(mode()).toHaveTextContent('Inherit defaults (project, then organization)');
+
+    const [, , data] = await save(user);
+    expect(data).toMatchObject({ execution_overwritten: false });
+    expect(data.execution_mode).toBeUndefined();
+    expect(data.agent_pool_id).toBeUndefined();
+  });
+
+  it('saves Remote as an overwrite on a workspace that inherited', async () => {
+    const { user } = setup({ ...baseWorkspace, execution_mode: 'remote', execution_overwritten: false });
+    await user.click(mode());
+    await user.click(await screen.findByRole('option', { name: 'Remote' }));
+
+    const [, , data] = await save(user);
+    expect(data).toMatchObject({ execution_mode: 'remote', execution_overwritten: true, agent_pool_id: null });
+  });
+
+  it('opens an overwritten remote workspace on Remote', () => {
+    setup({ ...baseWorkspace, execution_mode: 'remote', execution_overwritten: true });
+    expect(mode()).toHaveTextContent('Remote');
+    expect(mode()).not.toHaveTextContent('Inherit');
+  });
+});
+
+// Against an API that predates the stored flag the workspace carries no execution_overwritten. The
+// dialog then offers no Inherit choice and saves exactly what it saved before: the mode, without
+// setting-overwrites (the image-first rule's runtime detection).
+describe('EditWorkspaceDialog: execution against an earlier API', () => {
+  const mode = () => dialog().getByRole('combobox', { name: 'Execution Mode' });
+
+  it('offers no Inherit choice and saves the mode without setting-overwrites', async () => {
+    const { user } = setup({ ...baseWorkspace, execution_mode: 'remote', execution_overwritten: undefined });
+    expect(mode()).toHaveTextContent('Remote');
+
+    await user.click(mode());
+    expect(await screen.findByRole('option', { name: 'Remote' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: /Inherit/ })).toBeNull();
+    await user.keyboard('{Escape}');
+
+    const [, , data] = await save(user);
+    expect(data).toMatchObject({ execution_mode: 'remote', agent_pool_id: null });
+    expect(data.execution_overwritten).toBeUndefined();
+  });
+});

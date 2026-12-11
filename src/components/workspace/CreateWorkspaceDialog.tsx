@@ -67,7 +67,10 @@ export function CreateWorkspaceDialog({
   const [autoApply, setAutoApply] = useState(false);
   // On by default, as in Terraform Enterprise: a new workspace allows destroy plans unless told otherwise.
   const [allowDestroyPlan, setAllowDestroyPlan] = useState(true);
-  const [executionMode, setExecutionMode] = useState('remote');
+  // 'inherit' takes the project's and organization's execution settings (TFE setting-overwrites false).
+  // Every choice is safe against an API that predates the stored flag: it ignores setting-overwrites,
+  // so Inherit and Remote both create a remote workspace that inherits, as this dialog always did.
+  const [executionMode, setExecutionMode] = useState('inherit');
   const [agentPoolId, setAgentPoolId] = useState('');
   // '' inherits from the project, the organization or the platform (#933, D0).
   const [runImageId, setRunImageId] = useState('');
@@ -198,8 +201,9 @@ export function CreateWorkspaceDialog({
         auto_queue_runs: vcsConnectionId ? autoQueueRuns : undefined,
         auto_apply: autoApply,
         allow_destroy_plan: allowDestroyPlan,
-        execution_mode: executionMode,
+        execution_mode: executionMode === 'inherit' ? undefined : executionMode,
         agent_pool_id: executionMode === 'agent' && agentPoolId ? agentPoolId : undefined,
+        execution_overwritten: executionMode !== 'inherit',
         run_image_id: runImageId || undefined,
         identity_binding_id: identityBindingId || undefined,
       });
@@ -584,6 +588,7 @@ export function CreateWorkspaceDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
+                <SelectItem value="inherit">Inherit defaults (project, then organization)</SelectItem>
                 <SelectItem value="remote">Remote (Hosted capacity)</SelectItem>
                 <SelectItem value="local">Local (Self-Managed)</SelectItem>
                 <SelectItem value="agent">Agent (Agent pool)</SelectItem>
