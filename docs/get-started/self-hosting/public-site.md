@@ -106,6 +106,18 @@ same combined Compose files for subsequent frontend configuration changes. This 
 example uses the hostname root; a custom prefix also needs matching runtime base-path and
 proxy configuration.
 
+## Files for coding agents
+
+The frontend also serves Markdown files for coding agents, whatever the indexing setting:
+
+- `/llms.txt` lists the main Stackweaver guides.
+- `/agent-setup/start.md` and the files it links tell an agent how to install Stackweaver,
+  run a first OpenTofu workspace and use the Terraform provider.
+
+The landing page's **Copy prompt for agents** button copies a one-line prompt that points an
+agent at `https://stackweaver.sh/agent-setup/start.md`. The links in these files point to
+`stackweaver.sh`, so they describe the current release.
+
 ## Verify the responses
 
 Set the actual public URL, including a configured prefix if applicable:
@@ -115,6 +127,7 @@ SITE_URL="https://app.example.com"
 curl -sSI "$SITE_URL/blog"
 curl -fsS "$SITE_URL/robots.txt"
 curl -sSI "$SITE_URL/sitemap.xml"
+curl -sSI "$SITE_URL/llms.txt"
 curl -sSI "$SITE_URL/a-missing-public-page"
 ```
 
@@ -123,6 +136,7 @@ curl -sSI "$SITE_URL/a-missing-public-page"
 | Public HTML, such as `/blog` | HTTP 200 without a `noindex` response header. | HTTP 200 with `X-Robots-Tag: noindex, nofollow`. |
 | `/robots.txt` | Text response allowing crawling, with your sitemap address. | Text response allowing crawlers to read the indexing policy. |
 | `/sitemap.xml` | HTTP 200 with an XML content type and your configured public URLs. | HTTP 404. |
+| `/llms.txt` and `/agent-setup/*.md` | HTTP 200 with a `text/markdown` content type. | HTTP 200 with a `text/markdown` content type. |
 | Unknown public page | HTTP 404. | HTTP 404. |
 
 When indexing is enabled, inspect the sitemap body and a page's initial HTML as well:

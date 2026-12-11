@@ -1,0 +1,20 @@
+# Stackweaver
+
+> Stackweaver is a self-hosted platform for infrastructure as code: it plans and applies OpenTofu, runs Ansible jobs, stores state and run history, and serves a Terraform Enterprise compatible API. It installs with Docker Compose on one host or with Helm on Kubernetes.
+
+Every documentation page is also served as Markdown at its path under https://stackweaver.sh/docs/.
+
+## Agent setup
+
+- [Set up Stackweaver](https://stackweaver.sh/agent-setup/start.md): start here; routes a coding agent to the right task
+- [Install Stackweaver](https://stackweaver.sh/agent-setup/install.md): Docker Compose or Helm, with checks
+- [Run a first OpenTofu workspace](https://stackweaver.sh/agent-setup/first-workspace.md): a plan and apply that creates no cloud resources
+- [Manage Stackweaver as code](https://stackweaver.sh/agent-setup/provider.md): the vhco-pro/stackweaver Terraform provider
+
+## Docs
+
+- [Install with Docker Compose](https://stackweaver.sh/docs/get-started/self-hosting/docker-compose/README.md)
+- [Install with Helm](https://stackweaver.sh/docs/get-started/self-hosting/kubernetes/README.md)
+- [Your first OpenTofu workspace](https://stackweaver.sh/docs/get-started/your-first-opentofu-workspace.md)
+- [Terraform provider](https://stackweaver.sh/docs/user-guides/terraform-provider.md)
+- [Migrate from Terraform Cloud](https://stackweaver.sh/docs/user-guides/opentofu/migrating-from-terraform-cloud.md)

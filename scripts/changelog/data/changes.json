@@ -5688,5 +5688,55 @@
       "helm"
     ],
     "availability": []
+  },
+  {
+    "id": "agent-setup-runbooks",
+    "title": "The frontend serves setup instructions for coding agents",
+    "area": "Public site",
+    "kind": "Added",
+    "reviewed": true,
+    "audience": "People who use a coding agent such as Claude Code, Codex or Cursor to install or use Stackweaver, and operators who publish the public pages.",
+    "before": "The frontend served no instructions written for coding agents and no /llms.txt.",
+    "after": "The frontend serves /llms.txt and /agent-setup/start.md, install.md, first-workspace.md and provider.md as text/markdown, whatever the indexing setting. They restate the install, first workspace and Terraform provider guides for an agent, with the points where it asks the person and the checks after each step.",
+    "action": "No action is required.",
+    "details": [
+      "The links in these files point to stackweaver.sh, so a self-hosted installation serves instructions for the current release."
+    ],
+    "guides": [
+      {
+        "title": "Files for coding agents",
+        "path": "/docs/get-started/self-hosting/public-site#files-for-coding-agents"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "frontend"
+    ],
+    "availability": []
+  },
+  {
+    "id": "landing-agent-prompt-pill",
+    "title": "The landing page copies a setup prompt for coding agents",
+    "area": "Public site",
+    "kind": "Added",
+    "reviewed": true,
+    "audience": "Visitors to the landing page who use a coding agent.",
+    "before": "The landing page offered no way to hand the setup to a coding agent.",
+    "after": "Below the hero text, Copy prompt for agents copies a one-line prompt that points an agent at https://stackweaver.sh/agent-setup/start.md, beside the logos of Claude, Codex, Cursor, Perplexity, Windsurf and Cline. A browser that refuses the clipboard shows the prompt to copy by hand.",
+    "action": "No action is required.",
+    "details": [
+      "A phone shows the first four logos so the button stays on one line."
+    ],
+    "guides": [
+      {
+        "title": "Files for coding agents",
+        "path": "/docs/get-started/self-hosting/public-site#files-for-coding-agents"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "frontend"
+    ],
+    "availability": []
   }
 ]

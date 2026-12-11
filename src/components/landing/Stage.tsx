@@ -21,6 +21,7 @@ import { useInterval } from '@/hooks/useInterval';
 import { useTheme } from '@/contexts/ThemeContext';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
+import { AgentPromptBadge } from './AgentPromptBadge';
 import { TourImages } from '@/components/landing/TourImages';
 import { PublicNav } from '@/components/navigation/PublicNav';
 import { Slide } from '@/components/animate-ui/primitives/effects/slide';
@@ -126,6 +127,7 @@ function HeroCopy() {
             <span className="font-bold text-blue-600 dark:text-blue-400">infrastructure automation</span>
           </Shine>
         </div>
+        <AgentPromptBadge className="mt-8 md:mt-10" />
       </div>
     </>
   );
@@ -496,6 +498,9 @@ export function Stage({ background, children }: StageProps) {
   const copyOpacity = useTransform(exit, (e) => 1 - clamp(e / 0.45));
   const copyY = useTransform(exit, (e) => -70 * clamp(e / 0.45));
   const copyScale = useTransform(exit, (e) => 1 - 0.06 * clamp(e / 0.45));
+  // The hero layer ignores the pointer so the tour beneath stays usable; the copy, with its agent
+  // pill, takes it back only while it is still on screen and before the product window appears.
+  const copyPointerEvents = useTransform<number, string>(exit, (e) => (e < 0.2 ? 'auto' : 'none'));
   const hintOpacity = useTransform(exit, (e) => 1 - clamp(e / 0.15));
   const backgroundOpacity = useTransform(exit, (e) => 1 - 0.6 * smooth(e));
   // the product window rises from below and tips upright, then the copy slides in
@@ -599,7 +604,7 @@ export function Stage({ background, children }: StageProps) {
                     <HeroLogo />
                   </motion.div>
                 </div>
-                <motion.div data-hero-copy style={{ opacity: copyOpacity, y: copyY, scale: copyScale }}>
+                <motion.div data-hero-copy style={{ opacity: copyOpacity, y: copyY, scale: copyScale, pointerEvents: copyPointerEvents }}>
                   <HeroCopy />
                 </motion.div>
               </div>
