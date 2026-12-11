@@ -18,13 +18,13 @@
       "id": "workspace",
       "path": "/app/acme/workspaces/prod-cluster",
       "page": "pages/WorkspaceDetail.tsx",
-      "sha256": "783843693e90a72fe1588493696d49e2d2332c493996b6c1f2488e80edeaf34d"
+      "sha256": "6136ebabb28b4a1cd83e64d08129dc9c8c5a311ae384757388b7f82abb41461a"
     },
     {
       "id": "runs",
       "path": "/app/acme/workspaces/prod-cluster",
       "page": "pages/WorkspaceDetail.tsx",
-      "sha256": "783843693e90a72fe1588493696d49e2d2332c493996b6c1f2488e80edeaf34d"
+      "sha256": "6136ebabb28b4a1cd83e64d08129dc9c8c5a311ae384757388b7f82abb41461a"
     },
     {
       "id": "run",

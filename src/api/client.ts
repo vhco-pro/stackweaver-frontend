@@ -374,6 +374,11 @@ export interface Workspace {
   // a destroy run when it is false, and the new-run dialog disables its Destroy choice.
   allow_destroy_plan?: boolean;
   execution_mode?: string;
+  // TFE setting-overwrites: true when the workspace's own execution mode and agent pool apply,
+  // false when it inherits them from its project and organization. Undefined when the API predates
+  // the stored flag (no `execution-overwritten` attribute): it derives setting-overwrites from the
+  // mode and treats remote as inheriting, so the dialogs keep their earlier behaviour.
+  execution_overwritten?: boolean;
   agent_pool_id?: string;
   agent_pool_name?: string;
   locked?: boolean;
@@ -711,6 +716,11 @@ export const projectsApi = {
 // Parse a workspace JSON:API resource into the flat Workspace interface.
 // Maps kebab-case JSON:API attributes to snake_case TypeScript fields.
  
+/** The setting-overwrites object a create or update sends, or nothing when the caller left it out. */
+function settingOverwritesAttr(overwritten: boolean | undefined) {
+  return overwritten === undefined ? {} : { 'setting-overwrites': { 'execution-mode': overwritten, 'agent-pool': overwritten } };
+}
+
 function workspaceFromJsonApi(item: JsonApiResource, included?: JsonApiResource[]): Workspace {
   const attrs = item.attributes || {};
   const vcsRepo = attrs['vcs-repo'] as { 'service-provider'?: string; identifier?: string; branch?: string } | null | undefined;
@@ -748,6 +758,7 @@ function workspaceFromJsonApi(item: JsonApiResource, included?: JsonApiResource[
     auto_apply: attrs['auto-apply'] as boolean | undefined,
     allow_destroy_plan: attrs['allow-destroy-plan'] as boolean | undefined,
     execution_mode: attrs['execution-mode'] ? String(attrs['execution-mode']) : undefined,
+    execution_overwritten: typeof attrs['execution-overwritten'] === 'boolean' ? attrs['execution-overwritten'] : undefined,
     agent_pool_id: agentPoolRel?.id || undefined,
     agent_pool_name: attrs['agent-pool-name'] ? String(attrs['agent-pool-name']) : undefined,
     locked: (attrs['locked'] as boolean) ?? false,
@@ -820,6 +831,8 @@ export const workspacesApi = {
     allow_destroy_plan?: boolean;
     execution_mode?: string;
     agent_pool_id?: string;
+    /** False inherits the execution mode and agent pool from the project and organization. */
+    execution_overwritten?: boolean;
     'run-timeout'?: number; // Custom extension: timeout in seconds
     run_image_id?: string;
     identity_binding_id?: string;
@@ -841,6 +854,7 @@ export const workspacesApi = {
           'allow-destroy-plan': data.allow_destroy_plan,
           'execution-mode': data.execution_mode,
           'agent-pool-id': data.agent_pool_id || undefined,
+          ...settingOverwritesAttr(data.execution_overwritten),
           'run-timeout': data['run-timeout'],
           ...(data.run_image_id && { 'run-image-id': data.run_image_id }),
           ...(data.identity_binding_id && { 'identity-binding-id': data.identity_binding_id }),
@@ -862,6 +876,8 @@ export const workspacesApi = {
     allow_destroy_plan?: boolean;
     execution_mode?: string;
     agent_pool_id?: string | null;
+    /** False inherits the execution mode and agent pool from the project and organization. */
+    execution_overwritten?: boolean;
     force_delete?: boolean;
     'run-timeout'?: number;
     /** An empty string clears the run image or binding back to the inherited one. */
@@ -884,6 +900,7 @@ export const workspacesApi = {
           ...(data.allow_destroy_plan !== undefined && { 'allow-destroy-plan': data.allow_destroy_plan }),
           ...(data.execution_mode !== undefined && { 'execution-mode': data.execution_mode }),
           ...(data.agent_pool_id !== undefined && { 'agent-pool-id': data.agent_pool_id }),
+          ...settingOverwritesAttr(data.execution_overwritten),
           ...(data.force_delete !== undefined && { 'force-delete': data.force_delete }),
           ...(data['run-timeout'] !== undefined && { 'run-timeout': data['run-timeout'] }),
           ...(data.run_image_id !== undefined && { 'run-image-id': data.run_image_id }),

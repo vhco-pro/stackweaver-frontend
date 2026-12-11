@@ -56,7 +56,7 @@ The maintained example uses synthetic data. No settings are saved during capture
 | Auto-apply | Can apply successful plans without a manual approval. |
 | Allow destroy plans | Permits destroy operations to be queued; turning it off does not disable other run types. |
 | Allow force delete | Permits deleting the workspace despite active infrastructure. This does not destroy that infrastructure. |
-| Execution mode and agent pool | Choose remote execution on the organization's hosted capacity, local execution, or agent execution on an agent pool of your own; confirm the pool's launchers have the required access. |
+| Execution mode and agent pool | Inherit the project's and organization's defaults, or choose remote execution on the organization's hosted capacity, local execution, or agent execution on an agent pool of your own; confirm the pool's launchers have the required access. A mode you choose, remote included, applies even when the project defaults to an agent pool. |
 | Run image and identity binding | Choose the image the workspace's runs execute in and the identity binding they use, or inherit them from the project, organization or platform. See [Run images and execution environments](../../user-guides/launchers/run-images-and-execution-environments.md). |
 | Run timeout | Set separately with **Run Timeout > Edit**. UI uses hours; the API stores seconds. |
 

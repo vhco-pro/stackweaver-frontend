@@ -465,7 +465,7 @@
         },
         {
           "path": "backend/internal/api/v2/handlers/terraform/workspaces.go",
-          "sha256": "d883e4fe610f4bdd1382baf542c60267b71dd953608d0e49a5bd05cbf10941d6"
+          "sha256": "fe57129642064a82e7eb8436b246bbf928280e31e0d408db0ee0cd6946557ffc"
         },
         {
           "path": "backend/internal/launcher/supervise.go",
@@ -473,7 +473,7 @@
         },
         {
           "path": "core/models/workspace.go",
-          "sha256": "227ca2f3aefc357efa6e28d25e1d274c4399460a3a03b4277193b48983f25bd5"
+          "sha256": "104f0b389b565a28f1e5ec4722efffde0a3065d03325faa920d647b281c2457e"
         },
         {
           "path": "core/plugins/opentofu/plugin.go",
@@ -493,7 +493,7 @@
         },
         {
           "path": "frontend/src/pages/WorkspaceDetail.tsx",
-          "sha256": "783843693e90a72fe1588493696d49e2d2332c493996b6c1f2488e80edeaf34d"
+          "sha256": "6136ebabb28b4a1cd83e64d08129dc9c8c5a311ae384757388b7f82abb41461a"
         }
       ]
     },
@@ -577,7 +577,7 @@
         },
         {
           "path": "frontend/src/api/client.ts",
-          "sha256": "80c3a25e6ca54fd275dcedf03a8c08088791c037265d7c09fa7904984964398d"
+          "sha256": "623dbee5352594de1ad977311d8507f3bef53ffae4e2865401f6aff566e9ac6f"
         },
         {
           "path": "frontend/src/components/workspace/WorkspaceChangeRequests.tsx",
@@ -608,7 +608,7 @@
     {
       "id": "workspace-settings",
       "guide": "features/opentofu/workspace-editing.md",
-      "guideHash": "403301289fecf865e9faabf815822a52986fedeb1f44a90ab8b9cacfee9a62b3",
+      "guideHash": "f93e71fa403fc535f3861a6849a7ec9b54039868d14858ee5b7c90e7c558df3e",
       "metadataHash": "4a091f7672acd2f1d75ba40aac20e94286689e10f0acf972a5588e914c98b9f1",
       "evidence": [
         {
@@ -617,11 +617,11 @@
         },
         {
           "path": "backend/internal/api/v2/handlers/terraform/workspaces.go",
-          "sha256": "d883e4fe610f4bdd1382baf542c60267b71dd953608d0e49a5bd05cbf10941d6"
+          "sha256": "fe57129642064a82e7eb8436b246bbf928280e31e0d408db0ee0cd6946557ffc"
         },
         {
           "path": "frontend/src/pages/WorkspaceDetail.tsx",
-          "sha256": "783843693e90a72fe1588493696d49e2d2332c493996b6c1f2488e80edeaf34d"
+          "sha256": "6136ebabb28b4a1cd83e64d08129dc9c8c5a311ae384757388b7f82abb41461a"
         }
       ]
     },

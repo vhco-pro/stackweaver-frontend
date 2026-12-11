@@ -279,6 +279,59 @@ describe('workspacesApi.create and update: allow-destroy-plan', () => {
   });
 });
 
+// TFE setting-overwrites for the execution mode and agent pool: read back from the workspace and
+// sent as both keys together, the way go-tfe sends them.
+describe('workspacesApi: execution setting-overwrites', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const workspaceResponse = (attributes: Record<string, unknown> = {}) => ({
+    data: { id: 'ws-abc', type: 'workspaces', attributes: { name: 'network', ...attributes } },
+  });
+  const attributesOf = (body: Record<string, unknown>) =>
+    (body.data as { attributes: Record<string, unknown> }).attributes;
+
+  // execution-overwritten is the extension only an API that stores the flag sends; an earlier API
+  // sends a setting-overwrites derived from the mode, which must read as "unknown", not as inherit.
+  it.each([
+    { attrs: { 'execution-overwritten': true, 'setting-overwrites': { 'execution-mode': true, 'agent-pool': true } }, want: true },
+    { attrs: { 'execution-overwritten': false, 'setting-overwrites': { 'execution-mode': false, 'agent-pool': false } }, want: false },
+    { attrs: { 'setting-overwrites': { 'execution-mode': false, 'agent-pool': false } }, want: undefined },
+  ])('maps $attrs to execution_overwritten $want', async ({ attrs, want }) => {
+    captureRequest(workspaceResponse({ 'execution-mode': 'remote', ...attrs }));
+
+    const ws = await workspacesApi.get('acme', 'network');
+
+    expect(ws.execution_overwritten).toBe(want);
+  });
+
+  it.each([false, true])('create sends setting-overwrites %s for both keys', async (value) => {
+    const sent = captureRequest(workspaceResponse());
+
+    await workspacesApi.create('acme', { name: 'network', execution_overwritten: value });
+
+    expect(attributesOf(sent().body)['setting-overwrites']).toEqual({ 'execution-mode': value, 'agent-pool': value });
+  });
+
+  it('update sends setting-overwrites with the mode, and leaves it out when not given', async () => {
+    const sent = captureRequest(workspaceResponse());
+    await workspacesApi.update('acme', 'network', { execution_mode: 'remote', execution_overwritten: true });
+    expect(attributesOf(sent().body)).toEqual({
+      'execution-mode': 'remote',
+      'setting-overwrites': { 'execution-mode': true, 'agent-pool': true },
+    });
+
+    const sentAgain = captureRequest(workspaceResponse());
+    await workspacesApi.update('acme', 'network', { description: 'core network' });
+    expect(attributesOf(sentAgain().body)).toEqual({ description: 'core network' });
+  });
+});
+
 describe('runsApi.create', () => {
   beforeEach(() => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);

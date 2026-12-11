@@ -124,7 +124,11 @@ function EditWorkspaceFormBody({
   const [autoApply, setAutoApply] = useState(workspace.auto_apply || false);
   // On unless the workspace says otherwise, the same reading the new-run dialog uses.
   const [allowDestroyPlan, setAllowDestroyPlan] = useState(workspace.allow_destroy_plan !== false);
-  const [executionMode, setExecutionMode] = useState(workspace.execution_mode || 'remote');
+  // 'inherit' takes the project's and organization's execution settings (TFE setting-overwrites false).
+  // An API that predates the stored flag sends no execution_overwritten; the dialog then offers no
+  // Inherit choice and saves the mode as it always did.
+  const inheritSupported = workspace.execution_overwritten !== undefined;
+  const [executionMode, setExecutionMode] = useState(workspace.execution_overwritten === false ? 'inherit' : workspace.execution_mode || 'remote');
   const [agentPoolId, setAgentPoolId] = useState(workspace.agent_pool_id || '');
   const [forceDelete, setForceDelete] = useState(workspace.force_delete || false);
   // '' inherits from the project, the organization or the platform (#933, D0).
@@ -260,8 +264,9 @@ function EditWorkspaceFormBody({
         auto_queue_runs: autoQueueRuns,
         auto_apply: autoApply,
         allow_destroy_plan: allowDestroyPlan,
-        execution_mode: executionMode,
-        agent_pool_id: executionMode === 'agent' && agentPoolId ? agentPoolId : null,
+        execution_mode: executionMode === 'inherit' ? undefined : executionMode,
+        agent_pool_id: executionMode === 'inherit' ? undefined : executionMode === 'agent' && agentPoolId ? agentPoolId : null,
+        execution_overwritten: inheritSupported ? executionMode !== 'inherit' : undefined,
         force_delete: forceDelete,
         run_image_id: runImageId,
         identity_binding_id: identityBindingId,
@@ -614,6 +619,7 @@ function EditWorkspaceFormBody({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
+              {inheritSupported && <SelectItem value="inherit">Inherit defaults (project, then organization)</SelectItem>}
               <SelectItem value="remote">Remote</SelectItem>
               <SelectItem value="local">Local</SelectItem>
               <SelectItem value="agent">Agent</SelectItem>

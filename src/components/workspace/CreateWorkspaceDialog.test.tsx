@@ -496,10 +496,32 @@ describe('CreateWorkspaceDialog execution mode', () => {
   it('names the remote mode Hosted capacity and the agent mode Agent pool', async () => {
     const { user } = await openDialog();
     const mode = screen.getByRole('combobox', { name: 'Execution Mode' });
-    expect(mode).toHaveTextContent('Remote (Hosted capacity)');
     await user.click(mode);
     expect(await screen.findByRole('option', { name: 'Remote (Hosted capacity)' })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: 'Agent (Agent pool)' })).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/platform managed|custom runner pool/i);
+  });
+});
+
+// TFE setting-overwrites: a new workspace inherits its project's execution settings unless the user
+// picks a mode, and a picked mode, remote included, is the workspace's own.
+describe('CreateWorkspaceDialog execution setting-overwrites', () => {
+  it('defaults to inheriting from the project and sends setting-overwrites false without a mode', async () => {
+    const user = await setup();
+    expect(dialog().getByRole('combobox', { name: 'Execution Mode' })).toHaveTextContent('Inherit defaults (project, then organization)');
+
+    const [, data] = await submit(user);
+    expect(data).toMatchObject({ execution_overwritten: false });
+    expect(data.execution_mode).toBeUndefined();
+    expect(data.agent_pool_id).toBeUndefined();
+  });
+
+  it('sends remote as an overwrite so the workspace opts out of a project agent pool', async () => {
+    const user = await setup();
+    await user.click(dialog().getByRole('combobox', { name: 'Execution Mode' }));
+    await user.click(await screen.findByRole('option', { name: 'Remote (Hosted capacity)' }));
+
+    const [, data] = await submit(user);
+    expect(data).toMatchObject({ execution_mode: 'remote', execution_overwritten: true });
   });
 });
