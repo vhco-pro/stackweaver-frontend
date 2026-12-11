@@ -8,7 +8,12 @@ import awsDark from '@/assets/brands/aws-dark.svg';
 import awsCognito from '@/assets/brands/aws-cognito.svg';
 import azure from '@/assets/brands/azure.svg';
 import azureDevops from '@/assets/brands/azure-devops.svg';
+import claude from '@/assets/brands/claude.svg';
+import cline from '@/assets/brands/cline.svg';
+import clineDark from '@/assets/brands/cline-dark.svg';
 import cloudflare from '@/assets/brands/cloudflare.svg';
+import cursor from '@/assets/brands/cursor.svg';
+import cursorDark from '@/assets/brands/cursor-dark.svg';
 import docker from '@/assets/brands/docker.svg';
 import flux from '@/assets/brands/flux.svg';
 import github from '@/assets/brands/github.svg';
@@ -22,13 +27,19 @@ import kubernetes from '@/assets/brands/kubernetes.svg';
 import microsoft from '@/assets/brands/microsoft.svg';
 import microsoftEntra from '@/assets/brands/microsoft-entra.svg';
 import okta from '@/assets/brands/okta.svg';
+import openai from '@/assets/brands/openai.svg';
+import openaiDark from '@/assets/brands/openai-dark.svg';
 import oktaDark from '@/assets/brands/okta-dark.svg';
 import opentofu from '@/assets/brands/opentofu.svg';
 import opentofuDark from '@/assets/brands/opentofu-dark.svg';
+import perplexity from '@/assets/brands/perplexity.svg';
+import perplexityDark from '@/assets/brands/perplexity-dark.svg';
 import postgresql from '@/assets/brands/postgresql.svg';
 import redis from '@/assets/brands/redis.svg';
 import vault from '@/assets/brands/vault.svg';
 import vaultDark from '@/assets/brands/vault-dark.svg';
+import windsurf from '@/assets/brands/windsurf.svg';
+import windsurfDark from '@/assets/brands/windsurf-dark.svg';
 import zitadel from '@/assets/brands/zitadel.svg';
 import zitadelDark from '@/assets/brands/zitadel-dark.svg';
 
@@ -82,6 +93,16 @@ export const BRANDS: readonly Brand[] = [
   { id: 'flux', name: 'Flux', aliases: ['Flux CD'], light: flux, usage: 'permitted' },
   { id: 'redis', name: 'Redis', aliases: [], light: redis, usage: 'permitted' },
   { id: 'postgresql', name: 'PostgreSQL', aliases: ['Postgres'], light: postgresql, usage: 'restricted' },
+  // Coding agents for the landing page's agent prompt pill. Owner decision 2026-12-09: shown although
+  // Anthropic's and OpenAI's guidelines require approval first; see docs/internal/research/brand-logo-usage-policies.md.
+  { id: 'claude', name: 'Claude', aliases: ['Claude Code'], light: claude, usage: 'permitted' },
+  { id: 'openai', name: 'OpenAI', aliases: ['Codex', 'ChatGPT'], light: openai, dark: openaiDark, usage: 'permitted' },
+  { id: 'cursor', name: 'Cursor', aliases: [], light: cursor, dark: cursorDark, usage: 'permitted' },
+  // Perplexity and Cline publish no conditions. Windsurf asks for a mockup for uses its guidelines do not
+  // cover, and endorses its symbol for logo grids; shown by the same owner decision.
+  { id: 'perplexity', name: 'Perplexity', aliases: [], light: perplexity, dark: perplexityDark, usage: 'permitted' },
+  { id: 'windsurf', name: 'Windsurf', aliases: [], light: windsurf, dark: windsurfDark, usage: 'permitted' },
+  { id: 'cline', name: 'Cline', aliases: [], light: cline, dark: clineDark, usage: 'permitted' },
 ];
 
 const byId = new Map(BRANDS.map(brand => [brand.id, brand]));
