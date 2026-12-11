@@ -5738,5 +5738,33 @@
       "frontend"
     ],
     "availability": []
+  },
+  {
+    "id": "go-1-27-5-toolchain-update",
+    "title": "Platform images build with Go 1.27.5 and current networking libraries",
+    "area": "Platform",
+    "kind": "Security",
+    "reviewed": true,
+    "audience": "Operators running the Stackweaver API, orchestrator, launcher, runner or Zitadel init images.",
+    "before": "The Go services were built with Go 1.27.4 and golang.org/x/net 0.62.0, which are affected by a known HTTP reverse proxy advisory.",
+    "after": "The Go services are built with Go 1.27.5 and golang.org/x/net 0.64.0, which include the upstream fixes.",
+    "action": "Update the platform images to the versions listed here. Rebuild custom images that use these images as a base.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Verify release artifacts",
+        "path": "/docs/security/verifying-releases"
+      }
+    ],
+    "sourceCommits": [],
+    "draftCommits": [],
+    "requiredComponents": [
+      "api",
+      "launcher",
+      "opentofu-runner",
+      "ansible-runner",
+      "zitadel-init"
+    ],
+    "availability": []
   }
 ]
