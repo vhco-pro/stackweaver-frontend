@@ -139,7 +139,7 @@ describe('production nginx file and application boundaries', () => {
     assert.match(policy, /^sandbox allow-scripts allow-downloads;/);
     assert.match(policy, /connect-src 'none'/);
     const html = await diagram.text();
-    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gi)];
     assert.equal(scripts.length, 2);
     const hashes = scripts.map(([, code]) => `'sha256-${createHash('sha256').update(code).digest('base64')}'`);
     assert.equal(policy.split('; ').find(directive => directive.startsWith('script-src ')), `script-src ${hashes.join(' ')}`);

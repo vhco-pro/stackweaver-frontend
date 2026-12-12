@@ -1,5 +1,7 @@
 License and attribution for the Archify viewer embedded in run-execution.html.
 
+Modified for Stackweaver as a single public diagram with fixed documentation navigation.
+
 Archify 3.3.5, upstream commit e49d268e89f10970039b2e14975a2da39720fa73.
 https://github.com/tt-a1i/archify/tree/e49d268e89f10970039b2e14975a2da39720fa73
 
