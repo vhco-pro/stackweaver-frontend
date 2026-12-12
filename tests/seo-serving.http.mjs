@@ -3,6 +3,7 @@
 // Uses isolated files and the pinned production runtime; never connects to the dev stack.
 import { siteSettings } from '../scripts/site-settings.mjs';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { request } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync } from 'node:fs';
@@ -28,6 +29,7 @@ async function fixture({ crawlerFiles = true, suppliedSitemap = false, indexing 
   const html = join(stage, 'html');
   mkdirSync(join(html, '_site/docs'), { recursive: true });
   mkdirSync(join(html, 'assets'), { recursive: true });
+  mkdirSync(join(html, 'docs/architecture/diagrams'), { recursive: true });
   mkdirSync(join(html, 'docs', 'get-started'), { recursive: true });
   for (const [name, value] of Object.entries({
     'index.html': shell,
@@ -38,6 +40,7 @@ async function fixture({ crawlerFiles = true, suppliedSitemap = false, indexing 
     '_site/docs/get-started.html': publicDocument,
     '404.html': '<h1>Page not found</h1>',
     'assets/present.js': 'window.servingFixture = true;',
+    'docs/architecture/diagrams/run-execution.html': readFileSync(join(frontend, 'dist/docs/architecture/diagrams/run-execution.html')),
     'env.js': 'window.__STACKWEAVER__ = {};',
     'docs-index.json': '{"docs":[]}',
     'docs/get-started/readme.md': '# Getting started',
@@ -128,6 +131,22 @@ describe('production nginx crawler responses', () => {
 });
 
 describe('production nginx file and application boundaries', () => {
+  it('only allows the public diagram to run its pinned scripts in an opaque sandbox', async () => {
+    const diagram = await fetch(origin + '/docs/architecture/diagrams/run-execution.html');
+    assert.equal(diagram.status, 200);
+    secure(diagram);
+    const policy = diagram.headers.get('content-security-policy') ?? '';
+    assert.match(policy, /^sandbox allow-scripts allow-downloads;/);
+    assert.match(policy, /connect-src 'none'/);
+    const html = await diagram.text();
+    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+    assert.equal(scripts.length, 2);
+    const hashes = scripts.map(([, code]) => `'sha256-${createHash('sha256').update(code).digest('base64')}'`);
+    assert.equal(policy.split('; ').find(directive => directive.startsWith('script-src ')), `script-src ${hashes.join(' ')}`);
+    const docs = await fetch(origin + '/docs');
+    assert.doesNotMatch(docs.headers.get('content-security-policy') ?? '', /sandbox/);
+  });
+
   for (const resource of ['/assets/missing.js', '/assets/missing.css', '/assets/missing.webp', '/assets/missing.bin', '/assets/no-extension']) {
     it(`returns a 404 without immutable caching for ${resource}`, async () => {
       const response = await fetch(origin + resource);
