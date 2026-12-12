@@ -39,6 +39,12 @@ vi.mock('@/api/client', () => ({
   terraformVersionsApi: { listEnabled: vi.fn() },
 }));
 
+// The run image and identity binding selects read through their own hooks, which the client mock
+// above does not cover: unmocked, each render queries an API that is not there.
+vi.mock('@/hooks/useRunPlacement', () => ({
+  useRunImages: () => ({ data: [] }),
+  useIdentityBindingOptions: () => ({ data: [] }),
+}));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const githubConnection: VCSConnection = {
@@ -162,7 +168,9 @@ const autoApply = () => dialog().getByRole('checkbox', { name: 'Automatically ap
 const autoQueueRuns = () => dialog().getByRole('checkbox', { name: 'Automatically queue runs on VCS push' });
 
 async function submit(user: ReturnType<typeof userEvent.setup>) {
-  await user.type(dialog().getByRole('textbox', { name: /^Name/ }), 'network');
+  // One paste, not seven keystrokes that each render the whole dialog again.
+  await user.click(dialog().getByRole('textbox', { name: /^Name/ }));
+  await user.paste('network');
   await user.click(dialog().getByRole('button', { name: 'Create Workspace' }));
   await waitFor(() => {
     expect(workspacesApi.create).toHaveBeenCalledTimes(1);
@@ -187,7 +195,10 @@ beforeEach(() => {
 // organization's or the installation default (#1069, D2). The choice reads "Inherit", as it does in
 // the edit dialog, and creating with it sends no terraform-version.
 describe('CreateWorkspaceDialog: OpenTofu version', () => {
-  it('offers Inherit first, shows it by default, and creates with no terraform-version', async () => {
+  // The first test of the file also pays its one-time first render of the dialog and of a Radix
+  // Select, about half of its time on an idle machine, so on a loaded host it needs more than
+  // Vitest's five seconds. The same steps take half as long in every test after it.
+  it('offers Inherit first, shows it by default, and creates with no terraform-version', { timeout: 15_000 }, async () => {
     const user = await setup();
     const versionSelect = dialog().getByRole('combobox', { name: 'OpenTofu Version' });
     expect(versionSelect).toHaveTextContent('Inherit');
