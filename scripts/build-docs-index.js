@@ -1423,9 +1423,17 @@ async function main({ publicOnly = false } = {}) {
   console.log('🌳 Building navigation tree...');
   const { tree, flat } = buildTree(mdFiles);
 
-  // Copy all files to public directory (md + images combined in one pass)
+  // Only the reviewed diagram and its notices ship as standalone public files.
+  const diagramDirectory = 'architecture/diagrams';
+  const publicDiagramFiles = fs.existsSync(path.join(DOCS_ROOT, diagramDirectory))
+    ? ['run-execution.html', 'run-execution.NOTICE.txt'].map(name => {
+      const relativePath = path.join(diagramDirectory, name);
+      return { relativePath, fullPath: path.join(DOCS_ROOT, relativePath) };
+    })
+    : [];
+
   console.log('📋 Copying files to public directory...');
-  await copyFiles([...mdFiles, ...imageFiles]);
+  await copyFiles([...mdFiles, ...imageFiles, ...publicDiagramFiles]);
 
   // Process code-explorer directives: copy example files and generate manifests
   console.log('🗂  Processing code explorer directives...');
