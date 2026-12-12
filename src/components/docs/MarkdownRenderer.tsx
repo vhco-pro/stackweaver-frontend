@@ -1235,13 +1235,23 @@ export function MarkdownRenderer({
           onLightbox={(src, alt) => { setLightboxSrc(src); setLightboxAlt(alt); }}
         />
       ),
+      iframe: ({ src, title }: React.IframeHTMLAttributes<HTMLIFrameElement>) => {
+        if (!trustedHtml || !title || !src || !/^\/docs\/architecture\/diagrams\/[a-z0-9-]+\.html$/.test(src)) return null;
+        return <iframe
+          className="my-5 block h-[27rem] w-full rounded-xl border border-border sm:h-[32rem]"
+          src={assetUrl(`${src}?inline=1`)}
+          title={title}
+          loading="lazy"
+          sandbox="allow-scripts allow-downloads"
+        />;
+      },
       table: ({ children, ...props }: React.HTMLAttributes<HTMLTableElement>) => (
         <div className="docs-table">
           <table {...props}>{children}</table>
         </div>
       ),
     };
-  }, [assetUrl, location.pathname, docPath, docsBase, navigate, hideTitle, enableCallouts, enableCodeGroups, onLinkClick, currentDir, pageBrand, headingIcons, brandLogos]);
+  }, [assetUrl, location.pathname, docPath, docsBase, navigate, hideTitle, enableCallouts, enableCodeGroups, onLinkClick, currentDir, pageBrand, headingIcons, brandLogos, trustedHtml]);
 
   const codeRenderState = useMemo<CodeRenderState>(() => ({
     highlightedCode, copiedCodeId, setCopiedCodeId, enableMermaid,

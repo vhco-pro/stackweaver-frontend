@@ -13,6 +13,15 @@ covers:
 
 Keyless auth to AWS uses an IAM OIDC identity provider plus a role whose trust policy accepts Stackweaver's web-identity token (`AssumeRoleWithWebIdentity`). The token audience is `sts.amazonaws.com`. Check [the prerequisites](./README.md#before-you-start) first.
 
+## How a run gets AWS credentials
+
+The OpenTofu job writes its Stackweaver token to a file. The AWS provider exchanges that token
+for temporary role credentials after AWS STS checks the signature and the IAM role's trust policy.
+
+<iframe src="/docs/architecture/diagrams/aws-workload-identity.html" title="How does a run get AWS credentials?"></iframe>
+
+[Open the AWS credential exchange diagram in its own view](/docs/architecture/diagrams/aws-workload-identity.html).
+
 ## Step 1: Create an IAM OIDC Identity Provider
 
 1. In the AWS Console, go to **IAM** > **Identity providers** > **Add provider**.

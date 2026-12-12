@@ -1,0 +1,34 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Where will this job run?",
+    "subtitle": "An eligible launcher claims work when capacity is available.",
+    "output": "docs/architecture/diagrams/job-placement.html",
+    "feedback_links": false
+  },
+  "lanes": [
+    { "id": "dispatch", "label": "Dispatch" },
+    { "id": "hosted", "label": "Hosted capacity" },
+    { "id": "customer", "label": "Agent pool" },
+    { "id": "waiting", "label": "Waiting on hosted capacity", "variant": "exception" }
+  ],
+  "mainPath": ["queue", "hosted", "group", "hosted-claim"],
+  "nodes": [
+    { "id": "queue", "lane": "dispatch", "col": 0, "type": "messagebus", "label": "Queued work", "width": 126, "explanation": "This flow covers hosted and agent execution. OpenTofu runs in local execution mode do not use a Stackweaver launcher." },
+    { "id": "hosted", "lane": "hosted", "col": 1, "type": "cloud", "label": "Hosted capacity", "width": 136, "explanation": "Remote work and every snapshot sync use the organization's hosted capacity. On self-hosted installs, the deployment supplies the hosted launchers." },
+    { "id": "group", "lane": "hosted", "col": 2, "type": "backend", "label": "Placement group", "width": 136, "explanation": "Only a hosted launcher in the organization's configured placement group can claim this work. A platform administrator can set the organization's cap, otherwise the deployment default applies." },
+    { "id": "pool", "lane": "customer", "col": 1, "type": "cloud", "label": "Selected pool", "width": 136, "explanation": "Work configured for agent execution goes to its selected agent pool. Pool access can be organization-wide or restricted to specified workspaces or projects." },
+    { "id": "agent-claim", "lane": "customer", "col": 3, "type": "backend", "label": "Pool launcher", "sublabel": "Claims work", "width": 136, "explanation": "A launcher in that pool can claim the job when ready. Its driver determines whether the job process runs in-process, in a container, or in a Kubernetes pod." },
+    { "id": "hosted-claim", "lane": "hosted", "col": 3, "type": "backend", "label": "Hosted launcher", "sublabel": "Claims work", "width": 136, "explanation": "An eligible hosted launcher claims the work and starts the job process using its configured driver." },
+    { "id": "pending", "lane": "waiting", "col": 3, "type": "messagebus", "label": "Remain pending", "width": 136, "explanation": "Hosted work stays pending if the cap is reached or no launcher in its placement group is online. The run timeline shows when a cap is blocking dispatch." }
+  ],
+  "edges": [
+    { "from": "queue", "to": "hosted", "label": "Remote or sync" },
+    { "from": "queue", "to": "pool", "label": "Agent mode" },
+    { "from": "hosted", "to": "group" },
+    { "from": "pool", "to": "agent-claim" },
+    { "from": "group", "to": "hosted-claim", "label": "Slot available", "variant": "emphasis" },
+    { "from": "group", "to": "pending", "label": "Cap or no launcher", "variant": "dashed", "fromSide": "bottom", "toSide": "left" }
+  ]
+}

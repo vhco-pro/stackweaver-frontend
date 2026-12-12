@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "diagram_type": "sequence",
+  "meta": {
+    "title": "How does a run get AWS credentials?",
+    "subtitle": "Exchange a Stackweaver workload token for an AWS role session.",
+    "output": "docs/architecture/diagrams/aws-workload-identity.html",
+    "viewBox": [760, 480],
+    "column_fit": "spread",
+    "feedback_links": false
+  },
+  "participants": [
+    { "id": "stackweaver", "type": "backend", "label": "Stackweaver API", "sublabel": "OIDC issuer" },
+    { "id": "job", "type": "frontend", "label": "OpenTofu job", "sublabel": "executor + AWS provider" },
+    { "id": "sts", "type": "security", "label": "AWS STS", "sublabel": "IAM role trust" },
+    { "id": "service", "type": "cloud", "label": "AWS service", "sublabel": "target API" }
+  ],
+  "messages": [
+    { "id": "signed-token", "from": "stackweaver", "to": "job", "y": 164, "label": "Signed JWT and role ARN", "variant": "emphasis" },
+    { "id": "exchange", "from": "job", "to": "sts", "y": 208, "label": "AssumeRoleWithWebIdentity", "variant": "security" },
+    { "id": "verify", "from": "sts", "to": "stackweaver", "y": 258, "label": "Read issuer signing keys as needed", "variant": "dashed" },
+    { "id": "temporary", "from": "sts", "to": "job", "y": 309, "label": "Temporary role credentials", "variant": "return" },
+    { "id": "call", "from": "job", "to": "service", "y": 363, "label": "Sign AWS API calls with the role session", "variant": "emphasis" }
+  ]
+}

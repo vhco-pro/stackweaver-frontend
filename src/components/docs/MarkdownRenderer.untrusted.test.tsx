@@ -20,6 +20,7 @@ const hostile = [
   '[markdown link](javascript:window.__swInjected=true)',
   '',
   '<iframe src="https://example.com"></iframe>',
+  '<iframe src="/docs/architecture/diagrams/run-execution.html" title="Run execution"></iframe>',
   '',
   '<form action="https://example.com"><input name="password"></form>',
   '',
@@ -112,5 +113,18 @@ describe('MarkdownRenderer with trusted bundled docs', () => {
     const hero = container.querySelector('div.docs-hero');
     expect(hero).toHaveTextContent('Welcome');
     expect(hero).toHaveAttribute('style');
+  });
+
+  it('only embeds bundled diagrams with the fixed sandbox and inline mode', () => {
+    const { container } = renderMarkdown([
+      '<iframe src="/docs/architecture/diagrams/run-execution.html" title="Run execution" sandbox="allow-same-origin"></iframe>',
+      '<iframe src="https://example.com" title="External page"></iframe>',
+      '<iframe src="/docs/architecture/diagrams/run-execution.html?theme=light" title="Unexpected query"></iframe>',
+    ].join('\n\n'), true);
+    const frames = container.querySelectorAll('iframe');
+    expect(frames).toHaveLength(1);
+    expect(frames[0]).toHaveAttribute('sandbox', 'allow-scripts allow-downloads');
+    expect(frames[0]).toHaveAttribute('src', '/docs/architecture/diagrams/run-execution.html?inline=1');
+    expect(frames[0]).toHaveAttribute('loading', 'lazy');
   });
 });

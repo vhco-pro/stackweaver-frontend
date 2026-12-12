@@ -89,7 +89,11 @@ belongs in the [self-hosting guides](../get-started/self-hosting/README.md).
 
 ## From launch to result
 
-[Explore the interactive run execution diagram](/docs/architecture/diagrams/run-execution.html) to trace how the API, launcher and job process hand off work and where OpenTofu state is saved.
+Select a component to see how the API, launcher and job process hand off work and where OpenTofu state is saved.
+
+<iframe src="/docs/architecture/diagrams/run-execution.html" title="How Stackweaver executes runs"></iframe>
+
+[Open the run execution diagram in its own view](/docs/architecture/diagrams/run-execution.html).
 
 ```mermaid
 flowchart TB
