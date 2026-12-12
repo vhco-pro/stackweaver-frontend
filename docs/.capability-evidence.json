@@ -29,11 +29,11 @@
       "evidence": [
         {
           "path": "backend/internal/api/v2/handlers/runner_agent.go",
-          "sha256": "2872798fae9e4468f14b7d766226bda8811a944d8b221bda9a107f6026ed9cfa"
+          "sha256": "48b032830ff2abbe45b8620bdcaa17d27c04fffa53253e1b8ef0412eed1b14b0"
         },
         {
           "path": "backend/internal/launcher/launcher.go",
-          "sha256": "89dd4aa624fa117b03f689d8253b7febce7ada0d6ca695f2710ce3b57e56fed8"
+          "sha256": "8ca08ed40cee4ccdf72f6fdc420d4dff900aaf9a60a0369973e97e6ce1e473ce"
         },
         {
           "path": "core/services/ansible/job.go",
@@ -53,7 +53,7 @@
         },
         {
           "path": "backend/internal/api/v2/handlers/runner_agent.go",
-          "sha256": "2872798fae9e4468f14b7d766226bda8811a944d8b221bda9a107f6026ed9cfa"
+          "sha256": "48b032830ff2abbe45b8620bdcaa17d27c04fffa53253e1b8ef0412eed1b14b0"
         },
         {
           "path": "backend/internal/executor/ansibleexec/run.go",
@@ -193,7 +193,7 @@
         },
         {
           "path": "backend/internal/api/v2/handlers/runner_agent.go",
-          "sha256": "2872798fae9e4468f14b7d766226bda8811a944d8b221bda9a107f6026ed9cfa"
+          "sha256": "48b032830ff2abbe45b8620bdcaa17d27c04fffa53253e1b8ef0412eed1b14b0"
         },
         {
           "path": "core/services/ansible/playbook_sync.go",
@@ -361,11 +361,11 @@
       "evidence": [
         {
           "path": "backend/internal/api/middleware/org_wall_registry.go",
-          "sha256": "e2ef23ec7a7feef0613b996f38d41cef04d3c5018eadd8929510d43a96adb57d"
+          "sha256": "81cfc57ebdcc4961e2825f7abe27f86f7d98748f81fd0af9aaa7ef322f9c4121"
         },
         {
           "path": "backend/internal/api/v2/handlers/organizations.go",
-          "sha256": "0978d888a8d8b1520b0eee95b671d089a2a7c5fa50c99dcd9311c79840b20cd2"
+          "sha256": "bec49b0c2fb651a2a7c45655830af4d35daf4c68d4eb1b80ddae83e711f12602"
         },
         {
           "path": "frontend/src/pages/Settings/Organization.tsx",
@@ -381,7 +381,7 @@
       "evidence": [
         {
           "path": "backend/internal/api/v2/routes/routes.go",
-          "sha256": "7293801f5f27afe4ce649fa6f26d204bf458f98e006e51c636385fea5a8ce7c3"
+          "sha256": "7d57b1023812f2f0c65af727b921cbb454002e90260fc5d371c93265a8ff1d14"
         },
         {
           "path": "frontend/src/pages/Docs/ApiReferenceExplorer.tsx",
@@ -457,7 +457,7 @@
       "evidence": [
         {
           "path": "backend/cmd/orchestrator/main.go",
-          "sha256": "619af30f0cecb342cab20eb0718c57cdfc518ca05d9cb007d494bfb5b1758bf2"
+          "sha256": "23884ed94fb5635cd620c6989735da194ba36c9dc78cc9d1e636beafd1c08b69"
         },
         {
           "path": "backend/cmd/orchestrator/task_stages.go",
@@ -465,7 +465,7 @@
         },
         {
           "path": "backend/internal/api/v2/handlers/terraform/workspaces.go",
-          "sha256": "fe57129642064a82e7eb8436b246bbf928280e31e0d408db0ee0cd6946557ffc"
+          "sha256": "4653f0172f86cebd585e7b6f943f8ad1d9df519ce5fcea2e6316aead8173afdd"
         },
         {
           "path": "backend/internal/launcher/supervise.go",
@@ -617,7 +617,7 @@
         },
         {
           "path": "backend/internal/api/v2/handlers/terraform/workspaces.go",
-          "sha256": "fe57129642064a82e7eb8436b246bbf928280e31e0d408db0ee0cd6946557ffc"
+          "sha256": "4653f0172f86cebd585e7b6f943f8ad1d9df519ce5fcea2e6316aead8173afdd"
         },
         {
           "path": "frontend/src/pages/WorkspaceDetail.tsx",
