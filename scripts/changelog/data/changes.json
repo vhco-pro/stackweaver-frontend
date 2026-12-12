@@ -5798,5 +5798,55 @@
       "zitadel-init"
     ],
     "availability": []
+  },
+  {
+    "id": "ansible-credential-write-secret-flags",
+    "title": "Ansible credential create and update responses report the stored secrets",
+    "area": "Ansible",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "API clients and terraform-provider-stackweaver users who read the has-* flags of an Ansible credential after creating or updating it.",
+    "before": "The response to creating an Ansible credential reported has-password, has-vault-password, has-become-password and has-ssh-private-key as false, and the response to an update reported the flags from before the change. A read afterwards was correct.",
+    "after": "The create and update responses report the flags for the secrets the credential holds after the write, the same as a read.",
+    "action": "No action is required.",
+    "details": [
+      "Core module, added: models.AnsibleCredential.SetSecretFlags."
+    ],
+    "guides": [
+      {
+        "title": "Run your first Ansible job",
+        "path": "/docs/get-started/your-first-ansible-job"
+      }
+    ],
+    "sourceCommits": [],
+    "draftCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
+  },
+  {
+    "id": "api-run-auto-apply-default",
+    "title": "A run created through the API follows its workspace's auto-apply setting",
+    "area": "OpenTofu runs",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Scripts, pipelines and go-tfe clients that create runs through the runs API without setting auto-apply.",
+    "before": "A run created through the API without an auto-apply attribute did not auto-apply, even in a workspace with auto-apply on. It waited at planned for a confirmation.",
+    "after": "A run created without an auto-apply attribute takes its workspace's auto-apply setting, as the Terraform Enterprise runs API documents. A run that sends auto-apply true or false keeps the value it sent. Runs started from the UI or the CLI behave as before.",
+    "action": "Pipelines that create runs without auto-apply in a workspace with auto-apply on now apply after a successful plan. Send auto-apply false to keep a confirmation step for such a run.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Understanding runs",
+        "path": "/docs/user-guides/opentofu/understanding-opentofu-runs"
+      }
+    ],
+    "sourceCommits": [],
+    "draftCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
   }
 ]

@@ -97,7 +97,7 @@
         },
         {
           "path": "core/services/ansible/credential.go",
-          "sha256": "98978117f6f2c1a7450cd9d56a03320aa453bf1c1afdc3cb1f5ce8a62e83347e"
+          "sha256": "1ecf279cb41724d88838c4d8a8bf4c3f87d6c03798ecc2f445f5d3f0d687198e"
         }
       ]
     },
@@ -341,7 +341,7 @@
       "evidence": [
         {
           "path": "backend/internal/api/v2/handlers/terraform/runs.go",
-          "sha256": "a2337914d57b7831828b727d1e0c50d3b39d0b77bdac4cdcb3640f5e7ed441f6"
+          "sha256": "e64da927039be0fc0137d5b800301393af56067ca950d1681cc559af23fce0ab"
         },
         {
           "path": "core/plugins/opentofu/plugin.go",
@@ -401,7 +401,7 @@
         },
         {
           "path": "backend/internal/api/v2/handlers/terraform/runs.go",
-          "sha256": "a2337914d57b7831828b727d1e0c50d3b39d0b77bdac4cdcb3640f5e7ed441f6"
+          "sha256": "e64da927039be0fc0137d5b800301393af56067ca950d1681cc559af23fce0ab"
         },
         {
           "path": "backend/internal/launcher/supervise.go",
@@ -417,7 +417,7 @@
       "evidence": [
         {
           "path": "backend/internal/api/v2/handlers/terraform/runs.go",
-          "sha256": "a2337914d57b7831828b727d1e0c50d3b39d0b77bdac4cdcb3640f5e7ed441f6"
+          "sha256": "e64da927039be0fc0137d5b800301393af56067ca950d1681cc559af23fce0ab"
         },
         {
           "path": "backend/internal/executor/tofuexec/run.go",
