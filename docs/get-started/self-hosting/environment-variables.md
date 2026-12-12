@@ -57,8 +57,16 @@ The API is the primary Go backend serving the REST API, managing authentication,
 
 ### Database
 
-Stackweaver requires PostgreSQL 17 or later. The API reads the server version when it starts and
-refuses to start on an older server, naming the version it found.
+Stackweaver requires PostgreSQL 17 or later and a database with the `UTF8` encoding. The API
+reads the server version and the encoding when it starts and refuses to start on an older server
+or another encoding, naming what it found.
+
+The API protects the [audit trail](../../user-guides/administration/audit-trail.md) with
+trigger-only protection: the database refuses ordinary updates, deletes and truncation of audit
+events, and the API logs this at each start. The refusal does not bind the database's trusted
+roles: the superuser, the API's database login, which owns the audit tables, and the owners of
+the audit schema and of the database. Grant these roles only to the people and processes that
+need them.
 
 | Variable | Description | Default |
 |---|---|---|
@@ -67,6 +75,7 @@ refuses to start on an older server, naming the version it found.
 | `DATABASE_USER` | PostgreSQL username | `iac` (from config.yaml) |
 | `DATABASE_PASSWORD` | PostgreSQL password | `iac_password` (from config.yaml) |
 | `DATABASE_NAME` | Database name | `iac_platform` (from config.yaml) |
+| `DATABASE_SCHEMA` | Schema that holds the audit tables. An unquoted lowercase PostgreSQL name. Create a schema other than `public` before the first start. Set the same value wherever the API binary runs, its `migrate` command included, and on the orchestrator and `demoseed`. Config file key `database.schema` | `public` |
 | `DATABASE_SSLMODE` | TLS mode: `disable`, `require`, `verify-ca` or `verify-full`. `verify-full` checks the server certificate against the trusted roots and the host name against `DATABASE_HOST`; `verify-ca` checks the certificate only | `disable` (from config.yaml) |
 | `DATABASE_SSLROOTCERT` | PEM file of the roots trusted for the PostgreSQL server certificate, or `system` for the system trust store. When unset, the system trust store applies to `verify-full` and `verify-ca`. A file needs `DATABASE_SSLMODE` set to `require`, `verify-ca` or `verify-full`; `system` needs `verify-ca` or `verify-full`. Any other combination stops the process at startup with a message naming `DATABASE_SSLMODE`. For a private CA, set `DATABASE_SSLMODE=verify-full` and point this variable at the CA file | (unset) |
 | `DATABASE_SSLCERT` | PEM file of the client certificate presented to PostgreSQL. Set it together with `DATABASE_SSLKEY`, with `DATABASE_SSLMODE` set to `require`, `verify-ca` or `verify-full` | (unset) |
@@ -368,6 +377,7 @@ The orchestrator is a background service that routes each pending run to its poo
 | `DATABASE_USER` | PostgreSQL username | `stackweaver` |
 | `DATABASE_PASSWORD` | PostgreSQL password | `stackweaver_password` |
 | `DATABASE_NAME` | Database name | `stackweaver` |
+| `DATABASE_SCHEMA` | Schema that holds the audit tables. Set the same value as on the API | `public` |
 | `DATABASE_SSLMODE` | TLS mode | `disable` |
 | `DATABASE_SSLROOTCERT`, `DATABASE_SSLCERT`, `DATABASE_SSLKEY` | PostgreSQL trusted roots and client certificate, with the meanings listed under the API's [Database](#database) section | (unset) |
 | `ENCRYPTION_KEY` | 32-byte hex encryption key (**required**; `openssl rand -hex 32`) | (required) |

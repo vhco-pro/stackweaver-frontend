@@ -63,10 +63,11 @@ capabilities and is not a complete compatibility matrix. Check the guide for set
 </details>
 
 <details>
-<summary>Platform (5)</summary>
+<summary>Platform (6)</summary>
 
 | Capability | What you can do |
 |---|---|
+| [Audit trail verification](/docs/user-guides/administration/audit-trail) | Check that an organization's or the platform's audit history is complete and unchanged. **Limits:** API only. Verification cannot detect changes made by the database's trusted roles without leaving a record. |
 | [Cross-organization dashboard](/docs/user-guides/reading-the-dashboard) | Find waiting approvals, failed work and running operations across organizations you can access. **Limits:** Launcher and change-request rows require their respective organization management permissions. |
 | [GitHub and Azure DevOps connections](/docs/user-guides/vcs) | Connect repositories for code-driven infrastructure and Ansible workflows. |
 | [OIDC workload identity](/docs/user-guides/workload-identity) | Authenticate OpenTofu runs to Azure, AWS, GCP or Vault with short-lived workload tokens. **Limits:** Operators must configure signing keys and each target cloud must trust the intended run subject. |

@@ -249,6 +249,50 @@ retention and acceptance policy.
 
 ## 5. Release-specific instructions
 
+### Audit trail
+
+The release that adds the [audit trail](../../user-guides/administration/audit-trail.md)
+moves earlier audit history aside and starts a protected audit chain on the API's first
+start. Follow these steps when you upgrade into it.
+
+1. Check the database. The API refuses to start on a server older than PostgreSQL 17 or a
+   database whose encoding is not `UTF8`. Read the encoding with:
+
+   ```sql
+   SELECT pg_encoding_to_char(encoding) FROM pg_database WHERE datname = current_database();
+   ```
+
+2. To keep the audit tables in a schema other than `public`, create the schema and set
+   [`DATABASE_SCHEMA`](./environment-variables.md#database) to it on the API and the
+   orchestrator before the upgrade.
+3. On Kubernetes, set `api.migrationJob.enabled=false` for this upgrade and keep the
+   [Recreate strategy](./kubernetes/README.md#api-strategy-transition). The migration Job
+   refuses the first start's rename and fails the upgrade. The first start runs within the
+   API's [startup budget](./kubernetes/README.md#probe-settings), so keep a `helm --wait`
+   `--timeout` that covers it, as [Waiting deployments](./kubernetes/README.md#waiting-deployments)
+   describes.
+4. Upgrade. On its first start the API renames the existing `audit_logs` table to
+   `audit_logs_legacy`, makes it read-only and creates the new audit tables. It logs
+   `audit protection is trigger-only` at this and every later start.
+5. On Kubernetes, enable the migration Job again for later upgrades.
+
+If the first start finds an audit table it cannot use, it logs an `audit integrity step` error,
+changes nothing and stops. Correct the cause and start again:
+
+| The log names | Cause | What to do |
+|---|---|---|
+| `has a type that cannot be read as its audit type` | A column of the existing `audit_logs` was changed to an incompatible type. | Change the column back to its original type. |
+| `inherits from or is a partition of` | The existing `audit_logs` takes part in table inheritance or partitioning. | Detach it so it stands alone. |
+| `carries the audit trail's chain columns` or `exists but the audit marker does not` | Only some audit tables were restored from a backup of a release with the audit trail. | Restore the whole database from that backup. |
+| `exists outside the audit schema` | The audit tables are in another schema than `DATABASE_SCHEMA` names. | Set `DATABASE_SCHEMA` to the schema that holds them. |
+
+Earlier audit history stays in `audit_logs_legacy`, outside the chain, so verification does
+not cover it. The API marks those events `pre-chain`. Each person still sees their own
+earlier events; organization and workspace activity lists show them only to people who can
+see the whole organization, and usage counts include them.
+[Verify the audit trail](../../user-guides/administration/audit-trail.md#history-from-before-the-audit-trail)
+describes the rules.
+
 ### Correct timestamps written outside UTC
 
 Stackweaver stores and returns timestamps in UTC whatever time zone its services run in. On

@@ -575,7 +575,8 @@ restarts the container when the budget runs out.
 | `api.progressDeadlineSeconds` | | Empty: the startup budget plus 300, so `1200` | The Deployment's progress deadline. |
 
 The startup budget covers the whole start: from the container start, through the database
-migrations, to the first `/livez` answer. The kubelet can count the first failure early, so the
+migrations and the audit trail's integrity step, to the first `/livez` answer. The integrity step
+has no chart value of its own; it stops the start if it has not finished within 120 seconds. The kubelet can count the first failure early, so the
 effective window can be up to one period (10 seconds) shorter than the configured budget. An
 API still starting when the budget runs out is restarted. For a very large installation whose
 migrations can take longer, widen the budget, for example to 30 minutes:
@@ -700,8 +701,11 @@ An explicit `pullPolicy` on any of these settings wins. Job pods follow
 
 To use existing PostgreSQL, Redis and S3 services, save overrides like these alongside the
 matching credential Secrets. Replace hosts, database and bucket values. An external PostgreSQL
-server must run PostgreSQL 17 or later; the API checks the version when it starts and refuses to
-start on an older server.
+server must run PostgreSQL 17 or later, and the application database must use the `UTF8`
+encoding; the API checks both when it starts and refuses to start otherwise. To keep the audit
+tables in a schema other than `public`, create it first and set `DATABASE_SCHEMA` to the same
+value in `api.env` and `orchestrator.env`, as
+[Environment variables](../environment-variables.md#database) describes.
 
 Bundled Zitadel keeps its data in a `zitadel` database on the same server, with the same user and
 password. Its pod's `database-config` init container runs the `postgresql.image` image, so mirror
@@ -910,6 +914,12 @@ The Job needs:
 - A database that already records a schema version. On a database an earlier release migrated,
   the Job exits without changing it, and the API migrates it at its own start with the Recreate
   strategy. Later upgrades use the Job.
+
+Leave the Job disabled for the upgrade into the release that adds the
+[audit trail](../../../user-guides/administration/audit-trail.md). The first start of that release
+renames the existing audit table, and only the API's own start under the Recreate strategy may do
+that, so the Job refuses it and fails the upgrade. Set `api.migrationJob.enabled=false` for that
+one upgrade and enable the Job again afterwards. See [the audit trail upgrade](../upgrading.md#audit-trail).
 
 Enable it in your values:
 

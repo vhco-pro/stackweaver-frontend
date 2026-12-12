@@ -254,6 +254,26 @@
       ]
     },
     {
+      "id": "audit-trail-verification",
+      "guide": "user-guides/administration/audit-trail.md",
+      "guideHash": "6b58bca96e4a5f7cd32200f32bc1439c522bebe00f35215d08b394fbe53b257b",
+      "metadataHash": "aa4774ddaa26eee920cfa26d758f9a82c5c54737e805142c5397210376d58d3f",
+      "evidence": [
+        {
+          "path": "backend/internal/api/v2/handlers/audit_verify.go",
+          "sha256": "9cf2750ccbb4fbccca484ac60eac458cb337c5f3b1bb5809c038a53797c6313c"
+        },
+        {
+          "path": "core/models/audit_integrity.go",
+          "sha256": "a99825ab7fd5b2da6da2b7dc1f9bc29e41adc050625d3d5f8aea539dcbe527a4"
+        },
+        {
+          "path": "core/models/audit_verify.go",
+          "sha256": "3a158f2448e22a161ba393fbd346437c16068ef0897b748e75cb903768cda47c"
+        }
+      ]
+    },
+    {
       "id": "cloud-inventories",
       "guide": "user-guides/ansible/dynamic-inventories/README.md",
       "guideHash": "809727b5b0a2d778e28662e73289140421d907cd7f17065bb909eae8eedf2587",

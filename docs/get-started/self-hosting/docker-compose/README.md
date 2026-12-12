@@ -420,6 +420,12 @@ Protect the backup as sensitive data. These dumps do not include object storage,
 The Garage data and metadata volumes must be backed up consistently together. The
 organizations' caches live in the same bucket, so a restore of object storage brings them back too.
 
+The audit trail in the database has trigger-only protection on Compose: the database refuses
+ordinary edits and deletes of audit events, but the API's own database login, which owns the
+audit tables, could disable that refusal. The API logs `audit protection is trigger-only` at each
+start. Keep the database credentials and backups to the people who administer the installation;
+see [Verify the audit trail](../../../user-guides/administration/audit-trail.md#what-verification-cannot-detect).
+
 ### Prepare the browser-session upgrade
 
 For an installation using the bundled initializer, the next `docker compose up -d` after pulling switches it to server-side browser sessions with nothing else to run: `zitadel-init` creates the confidential browser sign-in app, writes `ZITADEL_BFF_CLIENT_ID` and `ZITADEL_BFF_CLIENT_SECRET` to `.env`, deactivates the public frontend app, and the API reads the new values when it starts.
@@ -540,6 +546,8 @@ Use `docker compose down` to stop the stack while retaining named volumes.
 | API cannot reach PostgreSQL | Database health and matching credentials; `docker compose ps postgres` should report healthy. |
 | `docker compose up` stops because `api` is unhealthy | The API did not pass its healthcheck within the start period and retries. Read `docker compose logs api` and `docker inspect --format '{{json .State.Health}}' api`, fix the cause and run `docker compose up -d` again; see [What Compose health does](#what-compose-health-does). |
 | API logs `stackweaver requires PostgreSQL 17 or later` and exits | The database server is older than PostgreSQL 17. Upgrade it, or use the bundled `postgres` service. |
+| API logs `the audit trail needs a UTF8 database` and exits | The application database was created with another encoding. Create it with `UTF8`, or use the bundled `postgres` service. |
+| API logs an `audit integrity step` error and exits | The first start of this release refused the existing audit table and changed nothing. Follow [the audit trail upgrade](../upgrading.md#audit-trail) and start again. |
 | Blank page or wrong API address | Browser console, frontend logs and same-origin `VITE_API_URL`; reapply configuration and reload. |
 | A run or job stays pending | `docker compose logs launcher`. A launcher that says a hosted launcher needs `STACKWEAVER_HOSTED_SECRET` cannot read `.env`: check that its service sets `STACKWEAVER_ENV_FILE` and mounts `.env` as in the example Compose file, and that `zitadel-init` completed. A launcher that cannot reach the API retries, and `docker compose ps` shows it unhealthy until it is registered. |
 | The orchestrator logs `Waiting for the API to migrate the database` | The API migrates the schema when it starts, and the orchestrator waits for it after an upgrade. Read `docker compose logs api` for the reason the API has not finished starting. |
