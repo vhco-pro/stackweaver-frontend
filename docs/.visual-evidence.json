@@ -438,7 +438,7 @@
     "frontend/src/components/workspace/CreateRunDialog.tsx": "e03b94755478fa8b8f56c91e5e00a97b3fb96266a9a944c15615850992569b10",
     "frontend/src/components/workspace/CreateWorkspaceDialog.helpers.test.ts": "c71c13a333ea8a468226d55970a9f7a5a80094f4478afd2f41203aee3071218a",
     "frontend/src/components/workspace/CreateWorkspaceDialog.helpers.ts": "79c1617255088e69fb8854e60a442e0e78fbbf0e8f27dce0182de2353effb904",
-    "frontend/src/components/workspace/CreateWorkspaceDialog.test.tsx": "72fe142b9ffc659be64cb2792d959b2b5262de8eedeedc3fefc094c0996342fc",
+    "frontend/src/components/workspace/CreateWorkspaceDialog.test.tsx": "6dc70f8922fac02f545c0d96608c3d26b96dccc5c130674d8bd85d65d04add33",
     "frontend/src/components/workspace/CreateWorkspaceDialog.tsx": "aa0adafeb9feaf1d40cc323c4c5c8258e87da226e3bb306357b58c2b93bc7598",
     "frontend/src/components/workspace/EditWorkspaceDialog.effective.test.tsx": "52c9cd35915c7a2a12512aa6d15923628f7affdaf712ab2d5345b83b743a3fa5",
     "frontend/src/components/workspace/EditWorkspaceDialog.helpers.test.ts": "fc643f17bc6298c7ad6388c653ba44db3b5fab857682abaa89e1e01b907bece3",
