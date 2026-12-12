@@ -67,10 +67,19 @@ refuses to start on an older server, naming the version it found.
 | `DATABASE_USER` | PostgreSQL username | `iac` (from config.yaml) |
 | `DATABASE_PASSWORD` | PostgreSQL password | `iac_password` (from config.yaml) |
 | `DATABASE_NAME` | Database name | `iac_platform` (from config.yaml) |
-| `DATABASE_SSLMODE` | SSL mode (`disable`, `require`, `verify-full`) | `disable` (from config.yaml) |
+| `DATABASE_SSLMODE` | TLS mode: `disable`, `require`, `verify-ca` or `verify-full`. `verify-full` checks the server certificate against the trusted roots and the host name against `DATABASE_HOST`; `verify-ca` checks the certificate only | `disable` (from config.yaml) |
+| `DATABASE_SSLROOTCERT` | PEM file of the roots trusted for the PostgreSQL server certificate, or `system` for the system trust store. When unset, the system trust store applies to `verify-full` and `verify-ca`. A file needs `DATABASE_SSLMODE` set to `require`, `verify-ca` or `verify-full`; `system` needs `verify-ca` or `verify-full`. Any other combination stops the process at startup with a message naming `DATABASE_SSLMODE`. For a private CA, set `DATABASE_SSLMODE=verify-full` and point this variable at the CA file | (unset) |
+| `DATABASE_SSLCERT` | PEM file of the client certificate presented to PostgreSQL. Set it together with `DATABASE_SSLKEY`, with `DATABASE_SSLMODE` set to `require`, `verify-ca` or `verify-full` | (unset) |
+| `DATABASE_SSLKEY` | PEM file of the client certificate's private key. The key must not be encrypted | (unset) |
 | `DATABASE_MAX_OPEN_CONNS` | Most connections the API's pool opens. Readiness (`/readyz`) pings through this pool, so a full pool fails it. The API needs at least 2 connections: with 1 it refuses to start and names this variable. 0 or less means no limit. The config file key is `database.max_open_conns`; this variable overrides it. On an earlier release, keep 25 or more | `25` (from config.yaml) |
 | `DATABASE_MAX_IDLE_CONNS` | Most idle connections the pool keeps | `5` (from config.yaml) |
 | `DATABASE_CONN_MAX_LIFETIME` | Longest time a pooled connection is reused, as a Go duration | `5m` (from config.yaml) |
+
+The API, the orchestrator and `demoseed` read the same `DATABASE_SSL*` variables. On Docker Compose,
+set them in the `environment:` block of the `api` and `orchestrator` services and mount the
+certificate files into both containers. A certificate file that is missing, unreadable or unusable
+stops the process at startup with a message naming the variable. The processes read the files when
+they start, so restart them after you replace a certificate.
 
 Timestamps do not depend on `TZ` or on the host's time zone. The database connection always
 uses the UTC session time zone, the platform stores every timestamp as an instant, and the
@@ -120,10 +129,31 @@ Browser sign-in needs HTTPS, or `localhost`, because the session cookie is `Secu
 
 | Variable | Description | Default |
 |---|---|---|
-| `REDIS_HOST` | Redis hostname | `localhost` |
+| `REDIS_HOST` | Redis hostname. With TLS on, also the name the server certificate must carry unless `REDIS_TLS_SERVER_NAME` is set | `localhost` |
 | `REDIS_PORT` | Redis port | `6379` |
-| `REDIS_PASSWORD` | Redis password (leave empty if no auth) | (empty) |
+| `REDIS_PASSWORD` | Redis password when TLS is off (leave empty if no auth). Refused when `REDIS_TLS` is `true`: set `REDIS_TLS_PASSWORD` instead | (empty) |
 | `REDIS_DB` | Redis logical database index | `0` |
+| `REDIS_USERNAME` | Redis ACL user. Requires the password: `REDIS_TLS_PASSWORD` with TLS on, `REDIS_PASSWORD` otherwise | (empty: the default user) |
+| `REDIS_TLS` | `true` connects to Redis over TLS. The server certificate is always verified | `false` |
+| `REDIS_TLS_PASSWORD` | Redis password when `REDIS_TLS` is `true`. With TLS on, this is the only variable the password is read from | (empty) |
+| `REDIS_TLS_CA_FILE` | PEM file of the roots trusted for the Redis server certificate. When set, only these roots are trusted | (unset: the system trust store) |
+| `REDIS_TLS_SERVER_NAME` | Name the Redis server certificate must carry | `REDIS_HOST` |
+| `REDIS_TLS_CERT_FILE` | PEM file of the client certificate presented to Redis. Set it together with `REDIS_TLS_KEY_FILE` | (unset) |
+| `REDIS_TLS_KEY_FILE` | PEM file of the client certificate's private key | (unset) |
+| `REDIS_STARTUP_WAIT` | API only. How long the API retries Redis at startup before it opens its listener, as a non-negative Go duration such as `60s`. Once Redis answers, the API serves `terraform login` through that connection. `0` makes one attempt. The wait delays the listener by up to this long, so set it only when your health checks allow the API that much longer to start | `0` |
+
+The API and the orchestrator read the same Redis variables; `REDIS_STARTUP_WAIT` applies to the API
+only. On Docker Compose, set them in the `environment:` block of the `api` and `orchestrator` services
+and mount any certificate files into both containers.
+
+A `REDIS_TLS_*` variable or `REDIS_TLS_PASSWORD` set while TLS is off, `REDIS_PASSWORD` set while it is
+on, `REDIS_USERNAME` without its password, a certificate without its key or the reverse, and a
+certificate file that is missing, unreadable or unusable each stop the API and the orchestrator at
+startup with a message naming the variable, before they contact the database. A Redis that is
+unreachable or whose certificate is refused stops the orchestrator, which restarts until Redis
+answers. The API keeps running without the features that need Redis, logging the reason, until it
+restarts. The processes read the certificate files when they start, so restart them after you
+replace a certificate.
 
 The API must use the same `REDIS_DB` as the orchestrator, because the orchestrator wakes the
 launchers waiting on the API through it and the API buffers live run output there. Pointing them at
@@ -330,14 +360,16 @@ The orchestrator is a background service that routes each pending run to its poo
 | `LOG_LEVEL` | Log verbosity | `info` |
 | `REDIS_HOST` | Redis hostname | `localhost` |
 | `REDIS_PORT` | Redis port | `6379` |
-| `REDIS_PASSWORD` | Redis password | (empty) |
+| `REDIS_PASSWORD` | Redis password when TLS is off | (empty) |
 | `REDIS_DB` | Redis database index | `0` |
+| `REDIS_USERNAME`, `REDIS_TLS`, `REDIS_TLS_PASSWORD`, `REDIS_TLS_CA_FILE`, `REDIS_TLS_SERVER_NAME`, `REDIS_TLS_CERT_FILE`, `REDIS_TLS_KEY_FILE` | Redis ACL user and TLS settings, with the meanings and defaults listed under the API's [Redis](#redis) section | See [Redis](#redis) |
 | `DATABASE_HOST` | PostgreSQL hostname | `localhost` |
 | `DATABASE_PORT` | PostgreSQL port | `5432` |
 | `DATABASE_USER` | PostgreSQL username | `stackweaver` |
 | `DATABASE_PASSWORD` | PostgreSQL password | `stackweaver_password` |
 | `DATABASE_NAME` | Database name | `stackweaver` |
-| `DATABASE_SSLMODE` | SSL mode | `disable` |
+| `DATABASE_SSLMODE` | TLS mode | `disable` |
+| `DATABASE_SSLROOTCERT`, `DATABASE_SSLCERT`, `DATABASE_SSLKEY` | PostgreSQL trusted roots and client certificate, with the meanings listed under the API's [Database](#database) section | (unset) |
 | `ENCRYPTION_KEY` | 32-byte hex encryption key (**required**; `openssl rand -hex 32`) | (required) |
 | `STACKWEAVER_RUN_TIMEOUT_DEFAULT` | The deployment default run timeout, in seconds, used to find runs and jobs that ran past their timeout. Set the same value as on the API. | `7200` |
 | `GITHUB_APP_ID` | GitHub App ID (for PR status checks) | (none) |

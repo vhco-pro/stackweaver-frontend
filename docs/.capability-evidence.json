@@ -381,7 +381,7 @@
       "evidence": [
         {
           "path": "backend/internal/api/v2/routes/routes.go",
-          "sha256": "7725ee34841ef718b99c8fd9486a719dc6440fd56a529b8c5c44190bdf8cb52f"
+          "sha256": "7293801f5f27afe4ce649fa6f26d204bf458f98e006e51c636385fea5a8ce7c3"
         },
         {
           "path": "frontend/src/pages/Docs/ApiReferenceExplorer.tsx",
@@ -457,7 +457,7 @@
       "evidence": [
         {
           "path": "backend/cmd/orchestrator/main.go",
-          "sha256": "223337588fb296183f8f2451f6f224e029ef17814d17353522c7d00b0a12bd77"
+          "sha256": "619af30f0cecb342cab20eb0718c57cdfc518ca05d9cb007d494bfb5b1758bf2"
         },
         {
           "path": "backend/cmd/orchestrator/task_stages.go",

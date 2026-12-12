@@ -1,5 +1,35 @@
 [
   {
+    "id": "platform-redis-postgres-tls",
+    "title": "The API and orchestrator connect to Redis over TLS and verify PostgreSQL with a chosen CA and client certificate",
+    "area": "Deployment",
+    "kind": "Added",
+    "reviewed": true,
+    "audience": "Operators who run Stackweaver against a managed or self-managed Redis that requires TLS, or a PostgreSQL server that uses a private CA or client certificates.",
+    "before": "The Redis client could not use TLS, so a Redis server that accepts only TLS could not be used. PostgreSQL certificate verification was available only through the system trust store, with no supported way to name a CA file or a client certificate.",
+    "after": "REDIS_TLS turns on TLS to Redis with the server certificate always verified, against REDIS_TLS_CA_FILE or the system trust store and the name in REDIS_TLS_SERVER_NAME or REDIS_HOST. REDIS_TLS_CERT_FILE and REDIS_TLS_KEY_FILE present a client certificate, REDIS_USERNAME selects an ACL user, and with TLS on the password is read from REDIS_TLS_PASSWORD. DATABASE_SSLROOTCERT, DATABASE_SSLCERT and DATABASE_SSLKEY pass a CA and a client certificate to PostgreSQL. A misconfigured setting stops the API and the orchestrator at startup with a message naming the variable. REDIS_STARTUP_WAIT lets the API wait for Redis before it serves; it is off by default.",
+    "action": "No action is required: with the new variables unset, the API and orchestrator connect as before. With REDIS_TLS=true, move the Redis password from REDIS_PASSWORD to REDIS_TLS_PASSWORD. Go programs that import the core module and build queue.Config or repository.Config with unkeyed composite literals must switch to keyed fields.",
+    "details": [
+      "Core module, new: queue.Config gains Username, TLS, TLSCAFile, TLSServerName, TLSCertFile and TLSKeyFile; repository.Config gains SSLRootCert, SSLCert and SSLKey. Unkeyed composite literals of either type no longer compile.",
+      "Core module, new: queue.LoadConfigFromEnv, queue.Prepare, queue.Prepared, queue.NewRedisQueueFromConfig, queue.WaitFor and dbconn.ParseError.",
+      "Core module, changed behavior: queue.NewRedisQueueFromEnv validates the Redis variables and the files they name, and refuses an invalid combination before it connects; every Redis client bounds its socket reads and writes with the command's context.",
+      "Core module, changed behavior: dbconn.Dialector returns a *dbconn.ParseError with fixed text for a connection string it cannot parse. The error no longer unwraps to *pgconn.ParseConfigError, which carries the connection string; match *dbconn.ParseError instead.",
+      "Core module, changed behavior: repository.NewDatabase checks the certificate files it is given and refuses unusable ones, naming the variable, before it connects."
+    ],
+    "guides": [
+      {
+        "title": "Environment variables",
+        "path": "/docs/get-started/self-hosting/environment-variables"
+      }
+    ],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": [],
+    "draftCommits": [],
+    "sourceCommits": []
+  },
+  {
     "id": "module-parser-per-publication",
     "title": "Publishing module versions at the same time no longer stops the API",
     "area": "Registry",
