@@ -1,7 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { useState, useCallback, useRef } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Cpu, Plus, Trash2, Loader2, Settings2, ChevronDown, ChevronUp, Server, Circle, Copy, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -45,10 +45,12 @@ import { AgentPoolPullSecrets } from '@/components/settings/AgentPoolPullSecrets
 import { DeploymentSettingsPanel, LauncherDriver, PoolSettingsSummary } from '@/components/settings/PoolPlacementSettings';
 import { formatBytes } from '@/lib/runPlacement';
 import { cn } from '@/lib/utils';
+import { poolEditChanges, type PoolEditForm } from './poolEditChanges';
 import { dangerGhostIcon, glassSurface } from '@/lib/surfaces';
 
 export default function AgentPools() {
   const { orgName } = useParams<{ orgName: string }>();
+  const queryClient = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
   const [editPool, setEditPool] = useState<AgentPool | null>(null);
   const [deletePool, setDeletePool] = useState<AgentPool | null>(null);
@@ -67,19 +69,11 @@ export default function AgentPools() {
   const [copiedPoolId, setCopiedPoolId] = useState<string | null>(null);
 
   const [createForm, setCreateForm] = useState({ name: '', organization_scoped: true });
-  const [editForm, setEditForm] = useState<{
-    name: string;
-    organization_scoped: boolean;
-    allowed_workspace_ids: string[];
-    allowed_project_ids: string[];
-    excluded_workspace_ids: string[];
-    // The native pool settings (#933, D4, D7): minutes a failed job is kept, limits, read-through.
-    keep_failed_minutes: string;
-    cpu_limit: string;
-    memory_limit: string;
-    limits_required: boolean;
-    local_readthrough: boolean;
-  }>({
+  // The edit form holds the native pool settings too (#933, D4, D7): minutes a failed job is kept,
+  // limits, read-through. editOpened keeps the values the dialog opened with, so a save sends only what
+  // changed (#1261, D3).
+  const [editOpened, setEditOpened] = useState<PoolEditForm | null>(null);
+  const [editForm, setEditForm] = useState<PoolEditForm>({
     name: '', organization_scoped: true, allowed_workspace_ids: [], allowed_project_ids: [], excluded_workspace_ids: [],
     keep_failed_minutes: '', cpu_limit: '', memory_limit: '', limits_required: false, local_readthrough: true,
   });
@@ -179,7 +173,7 @@ export default function AgentPools() {
 
   const openEdit = (pool: AgentPool) => {
     setEditPool(pool);
-    setEditForm({
+    const opened: PoolEditForm = {
       name: pool.name,
       organization_scoped: pool.organization_scoped,
       allowed_workspace_ids: pool.allowed_workspace_ids || [],
@@ -190,7 +184,16 @@ export default function AgentPools() {
       memory_limit: pool.memory_limit,
       limits_required: pool.limits_required,
       local_readthrough: pool.local_readthrough,
-    });
+    };
+    setEditOpened(opened);
+    setEditForm(opened);
+  };
+
+  // A pool edit or delete can change which bindings an inventory may select (#1261), so the cached
+  // binding options are refetched, as a binding edit does.
+  const refetchPoolsAndOptions = () => {
+    void refetchPools();
+    void queryClient.invalidateQueries({ queryKey: ['identityBindingOptions'] });
   };
 
   const handleUpdate = async (e: React.FormEvent) => {
@@ -200,23 +203,19 @@ export default function AgentPools() {
       toast.error('Pool name is required');
       return;
     }
+    // Only what the administrator changed is sent: an untouched policy set is left out, so a change
+    // another administrator committed while this dialog was open survives the save (#1261, D3).
+    const changes = editOpened ? poolEditChanges(editOpened, editForm) : {};
+    if (Object.keys(changes).length === 0) {
+      setEditPool(null);
+      return;
+    }
     setSaving(true);
     try {
-      await agentPoolsApi.update(editPool.id, {
-        name: editForm.name.trim(),
-        organization_scoped: editForm.organization_scoped,
-        allowed_workspace_ids: editForm.allowed_workspace_ids,
-        allowed_project_ids: editForm.allowed_project_ids,
-        excluded_workspace_ids: editForm.excluded_workspace_ids,
-        keep_failed_jobs_for: Math.max(0, Math.round((Number(editForm.keep_failed_minutes) || 0) * 60)),
-        cpu_limit: editForm.cpu_limit.trim(),
-        memory_limit: editForm.memory_limit.trim(),
-        limits_required: editForm.limits_required,
-        local_readthrough: editForm.local_readthrough,
-      });
+      await agentPoolsApi.update(editPool.id, changes);
       toast.success('Agent pool updated');
       setEditPool(null);
-      void refetchPools();
+      refetchPoolsAndOptions();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to update pool');
     } finally {
@@ -231,7 +230,7 @@ export default function AgentPools() {
       await agentPoolsApi.delete(deletePool.id);
       toast.success('Agent pool deleted');
       setDeletePool(null);
-      void refetchPools();
+      refetchPoolsAndOptions();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to delete pool');
     } finally {

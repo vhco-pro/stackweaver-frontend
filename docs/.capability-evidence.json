@@ -485,7 +485,7 @@
         },
         {
           "path": "backend/internal/api/v2/handlers/terraform/workspaces.go",
-          "sha256": "4653f0172f86cebd585e7b6f943f8ad1d9df519ce5fcea2e6316aead8173afdd"
+          "sha256": "3132749ee072354af83a2046f34a4b254680202d8ea477add8ef86cf1fad48d1"
         },
         {
           "path": "backend/internal/launcher/supervise.go",
@@ -637,7 +637,7 @@
         },
         {
           "path": "backend/internal/api/v2/handlers/terraform/workspaces.go",
-          "sha256": "4653f0172f86cebd585e7b6f943f8ad1d9df519ce5fcea2e6316aead8173afdd"
+          "sha256": "3132749ee072354af83a2046f34a4b254680202d8ea477add8ef86cf1fad48d1"
         },
         {
           "path": "frontend/src/pages/WorkspaceDetail.tsx",

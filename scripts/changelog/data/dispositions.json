@@ -350,5 +350,9 @@
   {
     "commit": "5b2f9a67514d37bc350080c9b2f06a0682dc0dca",
     "reason": "No customer-visible change of its own. It merges main into the VCS inventory hand-edit refusal feature branch; the inventory services adopt main's exported WithContext, a handler test fixture uses the shared test schema, generated evidence, screenshots and changelog data are regenerated, and the feature's changes stay covered by the vcs-inventory-hand-edits-refused record."
+  },
+  {
+    "commit": "98ea99f2f18124c715c25c88444313a36754248b",
+    "reason": "No customer-visible change of its own. It merges main into the agent pool policy consistency branch; the workspace update routes keep the branch's one execution mode and agent pool rule beside main's setting-overwrites, an inherit-only update now writes the reset mode and pool the branch's save path would otherwise have skipped, the schema catalogue records the new migration inputs, and generated evidence is regenerated. The feature's changes stay covered by the agent-pool-policy-consistency record."
   }
 ]
