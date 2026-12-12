@@ -22,6 +22,9 @@ const sitemap = '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www
 const containers = [];
 const directories = [];
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+const diagramDirectory = 'docs/architecture/diagrams';
+const diagramFiles = ['run-execution', 'pr-path-filtering', 'run-task-gates', 'job-placement', 'aws-workload-identity']
+  .map(name => `${diagramDirectory}/${name}.html`);
 
 async function fixture({ crawlerFiles = true, suppliedSitemap = false, indexing = true, url = 'https://customer.example', contact = false } = {}) {
   const stage = mkdtempSync(join(tmpdir(), 'sw-seo-serving-'));
@@ -29,7 +32,7 @@ async function fixture({ crawlerFiles = true, suppliedSitemap = false, indexing 
   const html = join(stage, 'html');
   mkdirSync(join(html, '_site/docs'), { recursive: true });
   mkdirSync(join(html, 'assets'), { recursive: true });
-  mkdirSync(join(html, 'docs/architecture/diagrams'), { recursive: true });
+  mkdirSync(join(html, diagramDirectory), { recursive: true });
   mkdirSync(join(html, 'docs', 'get-started'), { recursive: true });
   for (const [name, value] of Object.entries({
     'index.html': shell,
@@ -40,11 +43,11 @@ async function fixture({ crawlerFiles = true, suppliedSitemap = false, indexing 
     '_site/docs/get-started.html': publicDocument,
     '404.html': '<h1>Page not found</h1>',
     'assets/present.js': 'window.servingFixture = true;',
-    'docs/architecture/diagrams/run-execution.html': readFileSync(join(frontend, 'dist/docs/architecture/diagrams/run-execution.html')),
     'env.js': 'window.__STACKWEAVER__ = {};',
     'docs-index.json': '{"docs":[]}',
     'docs/get-started/readme.md': '# Getting started',
   })) writeFileSync(join(html, name), value);
+  for (const file of diagramFiles) writeFileSync(join(html, file), readFileSync(join(frontend, 'dist', file)));
   const robots = join(frontend, 'public/robots.txt');
   if (crawlerFiles && existsSync(robots)) writeFileSync(join(html, 'robots.txt'), readFileSync(robots));
   if (suppliedSitemap) writeFileSync(join(html, 'sitemap.xml'), sitemap);
@@ -131,20 +134,28 @@ describe('production nginx crawler responses', () => {
 });
 
 describe('production nginx file and application boundaries', () => {
-  it('only allows the public diagram to run its pinned scripts in an opaque sandbox', async () => {
-    const diagram = await fetch(origin + '/docs/architecture/diagrams/run-execution.html');
-    assert.equal(diagram.status, 200);
-    secure(diagram);
-    const policy = diagram.headers.get('content-security-policy') ?? '';
-    assert.match(policy, /^sandbox allow-scripts allow-downloads;/);
-    assert.match(policy, /connect-src 'none'/);
-    const html = await diagram.text();
-    const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gi)];
-    assert.equal(scripts.length, 2);
-    const hashes = scripts.map(([, code]) => `'sha256-${createHash('sha256').update(code).digest('base64')}'`);
-    assert.equal(policy.split('; ').find(directive => directive.startsWith('script-src ')), `script-src ${hashes.join(' ')}`);
+  it('allows same-origin embeds of reviewed diagrams with pinned scripts and an opaque sandbox', async () => {
+    for (const file of diagramFiles) {
+      const diagram = await fetch(`${origin}/${file}?inline=1`);
+      assert.equal(diagram.status, 200, file);
+      assert.equal(diagram.headers.get('x-frame-options'), 'SAMEORIGIN', file);
+      assert.equal(diagram.headers.get('x-content-type-options'), 'nosniff', file);
+      const policy = diagram.headers.get('content-security-policy') ?? '';
+      assert.match(policy, /^sandbox allow-scripts allow-downloads;/, file);
+      assert.match(policy, /frame-ancestors 'self'/, file);
+      assert.match(policy, /connect-src 'none'/, file);
+      const html = await diagram.text();
+      const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/gi)];
+      assert.equal(scripts.length, 2, file);
+      const hashes = scripts.map(([, code]) => `'sha256-${createHash('sha256').update(code).digest('base64')}'`);
+      assert.equal(policy.split('; ').find(directive => directive.startsWith('script-src ')), `script-src ${hashes.join(' ')}`, file);
+    }
     const docs = await fetch(origin + '/docs');
+    secure(docs);
     assert.doesNotMatch(docs.headers.get('content-security-policy') ?? '', /sandbox/);
+    const missingDiagram = await fetch(`${origin}/${diagramDirectory}/unreviewed.html`);
+    assert.equal(missingDiagram.status, 404);
+    secure(missingDiagram);
   });
 
   for (const resource of ['/assets/missing.js', '/assets/missing.css', '/assets/missing.webp', '/assets/missing.bin', '/assets/no-extension']) {

@@ -432,7 +432,7 @@
     {
       "id": "run-tasks",
       "guide": "user-guides/opentofu/run-tasks.md",
-      "guideHash": "a031a69bd218064417d785a025304ca488bcba9446c15b5b561f5f4c2be289e2",
+      "guideHash": "eafeb0d5858e7bf7f0be7d98bd34708adbe372117ab59e6df5829b16b07ce381",
       "metadataHash": "f7ea10994a790dbc1fc27ac3fa2e774c9b8320675aaa7c6cc2898fb9cb42d51c",
       "evidence": [
         {
@@ -592,7 +592,7 @@
     {
       "id": "workspace-path-filters",
       "guide": "features/opentofu/vcs-path-filtering.md",
-      "guideHash": "b68eb3c78c6b7a642a804635cc133312445d45fe92e75f415ba802ce9105bda6",
+      "guideHash": "5e2d2a7b065fad1d9cee7dbe32c5107b39d5e8e0f0b582f774b374eb7d7fe3f6",
       "metadataHash": "efe624e2b74896d4e780b408ed942ff8eb860343875635054eba8491bdc01971",
       "evidence": [
         {

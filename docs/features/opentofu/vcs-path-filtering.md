@@ -48,12 +48,21 @@ and patterns through Terraform or the TFE-compatible API.
 
 ## Matching precedence
 
+<iframe src="/docs/architecture/diagrams/pr-path-filtering.html" title="Why didn't my PR queue a run?"></iframe>
+
+[Open the path filtering diagram in its own view](/docs/architecture/diagrams/pr-path-filtering.html).
+
 | Setting | Matching rule |
 |---|---|
 | File triggers disabled | Every relevant repository change matches; directory, prefix and pattern filters are ignored. |
 | Patterns present | Only the patterns are consulted. The working directory is **not** added automatically. |
 | Prefixes present | Match those directories plus a non-root working directory. |
 | Neither list present | Match the working directory. Empty or `/` means the repository root. |
+
+In the example above, a change to `environments/production/main.tf` matches the production
+workspace when it uses its working directory. With only working-directory rules,
+`modules/network/main.tf` matches neither workspace. Add `modules/network` as a prefix to
+each affected workspace, or include both its environment directory and the shared module in its patterns.
 
 For a root workspace with explicit prefixes, those prefixes narrow the match; the empty
 working directory does not add a match-all rule. Without prefixes or patterns, the root

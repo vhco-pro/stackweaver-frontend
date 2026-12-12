@@ -60,6 +60,13 @@ A global task applies to every workspace at its configured stages and enforcemen
 
 ## Choose enforcement and handle failures
 
+This example shows an apply-capable run with changes. With auto-apply enabled, the run proceeds
+without manual confirmation once the post-plan tasks pass. A plan-only or no-change run ends after planning and its applicable tasks.
+
+<iframe src="/docs/architecture/diagrams/run-task-gates.html" title="What's blocking my apply?"></iframe>
+
+[Open the run task diagram in its own view](/docs/architecture/diagrams/run-task-gates.html).
+
 | Result | Advisory | Mandatory |
 |---|---|---|
 | Passed. | The run continues. | The run continues. |

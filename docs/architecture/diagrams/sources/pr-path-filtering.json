@@ -1,0 +1,35 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Why didn't my PR queue a run?",
+    "subtitle": "Decide whether a changed file matches each workspace.",
+    "output": "docs/architecture/diagrams/pr-path-filtering.html",
+    "feedback_links": false
+  },
+  "lanes": [
+    { "id": "checks", "label": "Check workspace settings" },
+    { "id": "rules", "label": "Choose a matching rule" },
+    { "id": "default", "label": "Default directory" }
+  ],
+  "mainPath": ["changed", "filter", "patterns", "prefixes", "directory"],
+  "nodes": [
+    { "id": "changed", "lane": "checks", "col": 0, "type": "external", "label": "PR changed files", "width": 128, "explanation": "Compare the files for the delivered commit with the PR base. If the file list is unavailable or reaches GitHub's 300-file comparison limit, Stackweaver triggers conservatively." },
+    { "id": "filter", "lane": "checks", "col": 1, "type": "security", "label": "File triggers on?", "width": 128, "explanation": "Evaluate this per workspace. Repository, branch and automatic queue settings still apply." },
+    { "id": "patterns", "lane": "checks", "col": 2, "type": "security", "label": "Any patterns?", "width": 128 },
+    { "id": "prefixes", "lane": "checks", "col": 3, "type": "security", "label": "Any prefixes?", "width": 128 },
+    { "id": "all", "lane": "rules", "col": 1, "type": "backend", "label": "Match any change", "width": 128, "explanation": "Turning file triggers off disables only path filtering. Other launch requirements still apply." },
+    { "id": "globs", "lane": "rules", "col": 2, "type": "backend", "label": "Patterns only", "width": 128, "explanation": "Patterns replace directory matching. Include the environment and shared module paths explicitly when both should trigger this workspace." },
+    { "id": "include", "lane": "rules", "col": 3, "type": "backend", "label": "Prefixes + workdir", "width": 128, "explanation": "Match the configured prefixes and any non-root working directory. A change to modules/network/main.tf matches every workspace that includes modules/network as a prefix." },
+    { "id": "directory", "lane": "default", "col": 3, "type": "backend", "label": "Working directory", "width": 128, "explanation": "A change to environments/production/main.tf matches the production workspace. A change to modules/network/main.tf matches neither environment workspace by working directory alone. An empty or root working directory matches any changed file." }
+  ],
+  "edges": [
+    { "from": "changed", "to": "filter" },
+    { "from": "filter", "to": "patterns", "label": "Yes" },
+    { "from": "filter", "to": "all", "label": "No" },
+    { "from": "patterns", "to": "globs", "label": "Yes" },
+    { "from": "patterns", "to": "prefixes", "label": "No" },
+    { "from": "prefixes", "to": "include", "label": "Yes" },
+    { "from": "prefixes", "to": "directory", "label": "No", "fromSide": "right", "toSide": "right", "route": "outside-right" }
+  ]
+}

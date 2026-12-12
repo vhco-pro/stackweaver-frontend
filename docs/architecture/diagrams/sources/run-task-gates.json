@@ -1,0 +1,38 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "What's blocking my apply?",
+    "subtitle": "Follow an apply-capable run through task stages and confirmation.",
+    "output": "docs/architecture/diagrams/run-task-gates.html",
+    "feedback_links": false
+  },
+  "lanes": [
+    { "id": "run", "label": "Run stages" },
+    { "id": "gate", "label": "Mandatory pre-apply task", "variant": "exception" },
+    { "id": "outcome", "label": "Result" }
+  ],
+  "mainPath": ["pre-plan", "plan", "post-plan", "confirm", "pre-apply", "apply", "post-apply"],
+  "nodes": [
+    { "id": "pre-plan", "lane": "run", "col": 0, "type": "security", "label": "Pre-plan tasks", "width": 110 },
+    { "id": "plan", "lane": "run", "col": 1, "type": "backend", "label": "Plan", "width": 105 },
+    { "id": "post-plan", "lane": "run", "col": 2, "type": "security", "label": "Post-plan tasks", "width": 110 },
+    { "id": "confirm", "lane": "run", "col": 3, "type": "external", "label": "Confirm apply", "width": 110, "explanation": "An apply-capable run with changes waits for confirmation unless auto-apply is enabled. Plan-only and no-change runs finish after planning and applicable post-plan tasks." },
+    { "id": "pre-apply", "lane": "run", "col": 4, "type": "security", "label": "Pre-apply tasks", "width": 110, "explanation": "A passing task or any recorded advisory result lets the run continue. A failed mandatory verdict waits, while a mandatory delivery error or timeout fails the run." },
+    { "id": "apply", "lane": "run", "col": 5, "type": "backend", "label": "Apply", "width": 110 },
+    { "id": "blocked", "lane": "gate", "col": 4, "type": "security", "label": "Wait for override", "width": 114, "explanation": "A failed mandatory verdict stops progress until an authorized user overrides it or the run is discarded." },
+    { "id": "errored", "lane": "outcome", "col": 4, "type": "security", "label": "Run fails", "width": 114, "explanation": "A mandatory task that times out or cannot deliver a result fails the run. There is no verdict to override." },
+    { "id": "post-apply", "lane": "outcome", "col": 5, "type": "security", "label": "Post-apply tasks", "width": 114, "explanation": "Post-apply tasks run after infrastructure changes. A failure at this stage cannot undo the apply." }
+  ],
+  "edges": [
+    { "from": "pre-plan", "to": "plan" },
+    { "from": "plan", "to": "post-plan" },
+    { "from": "post-plan", "to": "confirm" },
+    { "from": "confirm", "to": "pre-apply" },
+    { "from": "pre-apply", "to": "apply", "label": "Pass or advisory", "variant": "emphasis" },
+    { "from": "pre-apply", "to": "blocked", "label": "Mandatory failure", "variant": "security" },
+    { "from": "pre-apply", "to": "errored", "label": "Mandatory error or timeout", "variant": "security" },
+    { "from": "blocked", "to": "apply", "label": "Override", "variant": "dashed" },
+    { "from": "apply", "to": "post-apply" }
+  ]
+}
