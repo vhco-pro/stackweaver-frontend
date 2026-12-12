@@ -4370,6 +4370,40 @@
     ]
   },
   {
+    "id": "audit-trail-recorder",
+    "title": "Audit events are append-only and verifiable",
+    "area": "Platform",
+    "kind": "Added",
+    "reviewed": true,
+    "audience": "Everyone who reads the activity feed, organization owners and platform administrators.",
+    "before": "Audit events could be lost without notice when their write failed, and anyone with database access could change or delete them. Nothing showed whether the trail was complete.",
+    "after": "Every audit event is written through one recorder, and a failed write is logged. The database refuses changes and deletions of audit events, and each organization and the platform have a hash chain that organization owners and platform administrators can verify through the API. Audit history from before the upgrade stays read-only. It appears in each person's own feed and recent activity, in the organization and workspace activity lists only for people who can read every project and workspace of that organization, and in usage counts. A history row with no action is not shown.",
+    "action": "Upgrade the API with the published upgrade procedure. Every API replica of the previous release must stop before the new release starts. If you enabled the chart's migration Job (api.migrationJob.enabled), disable it for this upgrade: the Job refuses to rename the existing audit table while the previous release still serves, and the API's own start does the rename. Enable it again for later upgrades. If the existing audit_logs table inherits from or is inherited by another table, or is partitioned or a partition, the API refuses to start and names the related table: detach it, or replace a partitioned table with an ordinary table holding the same rows, then start again.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Upgrade Stackweaver",
+        "path": "/docs/get-started/self-hosting/upgrading"
+      },
+      {
+        "title": "Read the dashboard",
+        "path": "/docs/user-guides/reading-the-dashboard"
+      }
+    ],
+    "sourceCommits": [],
+    "draftCommits": [
+      "ec65c24024c78b55099fbcf3b394492c67babcfe",
+      "d5afeddd0ccb42ce95e05e5be572d4f813ea1dbf",
+      "f4e81fe61b7b5913ef4270b9476b2567ee1585c0",
+      "bebbe0a8f4c97985c2965f878f6dc2c74223aa7b",
+      "d2c35e12995b5eddc173c06461081c0d24537c56"
+    ],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
+  },
+  {
     "id": "jobs-not-failed-by-slow-output",
     "title": "Jobs that succeed are no longer reported failed when their output is slow to deliver",
     "area": "Runners",
