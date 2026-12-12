@@ -5864,6 +5864,33 @@
     "availability": []
   },
   {
+    "id": "agent-pool-policy-consistency",
+    "title": "Agent pool policy edits are all or nothing and checked against the organization",
+    "area": "Runners",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Everyone who restricts agent pools to workspaces or projects.",
+    "before": "Creating an agent pool committed the pool before its allowed and excluded sets and ignored errors writing them, an edit replaced each set separately, a relationship without a data array or with a malformed entry was treated as an empty set, and workspace or project IDs of another organization were stored.",
+    "after": "Creating, editing and deleting a pool is one transaction: a failure leaves the pool as it was, and none of them can deadlock against a deletion of the pool's organization. A relationship must carry a data array of entries of its own type, a relationship sent as null is refused, and only an explicit empty array clears a set. A workspace or project that does not exist or belongs to another organization is refused with 422 and the same message in both cases. When the API starts, it removes any allowed or excluded workspace or project of another organization that a pool stored earlier; such a reference never had an effect for that organization. A workspace's pool is checked in the same transaction that saves it, so an assignment racing a revocation is refused or saved first. Both workspace update routes apply one rule: setting the execution mode to remote clears the pool, clearing an agent workspace's pool sets it to remote, a pool that becomes active again is checked, and an update that decides none of the execution mode, the pool and setting-overwrites leaves all three as stored, so it never undoes a concurrent inherit or overwrite change. A workspace update that sends an agent pool while the resulting execution mode is not agent is refused with 422, and an agent pool ID that is not a valid ID is answered like a pool that does not exist.",
+    "action": "Deploy the updated API. A client that sent a relationship as null or without a data array, an entry of another type, or with an entry it expected to be ignored, now gets 422 and must send a data array of valid entries. A client that sent agent-pool-id together with a mode other than agent now gets 422.",
+    "details": [
+      "Core module: AgentPoolRepository drops Create, Update, ReplaceAllowedWorkspaces, ReplaceAllowedProjects, ReplaceExcludedWorkspaces and Delete, which each ran their own transaction, and gains ValidateReferences, CreateWithSets, LockForUpdate, SaveLocked, DeleteLocked, PolicyFor and Transaction, which run in the caller's transaction.",
+      "Migration: AutoMigrate deletes agent_pool_allowed_projects, agent_pool_allowed_workspaces and agent_pool_excluded_workspaces rows whose project or workspace belongs to another organization than the pool's; it changes no column and a later run deletes nothing.",
+      "Core module, new: WorkspaceRepository.UpdateKeepingAssignment, Update without agent_pool_id and execution_mode."
+    ],
+    "guides": [
+      {
+        "title": "Agent pools and registration",
+        "path": "/docs/user-guides/launchers/agent-pools#restrict-a-pool-through-the-api"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
+  },
+  {
     "id": "ansible-credential-write-secret-flags",
     "title": "Ansible credential create and update responses report the stored secrets",
     "area": "Ansible",

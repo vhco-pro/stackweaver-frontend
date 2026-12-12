@@ -118,4 +118,8 @@ curl --fail-with-body --silent --show-error \
   "$STACKWEAVER_URL/api/v2/organizations/$ORG/agent-pools"
 ```
 
+### Restrict a pool through the API
+
+To restrict a pool, send `"organization-scoped": false` with an `allowed-workspaces` or `allowed-projects` relationship; an organization-scoped pool takes an `excluded-workspaces` relationship. Each relationship you send carries a `data` array of `{"id": ..., "type": "workspaces"}` or `{"id": ..., "type": "projects"}` entries and replaces that set; an empty array clears it, and a relationship you leave out keeps its set. A relationship without a `data` array, an entry without an ID, or a workspace or project that is not in the pool's organization is refused with `422 Unprocessable Entity`, and the request changes nothing. A create or edit either applies completely or not at all.
+
 Record the returned pool ID and verify its access scope. List pools before retrying an uncertain create. Create a pool token in the UI or provider path above; [the API explorer](/docs/api-reference/explorer) documents token creation, rotation and routing schemas. Launcher deployment itself uses the Docker environment or Kubernetes YAML shown above, not a Stackweaver management-YAML resource.

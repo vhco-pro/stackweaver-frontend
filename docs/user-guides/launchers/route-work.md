@@ -12,7 +12,7 @@ covers:
 
 ## OpenTofu workspaces
 
-Open the workspace's edit form, set **Execution Mode** to **Agent**, select **Agent Pool**, then save. Verify both the mode and pool on the saved workspace before starting a test plan. A workspace in **remote** execution mode runs on the organization's hosted capacity.
+Open the workspace's edit form, set **Execution Mode** to **Agent**, select **Agent Pool**, then save. Verify both the mode and pool on the saved workspace before starting a test plan. A workspace in **remote** execution mode runs on the organization's hosted capacity. Switching a workspace to remote clears its agent pool, and a save that selects a pool, or switches back to agent with a pool, is refused unless that pool allows the workspace.
 
 Pool eligibility alone does not select agent execution. A workspace assigned to a pool with no available launcher waits; there is no automatic fallback to the hosted capacity.
 
