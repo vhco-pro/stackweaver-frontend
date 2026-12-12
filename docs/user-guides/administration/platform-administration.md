@@ -93,9 +93,9 @@ declared email list on each request.
 > Someone able to register and verify a declared address at any trusted provider could
 > receive platform administration access.
 
-Grants, removals, declarations and withdrawals create activity records outside any
-organization. The records identify the actor and affected user; startup reconciliation
-uses the system as the actor.
+Grants, removals, declarations and withdrawals create audit records in the platform's
+[audit chain](audit-trail.md), outside any organization. The records identify the actor and
+affected user; startup reconciliation uses the system as the actor.
 
 ## Declare administrators in the deployment
 
