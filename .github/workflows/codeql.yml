@@ -15,7 +15,7 @@ permissions: {}
 jobs:
   analyze:
     if: ${{ github.event.repository.visibility == 'public' }}
-    uses: vhco-pro/.github/.github/workflows/reusable-codeql-js.yml@e03ad61274b2bf0738b36ed67dff1c376321fb64 # v1.2.4
+    uses: vhco-pro/.github/.github/workflows/reusable-codeql-js.yml@2a656bf728d45570e5fb75b91348918f8e3119d0 # v1.2.7
     permissions:
       security-events: write
       contents: read
