@@ -16,6 +16,7 @@ import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Input } from '@/components/ui/input';
+import { SearchField } from '@/components/ui/search-field';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -51,7 +52,6 @@ import {
 } from '@/components/ui/table';
 import {
   Workflow,
-  Search,
   Plus,
   MoreVertical,
   Trash2,
@@ -258,16 +258,12 @@ export default function Workflows() {
       {/* Search */}
       <Card>
         <CardContent className="pt-4">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="Search workflow templates..."
-              aria-label="Search workflow templates"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-10"
-            />
-          </div>
+          <SearchField
+            placeholder="Search workflow templates..."
+            aria-label="Search workflow templates"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
         </CardContent>
       </Card>
 

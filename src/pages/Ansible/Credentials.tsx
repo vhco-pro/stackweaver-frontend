@@ -20,6 +20,7 @@ import { Page, PageDialogContent } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Input } from '@/components/ui/input';
+import { SearchField } from '@/components/ui/search-field';
 import { Badge } from '@/components/ui/badge';
 import {
   Card,
@@ -52,7 +53,6 @@ import {
 } from '@/components/ui/select';
 import {
   Key,
-  Search,
   Plus,
   MoreVertical,
   Trash2,
@@ -694,16 +694,14 @@ export default function Credentials() {
 
       {/* Filters */}
       <div className="flex gap-4 flex-wrap">
-        <div className="relative max-w-md flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Search credentials..."
-            aria-label="Search credentials"
-            value={searchQuery}
-            onChange={(e) => { setSearchQuery(e.target.value); setCredPage(1); }}
-            className="pl-9"
-          />
-        </div>
+        <SearchField
+          className="max-w-md flex-1"
+          classicInset="pl-9"
+          placeholder="Search credentials..."
+          aria-label="Search credentials"
+          value={searchQuery}
+          onChange={(e) => { setSearchQuery(e.target.value); setCredPage(1); }}
+        />
         <Select
           value={typeFilter}
           onValueChange={(value) => { setTypeFilter(value as CredentialType | 'all'); setCredPage(1); }}

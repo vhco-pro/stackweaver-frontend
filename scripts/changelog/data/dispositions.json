@@ -366,5 +366,9 @@
   {
     "commit": "b268f854ac0056b05f294343a65252c1d38824d9",
     "reason": "Internal developer tooling. The heavy-lane script runs its command without the lock descriptor, so a server started inside a lane job cannot hold the lane."
+  },
+  {
+    "id": "heavy-lane-arrival-order",
+    "reason": "Internal developer tooling. The heavy-lane script serves queued jobs in arrival order on the development host."
   }
 ]

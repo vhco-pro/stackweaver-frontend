@@ -36,6 +36,7 @@ import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Input } from '@/components/ui/input';
+import { SearchField } from '@/components/ui/search-field';
 import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -71,7 +72,6 @@ import {
 import {
   Ban,
   Layers,
-  Search,
   Plus,
   MoreVertical,
   Trash2,
@@ -437,16 +437,13 @@ export default function JobTemplates() {
 
       {/* Search */}
       <div className="flex items-center gap-4">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Search job templates..."
-            aria-label="Search job templates"
-            value={searchQuery}
-            onChange={(e) => { setSearchQuery(e.target.value); setTplPage(1); }}
-            className="pl-10"
-          />
-        </div>
+        <SearchField
+          className="flex-1 max-w-md"
+          placeholder="Search job templates..."
+          aria-label="Search job templates"
+          value={searchQuery}
+          onChange={(e) => { setSearchQuery(e.target.value); setTplPage(1); }}
+        />
       </div>
 
       {/* Templates List */}

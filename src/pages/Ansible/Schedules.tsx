@@ -29,6 +29,7 @@ import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Input } from '@/components/ui/input';
+import { SearchField } from '@/components/ui/search-field';
 import { Badge } from '@/components/ui/badge';
 import { RAMPS } from '@/lib/ramps';
 import { cn } from '@/lib/utils';
@@ -72,7 +73,6 @@ import {
 } from '@/components/ui/table';
 import {
   Plus,
-  Search,
   MoreVertical,
   Loader2,
   CheckCircle,
@@ -670,16 +670,14 @@ export default function Schedules() {
 
       {/* Filters */}
       <div className="flex items-center gap-4">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Search schedules..."
-            aria-label="Search schedules"
-            value={searchQuery}
-            onChange={(e) => { setSearchQuery(e.target.value); setSchedPage(1); }}
-            className="pl-9"
-          />
-        </div>
+        <SearchField
+          className="flex-1 max-w-sm"
+          classicInset="pl-9"
+          placeholder="Search schedules..."
+          aria-label="Search schedules"
+          value={searchQuery}
+          onChange={(e) => { setSearchQuery(e.target.value); setSchedPage(1); }}
+        />
         <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v as ScheduleStatus | 'all'); setSchedPage(1); }}>
           <SelectTrigger className="w-[150px]">
             <SelectValue placeholder="Status" />

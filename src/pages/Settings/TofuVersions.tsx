@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Plus, Search, Loader2, Trash2, Tag } from 'lucide-react';
+import { Plus, Loader2, Trash2, Tag } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -10,6 +10,7 @@ import { Page, PageDialogContent } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Input } from '@/components/ui/input';
+import { SearchField } from '@/components/ui/search-field';
 import { adminTerraformVersionsApi, type TerraformVersionResource } from '@/api/client';
 import { PlatformNotFound } from '@/components/platform/PlatformNotFound';
 import { isNotFound, retryUnlessNotFound } from '@/components/platform/notFound';
@@ -160,16 +161,13 @@ export default function TofuVersions() {
       />
 
       {/* Search */}
-      <div className="relative max-w-sm">
-        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          placeholder="Search versions..."
-          aria-label="Search versions"
-          value={searchQuery}
-          onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
-          className="pl-10"
-        />
-      </div>
+      <SearchField
+        className="max-w-sm"
+        placeholder="Search versions..."
+        aria-label="Search versions"
+        value={searchQuery}
+        onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
+      />
 
       {/* Versions table */}
       {loading ? (

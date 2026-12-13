@@ -17,6 +17,7 @@ import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Input } from '@/components/ui/input';
+import { SearchField } from '@/components/ui/search-field';
 import { Badge } from '@/components/ui/badge';
 import {
   Card,
@@ -50,7 +51,6 @@ import {
 } from '@/components/ui/select';
 import {
   Server,
-  Search,
   Plus,
   MoreVertical,
   Trash2,
@@ -1066,16 +1066,14 @@ export default function Inventories() {
 
       {/* Search + sort + filters */}
       <div className="flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[220px] max-w-md">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Search inventories..."
-            aria-label="Search inventories"
-            value={searchQuery}
-            onChange={(e) => { setSearchQuery(e.target.value); setInvPage(1); }}
-            className="pl-9"
-          />
-        </div>
+        <SearchField
+          className="flex-1 min-w-[220px] max-w-md"
+          classicInset="pl-9"
+          placeholder="Search inventories..."
+          aria-label="Search inventories"
+          value={searchQuery}
+          onChange={(e) => { setSearchQuery(e.target.value); setInvPage(1); }}
+        />
         <ListFilterSelect
           ariaLabel="Filter by sync status"
           value={statusFilter}

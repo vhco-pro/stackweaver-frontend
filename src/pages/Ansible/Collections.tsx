@@ -7,11 +7,11 @@ import { ansibleCollectionsApi, type AnsibleCollection } from '@/api/ansible';
 import type { JsonApiResource } from '@/utils/jsonapi';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
+import { SearchField } from '@/components/ui/search-field';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
-import { Blocks, Loader2, Package, Search, ExternalLink, Info } from 'lucide-react';
+import { Blocks, Loader2, Package, ExternalLink, Info } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { YamlViewer } from '@/components/code/YamlViewer';
 
@@ -94,16 +94,14 @@ export default function Collections() {
 
       {/* Search */}
       <div className="flex items-center gap-4">
-        <div className="relative flex-1 max-w-sm">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Search collections..."
-            aria-label="Search collections"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="pl-9"
-          />
-        </div>
+        <SearchField
+          className="flex-1 max-w-sm"
+          classicInset="pl-9"
+          placeholder="Search collections..."
+          aria-label="Search collections"
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
         <a
           href="https://galaxy.ansible.com"
           target="_blank"

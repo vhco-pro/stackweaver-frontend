@@ -249,7 +249,7 @@
         },
         {
           "path": "frontend/src/pages/Ansible/Workflows.tsx",
-          "sha256": "ac35a791aac8084a5ddcf74aea31ae400ec86b5fc3f1772f6ad654c276c3c0e4"
+          "sha256": "ada240e11eec19282483b81c62f4744103d5d4ef14874db8889fbbcd93291ac0"
         }
       ]
     },
@@ -312,7 +312,7 @@
     {
       "id": "dashboard",
       "guide": "user-guides/reading-the-dashboard.md",
-      "guideHash": "3e679de5d0a5dfe46759af7f61436a4fa8b969ceabc830fbd0601aca2d4bcffb",
+      "guideHash": "38a1e71dcbbeac2e204fb5eb9ea0f9b5b799e841612a6894900bc2de5565735f",
       "metadataHash": "ae940e4240d2a662718826712a9527a51eb93d27d2c40393f585964eaed43f12",
       "evidence": [
         {

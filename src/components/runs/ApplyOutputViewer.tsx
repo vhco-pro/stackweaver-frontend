@@ -1,6 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { useMemo, useState, useEffect, useRef } from 'react';
+import { ActionFilterSelect } from '@/components/runs/ActionFilterSelect';
 import { resolveTerminalResourceStatus, type ResourceStatus } from './applyResourceStatus';
 import { ADDRESS_CHARS, extractResourceId, providerFromAddress } from './applyOutputParsing';
 import {
@@ -14,7 +15,6 @@ import {
   ChevronDown,
   XCircle,
   Search,
-  Filter,
   RotateCw,
   Copy
 } from 'lucide-react';
@@ -1233,22 +1233,7 @@ export function ApplyOutputViewer({ logs, showJsonViewer = true, planOutput, isA
                 className="w-full pl-9 pr-3 py-2 text-sm border rounded-md bg-background focus:outline-hidden focus:ring-2 focus:ring-primary"
               />
             </div>
-            <div className="relative">
-              <Filter className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <select
-                id="apply-action-filter"
-                name="apply-action-filter"
-                value={actionFilter || ''}
-                onChange={(e) => setActionFilter(e.target.value || null)}
-                className="pl-9 pr-8 py-2 text-sm border rounded-md bg-background focus:outline-hidden focus:ring-2 focus:ring-primary appearance-none"
-              >
-                <option value="">Filter by action</option>
-                <option value="create">Create</option>
-                <option value="update">Update</option>
-                <option value="delete">Delete</option>
-                <option value="replace">Replace</option>
-              </select>
-            </div>
+            <ActionFilterSelect id="apply-action-filter" value={actionFilter} onChange={setActionFilter} />
           </div>
 
           <div className="space-y-3">
