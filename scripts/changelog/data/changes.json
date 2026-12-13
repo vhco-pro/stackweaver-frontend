@@ -6026,5 +6026,32 @@
       "frontend"
     ],
     "availability": []
+  },
+  {
+    "id": "opentofu-saved-plan-state-binding",
+    "title": "Check the state used to create an OpenTofu plan before applying",
+    "area": "Runners",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Operators applying a saved OpenTofu plan in Stackweaver.",
+    "before": "Stackweaver did not verify that a saved plan was still paired with the exact workspace state the planner used.",
+    "after": "The runner verifies the saved plan and its state before starting apply. A change to the state bytes or version history requires a new plan.",
+    "action": "Start a new plan if apply reports that the workspace state changed.",
+    "details": [
+      "The runner assigns OpenTofu’s backend, state paths, workspace and CLI arguments. Configure installation-wide provider mirrors and caches on the launcher."
+    ],
+    "guides": [
+      {
+        "title": "Understand OpenTofu runs",
+        "path": "/docs/user-guides/opentofu/understanding-opentofu-runs"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api",
+      "launcher",
+      "opentofu-runner"
+    ],
+    "availability": []
   }
 ]

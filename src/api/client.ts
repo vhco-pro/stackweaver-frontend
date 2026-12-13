@@ -1297,6 +1297,7 @@ export const agentTokensApi = {
 
 export type TaskStageName = 'pre_plan' | 'post_plan' | 'pre_apply' | 'post_apply';
 export type TaskEnforcementLevel = 'advisory' | 'mandatory';
+export type RunTaskPlanData = 'structure' | 'full';
 
 export interface RunTask {
   id: string;
@@ -1479,12 +1480,31 @@ export const runTasksApi = {
       .then(res => runTaskFromJsonApi(res.data));
   },
   delete: (id: string) => apiClient.delete(`/tasks/${encodeURIComponent(id)}`),
+  getPlanData: (taskId: string) =>
+    apiClient.get<{ data: JsonApiResource }>(`/tasks/${encodeURIComponent(taskId)}/plan-data`)
+      .then(res => res.data.attributes['plan-data'] as RunTaskPlanData | ''),
+  setPlanData: (taskId: string, value: RunTaskPlanData) =>
+    apiClient.patch(`/tasks/${encodeURIComponent(taskId)}/plan-data`, {
+      data: { type: 'task-plan-data', attributes: { 'plan-data': value } },
+    }),
 
   // Workspace attachments.
   listForWorkspace: (workspaceId: string) =>
     apiClient
       .get<{ data: JsonApiResource[] }>(`/workspaces/${encodeURIComponent(workspaceId)}/tasks`)
       .then(res => (res.data || []).map(item => workspaceRunTaskFromJsonApi(item))),
+  getPlanAccess: (workspaceId: string, taskId: string) =>
+    apiClient.get<{ data: JsonApiResource }>(`/workspaces/${encodeURIComponent(workspaceId)}/run-tasks/${encodeURIComponent(taskId)}/plan-access`)
+      .then(res => ({
+        full: res.data.attributes['full-plan-access'] === true,
+        inherited: res.data.attributes['inherit-organization-task'] === true,
+      })),
+  allowPlanAccess: (workspaceId: string, taskId: string, inherited: boolean) =>
+    apiClient.put(`/workspaces/${encodeURIComponent(workspaceId)}/run-tasks/${encodeURIComponent(taskId)}/plan-access?inherit_organization_task=${inherited}`, {
+      data: { type: 'workspace-task-plan-access', attributes: { 'full-plan-access': true } },
+    }),
+  revokePlanAccess: (workspaceId: string, taskId: string, inherited: boolean) =>
+    apiClient.delete(`/workspaces/${encodeURIComponent(workspaceId)}/run-tasks/${encodeURIComponent(taskId)}/plan-access?inherit_organization_task=${inherited}`),
   attach: (
     workspaceId: string,
     data: { task_id: string; enforcement_level: TaskEnforcementLevel; stages: TaskStageName[] }
@@ -2261,6 +2281,23 @@ export const runsApi = {
       const attributes = res.data?.attributes || {};
       return attributes['plan-json'] || attributes;
     }),
+  getPlanDocument: (id: string) =>
+    apiClient.get<{
+      data: JsonApiResource;
+      meta?: {
+        capabilities?: { 'stackweaver-protected-plan-v1'?: boolean };
+        permissions?: { 'can-read-full-plan'?: boolean };
+      };
+    }>(`/runs/${id}/plan`).then(res => {
+      const attributes = res.data?.attributes || {};
+      return {
+        output: (attributes['plan-json'] || attributes) as Record<string, unknown>,
+        protectedPlan: res.meta?.capabilities?.['stackweaver-protected-plan-v1'] === true,
+        canReadValues: res.meta?.permissions?.['can-read-full-plan'] === true,
+      };
+    }),
+  getPrivatePlan: (id: string) =>
+    apiClient.get<Record<string, unknown>>(`/plans/${id}/json-output`),
   // TFE-compatible: Get apply output for a run
   // GET /api/v2/applies/:id
   getApply: (id: string) =>

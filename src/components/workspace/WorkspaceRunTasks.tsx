@@ -37,6 +37,7 @@ export function WorkspaceRunTasks({ workspaceId, orgName }: { workspaceId: strin
   const [enforcement, setEnforcement] = useState<TaskEnforcementLevel>('advisory');
   const [stages, setStages] = useState<TaskStageName[]>(['post_plan']);
   const [detaching, setDetaching] = useState<WorkspaceRunTask | null>(null);
+  const [accessTask, setAccessTask] = useState<string | null>(null);
 
   const { data: attachments = [], isLoading, error, refetch } = useQuery({
     queryKey: ['workspaceRunTasks', workspaceId],
@@ -50,6 +51,24 @@ export function WorkspaceRunTasks({ workspaceId, orgName }: { workspaceId: strin
   });
   const taskNames = new Map((orgTasks?.data ?? []).map(t => [t.id, t.name]));
   const attachable = (orgTasks?.data ?? []).filter(t => !attachments.some(a => a.task_id === t.id));
+  const inherited = attachable.filter(t => t.enabled && t.global_enabled);
+  const planAccessKey = ['workspace-task-plan-access', workspaceId, accessTask];
+  const planAccess = useQuery({
+    queryKey: planAccessKey,
+    queryFn: () => runTasksApi.getPlanAccess(workspaceId, accessTask!),
+    enabled: !!accessTask,
+    retry: false,
+  });
+  const savePlanAccess = useMutation({
+    mutationFn: async ({ task, allow, inherited }: { task: string; allow: boolean; inherited: boolean }) => {
+      if (allow) await runTasksApi.allowPlanAccess(workspaceId, task, inherited);
+      else await runTasksApi.revokePlanAccess(workspaceId, task, inherited);
+    },
+    onSettled: (_result, _error, { task }) => {
+      void queryClient.invalidateQueries({ queryKey: ['workspace-task-plan-access', workspaceId, task] });
+    },
+    onError: (e: unknown) => { toast.error(e instanceof Error ? e.message : 'Failed to update plan access'); },
+  });
 
   const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['workspaceRunTasks', workspaceId] });
 
@@ -152,6 +171,9 @@ export function WorkspaceRunTasks({ workspaceId, orgName }: { workspaceId: strin
                 <p className="text-sm text-muted-foreground mt-1">
                   Stages: {a.stages.map(s => STAGE_LABELS[s]).join(', ')}
                 </p>
+                <Button variant="link" className="px-0" onClick={() => { setAccessTask(a.task_id); }}>
+                  Plan access
+                </Button>
               </div>
               <Button
                 variant="ghost" size="icon" aria-label={`Detach ${taskNames.get(a.task_id) ?? a.task_id}`}
@@ -164,6 +186,48 @@ export function WorkspaceRunTasks({ workspaceId, orgName }: { workspaceId: strin
           ))}
         </div>
       )}
+      {inherited.length > 0 && (
+        <section aria-label="Inherited run tasks" className="space-y-2">
+          <h4 className="font-medium">Inherited run tasks</h4>
+          <ul className="divide-y rounded-lg border">
+            {inherited.map(task => (
+              <li key={task.id} className="flex items-center justify-between gap-3 px-4 py-2">
+                <span>{task.name}</span>
+                <Button variant="ghost" size="sm" onClick={() => { setAccessTask(task.id); }}>Plan access</Button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <Dialog open={!!accessTask} onOpenChange={open => { if (!open) setAccessTask(null); }}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Plan access for {accessTask ? taskNames.get(accessTask) ?? 'run task' : 'run task'}</DialogTitle>
+            <DialogDescription>Full plan access shares resource and output values with the task’s configured endpoint.</DialogDescription>
+          </DialogHeader>
+          {planAccess.data && (
+            <p className="text-sm" role="status">
+              {planAccess.data.inherited ? 'Inherited task' : 'Workspace attachment'} · {planAccess.data.full ? 'Full access approved' : 'Approval required'}
+            </p>
+          )}
+          {planAccess.isError && <p className="text-sm text-muted-foreground">Plan access settings are unavailable for this task.</p>}
+          {planAccess.data && (
+            <DialogFooter>
+              <GradientButton
+                ramp="app"
+                disabled={savePlanAccess.isPending}
+                onClick={() => {
+                  if (accessTask && planAccess.data) {
+                    savePlanAccess.mutate({ task: accessTask, allow: !planAccess.data.full, inherited: planAccess.data.inherited });
+                  }
+                }}
+              >
+                {planAccess.data.full ? 'Revoke full access' : 'Approve full access'}
+              </GradientButton>
+            </DialogFooter>
+          )}
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={attachOpen} onOpenChange={setAttachOpen}>
         <DialogContent className="sm:max-w-md">

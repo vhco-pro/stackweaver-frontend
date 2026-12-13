@@ -12,6 +12,8 @@ covers:
   - "backend/internal/api/v2/handlers/terraform/workspace_run_tasks*"
   - "backend/internal/api/v2/handlers/terraform/task_stages*"
   - "backend/internal/api/v2/handlers/terraform/task_result_callback*"
+  - "backend/internal/api/v2/handlers/terraform/task_plan_access*"
+  - "backend/internal/api/v2/handlers/terraform/task_plan_delivery*"
   - "frontend/src/pages/Settings/RunTasks*"
   - "frontend/src/components/workspace/WorkspaceRunTasks*"
   - "frontend/src/components/runs/RunTaskStages*"
@@ -57,6 +59,18 @@ You need a reachable HTTP(S) task endpoint, organization permission to manage ru
 ![New run task dialog with endpoint and global application controls.](../images/run-task-create.png "Synthetic example. The form is prepared but not submitted.")
 
 A global task applies to every workspace at its configured stages and enforcement level. If a workspace attaches the same task directly, that attachment takes precedence, including its enforcement setting. The run snapshots its applicable tasks at creation; editing attachments does not alter an in-flight run.
+
+## Approve full plan values for a task
+
+With protected plan delivery enabled, **Structure** gives a task resource addresses and planned actions. **Full plan values** also gives it resource and output values, which can include secrets. Approve only the exact HTTPS endpoint that should receive those values. You need run-task management and full-state read permissions in the workspace.
+
+1. In **Settings > Run Tasks**, edit the task. Set **Plan data** to **Full plan values** and save.
+2. In the workspace's **Run Tasks** tab, choose **Plan access** on its explicit attachment or under **Inherited run tasks**. Check the task's destination in its organization settings.
+3. Choose **Approve full access** and confirm the status reads **Full access approved**. Use **Revoke full access** to withdraw approval.
+
+Changing the destination invalidates its approvals. A mandatory check that needs full values stops at its stage when the effective attachment lacks approval. A workspace can approve an inherited task with its organization stages and enforcement intact.
+
+For automation, the native provider uses `plan_data` on `stackweaver_organization_run_task` and `full_plan_access` on `stackweaver_workspace_run_task`. Set `inherit_organization_task = true` to manage an inherited task's grant. The API manages the declaration at `/api/v2/tasks/:id/plan-data` and the grant at `/api/v2/workspaces/:id/run-tasks/:task_id/plan-access`. [API explorer](/docs/api-reference/explorer)
 
 ## Choose enforcement and handle failures
 

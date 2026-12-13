@@ -1,5 +1,77 @@
 [
   {
+    "commit": "c593624e5471b97ddb5ed88dd8f7ddb6a1fd087b",
+    "reason": "Adds the database schema for future runner recovery admission. This commit exposes no recovery operation."
+  },
+  {
+    "id": "runner-mutation-admission-foundation",
+    "reason": "Adds the internal mutation admission and cancellation guards ahead of wiring the runner operation. Production runs cannot yet create a recovery hold."
+  },
+  {
+    "id": "runner-mutation-reporter-admission",
+    "reason": "Adds the guarded runner admission protocol and credential handoff for recovery. The installation authority and runtime supervisor are required before it can admit production runs."
+  },
+  {
+    "id": "state-object-catalogue-foundation",
+    "reason": "Adds the internal state object catalogue and disposal retry ahead of guarded publication. Existing clients keep the same state read and delete contracts."
+  },
+  {
+    "id": "runner-exact-state-publication",
+    "reason": "Adds the original runner's guarded state publication and receipt replay. Installation qualification and the complete recovery flow are still required before activation."
+  },
+  {
+    "id": "runner-state-recovery-workspace-fences",
+    "reason": "Adds the database-backed workspace fences needed for runner state recovery, including separate full-state and outputs-only read permissions. The operator recovery workflow and installed qualification follow in the same issue."
+  },
+  {
+    "id": "runner-state-recovery-placement-isolation",
+    "reason": "Adds the original launcher reattachment and signed placement isolation protocol. The verified isolation record keeps the workspace fenced until its state is settled."
+  },
+  {
+    "id": "runner-state-recovery-cli-settlement",
+    "reason": "Adds the scoped OpenTofu CLI recovery authorization and exact state settlement protocol. Installed recovery remains gated pending runtime and rollout qualification."
+  },
+  {
+    "id": "runner-state-recovery-capacity",
+    "reason": "Binds workspace state publication and recovery to a qualified profile and shared request capacity. The installed Standard and large profiles are qualified in later rollout work."
+  },
+  {
+    "id": "runner-state-recovery-native-supervisor",
+    "reason": "Packages the native Linux supervisor, live AppArmor policy verification and encrypted retained-scope lifecycle. Container, Kubernetes and installation rollout qualification follow separately."
+  },
+  {
+    "id": "runner-state-recovery-oci",
+    "reason": "Adds the guarded Docker and rootless Podman runtimes for state recovery. Customer-facing availability follows the qualified rollout."
+  },
+  {
+    "id": "runner-state-recovery-kubernetes",
+    "reason": "Adds qualified Kubernetes retained-volume confinement, pool rotation and original-node isolation. Customer-facing availability follows the qualified image and installation rollout."
+  },
+  {
+    "id": "runner-state-recovery-catalog",
+    "reason": "Packages the independently encrypted recovery catalog and verified offline copy workflow. Public availability follows qualified image publication."
+  },
+  {
+    "id": "runner-state-recovery-emergency",
+    "reason": "Preserves the original complete emergency state and records exact renderer qualification for the runner image delivery."
+  },
+  {
+    "id": "runner-state-recovery-private-diagnostics",
+    "reason": "Separates supervisor-certified progress from encrypted private run diagnostics. Public availability follows the qualified image and frontend rollout."
+  },
+  {
+    "id": "runner-state-recovery-task-grants",
+    "reason": "Adds native task classification and workspace grant management for protected plan delivery. The rollout entry covers customer availability."
+  },
+  {
+    "id": "runner-state-recovery-task-delivery",
+    "reason": "Adds opt-in protected delivery and callback validation. The rollout entry covers activation and workspace grants."
+  },
+  {
+    "id": "runner-state-recovery-protected-plan",
+    "reason": "Adds opt-in projected plan detail and native run-task editors. The rollout entry covers customer availability and activation."
+  },
+  {
     "id": "local-docs-audit",
     "reason": "Internal developer tooling. Run the documentation scanner through Make and save its report locally. Keep the hosted setup for future use and remove the manual CI trial entry."
   },

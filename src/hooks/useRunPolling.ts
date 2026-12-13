@@ -35,7 +35,10 @@ export function useRunPolling({
   onPlanLogsChange,
 }: UseRunPollingOptions) {
   const [run, setRun] = useState<Run | null>(null);
-  const [planOutput, setPlanOutput] = useState<Record<string, unknown> | null>(null);
+  const [planDocument, setPlanDocument] = useState<{
+    runId: string; output: Record<string, unknown>; protectedPlan: boolean; canReadValues: boolean;
+  } | null>(null);
+  const currentPlan = planDocument?.runId === runId ? planDocument : null;
   const [logs, setLogs] = useState<string | null>(null);
   const [planLogs, setPlanLogs] = useState<string | null>(null);
   const [applyState, setApplyState] = useState<{
@@ -182,16 +185,16 @@ export function useRunPolling({
         if (shouldFetchPlan) {
           planFetchedRef.current = true;
           try {
-            const planResponse = await runsApi.getPlan(runId) as unknown;
+            const planDocument = await runsApi.getPlanDocument(runId);
+            const planResponse = planDocument.output;
             // Check if planResponse is valid (not null/undefined and has content)
             const hasContent = planResponse && (
               (typeof planResponse === 'object' && !Array.isArray(planResponse) && Object.keys(planResponse).length > 0) ||
               (Array.isArray(planResponse) && planResponse.length > 0)
             );
             if (hasContent && isMountedRef.current && typeof planResponse === 'object' && !Array.isArray(planResponse)) {
-              const planOutputData = planResponse as Record<string, unknown>;
-              setPlanOutput(planOutputData);
-              emitPlanOutputChange(planOutputData);
+              setPlanDocument({ runId, ...planDocument });
+              emitPlanOutputChange(planResponse);
             }
           } catch (err) {
             console.error('Failed to fetch plan output:', err);
@@ -375,7 +378,9 @@ export function useRunPolling({
 
   return {
     run,
-    planOutput,
+    planOutput: currentPlan?.output ?? null,
+    protectedPlan: currentPlan?.protectedPlan === true,
+    canReadPlanValues: currentPlan?.canReadValues === true,
     logs,
     planLogs,
     applyState,

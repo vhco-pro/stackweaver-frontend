@@ -22,6 +22,7 @@ import { calculateRunDuration, isRunActive, runMatchesStatusFilter } from './Wor
 import { useNow } from '@/hooks/useNow';
 import { MarkdownRenderer } from '@/components/docs/MarkdownRenderer';
 import { OutputViewer } from '@/components/runs/OutputViewer';
+import { ProtectedPlanViewer } from '@/components/runs/ProtectedPlanViewer';
 import { RunSourceDisplay } from '@/components/runs/RunSourceDisplay';
 import { ErrorDisplay } from '@/components/runs/ErrorDisplay';
 import { EditWorkspaceDialog } from '@/components/workspace/EditWorkspaceDialog';
@@ -130,6 +131,12 @@ interface RunCardProps {
 
 function RunCard({ run, formatTimeAgo, getRunStatusBadge, orgName, workspaceName, workspace }: RunCardProps) {
   const [expanded, setExpanded] = useState(false);
+  const { data: plan } = useQuery({
+    queryKey: ['workspace-run-plan', run.id],
+    queryFn: () => runsApi.getPlanDocument(run.id),
+    enabled: expanded && !!run.plan_output,
+    gcTime: 0,
+  });
 
   return (
     <div className="border rounded-lg overflow-hidden hover:bg-muted/30 transition-colors">
@@ -180,11 +187,13 @@ function RunCard({ run, formatTimeAgo, getRunStatusBadge, orgName, workspaceName
           </button>
           {expanded && (
             <div className="px-4 pb-4">
-              <OutputViewer 
+              {plan?.protectedPlan ? (
+                <ProtectedPlanViewer runId={run.id} summary={plan.output} canReadValues={plan.canReadValues} />
+              ) : <OutputViewer
                 data={run.plan_output} 
                 showJsonViewer={false}
                 title="OpenTofu Plan"
-              />
+              />}
             </div>
           )}
         </div>
