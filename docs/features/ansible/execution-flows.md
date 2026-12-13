@@ -487,7 +487,7 @@ For *launch on webhook*, `fresh` source mode captures the selected branch's HEAD
 A single 30-second loop in the API drives everything time-based. Every API replica runs it, and one replica at a time does each tick's work. Knowing what it owns explains most "why did this happen a few seconds later" questions:
 
 1. **Schedules** - due cron schedules launch their job template or workflow, or request their inventory source's, VCS inventory's or playbook's sync. With `ANSIBLE_SCHEDULER_ENABLED=false` no schedule fires on its cron; run now and the duties below still run.
-2. **Schedule outcomes** - an inventory source, inventory sync or playbook sync schedule's last run follows its sync: **Queued** while it waits for a launcher, then running, then successful or failed.
+2. **Schedule outcomes** - a schedule's last run follows what it started. A job template schedule follows its job: **Queued** until the job runs, then running, then successful or failed. A sliced launch is one run: failed as soon as a slice fails or when not every slice was created, and successful only when every slice succeeded. An inventory source, inventory sync or playbook sync schedule follows its sync in the same way. A canceled job or sync counts as failed.
 3. **Held-job release** - re-evaluates jobs held by the concurrency or dependency gates and dispatches the ones whose conditions cleared.
 4. **Workflow progression** - advances running workflow runs node by node.
 5. **Notification dispatch** - finds job/workflow transitions and delivers configured webhook, email and Microsoft Teams messages. Treat the notification as a signal to inspect the run, not as a transaction proving a remote receiver acted exactly once.
@@ -497,7 +497,7 @@ A single 30-second loop in the API drives everything time-based. Every API repli
 
 | `schedule-type` | Target attribute | Behavior |
 |---|---|---|
-| `job_template` | `job-template-id` | Launch the template through normal gates. |
+| `job_template` | `job-template-id` | Launch the template through normal gates; the run is recorded as queued and then as the job's outcome. |
 | `inventory_source` | `inventory-source-id` | Request that source's sync, which a launcher of its pool runs; the run is recorded as queued and then as the sync's outcome. |
 | `workflow` | `workflow-id` | Launch the workflow. |
 | `playbook_sync` | `playbook-id` | Request the playbook's sync from its VCS repository, the same sync a manual or webhook sync starts; the run is recorded as queued and then as the sync's outcome. When a sync of the playbook is already in progress, the run follows that one. |
@@ -536,12 +536,16 @@ run each time it comes due, and launches nothing, until its `config` is correcte
 #### Start and end dates
 
 `start-date-time` and `end-date-time` bound the runs, both inclusive. The first run is the
-first cron time at or after the start. After the end, the schedule has no next run and
-starts nothing. An end before the start is rejected with `400`. Run now ignores both dates.
+first cron time at or after the start. A run exactly at the end date runs, also when the
+scheduler reaches it a few seconds after that date; an `inventory_sync` schedule's does not run
+once the end date has passed. After the end, the schedule has no next
+run and starts nothing. An end before the start is rejected with `400`. Run now ignores both dates.
 
 #### Daylight saving time
 
-A schedule's cron expression is read in its `timezone`. When the clocks change:
+A schedule's cron expression is read in its `timezone`, any IANA zone such as
+`Europe/Brussels`; the Schedules page offers every zone the browser knows. When the clocks
+change:
 
 | Expression | Clocks spring forward | Clocks fall back |
 |---|---|---|
@@ -557,20 +561,22 @@ A schedule update uses a `schedules` document. Supplied `name`, `description`,
 `cron-expression`, `timezone` and `config` fields change; omitted ones remain. Updated
 cron, timezone and `config` values are validated again. A schedule's type and target are fixed at
 create: an update that sends `schedule-type`, a target attribute or the `inventory` relationship
-returns `400`.
+returns `400`. An update that lands while the scheduler is starting the schedule's due run applies
+from the next run, and the next run it returns is kept.
 
 - **Enable** recalculates the next run without launching immediately. A schedule can be
-  enabled even if its template is disabled; each refused due launch records a failed run. An
-  `inventory_sync` schedule is enabled only while its inventory is eligible; otherwise enable
-  returns `400`.
+  enabled even if its template is disabled; each refused due launch records a failed run
+  with no job, which the Schedules page shows as **Launch refused**. An `inventory_sync`
+  schedule is enabled only while its inventory is eligible; otherwise enable returns `400`.
 - **Disable** stops recurring launches.
 - **Run now** executes without waiting for cron and answers once the job is launched or the
   sync requested. A disabled job template or a disabled inventory source returns `409` without
-  a launch or a sync. For an inventory source schedule the answer carries `last-run-status`
-  `pending` and a `last-work-item` relationship naming the sync's work item, which
-  `GET /api/v2/work-items/{id}` reads. An `inventory_sync` schedule answers with the run it
-  recorded itself: `pending` with the work item, or `failed` with `last-run-error`, with status
-  `200` either way.
+  a launch or a sync. For a job template schedule the answer carries `last-run-status`
+  `pending` and a `last-job` relationship naming the job. For an inventory source schedule it
+  carries `last-run-status` `pending` and a `last-work-item` relationship naming the sync's
+  work item, which `GET /api/v2/work-items/{id}` reads. An `inventory_sync` schedule answers with
+  the run it recorded itself: `pending` with the work item, or `failed` with `last-run-error`,
+  with status `200` either way.
 - The schedule list's `meta` names the accepted types in `schedule-types`.
 - A target missing from the schedule's organization at execution time records a failure.
 

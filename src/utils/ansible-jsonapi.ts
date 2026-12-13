@@ -350,6 +350,7 @@ export function getAnsibleScheduleFromJsonApi(resource: JsonApiResource): Ansibl
     next_run_at: getAttribute<string>(resource, 'next-run-at'),
     last_run_at: getAttribute<string>(resource, 'last-run-at'),
     last_job_id: getRelationship(resource, 'last-job')?.id,
+    last_work_item_id: getRelationship(resource, 'last-work-item')?.id,
     last_run_status: getAttribute<string>(resource, 'last-run-status'),
     last_run_error: getAttribute<string>(resource, 'last-run-error'),
     run_count: getAttribute<number>(resource, 'run-count', 0) || 0,

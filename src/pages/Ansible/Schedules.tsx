@@ -1,6 +1,6 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-import { useState } from 'react';
+import { memo, useCallback, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { useOrganization } from '@/contexts/OrganizationContext';
@@ -85,6 +85,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { scheduleTimezones } from '@/lib/schedules/timezones';
 
 // Common cron presets
 const CRON_PRESETS = [
@@ -98,20 +99,6 @@ const CRON_PRESETS = [
   { label: 'First day of month at midnight', value: '0 0 1 * *' },
 ];
 
-// Timezone options
-const TIMEZONES = [
-  'UTC',
-  'America/New_York',
-  'America/Chicago',
-  'America/Denver',
-  'America/Los_Angeles',
-  'Europe/London',
-  'Europe/Paris',
-  'Europe/Berlin',
-  'Asia/Tokyo',
-  'Asia/Shanghai',
-  'Australia/Sydney',
-];
 
 // The label of each schedule type, the same in the create dialog, the badge and the filter.
 const SCHEDULE_TYPE_LABELS: Record<ScheduleType, string> = {
@@ -173,6 +160,26 @@ function formatRelativeTime(dateString: string): string {
   return date.toLocaleDateString();
 }
 
+// The create dialog's time zone picker. Radix Select renders its items even while closed, and the
+// list holds every zone the browser knows (a few hundred), so it is memoized: typing in the other
+// fields of the dialog does not re-render the whole list.
+const TimezoneSelect = memo(function TimezoneSelect({ value, onChange }: { value: string; onChange: (timezone: string) => void }) {
+  return (
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger id="schedule-timezone">
+        <SelectValue placeholder="Select timezone" />
+      </SelectTrigger>
+      <SelectContent>
+        {scheduleTimezones(value).map(tz => (
+          <SelectItem key={tz} value={tz}>
+            {tz}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+});
+
 export default function Schedules() {
   const { orgName } = useParams<{ orgName: string }>();
   const { currentOrg } = useOrganization();
@@ -220,6 +227,10 @@ export default function Schedules() {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [scheduleForm, setScheduleForm] = useState<CreateScheduleInput>(EMPTY_SCHEDULE_FORM);
+  // A stable setter, so the memoized zone picker does not re-render while other fields change.
+  const setTimezone = useCallback((timezone: string) => {
+    setScheduleForm((form) => ({ ...form, timezone }));
+  }, []);
   
   // Action states
   const [togglingId, setTogglingId] = useState<string | null>(null);
@@ -341,8 +352,14 @@ export default function Schedules() {
     <Badge variant="outline">{SCHEDULE_TYPE_LABELS[type] ?? type}</Badge>
   );
 
-  const getLastRunStatusBadge = (status?: string) => {
+  const getLastRunStatusBadge = (schedule: AnsibleSchedule) => {
+    const status = schedule.last_run_status;
     if (!status) return null;
+    // A failed run that started no job and no sync was refused before it began (a disabled
+    // template or source, a target or config the scheduler cannot use), not failed while running.
+    if (status === 'failed' && !schedule.last_job_id && !schedule.last_work_item_id) {
+      return <Badge variant="destructive"><AlertCircle className="h-3 w-3 mr-1" />Launch refused</Badge>;
+    }
     switch (status) {
       case 'successful':
         return <Badge variant="default" className="bg-green-600"><CheckCircle className="h-3 w-3 mr-1" />Success</Badge>;
@@ -351,7 +368,7 @@ export default function Schedules() {
       case 'running':
         return <Badge variant="secondary"><Loader2 className="h-3 w-3 mr-1 animate-spin" />Running</Badge>;
       case 'pending':
-        // An inventory source schedule's sync, requested and waiting for a launcher.
+        // A launched job or a requested sync, waiting for a launcher.
         return (
           <Badge
             variant="outline"
@@ -593,21 +610,7 @@ export default function Schedules() {
             
             <div className="space-y-2">
               <Label htmlFor="schedule-timezone">Timezone</Label>
-              <Select 
-                value={scheduleForm.timezone || 'UTC'} 
-                onValueChange={(value) => setScheduleForm({ ...scheduleForm, timezone: value })}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select timezone" />
-                </SelectTrigger>
-                <SelectContent>
-                  {TIMEZONES.map(tz => (
-                    <SelectItem key={tz} value={tz}>
-                      {tz}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              <TimezoneSelect value={scheduleForm.timezone || 'UTC'} onChange={setTimezone} />
             </div>
           </div>
           <DialogFooter>
@@ -765,7 +768,7 @@ export default function Schedules() {
                     {schedule.last_run_at ? (
                       <div>
                         <div className="text-sm">{formatRelativeTime(schedule.last_run_at)}</div>
-                        {getLastRunStatusBadge(schedule.last_run_status)}
+                        {getLastRunStatusBadge(schedule)}
                         {schedule.last_run_error && (
                           <div className="mt-1 max-w-xs text-xs text-red-600 dark:text-red-400">{schedule.last_run_error}</div>
                         )}
