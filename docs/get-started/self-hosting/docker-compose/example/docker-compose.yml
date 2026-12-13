@@ -160,7 +160,9 @@ services:
     networks: [stackweaver]
 
   zitadel:
-    image: ghcr.io/zitadel/zitadel:latest
+    # The Zitadel release the Helm chart pins. Zitadel does not support moving to an older release:
+    # when your running Zitadel is newer, use its version here.
+    image: ghcr.io/zitadel/zitadel:v4.22.0
     container_name: zitadel
     restart: unless-stopped
     # tlsMode decides the scheme of the issuer Zitadel puts in every token. `disabled` serves
@@ -177,6 +179,9 @@ services:
     env_file:
       - ./.env
     environment:
+      # The database password: the connection string zitadel-database-config writes leaves it out,
+      # and Zitadel reads it from here.
+      PGPASSWORD: ${POSTGRES_PASSWORD:-stackweaver_password}
       ZITADEL_SERVICE_USER_TOKEN: ${ZITADEL_LOGIN_SERVICE_USER_TOKEN:-}
       # The login UI is the Stackweaver SPA, served from
       # the frontend container on port 5173. Zitadel's LoginV2.BaseURI

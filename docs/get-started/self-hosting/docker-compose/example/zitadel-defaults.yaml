@@ -6,8 +6,9 @@ ExternalSecure: false
 TLS:
   Enabled: false
 
-# The database connection (Database.Postgres.DSN) is written from POSTGRES_USER and
-# POSTGRES_PASSWORD in .env by the zitadel-database-config service, with every value quoted.
+# The database connection (Database.Postgres.DSN) is written from POSTGRES_USER in .env by the
+# zitadel-database-config service, with every value quoted and no password: Zitadel reads the
+# password from PGPASSWORD, which docker-compose.yml sets from POSTGRES_PASSWORD.
 
 # Zitadel calls the Stackweaver API for SSO group sync (Actions targets) and back-channel logout.
 # On the Compose network the API has a private address, which Zitadel's default HTTPClient.DenyList

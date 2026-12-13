@@ -70,7 +70,8 @@ secrets:
     secretName: ""
     keys:
       password: password
-  # Redis credentials (optional - only needed if Redis auth is enabled)
+  # Redis credentials: required with external Redis over TLS (the default), and whenever Redis
+  # requires a password
   redis:
     secretName: ""
     keys:
@@ -283,12 +284,18 @@ postgresql:
     limits:
       cpu: 500m
       memory: 512Mi
+  # Used when enabled is false. The connection is verified TLS: rootCertSecret names a Secret holding
+  # the server's CA as ca.crt (kubectl create secret generic postgres-ca --from-file=ca.crt=...). With
+  # verify-full and no rootCertSecret, bundled Zitadel's database step trusts only customCA. With
+  # bundled Zitadel the user needs CONNECT on the postgres database, and either CREATEDB on a new
+  # installation or a zitadel database it owns.
   external:
     host: ""
     port: 5432
     username: ""
     database: ""
-    sslmode: disable
+    sslmode: verify-full
+    rootCertSecret: postgres-ca
 # -- Redis 8 --
 redis:
   enabled: true
@@ -332,9 +339,9 @@ garage:
 # an external Zitadel instance. In both cases, provide credentials in secrets.zitadel.
 zitadel:
   bundled: true
+  # The image tag is the chart's pinned Zitadel release.
   image:
     repository: ghcr.io/zitadel/zitadel
-    tag: latest
   resources:
     requests:
       cpu: 500m

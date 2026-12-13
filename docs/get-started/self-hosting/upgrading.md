@@ -249,6 +249,20 @@ retention and acceptance policy.
 
 ## 5. Release-specific instructions
 
+### TLS to external PostgreSQL and Redis
+
+From the chart version that adds TLS to external PostgreSQL and Redis, an external PostgreSQL
+defaults to `verify-full`, an external Redis defaults to TLS and needs `secrets.redis.secretName`, the
+chart refuses TLS settings in `api.env` and `orchestrator.env`, and bundled Zitadel is pinned to a
+release. Follow [Upgrading to TLS by default](./kubernetes/README.md#upgrading-to-tls-by-default)
+before you upgrade a Helm release.
+
+With Docker Compose, take the example's `docker-compose.yml` and `zitadel-database-config.sh`
+together: the script no longer writes the database password into Zitadel's connection string, and
+the `zitadel` service now reads it from `PGPASSWORD`. The example pins Zitadel to a release
+instead of `latest`; if your running Zitadel is newer, keep its version in `docker-compose.yml`,
+because Zitadel does not support moving to an older release.
+
 ### Audit trail
 
 The release that adds the [audit trail](../../user-guides/administration/audit-trail.md)
