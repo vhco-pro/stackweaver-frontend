@@ -102,6 +102,20 @@ test('live evidence changes fail monorepo check, offline assembly uses reviewed 
   assert.throws(() => build(root), /snapshot|hash|evidence/i);
 });
 
+test('the catalogue is written for the public site as well, and only for it in the site satellite', t => {
+  const root = fixture(t); refresh(root);
+  for (const app of ['frontend', 'site']) fs.mkdirSync(path.join(root, app));
+  build(root);
+  assert.equal(read(root, 'site/public/docs-capabilities.json'), read(root, 'frontend/public/docs-capabilities.json'));
+  write(root, 'site/public/docs-capabilities.json', '{}');
+  assert.throws(() => check(root), /stale generated output: site\/public\/docs-capabilities.json/);
+  fs.rmSync(path.join(root, 'frontend'), { recursive: true });
+  fs.rmSync(path.join(root, 'site/public'), { recursive: true });
+  build(root); check(root);
+  assert.equal(fs.existsSync(path.join(root, 'frontend')), false, 'the site satellite has no frontend directory to write into');
+  assert.equal(JSON.parse(read(root, 'site/public/docs-capabilities.json')).capabilities.length, 1);
+});
+
 test('missing view targets, invalid markers, stale output and self-changing ownership fail', t => {
   const root = fixture(t); refresh(root); build(root);
   fs.rmSync(path.join(root, 'frontend/public/docs-capabilities.json'));
@@ -122,6 +136,7 @@ test('normal satellite build indexes generated views and strips private metadata
   const root = fixture(t); refresh(root);
   const scripts = path.join(root, 'scripts');
   fs.copyFileSync(path.join(__dirname, '../build-docs-index.js'), path.join(scripts, 'build-docs-index.js'));
+  fs.copyFileSync(path.join(__dirname, '../docs-scan.js'), path.join(scripts, 'docs-scan.js'));
   fs.copyFileSync(path.join(__dirname, 'index.js'), path.join(scripts, 'capabilities/index.js'));
   fs.mkdirSync(path.join(root, 'frontend'), { recursive: true });
   fs.symlinkSync(path.join(__dirname, '../../frontend/node_modules'), path.join(root, 'frontend/node_modules'));

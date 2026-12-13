@@ -7,7 +7,16 @@ const crypto = require('node:crypto');
 const START = '<!-- capabilities:start -->';
 const END = '<!-- capabilities:end -->';
 const SNAPSHOT = 'docs/.capability-evidence.json';
-const OUTPUT = 'frontend/public/docs-capabilities.json';
+const CATALOGUE = 'public/docs-capabilities.json';
+/**
+ * The public catalogue is written under each app that serves documentation: the public site when
+ * `site/` exists, and the product frontend unless this is the site satellite, which has no
+ * `frontend/`. Until the product frontend stops serving the public docs, the monorepo gets both.
+ */
+function catalogueFiles(root) {
+  const site = fs.existsSync(path.join(root, 'site'));
+  return [...(site && !fs.existsSync(path.join(root, 'frontend')) ? [] : ['frontend/' + CATALOGUE]), ...(site ? ['site/' + CATALOGUE] : [])];
+}
 const hash = value => crypto.createHash('sha256').update(value).digest('hex');
 const json = value => JSON.stringify(value, null, 2) + '\n';
 const fail = message => { throw new Error(`Capability catalogue: ${message}`); };
@@ -86,7 +95,7 @@ function collect(root) {
   const config = load(root);
   // Reuse the same filter as navigation/copy/search, including excluded internal and plan files.
   const docsRoot = path.join(root, 'docs');
-  const files = require('../build-docs-index.js').scanDocsDir(docsRoot, docsRoot).mdFiles;
+  const files = require('../docs-scan.js').scanDocsDir(docsRoot, docsRoot).mdFiles;
   const publicPaths = new Set(files.map(file => file.relativePath.split(path.sep).join('/')));
   for (const view of config.views) if (!publicPaths.has(view.path)) fail(`view target is not a public guide: ${view.path}`);
   const records = [], ids = new Set();
@@ -143,7 +152,8 @@ function renderArea(records) {
 }
 function plans(root, { config, records }) {
   const publicRecords = records.map(({ guideHash, metadataHash, evidence, guide, ...item }) => ({ ...item, guide: guideURL(guide) }));
-  const outputs = [[OUTPUT, json({ schema: 1, areas: config.areas, capabilities: publicRecords })]];
+  const catalogue = json({ schema: 1, areas: config.areas, capabilities: publicRecords });
+  const outputs = catalogueFiles(root).map(file => [file, catalogue]);
   for (const view of config.views) {
     const file = 'docs/' + view.path, text = source(root, file, 'view target');
     if (text.split(START).length !== 2 || text.split(END).length !== 2 || text.indexOf(END) < text.indexOf(START)) fail(`view requires exactly one ordered marker region: ${view.path}`);
@@ -179,7 +189,7 @@ function check(root) {
   for (const [file, expected] of plans(root, inputs)) {
     // The dataset is ephemeral, like docs-index.json. A fresh checkout has no public
     // output yet; tracked Markdown regions still must be current before any build.
-    if (file === OUTPUT && !fs.existsSync(path.join(root, file))) continue;
+    if (file.endsWith(CATALOGUE) && !fs.existsSync(path.join(root, file))) continue;
     if (!fs.existsSync(path.join(root, file)) || fs.readFileSync(path.join(root, file), 'utf8') !== expected) fail(`stale generated output: ${file}; rebuild docs`);
   }
   return inputs.records.length;

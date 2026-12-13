@@ -400,6 +400,14 @@
     "reason": "No customer-visible change of its own. It merges main into the central Azure workload identity feature branch, bringing the executor fix for slow job output, which its own jobs-not-failed-by-slow-output record covers; the feature's changes stay covered by the central-azure-workload-identity record."
   },
   {
+    "id": "public-docs-scanner-module",
+    "reason": "Moves the public docs scanner into scripts/docs-scan.js with the same rules; the published docs, navigation and search are unchanged."
+  },
+  {
+    "id": "public-site-split",
+    "reason": "Prepares the public site's move to its own private repository: a content-only sync, release evidence for a private component, the landing tour kept as synced content and a local site preview. The product frontend image, the chart and the public docs are unchanged; what the site publishes is recorded under the site component once its Release exists."
+  },
+  {
     "commit": "1e2c116b98ecfe42df7aa3d1b8b71acecc1e82c2",
     "reason": "Internal test tooling: the golden write recorder drops a database copy whose setup fails and numbers every copy from one counter. No product, API, image, chart or public documentation changes."
   },
@@ -426,6 +434,18 @@
   {
     "commit": "5b2f9a67514d37bc350080c9b2f06a0682dc0dca",
     "reason": "No customer-visible change of its own. It merges main into the VCS inventory hand-edit refusal feature branch; the inventory services adopt main's exported WithContext, a handler test fixture uses the shared test schema, generated evidence, screenshots and changelog data are regenerated, and the feature's changes stay covered by the vcs-inventory-hand-edits-refused record."
+  },
+  {
+    "commit": "2a6ffe7867aaf3149249c0a3772f82b56b9fa9ab",
+    "reason": "Merge commit that brought main into the public site split branch. It adds no change of its own; the public pages it carries into site/ are recorded under the public-site-split disposition and main's own records."
+  },
+  {
+    "commit": "4277dcbefca2790263faff16cc96510a74e074b3",
+    "reason": "Merge commit that brought main's nightly kind convention into the public site split branch. It adds no change of its own; the kind harness wording it resolves is internal development process, and main's own commits keep their records."
+  },
+  {
+    "commit": "99b9f780df7e50c46f4bd89ead0b21adef366e93",
+    "reason": "Merge commit that brought main into the public site split branch before PR 1 lands. It adds no change of its own; it resolves the kind paragraph in CLAUDE.md, refreshes the guide screenshots, copies main's landing tour recapture into landing-tour/ and records the frozen frontend copies' new hashes, and main's own commits keep their records."
   },
   {
     "commit": "98ea99f2f18124c715c25c88444313a36754248b",

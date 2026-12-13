@@ -63,9 +63,14 @@ function validateRelease(r, config) {
   requireValue(SHA.test(r.tagCommit) && SHA.test(r.sourceCommit) && SHA.test(r.sync?.mergeCommit), 'Invalid release source SHA');
   requireValue(new RegExp('^' + prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + 'pull/[0-9]+$').test(r.sync.url), 'Invalid sync evidence');
   requireValue(r.workflow?.conclusion === 'success' && r.workflow.headSha === r.tagCommit && r.workflow.url.startsWith(prefix + 'actions/runs/'), 'Missing successful release workflow');
-  const provenanceUrl = r.artifact?.evidence === 'github-attestation'
-    ? `https://api.github.com/repos/${r.repository}/attestations/${r.artifact.digest}`
-    : prefix + `releases/download/${r.tag}/provenance.intoto.jsonl`;
+  // A private component cannot publish provenance on the free plan; its evidence is the successful
+  // release workflow above and the digest its version tag resolved to. Public components never take it.
+  const privateEvidence = r.artifact?.evidence === 'private-release';
+  requireValue(privateEvidence === (component.private === true), 'Missing or inconsistent artifact evidence');
+  const provenanceUrl = privateEvidence ? undefined
+    : r.artifact?.evidence === 'github-attestation'
+      ? `https://api.github.com/repos/${r.repository}/attestations/${r.artifact.digest}`
+      : prefix + `releases/download/${r.tag}/provenance.intoto.jsonl`;
   requireValue(r.artifact?.name === component.artifact && /^sha256:[a-f0-9]{64}$/.test(r.artifact?.digest) && r.artifact.provenanceUrl === provenanceUrl, 'Missing or inconsistent artifact evidence');
   unique(r.includedCommits, 'included commits');
   requireValue(r.includedCommits.every(s => SHA.test(s)), 'Invalid inclusion SHA');
@@ -185,6 +190,7 @@ async function collectRelease(componentId, config, changes, io) {
   const runs = await io.api(prefix + `actions/runs?head_sha=${commit.sha}&per_page=100`);
   const run = runs.workflow_runs.find(r => r.path === '.github/workflows/release.yml' && r.conclusion === 'success' && r.status === 'completed' && r.head_sha === commit.sha);
   requireValue(run, 'No successful publication workflow for released tag');
+  if (component.private === true) return privateRelease();
   const asset = release.assets.find(a => a.name === 'provenance.intoto.jsonl');
   requireValue(asset || typeof io.attestation === 'function', 'Missing published artifact provenance');
   let statements;
@@ -218,22 +224,34 @@ async function collectRelease(componentId, config, changes, io) {
     return statement.predicateType === 'https://slsa.dev/provenance/v1' && bound ? statement.subject || [] : [];
   }).filter(subject => subject.name === component.artifact && /^[a-f0-9]{64}$/.test(subject.digest?.sha256));
   requireValue(subjects.length === 1, 'Missing or ambiguous published artifact identity');
-  const id = `${componentId}@${release.tag_name}`, includedCommits = new Set();
-  for (const c of changes.filter(c => c.reviewed && c.requiredComponents.includes(componentId))) {
-    for (const sha of c.sourceCommits) {
-      if (!await io.ancestor(sha, sourceCommit)) continue;
-      const reverts = await io.reverts(sha, sourceCommit);
-      const reviewedPresence = c.presence?.some(p => p.release === id && p.reason?.trim() && p.evidence?.length);
-      if (reverts.length && !reviewedPresence) continue;
-      includedCommits.add(sha);
-    }
-  }
   const digest = 'sha256:' + subjects[0].digest.sha256;
   const artifact = { name: subjects[0].name, digest, provenanceUrl: asset ? asset.browser_download_url : `https://api.github.com/repos/${repo}/attestations/${digest}` };
   if (!asset) artifact.evidence = 'github-attestation';
-  const result = { id, component: componentId, repository: repo, tag: release.tag_name, tagCommit: commit.sha, publishedAt: release.published_at, url: release.html_url, sourceCommit, sync: { url: pr.html_url, mergeCommit: pr.merge_commit_sha }, workflow: { url: run.html_url, conclusion: run.conclusion, headSha: run.head_sha }, artifact, includedCommits: [...includedCommits].sort() };
-  validateRelease(result, config);
-  return result;
+  return finish(artifact);
+
+  /** A private component's evidence: the run checked above and the digest its version tag resolves to. */
+  async function privateRelease() {
+    const digest = await io.digest(component.artifact, release.tag_name);
+    requireValue(typeof digest === 'string' && /^sha256:[a-f0-9]{64}$/.test(digest), 'Missing or malformed private image digest');
+    return finish({ name: component.artifact, digest, evidence: 'private-release' });
+  }
+
+  /** The release record: what this release includes, with the artifact evidence of its kind. */
+  async function finish(artifact) {
+    const id = `${componentId}@${release.tag_name}`, includedCommits = new Set();
+    for (const c of changes.filter(c => c.reviewed && c.requiredComponents.includes(componentId))) {
+      for (const sha of c.sourceCommits) {
+        if (!await io.ancestor(sha, sourceCommit)) continue;
+        const reverts = await io.reverts(sha, sourceCommit);
+        const reviewedPresence = c.presence?.some(p => p.release === id && p.reason?.trim() && p.evidence?.length);
+        if (reverts.length && !reviewedPresence) continue;
+        includedCommits.add(sha);
+      }
+    }
+    const result = { id, component: componentId, repository: repo, tag: release.tag_name, tagCommit: commit.sha, publishedAt: release.published_at, url: release.html_url, sourceCommit, sync: { url: pr.html_url, mergeCommit: pr.merge_commit_sha }, workflow: { url: run.html_url, conclusion: run.conclusion, headSha: run.head_sha }, artifact, includedCommits: [...includedCommits].sort() };
+    validateRelease(result, config);
+    return result;
+  }
 }
 
 

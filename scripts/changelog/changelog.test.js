@@ -294,3 +294,39 @@ test('release entries lead with user impact and action while preserving historic
   assert.ok(markdown.includes(change.audience));
   assert.ok(markdown.includes(change.details[0]));
 });
+
+// A private component (the public site, #1143) cannot publish GitHub provenance on the free plan, so its
+// availability comes from the successful release workflow and the digest its version tag resolves to.
+test('a private component is collected from its release run and tag digest, without provenance', async () => {
+  const f = fixture();
+  const r = release();
+  f.api[`repos/${r.repository}/releases/latest`].assets = [];
+  const privateConfig = { ...config, components: { api: { ...config.components.api, private: true } } };
+  const digests = [];
+  f.io.digest = (artifact, tag) => { digests.push([artifact, tag]); return 'sha256:' + 'e'.repeat(64); };
+  const result = await collectRelease('api', privateConfig, [entry()], f.io);
+  assert.deepEqual(digests, [[config.components.api.artifact, '1.2.3']]);
+  assert.equal(result.artifact.evidence, 'private-release');
+  assert.equal(result.artifact.digest, 'sha256:' + 'e'.repeat(64));
+  assert.equal(result.workflow.headSha, tagSha);
+  assert.deepEqual(result.includedCommits, [source]);
+  // The run must still have succeeded for the tag's commit, and the digest must be well formed.
+  const failed = fixture();
+  failed.api[`repos/${r.repository}/releases/latest`].assets = [];
+  failed.api[`repos/${r.repository}/actions/runs?head_sha=${tagSha}&per_page=100`].workflow_runs[0].conclusion = 'failure';
+  failed.io.digest = () => 'sha256:' + 'e'.repeat(64);
+  await assert.rejects(() => collectRelease('api', privateConfig, [entry()], failed.io), /No successful publication workflow/);
+  const malformed = fixture();
+  malformed.api[`repos/${r.repository}/releases/latest`].assets = [];
+  malformed.io.digest = () => 'latest';
+  await assert.rejects(() => collectRelease('api', privateConfig, [entry()], malformed.io), /digest/);
+});
+
+test('a public component without provenance still fails, and private evidence is refused for it', async () => {
+  const f = fixture();
+  f.api[`repos/${release().repository}/releases/latest`].assets = [];
+  f.io.digest = () => 'sha256:' + 'e'.repeat(64);
+  await assert.rejects(() => collectRelease('api', config, [entry()], f.io), /Missing published artifact provenance/);
+  const forged = { ...release(), artifact: { name: config.components.api.artifact, digest: 'sha256:' + 'e'.repeat(64), evidence: 'private-release' } };
+  assert.throws(() => render({ config, changes: [], releases: [forged], docsRoot: workspace() }), /artifact evidence/);
+});

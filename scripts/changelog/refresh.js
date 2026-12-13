@@ -17,6 +17,15 @@ async function main() {
     attestation: (repo, artifact, tag) => JSON.parse(gh(['attestation', 'verify', `oci://${artifact}:${tag}`, '--repo', repo,
       '--cert-identity', `https://github.com/${repo}/.github/workflows/release.yml@refs/tags/${tag}`,
       '--cert-oidc-issuer', 'https://token.actions.githubusercontent.com', '--predicate-type', 'https://slsa.dev/provenance/v1', '--format', 'json'])),
+    // A private component's image digest: the org package version carrying the tag (ghcr.io/<org>/<package>).
+    digest: (artifact, tag) => {
+      const [, org, name] = artifact.match(/^ghcr\.io\/([^/]+)\/(.+)$/) ?? [];
+      if (!org) throw new Error(`Unsupported private artifact ${artifact}`);
+      const versions = JSON.parse(gh(['api', '--paginate', '--slurp', `orgs/${org}/packages/container/${encodeURIComponent(name)}/versions`])).flat();
+      const matches = versions.filter(v => v.metadata?.container?.tags?.includes(tag));
+      if (matches.length !== 1) throw new Error(`Expected one ${artifact} version tagged ${tag}, found ${matches.length}`);
+      return matches[0].name;
+    },
     resolve: ref => git(root, 'rev-parse', '--verify', `${ref}^{commit}`),
     ancestor: (base, head) => { try { git(root, 'merge-base', '--is-ancestor', base, head); return true; } catch { return false; } },
     reverts: (sha, head) => readCommits(root, sha, head).filter(c => c.message.toLowerCase().includes('this reverts commit ' + sha.toLowerCase())).map(c => c.sha),

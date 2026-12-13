@@ -10,6 +10,11 @@
       "repository": "vhco-pro/stackweaver-frontend",
       "artifact": "ghcr.io/vhco-pro/stackweaver-frontend"
     },
+    "site": {
+      "repository": "vhco-pro/stackweaver-site",
+      "artifact": "ghcr.io/vhco-pro/stackweaver-site",
+      "private": true
+    },
     "ansible-runner": {
       "repository": "vhco-pro/stackweaver-ansible-runner",
       "artifact": "ghcr.io/vhco-pro/stackweaver-ansible-runner"
