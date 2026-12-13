@@ -1,16 +1,11 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-// The landing tour shows captures of the application's own pages. A capture goes stale
-// silently: the page it depicts changes and the landing page keeps showing the old one. This
-// test is what makes that loud. The manifest records, for each screen, the route component it
-// depicts and that file's hash at capture time; when the file changes, the hash no longer
-// matches and the screens have to be recaptured.
-//
-// Known limit: only the route component file is hashed. A change inside a shared component
-// the page renders is not detected.
+// The landing tour shows captures of the application's own pages. The manifest records, for
+// each screen, the route component it depicts and that file's hash at capture time. The hash
+// comparison runs from the repository root, where the product pages and the public site both
+// exist; this test checks the screens, the manifest's shape and the captures on disk.
 
 import { describe, it, expect } from 'vitest';
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,17 +49,6 @@ describe('landing tour screens', () => {
 describe('landing tour manifest', () => {
   it('has one entry per tour screen, in the same order', () => {
     expect(readManifest().screens.map((s) => s.id)).toEqual(TOUR_SCREENS.map((s) => s.id));
-  });
-
-  it('records the current hash of the page each screen depicts', () => {
-    const stale: string[] = [];
-    for (const screen of readManifest().screens) {
-      const file = join(SRC, screen.page);
-      expect(existsSync(file), `${screen.id} depicts ${screen.page}, which does not exist`).toBe(true);
-      const now = createHash('sha256').update(readFileSync(file)).digest('hex');
-      if (now !== screen.sha256) stale.push(`${screen.id} (${screen.page})`);
-    }
-    expect(stale, `These pages changed after their landing-tour screens were captured. ${RECAPTURE}`).toEqual([]);
   });
 
   it('records the address each screen was captured at', () => {
