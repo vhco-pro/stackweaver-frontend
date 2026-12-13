@@ -6053,5 +6053,32 @@
       "opentofu-runner"
     ],
     "availability": []
+  },
+  {
+    "id": "ansible-schedule-runs-and-time-zones",
+    "title": "Ansible schedules report their job's outcome, keep edits made while a run starts and offer every time zone",
+    "area": "Ansible",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Teams with Ansible job template schedules, schedules with an end date, or schedules in a time zone such as Europe/Brussels.",
+    "before": "A job template schedule recorded its last run as successful once the launch was accepted, even when the job then failed, and a sliced launch read as successful while slices were still queued. An edit that landed while the scheduler was starting a due run could be overwritten or ignored for that run. A run exactly at the end date was skipped when the scheduler reached it a few seconds late. The Schedules page offered eleven time zones, without Europe/Brussels.",
+    "after": "A job template schedule records its run as queued, then as its job's outcome; a sliced launch is successful only when every slice succeeded, and failed when a slice failed or was never created. A launch refused before any job or sync exists records a failed run, shown as Launch refused. An edit made while a run starts applies from the next run and keeps the next run it returned. The run at the end date runs once, except for an inventory sync schedule. The Schedules page offers every time zone the browser knows.",
+    "action": "No action is required. Monitoring that reads last-run-status of job template schedules now sees pending and running before the outcome.",
+    "details": [
+      "Core module, added: AnsibleScheduleRepository.UpdateNextRunIfTimingUnchanged, ListOpenJobRuns and SettleLastJobRun."
+    ],
+    "guides": [
+      {
+        "title": "Execution flows",
+        "path": "/docs/features/ansible/execution-flows"
+      }
+    ],
+    "sourceCommits": [],
+    "draftCommits": [],
+    "requiredComponents": [
+      "api",
+      "frontend"
+    ],
+    "availability": []
   }
 ]

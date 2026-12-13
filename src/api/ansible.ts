@@ -1307,6 +1307,8 @@ export interface AnsibleSchedule {
   next_run_at?: string;
   last_run_at?: string;
   last_job_id?: string;
+  /** The sync work item the last run requested (the `last-work-item` relationship). */
+  last_work_item_id?: string;
   last_run_status?: string;
   /** Why the last run of an inventory_sync schedule requested no sync (#1112). */
   last_run_error?: string;

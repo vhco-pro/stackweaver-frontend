@@ -2,16 +2,18 @@
 
 // Pins the delete confirmation: choosing Delete in a schedule's actions menu opens the
 // in-app dialog and deletes nothing, cancelling deletes nothing, and the schedule is deleted
-// only once the dialog's confirm button is clicked.
+// only once the dialog's confirm button is clicked. Also pins the create dialog's time zone list
+// (every zone the browser knows, Europe/Brussels among them) and how the last run reads when a
+// launch was refused before any job or sync existed.
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ansibleSchedulesApi, ansibleJobTemplatesApi, ansibleWorkflowsApi, ansibleInventoriesApi } from '@/api/ansible';
 import { toast } from 'sonner';
-import type { JsonApiResource } from '@/utils/jsonapi';
+import type { JsonApiRelationship, JsonApiResource } from '@/utils/jsonapi';
 import Schedules from './Schedules';
 
 vi.mock('@/api/ansible', () => ({
@@ -226,5 +228,75 @@ describe('Schedules inventory sync', () => {
       expect(toast.error).toHaveBeenCalledWith("the sync was refused by the inventory's placement rules; run Sync from VCS on the inventory to see why");
     });
     expect(toast.success).not.toHaveBeenCalled();
+  });
+});
+
+beforeAll(() => {
+  Element.prototype.hasPointerCapture = () => false;
+  Element.prototype.setPointerCapture = () => undefined;
+  Element.prototype.releasePointerCapture = () => undefined;
+  Element.prototype.scrollIntoView = () => undefined;
+});
+
+describe('Schedules create dialog time zones', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue({ data: [schedule] });
+    vi.mocked(ansibleJobTemplatesApi.listByOrganization).mockResolvedValue({ data: [] });
+    vi.mocked(ansibleWorkflowsApi.list).mockResolvedValue({ data: [] });
+  });
+
+  it('offers Europe/Brussels and every other zone the browser knows', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: /New Schedule/ }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('combobox', { name: 'Timezone' }));
+
+    // Text and attribute queries, not role queries: the list holds every zone the browser knows,
+    // a few hundred options, and a role query over each of them is slow in jsdom.
+    const listbox = await screen.findByRole('listbox');
+    expect(within(listbox).getByText('Europe/Brussels')).toBeInTheDocument();
+    expect(listbox.querySelectorAll('[role="option"]')).toHaveLength(new Set(['UTC', ...Intl.supportedValuesOf('timeZone')]).size);
+  }, 20_000);
+});
+
+describe('Schedules last run status', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(ansibleJobTemplatesApi.listByOrganization).mockResolvedValue({ data: [] });
+    vi.mocked(ansibleWorkflowsApi.list).mockResolvedValue({ data: [] });
+  });
+
+  const ran = (status: string, relationships?: Record<string, JsonApiRelationship>) => ({
+    ...schedule,
+    attributes: { ...schedule.attributes, 'last-run-at': new Date().toISOString(), 'last-run-status': status },
+    relationships,
+  });
+
+  it('reads "Launch refused" for a failed run that started no job or sync', async () => {
+    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue({ data: [ran('failed')] });
+    renderPage();
+    expect(await screen.findByText('Launch refused')).toBeInTheDocument();
+    expect(screen.queryByText('Failed')).not.toBeInTheDocument();
+  });
+
+  it('reads "Failed" for a run whose job failed', async () => {
+    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue({
+      data: [ran('failed', { 'last-job': { data: { id: 'job-1', type: 'ansible-jobs' } } })],
+    });
+    renderPage();
+    expect(await screen.findByText('Failed')).toBeInTheDocument();
+    expect(screen.queryByText('Launch refused')).not.toBeInTheDocument();
+  });
+
+  it('reads "Failed" for a run whose sync failed', async () => {
+    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue({
+      data: [ran('failed', { 'last-work-item': { data: { id: 'wi-1', type: 'work-items' } } })],
+    });
+    renderPage();
+    expect(await screen.findByText('Failed')).toBeInTheDocument();
+    expect(screen.queryByText('Launch refused')).not.toBeInTheDocument();
   });
 });
