@@ -216,6 +216,12 @@ Scripts, CI pipelines and the Terraform CLI do not use browser sessions. They au
 
 ### Sign-in fails after the login page
 
+Follow the callback from Zitadel through the API's code exchange to the browser session cookie.
+
+<iframe src="/docs/architecture/diagrams/zitadel-sign-in.html" title="Why does sign-in return to login?"></iframe>
+
+[Open the sign-in diagram in its own view](/docs/architecture/diagrams/zitadel-sign-in.html).
+
 If the password is accepted but the callback fails or returns to sign-in, inspect the API's
 `auth proxy` logs:
 

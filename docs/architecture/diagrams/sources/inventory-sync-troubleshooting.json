@@ -1,0 +1,35 @@
+{
+  "schema_version": 2,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "Where did my Ansible hosts go?",
+    "subtitle": "Use the sync result to pick the next check.",
+    "output": "docs/architecture/diagrams/inventory-sync-troubleshooting.html",
+    "feedback_links": false,
+    "legend": { "mode": "hidden" }
+  },
+  "lanes": [
+    { "id": "result", "label": "Sync result" },
+    { "id": "failed", "label": "Sync failed" },
+    { "id": "empty", "label": "Sync succeeded with no hosts" },
+    { "id": "missing", "label": "Hosts disappeared after sync" }
+  ],
+  "mainPath": ["inspect-sync", "check-scope", "check-filters"],
+  "nodes": [
+    { "id": "inspect-sync", "lane": "result", "col": 0, "type": "frontend", "label": "Inspect Syncs", "width": 145, "explanation": "Open the inventory's Syncs tab and read the matching run's status and captured output. A plugin warning can appear even when a sync succeeds." },
+    { "id": "read-error", "lane": "failed", "col": 1, "type": "backend", "label": "Read the error", "width": 156, "explanation": "Use the captured output to distinguish authentication errors from missing plugin dependencies or configuration errors." },
+    { "id": "check-dependencies", "lane": "failed", "col": 2, "type": "security", "label": "Check the failing input", "width": 174, "explanation": "For authentication failures, check credential scope, expiration, runtime identity and cloud permissions. If azure_cloud is undefined, check whether the execution image includes azure-cli-core." },
+    { "id": "check-scope", "lane": "empty", "col": 1, "type": "cloud", "label": "Check provider scope", "width": 156, "explanation": "Verify that the source covers the accounts, projects, subscriptions and regions where you expect hosts. A GCP sync with no explicit projects can succeed without contacting any project." },
+    { "id": "check-filters", "lane": "empty", "col": 2, "type": "backend", "label": "Check source filters", "width": 174, "explanation": "Review the captured output and compare the source's configured filters with an expected host. Check the source's actual plugin YAML or API configuration for provider-specific options." },
+    { "id": "check-owner", "lane": "missing", "col": 1, "type": "database", "label": "Check host ownership", "width": 156, "explanation": "Determine whether the missing host belonged to a cloud source and whether the repository file list includes it. Check the result of the sync that preceded the disappearance." },
+    { "id": "check-pruning", "lane": "missing", "col": 2, "type": "backend", "label": "Check removal rules", "width": 174, "explanation": "A VCS inventory sync removes unowned hosts missing from the repository file. A cloud source with Overwrite enabled removes its own hosts missing from its successful result. Check overlapping host and group names before retrying." }
+  ],
+  "edges": [
+    { "from": "inspect-sync", "to": "read-error", "label": "Failed" },
+    { "from": "inspect-sync", "to": "check-scope", "label": "No hosts" },
+    { "from": "inspect-sync", "to": "check-owner", "label": "Missing hosts" },
+    { "from": "read-error", "to": "check-dependencies" },
+    { "from": "check-scope", "to": "check-filters" },
+    { "from": "check-owner", "to": "check-pruning" }
+  ]
+}

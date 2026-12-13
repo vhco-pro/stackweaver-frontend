@@ -1428,7 +1428,8 @@ async function main({ publicOnly = false } = {}) {
   const publicDiagramFiles = fs.existsSync(path.join(DOCS_ROOT, diagramDirectory))
     ? [
       'run-execution.html', 'pr-path-filtering.html', 'run-task-gates.html',
-      'job-placement.html', 'aws-workload-identity.html', 'run-execution.NOTICE.txt',
+      'job-placement.html', 'aws-workload-identity.html', 'inventory-sync-troubleshooting.html',
+      'backup-recovery-set.html', 'zitadel-sign-in.html', 'run-execution.NOTICE.txt',
     ].map(name => {
       const relativePath = path.join(diagramDirectory, name);
       return { relativePath, fullPath: path.join(DOCS_ROOT, relativePath) };

@@ -23,8 +23,10 @@ const containers = [];
 const directories = [];
 const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'] }).trim();
 const diagramDirectory = 'docs/architecture/diagrams';
-const diagramFiles = ['run-execution', 'pr-path-filtering', 'run-task-gates', 'job-placement', 'aws-workload-identity']
-  .map(name => `${diagramDirectory}/${name}.html`);
+const diagramFiles = [
+  'run-execution', 'pr-path-filtering', 'run-task-gates', 'job-placement', 'aws-workload-identity',
+  'inventory-sync-troubleshooting', 'backup-recovery-set', 'zitadel-sign-in',
+].map(name => `${diagramDirectory}/${name}.html`);
 
 async function fixture({ crawlerFiles = true, suppliedSitemap = false, indexing = true, url = 'https://customer.example', contact = false } = {}) {
   const stage = mkdtempSync(join(tmpdir(), 'sw-seo-serving-'));

@@ -30,6 +30,10 @@ flowchart TB
 
 ## What belongs in the backup
 
+<iframe src="/docs/architecture/diagrams/backup-recovery-set.html" title="What do I need to restore together?"></iframe>
+
+[Open the recovery set diagram in its own view](/docs/architecture/diagrams/backup-recovery-set.html).
+
 | Data | Bundled Compose location | Why you need it |
 |---|---|---|
 | Application and identity databases | `postgres_data` | Organizations, workspaces, job records, encrypted values and Zitadel accounts/configuration. |
