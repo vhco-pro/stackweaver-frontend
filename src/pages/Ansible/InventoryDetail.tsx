@@ -1,7 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 // eslint-disable-next-line no-restricted-imports -- legitimate dependency-based effect
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { 
@@ -88,6 +88,7 @@ import { vcsConnectionsApi, azureOIDCConfigApi, type VCSConnection, type AzureOI
 import { effectivePermissionsQuery } from '@/hooks/usePermissions';
 import { InventorySyncsCard } from '@/components/ansible/InventorySyncsCard';
 import { RunCommandDialog } from '@/components/ansible/RunCommandDialog';
+import { changedHostFields, type HostEditForm } from './hostEditChanges';
 import { getVcsProviderIcon, getVcsRepoUrl, getVcsFileUrl } from '@/lib/vcs';
 import { InventoryFileViewer } from '@/components/code/InventoryFileViewer';
 import { toast } from 'sonner';
@@ -259,6 +260,7 @@ export default function InventoryDetail() {
   const [editHostDialogOpen, setEditHostDialogOpen] = useState(false);
   const [editingHost, setEditingHost] = useState(false);
   const [hostToEdit, setHostToEdit] = useState<AnsibleInventoryHost | null>(null);
+  const [editHostOpened, setEditHostOpened] = useState<HostEditForm>({ name: '', description: '', hostname: '', port: 22, enabled: true });
   const [editHostForm, setEditHostForm] = useState({
     name: '',
     description: '',
@@ -663,37 +665,103 @@ export default function InventoryDetail() {
     }
   };
 
-  const handleEditHost = (host: AnsibleInventoryHost) => {
+  const hostEditForm = (host: AnsibleInventoryHost): HostEditForm => ({
+    name: host.name,
+    description: host.description || '',
+    hostname: host.hostname || '',
+    port: host.port || 22,
+    enabled: host.enabled !== false,
+  });
+
+  // Each open or dismissal of the host editor starts a new session. A save or its recovery acts on
+  // the dialog only while its session is current, so a late answer never reopens or closes a dialog
+  // the person dismissed or opened for another host (#1165, D5, R-6 F-01).
+  const hostEditSession = useRef(0);
+
+  const openHostEditor = (host: AnsibleInventoryHost) => {
+    hostEditSession.current += 1;
+    const form = hostEditForm(host);
     setHostToEdit(host);
-    setEditHostForm({
-      name: host.name,
-      description: host.description || '',
-      hostname: host.hostname || '',
-      port: host.port || 22,
-      enabled: host.enabled !== false,
-    });
+    setEditHostOpened(form);
+    setEditHostForm(form);
     setEditHostDialogOpen(true);
+  };
+
+  const handleEditHost = (host: AnsibleInventoryHost) => {
+    openHostEditor(host);
+  };
+
+  const closeHostEditor = () => {
+    hostEditSession.current += 1;
+    setEditHostDialogOpen(false);
+    setHostToEdit(null);
+  };
+
+  const handleHostEditorOpenChange = (open: boolean) => {
+    if (!open) {
+      hostEditSession.current += 1;
+    }
+    setEditHostDialogOpen(open);
+  };
+
+  // After a save whose outcome is unknown, reopen the editor from what is stored, so a retry starts
+  // from there and never resends a value the save may already have written (#1165, D5).
+  const recoverHostEditor = async (hostId: string, session: number) => {
+    try {
+      const doc = await ansibleHostsApi.get(hostId);
+      if (hostEditSession.current === session) {
+        const stored = getAnsibleHostFromJsonApi(doc.data);
+        openHostEditor(stored);
+        toast.warning('The save may have been applied. The form now shows what is stored.');
+      }
+    } catch (err: unknown) {
+      if (hostEditSession.current !== session) {
+        await refetch();
+        return;
+      }
+      closeHostEditor();
+      if ((err as { status?: number }).status === 404) {
+        toast.error('This host no longer exists');
+      } else {
+        toast.error('The save may have been applied, and the host could not be read back. Check it before editing again.');
+      }
+    }
+    await refetch();
   };
 
   const handleUpdateHost = async () => {
     if (!hostToEdit) return;
 
+    // Only the fields the person changed are sent (#1165, D5).
+    const changes = changedHostFields(editHostOpened, editHostForm);
+    if (Object.keys(changes).length === 0) {
+      closeHostEditor();
+      return;
+    }
     setEditingHost(true);
+    const session = hostEditSession.current;
+    const current = () => hostEditSession.current === session;
     try {
-      await ansibleHostsApi.update(hostToEdit.id, {
-        name: editHostForm.name,
-        description: editHostForm.description || undefined,
-        hostname: editHostForm.hostname || undefined,
-        port: editHostForm.port,
-        enabled: editHostForm.enabled,
-      });
+      await ansibleHostsApi.update(hostToEdit.id, changes);
       await refetch();
-      setEditHostDialogOpen(false);
-      setHostToEdit(null);
+      if (current()) {
+        closeHostEditor();
+      }
       toast.success('Host updated successfully');
     } catch (err: unknown) {
       console.error('Failed to update host:', err);
-      toast.error(err instanceof Error ? err.message : 'Failed to update host');
+      const status = (err as { status?: number }).status;
+      // No response, a timeout or a 5xx answer leaves the outcome unknown: the write may have
+      // committed, so the editor reads the host back rather than keep a draft a resend would
+      // apply over a later edit (#1165, D5, R-5 F-03).
+      if (status === undefined || status >= 500) {
+        await recoverHostEditor(hostToEdit.id, session);
+      } else {
+        if (current()) {
+          toast.error(err instanceof Error ? err.message : 'Failed to update host');
+        }
+        await refetch();
+      }
     } finally {
       setEditingHost(false);
     }
@@ -2782,7 +2850,7 @@ export default function InventoryDetail() {
       </Tabs>
 
       {/* Edit Host Dialog */}
-      <Dialog open={editHostDialogOpen} onOpenChange={setEditHostDialogOpen}>
+      <Dialog open={editHostDialogOpen} onOpenChange={handleHostEditorOpenChange}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Edit Host</DialogTitle>

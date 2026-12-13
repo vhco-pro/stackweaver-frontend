@@ -5864,6 +5864,35 @@
     "availability": []
   },
   {
+    "id": "inventory-hand-edit-sync-ordering",
+    "title": "Inventory edits and syncs no longer undo each other",
+    "area": "Ansible",
+    "kind": "Fixed",
+    "reviewed": true,
+    "audience": "Everyone who edits hosts or groups of an inventory that also syncs.",
+    "before": "A hand edit of a host, group or membership took no lock a sync respected, so a sync applying its result could put back the old value of a field a person had just changed, a hand save could put back a sync's old values, and every update rewrote all columns of the row, stored variables included.",
+    "after": "A hand edit and a sync applying its result of the same inventory never interleave. An edit writes only the fields it names, so a description, enabled flag or port set by hand survives every later sync, and a hostname or the variables a sync sets are replaced only by a sync applied after the edit. An edit of a host or group removed meanwhile answers 404 and never brings it back. An edit that cannot start within 10 seconds while a sync applies answers 409 with the error code `inventory-busy` and changes nothing; a create or rename onto a name the inventory already has answers 409 without that code. When the API starts, it removes group parents and host memberships that link two inventories, which earlier versions stored; a group whose parent was in another inventory is then listed at the top level of its own inventory, and a host no longer appears in a group of another inventory. A sync that merges variables keeps the stored keys it leaves out exactly as stored.",
+    "action": "Deploy the updated API. Retry an edit only when its 409 carries the error code `inventory-busy`; other 409 answers are not retried.",
+    "details": [
+      "Core module, new: AnsibleInventoryRepository.HandWrite, LockHost, LockGroup, UpdateHostColumns, UpdateGroupColumns, HostInventory, GroupInventory, ErrInventoryBusy; settings.HandWriteBound; ansible.DuplicateNameError and ErrDuplicateName; AnsibleInventoryRepository.SourceInInventory.",
+      "Core module, changed: InventoryService.DeleteHost, DeleteGroup and RemoveHostFromGroup take a leading context, as the other inventory hand writes do.",
+      "Core module: ProcessInventoryOutput and ProcessInventoryOutputWithOptions now require that the caller holds the inventory's sync lock in the repository's transaction, as the sync completion does, and return an error before writing anything when the options name a source of another inventory.",
+      "Migration: AutoMigrate clears ansible_inventory_groups.parent_id where the parent is in another inventory and deletes ansible_inventory_host_groups rows whose host and group are in different inventories; it changes no column and a later run changes nothing.",
+      "Core module, new: settings.SetServerWriteTimeout, which the API calls at startup with its resolved write timeout."
+    ],
+    "guides": [
+      {
+        "title": "Dynamic inventories",
+        "path": "/docs/user-guides/ansible/dynamic-inventories#edit-hosts-and-groups-while-a-sync-runs"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api"
+    ],
+    "availability": []
+  },
+  {
     "id": "agent-pool-policy-consistency",
     "title": "Agent pool policy edits are all or nothing and checked against the organization",
     "area": "Runners",

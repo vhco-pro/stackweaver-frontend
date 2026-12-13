@@ -168,6 +168,25 @@ A rename, description, verbosity, schedule, update on launch, cache timeout or t
 change cancels nothing. Deleting a source keeps its rows on **Syncs**, named after the
 deleted source; deleting an inventory removes its sync history with it.
 
+## Edit hosts and groups while a sync runs
+
+A host, group or membership edit and a sync applying its result to the same inventory never
+interleave: the edit is saved completely before or after the sync applies.
+
+- An edit saves only the fields you change. A description, port or enabled flag set by hand
+  stays after every later sync.
+- A hostname, or variables a sync sets, are replaced by the next sync applied after your edit,
+  even one that started earlier.
+- An edit of a host or group that a sync removed meanwhile answers `404 Not Found` and never
+  brings it back. A sync that still lists the name adds a new host or group without your
+  earlier edits.
+- When a sync is applying a large result, an edit waits up to 10 seconds. After that it answers
+  `409 Conflict` with "this inventory is busy with a sync or another change; nothing was saved,
+  try again", and nothing is saved. Retry the edit. Through the API, this answer carries the error
+  `code` `inventory-busy`; retry only a `409` with that code.
+- Creating or renaming a host or group onto a name the inventory already has answers `409 Conflict`
+  without that code. Choose another name.
+
 <a id="per-source-sync-behavior" style="scroll-margin-top: 7rem"></a>
 
 ## Choose refresh and merge settings
