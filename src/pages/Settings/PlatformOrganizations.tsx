@@ -3,9 +3,9 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { Building2, RefreshCw, Search } from 'lucide-react';
+import { Building2, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { SearchField } from '@/components/ui/search-field';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -74,16 +74,14 @@ export default function PlatformOrganizations() {
     <Page ramp="platform" className="space-y-8">
       {header}
 
-      <div className="relative max-w-sm">
-        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          placeholder="Search organizations..."
-          aria-label="Search organizations"
-          value={searchQuery}
-          onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
-          className="pl-10"
-        />
-      </div>
+      <SearchField
+
+        className="max-w-sm"
+        placeholder="Search organizations..."
+        aria-label="Search organizations"
+        value={searchQuery}
+        onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
+      />
 
       {loading ? (
         <div className={cn(glassSurface, 'p-2')} data-testid="organizations-skeleton">

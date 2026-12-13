@@ -6001,5 +6001,30 @@
       "frontend"
     ],
     "availability": []
+  },
+  {
+    "id": "modern-control-style",
+    "title": "Buttons, search boxes and menus take a lighter look, with the earlier look in Preferences",
+    "area": "Frontend",
+    "kind": "Changed",
+    "reviewed": true,
+    "audience": "Everyone who uses the web app.",
+    "before": "Outline buttons, list-page search boxes, select fields and dropdown menus used a heavier bordered look.",
+    "after": "These controls use a hairline border, a soft translucent fill and rounded 36px controls (44px on phones), and menus open on a frosted panel. Settings > Preferences > Control style switches each user back to the Classic look; the choice is kept in that browser.",
+    "action": "No action is required. To keep the earlier look, choose Classic under Settings > Preferences > Control style.",
+    "details": [
+      "The setting is stored per browser, so each browser starts on Modern until Classic is chosen there."
+    ],
+    "guides": [
+      {
+        "title": "Choose the control style",
+        "path": "/docs/user-guides/reading-the-dashboard#control-style"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "frontend"
+    ],
+    "availability": []
   }
 ]

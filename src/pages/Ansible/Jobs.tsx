@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
-import { Input } from '@/components/ui/input';
+import { SearchField } from '@/components/ui/search-field';
 import { Badge } from '@/components/ui/badge';
 import {
   Dialog,
@@ -47,7 +47,6 @@ import {
 } from '@/components/ui/table';
 import {
   Play,
-  Search,
   MoreVertical,
   XCircle,
   RefreshCw,
@@ -292,16 +291,14 @@ export default function Jobs() {
 
       {/* Filters */}
       <div className="flex gap-4 flex-wrap">
-        <div className="relative max-w-md flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Search jobs..."
-            aria-label="Search jobs"
-            value={searchQuery}
-            onChange={(e) => { setSearchQuery(e.target.value); setJobsPage(1); }}
-            className="pl-9"
-          />
-        </div>
+        <SearchField
+          className="max-w-md flex-1"
+          classicInset="pl-9"
+          placeholder="Search jobs..."
+          aria-label="Search jobs"
+          value={searchQuery}
+          onChange={(e) => { setSearchQuery(e.target.value); setJobsPage(1); }}
+        />
         <Select
           value={statusFilter}
           onValueChange={(value) => { setStatusFilter(value as AnsibleJobStatus | 'all'); setJobsPage(1); }}

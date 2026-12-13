@@ -25,11 +25,11 @@ import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Input } from '@/components/ui/input';
+import { SearchField } from '@/components/ui/search-field';
 import { StatusBadge } from '@/components/runs/StatusBadge';
 import { computeDisplayStatus } from '@/utils/runStatus';
 import {
   FolderOpen,
-  Search,
   X,
   AlertTriangle,
   CheckCircle2,
@@ -418,16 +418,13 @@ export default function Workspaces() {
 
       {/* Search and Filters */}
       <div className="flex items-center gap-4">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Search workspaces..."
-            aria-label="Search workspaces"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="pl-10"
-          />
-        </div>
+        <SearchField
+          className="flex-1 max-w-md"
+          placeholder="Search workspaces..."
+          aria-label="Search workspaces"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+        />
         <Select value={tagFilter} onValueChange={setTagFilter}>
           <SelectTrigger className="w-[150px]">
             <SelectValue placeholder="Tags" />

@@ -7,6 +7,8 @@ covers:
   - "core/repository/dashboard*"
   - "frontend/src/components/ui/collapsible-section.tsx"
   - "frontend/src/components/layout/Sidebar.tsx"
+  - "frontend/src/pages/Settings/Preferences.tsx"
+  - "frontend/src/contexts/ControlStyleContext.tsx"
 capabilities: [
   {
     "id": "dashboard",
@@ -104,6 +106,19 @@ to open the full activity log.
 
 Select a section heading to collapse or expand it. Your browser remembers the choice
 for your next visit.
+
+<a id="control-style" style="scroll-margin-top: 7rem"></a>
+
+### Choose the control style
+
+Buttons, search boxes, select fields and menus use the **Modern** style by default. To use
+the **Classic** style instead:
+
+1. Open **Settings > Preferences**.
+2. Under **Appearance > Control style**, select **Classic**.
+
+The change applies at once, across the app. Your browser remembers it, so set it again in
+another browser.
 
 <a id="when-you-are-just-getting-started" style="scroll-margin-top: 7rem"></a>
 

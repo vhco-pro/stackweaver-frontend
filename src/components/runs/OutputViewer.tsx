@@ -1,6 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { useMemo, useState, useEffect } from 'react';
+import { ActionFilterSelect } from '@/components/runs/ActionFilterSelect';
 import {
   Plus,
   Minus,
@@ -11,7 +12,6 @@ import {
   ChevronRight,
   ChevronDown,
   Search,
-  Filter,
   RotateCw,
   Copy,
   ArrowLeftRight
@@ -869,22 +869,7 @@ export function OutputViewer({ data, showJsonViewer = true, title = "OpenTofu Pl
                       className="w-full pl-9 pr-3 py-2 text-sm border rounded-md bg-background focus:outline-hidden focus:ring-2 focus:ring-primary"
                     />
                   </div>
-                  <div className="relative">
-                    <Filter className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                    <select
-                      id="plan-action-filter"
-                      name="plan-action-filter"
-                      value={actionFilter || ''}
-                      onChange={(e) => setActionFilter(e.target.value || null)}
-                      className="pl-9 pr-8 py-2 text-sm border rounded-md bg-background focus:outline-hidden focus:ring-2 focus:ring-primary appearance-none"
-                    >
-                      <option value="">Filter by action</option>
-                      <option value="create">Create</option>
-                      <option value="update">Update</option>
-                      <option value="delete">Delete</option>
-                      <option value="replace">Replace</option>
-                    </select>
-                  </div>
+                  <ActionFilterSelect id="plan-action-filter" value={actionFilter} onChange={setActionFilter} />
                 </>
               )}
               <div className="flex items-center gap-2">

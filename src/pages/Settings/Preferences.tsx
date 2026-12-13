@@ -7,6 +7,35 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import { useRunDisplayPreferences } from '@/contexts/RunDisplayPreferencesContext';
+import { useControlStyleSetting } from '@/contexts/ControlStyleContext';
+import type { ControlStyle } from '@/lib/controlStyles';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+
+/** A preference picked from a list, on the shared Select so it follows the control style. */
+const PreferenceSelect = ({
+  id,
+  value,
+  onChange,
+  options,
+}: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  options: { value: string; label: string }[];
+}) => (
+  <Select value={value} onValueChange={onChange}>
+    <SelectTrigger id={id}>
+      <SelectValue />
+    </SelectTrigger>
+    <SelectContent>
+      {options.map((option) => (
+        <SelectItem key={option.value} value={option.value}>
+          {option.label}
+        </SelectItem>
+      ))}
+    </SelectContent>
+  </Select>
+);
 
 const ToggleSwitch = ({ enabled, onChange, label }: { enabled: boolean; onChange: () => void; label: string }) => (
   <button
@@ -28,6 +57,11 @@ const ToggleSwitch = ({ enabled, onChange, label }: { enabled: boolean; onChange
     />
   </button>
 );
+
+const CONTROL_STYLE_OPTIONS: { value: ControlStyle; label: string; description: string }[] = [
+  { value: 'modern', label: 'Modern (default)', description: 'Hairline controls with a soft fill' },
+  { value: 'classic', label: 'Classic', description: 'The earlier bordered look' },
+];
 
 const PREFS_STORAGE_KEY = 'general-preferences';
 
@@ -64,6 +98,7 @@ function loadPreferences(): GeneralPreferences {
 
 export default function PreferencesSettings() {
   const { preferences: runDisplayPrefs, updatePreference: updateRunDisplayPref } = useRunDisplayPreferences();
+  const { style: controlStyle, setStyle: setControlStyle } = useControlStyleSetting();
   const [preferences, setPreferencesRaw] = useState<GeneralPreferences>(loadPreferences);
 
   const setPreferences: typeof setPreferencesRaw = (action) => {
@@ -115,12 +150,47 @@ export default function PreferencesSettings() {
                         'p-3 rounded-xl border-2 transition-all',
                         preferences.theme === theme
                           ? 'border-indigo-500 bg-indigo-500/10'
-                          : 'border-white/10 hover:border-white/20'
+                          : 'border-slate-300 hover:border-slate-400 dark:border-white/10 dark:hover:border-white/20'
                       )}
                     >
                       <div className="text-sm font-medium capitalize">{theme}</div>
                     </button>
                   ))}
+                </div>
+              </div>
+
+              <div>
+                <Label id="control-style-label" className="mb-1 block">Control style</Label>
+                <p id="control-style-hint" className="mb-2 text-sm text-muted-foreground">
+                  How buttons, search fields and menus look across the app.
+                </p>
+                <div
+                  role="radiogroup"
+                  aria-labelledby="control-style-label"
+                  aria-describedby="control-style-hint"
+                  className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+                >
+                  {CONTROL_STYLE_OPTIONS.map((option) => {
+                    const selected = controlStyle === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => { setControlStyle(option.value); }}
+                        className={cn(
+                          'min-h-11 rounded-xl border-2 p-3 text-left transition-all duration-150',
+                          selected
+                            ? 'border-indigo-500 bg-indigo-500/10'
+                            : 'border-slate-300 hover:border-slate-400 dark:border-white/10 dark:hover:border-white/20'
+                        )}
+                      >
+                        <div className="text-sm font-medium">{option.label}</div>
+                        <div className="text-xs text-muted-foreground">{option.description}</div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -141,43 +211,22 @@ export default function PreferencesSettings() {
             <div className="space-y-4">
               <div>
                 <Label htmlFor="language" className="mb-2 block">Language</Label>
-                <select
+                <PreferenceSelect
                   id="language"
                   value={preferences.language}
-                  onChange={(e) => setPreferences(prev => ({ ...prev, language: e.target.value }))}
-                  className={cn(
-                    'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm',
-                    'ring-offset-background focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2'
-                  )}
-                >
-                  <option value="en">English</option>
-                  <option value="es">Spanish</option>
-                  <option value="fr">French</option>
-                  <option value="de">German</option>
-                  <option value="nl">Dutch</option>
-                </select>
+                  onChange={(value) => setPreferences(prev => ({ ...prev, language: value }))}
+                  options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Spanish' }, { value: 'fr', label: 'French' }, { value: 'de', label: 'German' }, { value: 'nl', label: 'Dutch' }]}
+                />
               </div>
               
               <div>
                 <Label htmlFor="timezone" className="mb-2 block">Timezone</Label>
-                <select
+                <PreferenceSelect
                   id="timezone"
                   value={preferences.timezone}
-                  onChange={(e) => setPreferences(prev => ({ ...prev, timezone: e.target.value }))}
-                  className={cn(
-                    'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm',
-                    'ring-offset-background focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2'
-                  )}
-                >
-                  <option value="UTC">UTC</option>
-                  <option value="America/New_York">Eastern Time (ET)</option>
-                  <option value="America/Chicago">Central Time (CT)</option>
-                  <option value="America/Denver">Mountain Time (MT)</option>
-                  <option value="America/Los_Angeles">Pacific Time (PT)</option>
-                  <option value="Europe/London">London (GMT)</option>
-                  <option value="Europe/Paris">Paris (CET)</option>
-                  <option value="Asia/Tokyo">Tokyo (JST)</option>
-                </select>
+                  onChange={(value) => setPreferences(prev => ({ ...prev, timezone: value }))}
+                  options={[{ value: 'UTC', label: 'UTC' }, { value: 'America/New_York', label: 'Eastern Time (ET)' }, { value: 'America/Chicago', label: 'Central Time (CT)' }, { value: 'America/Denver', label: 'Mountain Time (MT)' }, { value: 'America/Los_Angeles', label: 'Pacific Time (PT)' }, { value: 'Europe/London', label: 'London (GMT)' }, { value: 'Europe/Paris', label: 'Paris (CET)' }, { value: 'Asia/Tokyo', label: 'Tokyo (JST)' }]}
+                />
               </div>
             </div>
           </div>
@@ -197,20 +246,12 @@ export default function PreferencesSettings() {
             <div className="space-y-4">
               <div>
                 <Label htmlFor="date-format" className="mb-2 block">Date Format</Label>
-                <select
+                <PreferenceSelect
                   id="date-format"
                   value={preferences.dateFormat}
-                  onChange={(e) => setPreferences(prev => ({ ...prev, dateFormat: e.target.value }))}
-                  className={cn(
-                    'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm',
-                    'ring-offset-background focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2'
-                  )}
-                >
-                  <option value="YYYY-MM-DD">2024-01-15</option>
-                  <option value="MM/DD/YYYY">01/15/2024</option>
-                  <option value="DD/MM/YYYY">15/01/2024</option>
-                  <option value="DD MMM YYYY">15 Jan 2024</option>
-                </select>
+                  onChange={(value) => setPreferences(prev => ({ ...prev, dateFormat: value }))}
+                  options={[{ value: 'YYYY-MM-DD', label: '2024-01-15' }, { value: 'MM/DD/YYYY', label: '01/15/2024' }, { value: 'DD/MM/YYYY', label: '15/01/2024' }, { value: 'DD MMM YYYY', label: '15 Jan 2024' }]}
+                />
               </div>
               
               <div>
@@ -225,7 +266,7 @@ export default function PreferencesSettings() {
                         'p-3 rounded-xl border-2 transition-all',
                         preferences.timeFormat === format
                           ? 'border-indigo-500 bg-indigo-500/10'
-                          : 'border-white/10 hover:border-white/20'
+                          : 'border-slate-300 hover:border-slate-400 dark:border-white/10 dark:hover:border-white/20'
                       )}
                     >
                       <div className="text-sm font-medium">{format}</div>

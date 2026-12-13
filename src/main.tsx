@@ -11,6 +11,10 @@ import { queryClient } from './lib/queryClient'
 import { readPublicDocsBootstrap, seedPublicDocsBootstrap } from './lib/publicDocsBootstrap'
 import { preloadRoute } from './components/routes/preloadRoute'
 import { markGeneratedPageShown } from './lib/generatedPage'
+import { applyControlStyleAttribute, readStoredControlStyle } from './contexts/ControlStyleContext'
+
+// The control style token is on <html> before the first render (Settings, Preferences).
+applyControlStyleAttribute(readStoredControlStyle())
 
 function start() {
   createRoot(document.getElementById('root')!).render(

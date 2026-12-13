@@ -18,6 +18,7 @@ import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Input } from '@/components/ui/input';
+import { SearchField } from '@/components/ui/search-field';
 import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -53,7 +54,6 @@ import {
 import {
   FileText,
   FolderGit2,
-  Search,
   Plus,
   MoreVertical,
   Trash2,
@@ -556,16 +556,13 @@ export default function Playbooks() {
 
       {/* Search + sort + filters */}
       <div className="flex flex-wrap items-center gap-3">
-        <div className="relative flex-1 min-w-[220px] max-w-md">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <Input
-            placeholder="Search playbooks..."
-            aria-label="Search playbooks"
-            value={searchQuery}
-            onChange={(e) => { setSearchQuery(e.target.value); setPbPage(1); }}
-            className="pl-10"
-          />
-        </div>
+        <SearchField
+          className="flex-1 min-w-[220px] max-w-md"
+          placeholder="Search playbooks..."
+          aria-label="Search playbooks"
+          value={searchQuery}
+          onChange={(e) => { setSearchQuery(e.target.value); setPbPage(1); }}
+        />
         <ListFilterSelect
           ariaLabel="Filter by sync status"
           value={statusFilter}

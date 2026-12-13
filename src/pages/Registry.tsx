@@ -14,6 +14,7 @@ import { CreateModuleDialog } from '@/components/registry/CreateModuleDialog';
 import { Badge } from '@/components/ui/badge';
 import { Loader2 } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 export default function Registry() {
   const { orgName } = useParams<{ orgName: string }>();
@@ -155,18 +156,22 @@ export default function Registry() {
           </button>
         </div>
         {/* Responsive fallback: compact select shown when tabs don't fit */}
-        <select
-          className="sm:hidden border border-input bg-background text-sm rounded-lg px-3 py-2 focus:outline-hidden focus:ring-2 focus:ring-ring"
-          onChange={(e) => {
-            if (e.target.value === 'providers') {
+        <Select
+          value="modules"
+          onValueChange={(value) => {
+            if (value === 'providers') {
               void navigate(`/app/${selectedOrg}/registry/providers`);
             }
           }}
-          defaultValue="modules"
         >
-          <option value="modules">Modules</option>
-          <option value="providers">Providers</option>
-        </select>
+          <SelectTrigger className="w-auto sm:hidden" aria-label="Registry section">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="modules">Modules</SelectItem>
+            <SelectItem value="providers">Providers</SelectItem>
+          </SelectContent>
+        </Select>
       </div>
 
       <div className="flex flex-col gap-6 lg:flex-row">

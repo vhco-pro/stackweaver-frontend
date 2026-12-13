@@ -11,6 +11,7 @@ import { AuthProvider } from '@/contexts/AuthContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { NotificationProvider, useNotifications } from '@/contexts/NotificationContext';
 import { RunDisplayPreferencesProvider } from '@/contexts/RunDisplayPreferencesContext';
+import { ControlStyleProvider } from '@/contexts/ControlStyleContext';
 import { NotificationContainer } from '@/components/notifications/NotificationContainer';
 import { ConnectionStatus } from '@/components/ConnectionStatus';
 import { RoutePreloadProvider } from '@/components/routes/RoutePreloadContext';
@@ -44,6 +45,7 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
+      <ControlStyleProvider>
         <DocsEnvironmentContext.Provider value={{basePath:config.basePath,staticRender:false,codeBlocks:stackweaverDocsCodeBlocks}}>
         <AuthProvider>
           <NotificationProvider>
@@ -53,6 +55,7 @@ function App() {
           </NotificationProvider>
         </AuthProvider>
       </DocsEnvironmentContext.Provider>
+      </ControlStyleProvider>
       </ThemeProvider>
     </QueryClientProvider>
   );
