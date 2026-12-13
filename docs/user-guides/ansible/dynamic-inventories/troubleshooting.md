@@ -15,6 +15,13 @@ covers:
 
 # Troubleshoot dynamic inventories
 
+## Diagnose a sync result
+
+Open **Syncs** and select the run you want to investigate. Use its status and captured output to decide what to check next.
+
+<iframe src="/docs/architecture/diagrams/inventory-sync-troubleshooting.html" title="Where did my Ansible hosts go?"></iframe>
+
+[Open the inventory troubleshooting diagram in its own view](/docs/architecture/diagrams/inventory-sync-troubleshooting.html).
 
 | Symptom | Check next |
 |---|---|
