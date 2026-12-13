@@ -7,6 +7,7 @@ import { useParams, Link } from 'react-router-dom';
 import { runsApi, workspacesApi } from '@/api/client';
 import { getRunFromJsonApi } from '@/utils/jsonapi';
 import { OutputViewer } from '@/components/runs/OutputViewer';
+import { ProtectedPlanViewer } from '@/components/runs/ProtectedPlanViewer';
 import { ApplyOutputViewer } from '@/components/runs/ApplyOutputViewer';
 import { RunSourceDisplay } from '@/components/runs/RunSourceDisplay';
 import { MetaChip } from '@/components/runs/MetaChip';
@@ -87,6 +88,8 @@ export default function RunDetail() {
   const {
     run: polledRun,
     planOutput: polledPlanOutput,
+    protectedPlan,
+    canReadPlanValues,
     logs: polledLogs,
     planLogs: polledPlanLogs,
     applyState: polledApplyState,
@@ -632,7 +635,9 @@ export default function RunDetail() {
                 {/* This ensures we don't show "No changes detected" while plan is still pending/planning */}
                 {run['status-timestamps']?.['planned-at'] && !(run.status === 'errored' && !run['status-timestamps']?.['planned-at']) && (
                   planOutput ? (
-                    <OutputViewer
+                    protectedPlan && id ? (
+                      <ProtectedPlanViewer key={id} runId={id} summary={planOutput} canReadValues={canReadPlanValues} />
+                    ) : <OutputViewer
                       data={planOutput}
                       showJsonViewer={true}
                       title="OpenTofu Plan"

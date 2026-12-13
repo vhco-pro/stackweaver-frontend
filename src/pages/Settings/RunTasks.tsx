@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
-import { runTasksApi, type RunTask, type TaskStageName, type TaskEnforcementLevel } from '@/api/client';
+import { runTasksApi, type RunTask, type RunTaskPlanData, type TaskStageName, type TaskEnforcementLevel } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Page, PageDialogContent } from '@/components/layout/Page';
@@ -58,6 +58,13 @@ export default function RunTasks() {
   const [editing, setEditing] = useState<RunTask | null>(null);
   const [form, setForm] = useState<TaskForm>(emptyForm);
   const [deleting, setDeleting] = useState<RunTask | null>(null);
+  const [editedPlanData, setEditedPlanData] = useState<RunTaskPlanData | null>(null);
+  const taskPlanData = useQuery({
+    queryKey: ['task-plan-data', editing?.id],
+    queryFn: () => runTasksApi.getPlanData(editing!.id),
+    enabled: dialogOpen && !!editing,
+    retry: false,
+  });
 
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: ['runTasks', orgName],
@@ -71,7 +78,7 @@ export default function RunTasks() {
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (editing) {
-        return runTasksApi.update(editing.id, {
+        const updated = await runTasksApi.update(editing.id, {
           name: form.name,
           url: form.url,
           description: form.description,
@@ -83,6 +90,8 @@ export default function RunTasks() {
             enforcement_level: form.global_enforcement_level,
           },
         });
+        if (editedPlanData) await runTasksApi.setPlanData(editing.id, editedPlanData);
+        return updated;
       }
       const created = await runTasksApi.create(orgName ?? '', {
         name: form.name,
@@ -100,6 +109,7 @@ export default function RunTasks() {
     },
     onSuccess: () => {
       invalidate();
+      if (editing) void queryClient.invalidateQueries({ queryKey: ['task-plan-data', editing.id] });
       setDialogOpen(false);
       toast.success(editing ? 'Run task updated' : 'Run task created');
     },
@@ -119,6 +129,7 @@ export default function RunTasks() {
   const openCreate = () => { setEditing(null); setForm(emptyForm); setDialogOpen(true); };
   const openEdit = (t: RunTask) => {
     setEditing(t);
+    setEditedPlanData(null);
     setForm({
       name: t.name, url: t.url, description: t.description, hmac_key: '', enabled: t.enabled,
       global_enabled: t.global_enabled,
@@ -240,6 +251,22 @@ export default function RunTasks() {
               <Label htmlFor="rt-desc">Description</Label>
               <Input id="rt-desc" value={form.description} onChange={e => { setForm(f => ({ ...f, description: e.target.value })); }} placeholder="Optional" />
             </div>
+            {editing && taskPlanData.isSuccess && (
+              <div className="space-y-2">
+                <Label htmlFor="rt-plan-data">Plan data</Label>
+                <Select
+                  value={editedPlanData ?? taskPlanData.data}
+                  onValueChange={(value) => { setEditedPlanData(value as RunTaskPlanData); }}
+                >
+                  <SelectTrigger id="rt-plan-data"><SelectValue placeholder="Choose the data this task needs" /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="structure">Structure</SelectItem>
+                    <SelectItem value="full">Full plan values</SelectItem>
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">Each workspace approves full plan access for this endpoint.</p>
+              </div>
+            )}
             <div className="space-y-2">
               <Label htmlFor="rt-hmac">HMAC key</Label>
               <Input

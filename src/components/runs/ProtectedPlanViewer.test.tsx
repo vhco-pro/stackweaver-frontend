@@ -1,0 +1,42 @@
+// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { runsApi } from '@/api/client';
+import { ProtectedPlanViewer } from './ProtectedPlanViewer';
+
+const summary = {
+  resource_changes: [{ address: 'terraform_data.fixture', resource_index: 0, change: { actions: ['update'] } }],
+  output_changes: { region: { actions: ['create'] } },
+};
+
+describe('ProtectedPlanViewer', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+
+  it('lets an ordinary reader see structure without requesting raw values', () => {
+    const getPrivatePlan = vi.spyOn(runsApi, 'getPrivatePlan');
+    render(<ProtectedPlanViewer runId="run-fixture" summary={summary} canReadValues={false} />);
+    expect(screen.getByText('terraform_data.fixture')).toBeVisible();
+    expect(screen.getByText('region')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Values' })).toBeNull();
+    expect(getPrivatePlan).not.toHaveBeenCalled();
+  });
+
+  it('requests values on demand and reveals only the selected entry', async () => {
+    const getPrivatePlan = vi.spyOn(runsApi, 'getPrivatePlan').mockResolvedValue({
+      resource_changes: [{ change: { before: 'prior-resource', after: 'private-resource' } }],
+      output_changes: { region: { after: 'private-output' } },
+    });
+    render(<ProtectedPlanViewer runId="run-fixture" summary={summary} canReadValues />);
+    expect(getPrivatePlan).not.toHaveBeenCalled();
+    const resource = screen.getByText('terraform_data.fixture').closest('li')!;
+    fireEvent.click(within(resource).getByRole('button', { name: 'Values' }));
+    expect(await screen.findByText('"private-resource"')).toBeVisible();
+    expect(screen.queryByText('"private-output"')).toBeNull();
+    const output = screen.getByText('region').closest('li')!;
+    fireEvent.click(within(output).getByRole('button', { name: 'Values' }));
+    expect(await screen.findByText('"private-output"')).toBeVisible();
+    expect(screen.queryByText('"private-resource"')).toBeNull();
+    expect(getPrivatePlan).toHaveBeenNthCalledWith(2, 'run-fixture');
+  });
+});
