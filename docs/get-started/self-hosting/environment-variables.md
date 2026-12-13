@@ -77,7 +77,7 @@ need them.
 | `DATABASE_NAME` | Database name | `iac_platform` (from config.yaml) |
 | `DATABASE_SCHEMA` | Schema that holds the audit tables. An unquoted lowercase PostgreSQL name. Create a schema other than `public` before the first start. Set the same value wherever the API binary runs, its `migrate` command included, and on the orchestrator and `demoseed`. Config file key `database.schema` | `public` |
 | `DATABASE_SSLMODE` | TLS mode: `disable`, `require`, `verify-ca` or `verify-full`. `verify-full` checks the server certificate against the trusted roots and the host name against `DATABASE_HOST`; `verify-ca` checks the certificate only | `disable` (from config.yaml) |
-| `DATABASE_SSLROOTCERT` | PEM file of the roots trusted for the PostgreSQL server certificate, or `system` for the system trust store. When unset, the system trust store applies to `verify-full` and `verify-ca`. A file needs `DATABASE_SSLMODE` set to `require`, `verify-ca` or `verify-full`; `system` needs `verify-ca` or `verify-full`. Any other combination stops the process at startup with a message naming `DATABASE_SSLMODE`. For a private CA, set `DATABASE_SSLMODE=verify-full` and point this variable at the CA file | (unset) |
+| `DATABASE_SSLROOTCERT` | PEM file of the roots trusted for the PostgreSQL server certificate, or `system` for the system trust store. When unset, the system trust store applies to `verify-full` and `verify-ca`. A file needs `DATABASE_SSLMODE` set to `require`, `verify-ca` or `verify-full`; `system` needs `verify-ca` or `verify-full`, and with `system` the host name is checked under `verify-ca` too, as under `verify-full`. Any other combination stops the process at startup with a message naming `DATABASE_SSLMODE`. For a private CA, set `DATABASE_SSLMODE=verify-full` and point this variable at the CA file | (unset) |
 | `DATABASE_SSLCERT` | PEM file of the client certificate presented to PostgreSQL. Set it together with `DATABASE_SSLKEY`, with `DATABASE_SSLMODE` set to `require`, `verify-ca` or `verify-full` | (unset) |
 | `DATABASE_SSLKEY` | PEM file of the client certificate's private key. The key must not be encrypted | (unset) |
 | `DATABASE_MAX_OPEN_CONNS` | Most connections the API's pool opens. Readiness (`/readyz`) pings through this pool, so a full pool fails it. The API needs at least 2 connections: with 1 it refuses to start and names this variable. 0 or less means no limit. The config file key is `database.max_open_conns`; this variable overrides it. On an earlier release, keep 25 or more | `25` (from config.yaml) |
@@ -545,16 +545,24 @@ The following are the most relevant variables used in the StackWeaver deployment
 Bundled Zitadel takes its database connection from the same settings as the API, so it needs no
 `ZITADEL_DATABASE_POSTGRES_*` variable. Before each Zitadel start, a short-lived container writes
 the connection as one quoted connection string (`Database.Postgres.DSN`) into a second Zitadel
-configuration file, and creates the `zitadel` database when it does not exist yet:
+configuration file, and creates the `zitadel` database when it does not exist yet. The connection
+string carries the TLS settings (`sslmode`, and `sslrootcert`, `sslcert` and `sslkey` when set) but
+not the password, which Zitadel reads from `PGPASSWORD`:
 
 - In Docker Compose, the `zitadel-database-config` service reads `POSTGRES_USER` and
-  `POSTGRES_PASSWORD` from `.env`.
+  `POSTGRES_PASSWORD` from `.env`, and the `zitadel` service gets `PGPASSWORD` from the same
+  `POSTGRES_PASSWORD`.
 - In Kubernetes, the Zitadel pod's `database-config` init container reads the chart's PostgreSQL
-  settings and the PostgreSQL Secret, and keeps the file in memory.
+  settings and the PostgreSQL Secret, keeps the file in memory, and waits at most 60 seconds for
+  PostgreSQL to answer and at most 60 seconds more for its setup query before it fails and restarts. The Zitadel container gets `PGPASSWORD` from the same Secret.
 
-The database user needs the `CREATEDB` privilege on a new installation, unless you create the
-`zitadel` database for it first. The connection string quotes every value, so a password with
-spaces, quotes or backslashes works for Zitadel as it does for the API.
+| Variable | Description | Default |
+|---|---|---|
+| `ZITADEL_DB_WAIT` | Seconds the setup step waits for PostgreSQL to answer, and then for its setup query, before it fails. Read by the `zitadel-database-config` service in Docker Compose and the Zitadel pod's `database-config` init container in Kubernetes | Unset in Docker Compose (waits as long as PostgreSQL takes to start); `60` in the Helm chart |
+
+The database user needs `CONNECT` on the `postgres` database and, on a new installation, the
+`CREATEDB` privilege, unless you create the `zitadel` database for it first. Values are quoted, so a
+password with spaces, quotes or backslashes works for Zitadel as it does for the API.
 
 ---
 

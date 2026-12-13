@@ -709,9 +709,22 @@ value in `api.env` and `orchestrator.env`, as
 
 Bundled Zitadel keeps its data in a `zitadel` database on the same server, with the same user and
 password. Its pod's `database-config` init container runs the `postgresql.image` image, so mirror
-that image too when your cluster cannot pull from Docker Hub. On a new installation the init
-container creates the `zitadel` database, which needs the `CREATEDB` privilege. Without it, create
-the database first, owned by that user.
+that image too when your cluster cannot pull from Docker Hub. The init container connects to the
+`postgres` database, so the user needs `CONNECT` on it. On a new installation the init container
+creates the `zitadel` database, which needs the `CREATEDB` privilege. Without it, create the database
+first, owned by that user.
+
+External PostgreSQL and Redis are reached over verified TLS by default. This example trusts only
+the PostgreSQL server's CA, from a Secret, and keeps the Redis password in a Secret, which Redis TLS
+requires. See [TLS to external PostgreSQL and Redis](#tls-to-external-postgresql-and-redis) for
+every option and for servers without TLS.
+
+```bash
+kubectl create secret generic postgres-ca --namespace stackweaver \
+  --from-file=ca.crt=/path/to/postgres-ca.crt
+kubectl create secret generic redis-auth --namespace stackweaver \
+  --from-literal=password='<the Redis password>'
+```
 
 ```yaml
 # External PostgreSQL
@@ -722,7 +735,8 @@ postgresql:
     port: 5432
     username: stackweaver
     database: stackweaver
-    sslmode: require
+    sslmode: verify-full
+    rootCertSecret: postgres-ca
 
 # External Redis
 redis:
@@ -730,6 +744,10 @@ redis:
   external:
     host: my-redis.example.com
     port: 6379
+
+secrets:
+  redis:
+    secretName: redis-auth
 
 # External S3-compatible storage (AWS S3, R2, B2, MinIO, etc.)
 garage:
@@ -742,6 +760,162 @@ storage:
   useSSL: true
   forcePathStyle: false
 ```
+
+## TLS to external PostgreSQL and Redis
+
+The API and the orchestrator connect to an external PostgreSQL and Redis over TLS by default, and
+the API's migration Job and bundled Zitadel connect to an external PostgreSQL that way; each verifies
+the server certificate and its host name. A
+bundled PostgreSQL or Redis runs inside the cluster without TLS, and the chart ignores these values
+for it.
+
+### Values
+
+| Value | Default | Meaning |
+|---|---|---|
+| `postgresql.external.sslmode` | `verify-full` | `disable`, `require`, `verify-ca` or `verify-full`. `allow` and `prefer` are refused, because they fall back to plain text |
+| `postgresql.external.rootCertSecret` | empty | Secret holding `ca.crt`, the only CA trusted for PostgreSQL. Required with `verify-ca` |
+| `postgresql.external.clientCertSecret` | empty | Secret holding `tls.crt` and `tls.key`, the client certificate presented to PostgreSQL |
+| `redis.external.tls.enabled` | `true` | Connect to Redis over TLS. Requires `secrets.redis.secretName` |
+| `redis.external.tls.serverName` | empty | Name the Redis certificate is checked against. Empty uses `redis.external.host` |
+| `redis.external.tls.caSecret` | empty | Secret holding `ca.crt`, the only CA trusted for Redis |
+| `redis.external.tls.clientCertSecret` | empty | Secret holding `tls.crt` and `tls.key`, the client certificate presented to Redis |
+| `redis.external.username` | empty | Redis ACL user. Requires `secrets.redis.secretName` with that user's password |
+
+Without a CA Secret, a server is verified against each image's system roots, which hold
+[`customCA`](#custom-ca-certificates). With one, only that CA is trusted for that server. The chart
+mounts the Secrets read-only at `/etc/stackweaver/postgres-ca/`, `/etc/stackweaver/postgres-client/`,
+`/etc/stackweaver/redis-ca/` and `/etc/stackweaver/redis-client/`, readable by the container's user.
+Create them before you install:
+
+```bash
+kubectl create secret generic postgres-client --namespace stackweaver \
+  --from-file=tls.crt=client.crt --from-file=tls.key=client.key
+kubectl create secret generic redis-ca --namespace stackweaver \
+  --from-file=ca.crt=/path/to/redis-ca.crt
+```
+
+The client key must not be encrypted.
+
+### PostgreSQL verification
+
+| `sslmode` | `rootCertSecret` | What is checked |
+|---|---|---|
+| `disable` | must be empty | Nothing: plain text |
+| `require` | must be empty | Encrypted, not verified |
+| `verify-ca` | required | The certificate chain against that CA |
+| `verify-full` | empty | The chain against each image's system roots plus `customCA`, and the host name |
+| `verify-full` | set | The chain against that CA, and the host name |
+
+The host name checked is `postgresql.external.host`. A `postgresql.external.clientCertSecret` with
+`sslmode: disable` is refused.
+
+With bundled Zitadel and `verify-full` without `rootCertSecret`, Zitadel's `database-config` step
+trusts only `customCA`, because its image has no CA roots of its own. A server certificate from a
+public CA then needs that CA in `customCA` or in `rootCertSecret`; without either the step stops
+with a message naming `customCA`.
+
+A custom image that carries `~/.postgresql/root.crt` makes `require` verify the chain against that
+file. The Stackweaver images and `postgres:17` carry none.
+
+A node that still runs an older cached API or orchestrator image applies `sslmode` but ignores the CA
+and client certificate Secrets. Under `verify-full` it verifies the server against its system roots,
+which hold `customCA`, instead of the selected CA Secret, and it presents no client certificate, so a
+server that requires one refuses it. Make sure every node runs the new images before you rely on a CA
+Secret or a client certificate.
+
+### Redis
+
+With Redis TLS on, the chart passes the password from `secrets.redis.secretName` as
+`REDIS_TLS_PASSWORD` and never as `REDIS_PASSWORD`. With it off, the password is passed as
+`REDIS_PASSWORD`. The API waits up to 60 seconds for Redis when it starts (`REDIS_STARTUP_WAIT`),
+so a Redis that comes up shortly after the API still serves `terraform login`.
+
+A Redis used with TLS must close its plain-text port or require a password on it. A node that still
+runs an older cached API or orchestrator image ignores the TLS settings and, against a plain-text
+port that needs no password, connects without TLS.
+
+### Settings the chart refuses
+
+The render stops, naming the value, for:
+
+- an `sslmode` other than the four listed, and a `rootCertSecret` or `clientCertSecret` the
+  verification table does not allow;
+- `redis.external.tls.serverName`, `caSecret` or `clientCertSecret` with Redis TLS off;
+- external Redis TLS, or `redis.external.username`, without `secrets.redis.secretName`;
+- `REDIS_PASSWORD` in `api.env` or `orchestrator.env` while external Redis TLS is on;
+- any `DATABASE_SSL*`, `REDIS_TLS*` or `PGSSL*` variable, `PGSERVICE` or `PGSERVICEFILE` in
+  `api.env` or `orchestrator.env`, because the chart values are their one source.
+
+Every other variable stays settable in `api.env` and `orchestrator.env`, and your value replaces the
+chart's. A few change TLS behavior:
+
+| Variable | Effect |
+|---|---|
+| `DATABASE_HOST`, `REDIS_HOST` | The name the server certificate is checked against, unless `redis.external.tls.serverName` is set |
+| `SSL_CERT_DIR` | Replaces Go's certificate directories, which drops `customCA` |
+| `REDIS_STARTUP_WAIT` | Must fit the API's startup budget (see below) |
+| `REDIS_DB` | Must be the same for the API and the orchestrator |
+
+### Startup budget
+
+The API opens its listener only after its migrations, the OpenTofu catalogue seeding (its version
+index fetch takes at most 10 seconds), the Redis startup wait (`REDIS_STARTUP_WAIT`, 60 seconds by
+default) and up to 50 seconds for its other Redis connections. The startup probe's effective window,
+`api.startupProbe.failureThreshold` times `periodSeconds` less one `periodSeconds`, must cover all of
+them. The default 15-minute budget does.
+
+### Certificate changes and recovery
+
+The processes read certificate files when they start. After you replace a certificate Secret,
+restart the Deployments that use it:
+
+```bash
+kubectl -n stackweaver rollout restart deployment/stackweaver-api \
+  deployment/stackweaver-orchestrator deployment/stackweaver-zitadel
+```
+
+A wrong or expired certificate makes the orchestrator and Zitadel's `database-config` step restart,
+and the API degrade or stop, each with a log naming the certificate failure. Fix the Secret and
+restart the Deployments; no Stackweaver or Zitadel sign-in and no reinstall is needed. The
+[migration Job](#migrate-the-database-before-an-upgrade) runs as a `helm upgrade` or Argo CD sync
+hook, which a restart does not rerun: after fixing the Secret, retry the failed `helm upgrade` or
+sync.
+
+### Upgrading to TLS by default
+
+Before you upgrade from a chart version without these values:
+
+1. For an external PostgreSQL without TLS, set `postgresql.external.sslmode: disable`. For an
+   external Redis without TLS, set `redis.external.tls.enabled: false`. Change a legacy `sslmode`
+   of `allow` or `prefer` to `require` or a verifying mode.
+2. To keep external Redis TLS on, create a Secret with the Redis password, set
+   `secrets.redis.secretName` to it, remove `REDIS_PASSWORD` from `api.env` and
+   `orchestrator.env`, and close the server's plain-text port or require a password on it.
+3. Move refused variables out of `api.env` and `orchestrator.env`:
+   - Settings the previous images applied: `DATABASE_SSLMODE` becomes
+     `postgresql.external.sslmode`. `PGSSLROOTCERT=system` becomes `verify-full` without
+     `rootCertSecret`; a CA file with `require` or `verify-ca` becomes `verify-ca` with that file
+     in `rootCertSecret`; a CA file with `verify-full` becomes `verify-full` with it.
+     `PGSSLCERT` and `PGSSLKEY` become `clientCertSecret`. Move the TLS settings of a
+     `PGSERVICE` or `PGSERVICEFILE` entry the same way, and its other settings to the chart's
+     PostgreSQL values. A `PGSSLMODE` there never took effect, because the chart's
+     `DATABASE_SSLMODE` wins; remove it, and any other `PGSSL*` variable, which has no equivalent.
+   - Settings the previous images ignored: `DATABASE_SSLROOTCERT`, `DATABASE_SSLCERT`,
+     `DATABASE_SSLKEY` and every `REDIS_TLS*` variable. Remove them, and decide whether to set the
+     matching chart value: setting it turns on verification the installation never had.
+4. Make sure every node runs the new API and orchestrator images. An older cached image ignores
+   the new settings.
+5. Upgrade with your complete values file (`-f my-values.yaml`, holding every override you keep,
+   including any given earlier with `--set`) or, with Helm 3.14 or later,
+   `--reset-then-reuse-values`. Do not use `--reuse-values` for this upgrade: it keeps the previous
+   chart's defaults (`sslmode: disable`, no Redis TLS). A value you set explicitly stays as set.
+6. The chart pins bundled Zitadel to a release. If your Zitadel ran `latest` and is newer than the
+   pinned release, set `zitadel.image.tag` to its version, because Zitadel does not support moving
+   to an older release.
+
+Earlier releases cannot speak Redis TLS: rolling back to one against servers that accept only TLS
+leaves the API and the orchestrator unable to connect.
 
 ## Custom CA Certificates
 
@@ -785,7 +959,8 @@ customCA:
 In all cases the certificate is mounted at `/etc/ssl/certs/custom-ca.crt` using `subPath`, so the system certificate directory is not replaced.
 The Go services include the mounted Linux certificate directory in their trust roots. Test the failing connection again after rollout; a CA mount does not bypass hostname verification.
 
-The certificate is mounted into the API, orchestrator and launcher containers. Job pods
+The certificate is mounted into the API, orchestrator and launcher containers, the API's
+migration Job, and bundled Zitadel and its `database-config` step. Job pods
 mount nothing of the chart's, so the chart also sets `STACKWEAVER_JOB_CA_FILE` on the API,
 which hands the certificate to every job; the job adds it to the system roots, so a private
 registry or mirror behind that CA works from job pods too. A `STACKWEAVER_JOB_CA_FILE` you
@@ -890,6 +1065,9 @@ the ordered [API strategy transition](#api-strategy-transition) before changing 
 Local Kustomize, Argo CD and Flux installations use their
 [desired-configuration procedure](./kustomize/README.md#api-upgrades). The verified
 target package contains the [database inventory checks](../upgrading.md#retrieve-the-database-inventory-checks).
+
+Upgrading from a chart version without TLS to external PostgreSQL and Redis by default changes
+how the release connects; follow [Upgrading to TLS by default](#upgrading-to-tls-by-default) first.
 
 For a small settings-only change, pin the **installed** version and use `--reuse-values`
 with the specific override file. Do not combine an incidental settings change with an

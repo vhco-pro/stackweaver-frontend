@@ -30,6 +30,33 @@
     "sourceCommits": []
   },
   {
+    "id": "chart-external-services-verified-tls",
+    "title": "The Helm chart connects to external PostgreSQL and Redis over verified TLS by default",
+    "area": "Deployment",
+    "kind": "Changed",
+    "reviewed": true,
+    "audience": "Operators who install the Helm chart with an external PostgreSQL or Redis.",
+    "before": "The chart connected to an external PostgreSQL with sslmode disable unless configured otherwise, and to an external Redis in plain text, which it could not change. TLS settings could be passed only through api.env and orchestrator.env. Bundled Zitadel's database connection carried no CA or client certificate.",
+    "after": "External PostgreSQL defaults to verify-full and external Redis to TLS with its certificate verified. postgresql.external.rootCertSecret and clientCertSecret, and redis.external.tls.caSecret, clientCertSecret and serverName, mount a CA or client certificate Secret in the API, the orchestrator, the API's migration Job and bundled Zitadel. redis.external.username selects an ACL user. With Redis TLS on, the password from secrets.redis.secretName is passed as REDIS_TLS_PASSWORD. The API waits up to 60 seconds for Redis at startup. The chart refuses settings that would weaken or contradict these, naming the value, and renders one environment entry per variable name. The bundled Zitadel image is pinned to a release.",
+    "action": "Before upgrading: if an external PostgreSQL does not use TLS, set postgresql.external.sslmode to disable; if an external Redis does not use TLS, set redis.external.tls.enabled to false. To keep Redis TLS on, put the Redis password in a Secret, set secrets.redis.secretName to it, remove REDIS_PASSWORD from api.env and orchestrator.env, and close the server's plain-text port or require a password on it. Move any DATABASE_SSL*, REDIS_TLS*, PGSSL*, PGSERVICE or PGSERVICEFILE entry from api.env and orchestrator.env to the chart's postgresql and redis values; the chart refuses them there. Upgrade with your complete values file or, on Helm 3.14 or later, --reset-then-reuse-values, not --reuse-values. If the running Zitadel is newer than the chart's pinned release, set zitadel.image.tag to it.",
+    "details": [
+      "With verify-full and no rootCertSecret, the Go processes use each image's system roots plus customCA; bundled Zitadel's database step trusts only customCA, so a server certificate from a public CA needs that CA in customCA or a rootCertSecret.",
+      "Certificate files are read when the pods start: after replacing a certificate Secret, restart the Deployments, and retry a helm upgrade or Argo CD sync whose migration hook failed.",
+      "The Docker Compose example changes too: its zitadel service reads the database password from PGPASSWORD, because zitadel-database-config.sh no longer writes it into Zitadel's connection string, and its Zitadel image is pinned to the chart's release. Take the example's docker-compose.yml and zitadel-database-config.sh together."
+    ],
+    "guides": [
+      {
+        "title": "Install on Kubernetes",
+        "path": "/docs/get-started/self-hosting/kubernetes"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "helm"
+    ],
+    "availability": []
+  },
+  {
     "id": "module-parser-per-publication",
     "title": "Publishing module versions at the same time no longer stops the API",
     "area": "Registry",
