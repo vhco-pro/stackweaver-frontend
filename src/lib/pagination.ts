@@ -33,9 +33,13 @@ import type { JsonApiListResponse, JsonApiResource } from '@/utils/jsonapi';
  *
  * A response without a block is read as one page, and a `next-page` that does not move past the
  * page just read ends the walk rather than looping on it.
+ *
+ * `onMeta`, when given, receives each page's `meta`, for a caller that reads more of it than the
+ * pagination block (the schedule list's `schedule-types`, #1112).
  */
 export async function fetchAllPages(
   fetchPage: (page: number, pageSize: number) => Promise<JsonApiListResponse<JsonApiResource>>,
+  onMeta?: (meta: JsonApiListResponse<JsonApiResource>['meta']) => void,
 ): Promise<{ items: JsonApiResource[]; total: number }> {
   const pageSize = 100;
   const items: JsonApiResource[] = [];
@@ -44,6 +48,7 @@ export async function fetchAllPages(
   while (page !== null) {
     const res = await fetchPage(page, pageSize);
     items.push(...(res.data ?? []));
+    onMeta?.(res.meta);
     const block = res.meta?.pagination;
     if (page === 1) total = block?.['total-count'] ?? null;
     const next = block?.['next-page'] ?? null;

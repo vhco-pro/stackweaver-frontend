@@ -52,6 +52,8 @@ export interface JsonApiResponse<T extends JsonApiResource | JsonApiResource[] =
       'total-pages': number | null;
       'total-count': number | null;
     };
+    /** The schedule-type values the schedule list's API accepts (#1112). */
+    'schedule-types'?: string[];
   };
   included?: JsonApiResource[];
   links?: Record<string, string>;

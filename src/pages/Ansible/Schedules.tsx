@@ -9,14 +9,16 @@ import {
   ansibleSchedulesApi,
   ansibleJobTemplatesApi,
   ansibleWorkflowsApi,
+  ansibleInventoriesApi,
   type AnsibleSchedule,
   type ScheduleType,
   type ScheduleStatus,
   type CreateScheduleInput,
 } from '@/api/ansible';
-import { 
+import {
   getAnsibleScheduleFromJsonApi,
-  getAnsibleJobTemplateFromJsonApi, 
+  getAnsibleJobTemplateFromJsonApi,
+  getAnsibleInventoryFromJsonApi,
 } from '@/utils/ansible-jsonapi';
 import { fetchAllPages } from '@/lib/pagination';
 import { Pager } from '@/components/ui/pager';
@@ -111,6 +113,30 @@ const TIMEZONES = [
   'Australia/Sydney',
 ];
 
+// The label of each schedule type, the same in the create dialog, the badge and the filter.
+const SCHEDULE_TYPE_LABELS: Record<ScheduleType, string> = {
+  job_template: 'Job Template',
+  inventory_source: 'Inventory source sync',
+  playbook_sync: 'Playbook VCS Sync',
+  workflow: 'Workflow',
+  inventory_sync: 'Inventory sync',
+};
+
+// What an Inventory sync schedule's form says about eligibility and what each sync does (#1112).
+const INVENTORY_SYNC_NOTICE =
+  'Only an inventory whose file has synced successfully once can be synced on a schedule. ' +
+  'Each sync applies the file: hosts and groups it no longer lists are removed with their hand-set values, ' +
+  'hand-made hosts and variables from before this release are replaced, and a hand edit saved while a sync applies can be lost. ' +
+  'Sync by hand once and check the hosts before scheduling.';
+
+const EMPTY_SCHEDULE_FORM: CreateScheduleInput = {
+  name: '',
+  description: '',
+  type: 'job_template',
+  cron: '0 2 * * *',
+  timezone: 'UTC',
+};
+
 // Format relative time for next run
 function formatNextRun(dateString?: string): string {
   if (!dateString) return 'Not scheduled';
@@ -156,15 +182,24 @@ export default function Schedules() {
   const { data: queryData, isLoading: loading, isError: loadFailed, refetch: refetchSchedules } = useQuery({
     queryKey: ['schedules', selectedOrg],
     queryFn: async () => {
-      const [schedulesRes, templatesRes, workflowsRes] = await Promise.all([
-        fetchAllPages((page, pageSize) => ansibleSchedulesApi.list(selectedOrg, { page, pageSize })),
+      // The schedule list's meta names the types the API accepts; an API without the meta offers
+      // the types it always had, so Inventory sync appears only where the API serves it (#1112).
+      let acceptedTypes: string[] | undefined;
+      const [schedulesRes, templatesRes, workflowsRes, inventoriesRes] = await Promise.all([
+        fetchAllPages(
+          (page, pageSize) => ansibleSchedulesApi.list(selectedOrg, { page, pageSize }),
+          (meta) => { acceptedTypes ??= meta?.['schedule-types']; },
+        ),
         fetchAllPages((page, pageSize) => ansibleJobTemplatesApi.listByOrganization(selectedOrg, { page, pageSize })),
         ansibleWorkflowsApi.list(selectedOrg, { page: 1, pageSize: 100 }),
+        fetchAllPages((page, pageSize) => ansibleInventoriesApi.list(selectedOrg, { page, pageSize })),
       ]);
       return {
         schedules: schedulesRes.items.map(getAnsibleScheduleFromJsonApi),
         jobTemplates: templatesRes.items.map(getAnsibleJobTemplateFromJsonApi),
         workflows: (workflowsRes.data || []).map((w) => ({ id: w.id, name: (w.attributes?.name as string) || '' })),
+        vcsInventories: inventoriesRes.items.map(getAnsibleInventoryFromJsonApi).filter((inv) => inv.type === 'vcs'),
+        offersInventorySync: acceptedTypes?.includes('inventory_sync') ?? false,
       };
     },
     enabled: !!selectedOrg,
@@ -173,6 +208,8 @@ export default function Schedules() {
   const schedules = queryData?.schedules ?? [];
   const jobTemplates = queryData?.jobTemplates ?? [];
   const workflows = queryData?.workflows ?? [];
+  const vcsInventories = queryData?.vcsInventories ?? [];
+  const offersInventorySync = queryData?.offersInventorySync ?? false;
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<ScheduleStatus | 'all'>('all');
@@ -182,13 +219,7 @@ export default function Schedules() {
   // Create schedule state
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [scheduleForm, setScheduleForm] = useState<CreateScheduleInput>({
-    name: '',
-    description: '',
-    type: 'job_template',
-    cron: '0 2 * * *',
-    timezone: 'UTC',
-  });
+  const [scheduleForm, setScheduleForm] = useState<CreateScheduleInput>(EMPTY_SCHEDULE_FORM);
   
   // Action states
   const [togglingId, setTogglingId] = useState<string | null>(null);
@@ -216,6 +247,10 @@ export default function Schedules() {
       toast.error('Please select a workflow');
       return;
     }
+    if (scheduleForm.type === 'inventory_sync' && !scheduleForm.inventory_id) {
+      toast.error('Please select an inventory');
+      return;
+    }
 
     setCreating(true);
     try {
@@ -223,13 +258,7 @@ export default function Schedules() {
       getAnsibleScheduleFromJsonApi(res.data);
       void refetchSchedules();
       setCreateDialogOpen(false);
-      setScheduleForm({
-        name: '',
-        description: '',
-        type: 'job_template',
-        cron: '0 2 * * *',
-        timezone: 'UTC',
-      });
+      setScheduleForm(EMPTY_SCHEDULE_FORM);
       toast.success('Schedule created successfully');
     } catch (err: unknown) {
       console.error('Failed to create schedule:', err);
@@ -262,10 +291,16 @@ export default function Schedules() {
   const handleRunNow = async (scheduleId: string) => {
     setRunningId(scheduleId);
     try {
-      await ansibleSchedulesApi.runNow(scheduleId);
+      const res = await ansibleSchedulesApi.runNow(scheduleId);
       // Run now answers once the run is requested: a job launched (it may be held) or a sync
-      // queued for a launcher. The row shows which, and what it became.
-      toast.success('Schedule triggered');
+      // queued for a launcher. The row shows which, and what it became. An inventory_sync run
+      // that could request no sync answers failed with its reason (#1112).
+      const ran = getAnsibleScheduleFromJsonApi(res.data);
+      if (ran.last_run_status === 'failed') {
+        toast.error(ran.last_run_error || 'The schedule ran and failed');
+      } else {
+        toast.success('Schedule triggered');
+      }
       void refetchSchedules();
     } catch (err: unknown) {
       console.error('Failed to run schedule:', err);
@@ -302,20 +337,9 @@ export default function Schedules() {
     return <Badge variant="secondary"><Pause className="h-3 w-3 mr-1" />Disabled</Badge>;
   };
 
-  const getTypeBadge = (type: ScheduleType) => {
-    switch (type) {
-      case 'job_template':
-        return <Badge variant="outline">Job Template</Badge>;
-      case 'inventory_source':
-        return <Badge variant="outline">Inventory Sync</Badge>;
-      case 'playbook_sync':
-        return <Badge variant="outline">Playbook Sync</Badge>;
-      case 'workflow':
-        return <Badge variant="outline">Workflow</Badge>;
-      default:
-        return <Badge variant="outline">{type}</Badge>;
-    }
-  };
+  const getTypeBadge = (type: ScheduleType) => (
+    <Badge variant="outline">{SCHEDULE_TYPE_LABELS[type] ?? type}</Badge>
+  );
 
   const getLastRunStatusBadge = (status?: string) => {
     if (!status) return null;
@@ -442,18 +466,32 @@ export default function Schedules() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="schedule-type">Schedule Type</Label>
-              <Select 
-                value={scheduleForm.type} 
-                onValueChange={(value: ScheduleType) => setScheduleForm({ ...scheduleForm, type: value })}
+              <Select
+                value={scheduleForm.type}
+                onValueChange={(value: ScheduleType) =>
+                  // A new type starts with no target, so no other type's selection is sent with it.
+                  setScheduleForm({
+                    ...scheduleForm,
+                    type: value,
+                    job_template_id: undefined,
+                    inventory_source_id: undefined,
+                    playbook_id: undefined,
+                    workflow_id: undefined,
+                    inventory_id: undefined,
+                  })
+                }
               >
-                <SelectTrigger>
+                <SelectTrigger id="schedule-type">
                   <SelectValue placeholder="Select type" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="job_template">Job Template</SelectItem>
-                  <SelectItem value="inventory_source">Inventory Source Sync</SelectItem>
-                  <SelectItem value="playbook_sync">Playbook VCS Sync</SelectItem>
-                  <SelectItem value="workflow">Workflow</SelectItem>
+                  <SelectItem value="job_template">{SCHEDULE_TYPE_LABELS.job_template}</SelectItem>
+                  <SelectItem value="inventory_source">{SCHEDULE_TYPE_LABELS.inventory_source}</SelectItem>
+                  <SelectItem value="playbook_sync">{SCHEDULE_TYPE_LABELS.playbook_sync}</SelectItem>
+                  <SelectItem value="workflow">{SCHEDULE_TYPE_LABELS.workflow}</SelectItem>
+                  {offersInventorySync && (
+                    <SelectItem value="inventory_sync">{SCHEDULE_TYPE_LABELS.inventory_sync}</SelectItem>
+                  )}
                 </SelectContent>
               </Select>
             </div>
@@ -465,7 +503,7 @@ export default function Schedules() {
                   value={scheduleForm.workflow_id || ''}
                   onValueChange={(value) => setScheduleForm({ ...scheduleForm, workflow_id: value })}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="schedule-workflow">
                     <SelectValue placeholder="Select workflow" />
                   </SelectTrigger>
                   <SelectContent>
@@ -482,11 +520,11 @@ export default function Schedules() {
             {scheduleForm.type === 'job_template' && (
               <div className="space-y-2">
                 <Label htmlFor="schedule-template">Job Template *</Label>
-                <Select 
-                  value={scheduleForm.job_template_id || ''} 
+                <Select
+                  value={scheduleForm.job_template_id || ''}
                   onValueChange={(value) => setScheduleForm({ ...scheduleForm, job_template_id: value })}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="schedule-template">
                     <SelectValue placeholder="Select job template" />
                   </SelectTrigger>
                   <SelectContent>
@@ -497,6 +535,28 @@ export default function Schedules() {
                     ))}
                   </SelectContent>
                 </Select>
+              </div>
+            )}
+
+            {scheduleForm.type === 'inventory_sync' && (
+              <div className="space-y-2">
+                <Label htmlFor="schedule-inventory">Inventory *</Label>
+                <Select
+                  value={scheduleForm.inventory_id || ''}
+                  onValueChange={(value) => setScheduleForm({ ...scheduleForm, inventory_id: value })}
+                >
+                  <SelectTrigger id="schedule-inventory">
+                    <SelectValue placeholder="Select VCS inventory" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {vcsInventories.map((inv) => (
+                      <SelectItem key={inv.id} value={inv.id}>
+                        {inv.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">{INVENTORY_SYNC_NOTICE}</p>
               </div>
             )}
             
@@ -631,15 +691,16 @@ export default function Schedules() {
           </SelectContent>
         </Select>
         <Select value={typeFilter} onValueChange={(v) => { setTypeFilter(v as ScheduleType | 'all'); setSchedPage(1); }}>
-          <SelectTrigger className="w-[180px]">
+          <SelectTrigger className="w-[180px]" aria-label="Filter by type">
             <SelectValue placeholder="Type" />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All Types</SelectItem>
-            <SelectItem value="job_template">Job Template</SelectItem>
-            <SelectItem value="inventory_source">Inventory Sync</SelectItem>
-            <SelectItem value="playbook_sync">Playbook Sync</SelectItem>
-            <SelectItem value="workflow">Workflow</SelectItem>
+            {(Object.keys(SCHEDULE_TYPE_LABELS) as ScheduleType[])
+              .filter((type) => type !== 'inventory_sync' || offersInventorySync)
+              .map((type) => (
+                <SelectItem key={type} value={type}>{SCHEDULE_TYPE_LABELS[type]}</SelectItem>
+              ))}
           </SelectContent>
         </Select>
       </div>
@@ -707,6 +768,9 @@ export default function Schedules() {
                       <div>
                         <div className="text-sm">{formatRelativeTime(schedule.last_run_at)}</div>
                         {getLastRunStatusBadge(schedule.last_run_status)}
+                        {schedule.last_run_error && (
+                          <div className="mt-1 max-w-xs text-xs text-red-600 dark:text-red-400">{schedule.last_run_error}</div>
+                        )}
                       </div>
                     ) : (
                       <span className="text-muted-foreground text-sm">Never</span>

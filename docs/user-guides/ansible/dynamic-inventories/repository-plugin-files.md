@@ -55,6 +55,40 @@ hosted capacity's launchers in the `host-identity` network mode; in the default 
 mode the sync cannot reach the metadata service, and a strict hosted deployment refuses
 `host-identity`. Keep secrets out of the repository.
 
+## Sync on a schedule
+
+A push to the repository syncs the inventory through its webhook, but a cloud change does not.
+When a plugin lists live resources, such as an `azure_rm` file listing virtual machines, add an
+**Inventory sync** schedule so the hosts are refreshed periodically.
+
+1. Sync the inventory by hand once with **Sync from VCS**, and check **Hosts** and **Groups**.
+   A schedule can be created or enabled only for a VCS inventory with a repository and path
+   whose file sync has applied at least once.
+2. Open **Schedules > New Schedule**, choose the **Inventory sync** type and select the inventory.
+3. Enter a cron expression and time zone, then select **Create Schedule**.
+
+Each run requests the same file sync as **Sync from VCS**, on the same capacity and with the same
+identity. The schedule's row shows its latest run and follows that sync to its end; the
+inventory's **Syncs** card lists every sync once a launcher has claimed it. A run that cannot
+request a sync is recorded as failed with its reason: the inventory was deleted, it has no
+repository to sync from, or its placement rules refused the sync. **Run Now** answers with that
+reason as well.
+
+A scheduled sync applies the file exactly as a manual or webhook sync does:
+
+- A host or group the file no longer lists is removed, with any Enabled flag, port, description
+  or group variables set on it by hand.
+- Hand-made hosts and variables from before your installation refused hand edits on VCS
+  inventories are replaced at the next sync. Sync by hand and check the hosts before you enable a
+  schedule.
+- A hand edit saved while a sync is applying can be lost.
+
+A schedule refreshes the inventory periodically; it does not guarantee that a job sees current
+hosts. A sync can wait for a launcher, fail or be refused, and a job then uses the hosts of the
+last successful sync. After the scheduler was down, one overdue run happens and the other missed
+intervals are skipped. Before a run that must use current hosts, check the inventory's last sync
+or select **Sync from VCS**.
+
 <a id="step-1-prepare-the-inventory-plugin-file" style="scroll-margin-top: 7rem"></a>
 <a id="cloud-provider-detection" style="scroll-margin-top: 7rem"></a>
 
