@@ -362,5 +362,9 @@
   {
     "commit": "63e9ae83dc8e82a91d4f4e47389fa853aa12c1cb",
     "reason": "No customer-visible change of its own. It merges main into the inventory hand edit ordering branch; main's VCS inventory refusals run inside the branch's hand write against the reread row, the hand writes take main's leading context (the three that did not are listed in the inventory-hand-edit-sync-ordering record), generated evidence, screenshots and the schema catalogue inputs are regenerated, and the feature's changes stay covered by the inventory-hand-edit-sync-ordering and vcs-inventory-hand-edits-refused records."
+  },
+  {
+    "commit": "b268f854ac0056b05f294343a65252c1d38824d9",
+    "reason": "Internal developer tooling. The heavy-lane script runs its command without the lock descriptor, so a server started inside a lane job cannot hold the lane."
   }
 ]

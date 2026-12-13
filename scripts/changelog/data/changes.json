@@ -5992,6 +5992,9 @@
         "path": "/docs/user-guides/ansible/dynamic-inventories/repository-plugin-files#sync-on-a-schedule"
       }
     ],
+    "draftCommits": [
+      "bbe361db5c4fc16ce69cc4eadd463b1dbed852b3"
+    ],
     "sourceCommits": [],
     "requiredComponents": [
       "api",
