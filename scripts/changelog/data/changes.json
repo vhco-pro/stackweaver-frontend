@@ -5968,5 +5968,35 @@
       "api"
     ],
     "availability": []
+  },
+  {
+    "id": "vcs-inventory-sync-schedules",
+    "title": "VCS inventories can sync on a schedule",
+    "area": "Ansible",
+    "kind": "Added",
+    "reviewed": true,
+    "audience": "Anyone who runs Ansible jobs against a VCS inventory whose hosts change outside the repository, such as an azure_rm plugin file.",
+    "before": "A VCS inventory synced only when it was created, when someone clicked Sync from VCS, or when a push webhook arrived, so a job could run on hosts that were hours old.",
+    "after": "A new Inventory sync schedule type requests a VCS inventory's file sync on a cron. It can be created or enabled only for a VCS inventory with a repository and path whose file sync has applied at least once. Each scheduled sync applies the file like a webhook sync: hosts and groups the file no longer lists are removed with their hand-set values. A run that requests no sync is recorded as failed with its reason, and Run now answers with that run. The existing Inventory Source Sync type is now labelled Inventory source sync.",
+    "action": "Sync each VCS inventory by hand once, and check its hosts, before enabling an Inventory sync schedule on it.",
+    "details": [
+      "API: schedules accept schedule-type inventory_sync with inventory-id, and show inventory-id, the inventory relationship and last-run-error. The schedule list's meta names the accepted types in schedule-types.",
+      "API: a schedule PATCH that sends schedule-type, a target attribute or the inventory relationship returns 400; those fields used to be ignored.",
+      "API: enabling an inventory_sync schedule whose inventory is not eligible returns 400.",
+      "Database: ansible_schedules gains the nullable columns inventory_id, with the foreign key fk_ansible_schedules_inventory ON DELETE SET NULL, and last_run_error. Use the Recreate transition when upgrading from a release without the describe_exec query-mode fix.",
+      "Core module: ScheduleTypeInventorySync, AnsibleSchedule.InventoryID, .Inventory and .LastRunError, ScheduleSpec, ScheduleTarget, SchedulerService.CreateScheduleFor and RunScheduleNowContext. Callers that build AnsibleSchedule with unkeyed struct literals must switch to keyed fields."
+    ],
+    "guides": [
+      {
+        "title": "Repository plugin files",
+        "path": "/docs/user-guides/ansible/dynamic-inventories/repository-plugin-files#sync-on-a-schedule"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "api",
+      "frontend"
+    ],
+    "availability": []
   }
 ]

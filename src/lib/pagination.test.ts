@@ -117,4 +117,15 @@ describe('fetchAllPages', () => {
     expect(fetchPage.mock.calls.map(([n]) => n)).toEqual([1, 2]);
     expect(items).toHaveLength(20);
   });
+
+  // #1112: a caller that reads a collection's meta, such as the schedule list's schedule-types, gets
+  // every page's meta while the pages are assembled.
+  it('hands each page\'s meta to the meta callback', async () => {
+    const metas: unknown[] = [];
+    const fetchPage = vi.fn((n: number) => Promise.resolve(page(rows(n * 100, n === 1 ? 100 : 20), countedBlock(n, 100, 120))));
+
+    await fetchAllPages(fetchPage, (meta) => { metas.push(meta); });
+
+    expect(metas).toEqual([{ pagination: countedBlock(1, 100, 120) }, { pagination: countedBlock(2, 100, 120) }]);
+  });
 });

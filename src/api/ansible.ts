@@ -1283,7 +1283,7 @@ export interface CreateInventorySourceInput {
 // Schedule Types
 // ============================================================================
 
-export type ScheduleType = 'job_template' | 'inventory_source' | 'playbook_sync' | 'workflow';
+export type ScheduleType = 'job_template' | 'inventory_source' | 'playbook_sync' | 'workflow' | 'inventory_sync';
 export type ScheduleStatus = 'enabled' | 'disabled';
 
 export interface AnsibleSchedule {
@@ -1296,6 +1296,8 @@ export interface AnsibleSchedule {
   job_template_id?: string;
   inventory_source_id?: string;
   playbook_id?: string;
+  /** The VCS inventory an inventory_sync schedule syncs (#1112). */
+  inventory_id?: string;
   /** The schedule's cron expression (the `cron-expression` attribute). */
   cron: string;
   timezone: string;
@@ -1306,6 +1308,8 @@ export interface AnsibleSchedule {
   last_run_at?: string;
   last_job_id?: string;
   last_run_status?: string;
+  /** Why the last run of an inventory_sync schedule requested no sync (#1112). */
+  last_run_error?: string;
   run_count: number;
   created_by?: string;
   created_at: string;
@@ -1320,6 +1324,7 @@ export interface CreateScheduleInput {
   inventory_source_id?: string;
   playbook_id?: string;
   workflow_id?: string;
+  inventory_id?: string;
   cron: string;
   timezone?: string;
   start_date_time?: string;
@@ -1481,6 +1486,23 @@ export const ansibleInventorySyncsApi = {
     ),
 };
 
+// scheduleTarget is the one target attribute a schedule of data.type takes, so a create never
+// carries another type's key (#1112).
+function scheduleTarget(data: CreateScheduleInput): Record<string, string | null> {
+  switch (data.type) {
+    case 'job_template':
+      return { 'job-template-id': data.job_template_id || null };
+    case 'inventory_source':
+      return { 'inventory-source-id': data.inventory_source_id || null };
+    case 'playbook_sync':
+      return { 'playbook-id': data.playbook_id || null };
+    case 'workflow':
+      return { 'workflow-id': data.workflow_id || null };
+    case 'inventory_sync':
+      return { 'inventory-id': data.inventory_id || null };
+  }
+}
+
 // Schedule API
 export const ansibleSchedulesApi = {
   list: (organizationName: string, params?: PageParams) =>
@@ -1503,10 +1525,7 @@ export const ansibleSchedulesApi = {
             name: data.name,
             description: data.description || '',
             'schedule-type': data.type,
-            'job-template-id': data.job_template_id || null,
-            'inventory-source-id': data.inventory_source_id || null,
-            'playbook-id': data.playbook_id || null,
-            'workflow-id': data.workflow_id || null,
+            ...scheduleTarget(data),
             'cron-expression': data.cron,
             timezone: data.timezone || 'UTC',
             'start-date-time': data.start_date_time || null,

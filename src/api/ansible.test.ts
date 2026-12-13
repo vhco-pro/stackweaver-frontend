@@ -130,6 +130,33 @@ describe('Ansible request documents', () => {
     expect(body(request)).toEqual({ data: { type: 'schedules', attributes: { 'cron-expression': '0 3 * * *' } } });
   });
 
+  // #1112: a create sends only the selected type's target key, so neither an inventory_sync schedule
+  // nor an existing type carries another type's key.
+  it('creates an inventory_sync schedule with only inventory-id', async () => {
+    const sent = captureRequest({ data: { id: 's-1', type: 'schedules', attributes: {} } });
+
+    await ansibleSchedulesApi.create('acme', { name: 'refresh', type: 'inventory_sync', inventory_id: 'inv-1', job_template_id: 'tmpl-1', cron: '0 * * * *' });
+
+    const attributes = (body(sent()) as { data: { attributes: Record<string, unknown> } }).data.attributes;
+    expect(attributes['schedule-type']).toBe('inventory_sync');
+    expect(attributes['inventory-id']).toBe('inv-1');
+    for (const key of ['job-template-id', 'inventory-source-id', 'playbook-id', 'workflow-id']) {
+      expect(attributes).not.toHaveProperty(key);
+    }
+  });
+
+  it('creates a job template schedule with only job-template-id', async () => {
+    const sent = captureRequest({ data: { id: 's-1', type: 'schedules', attributes: {} } });
+
+    await ansibleSchedulesApi.create('acme', { name: 'nightly', type: 'job_template', job_template_id: 'tmpl-1', inventory_id: 'inv-1', cron: '0 2 * * *' });
+
+    const attributes = (body(sent()) as { data: { attributes: Record<string, unknown> } }).data.attributes;
+    expect(attributes['job-template-id']).toBe('tmpl-1');
+    for (const key of ['inventory-id', 'inventory-source-id', 'playbook-id', 'workflow-id']) {
+      expect(attributes).not.toHaveProperty(key);
+    }
+  });
+
   it.each([
     ['enable', ansibleSchedulesApi.enable],
     ['disable', ansibleSchedulesApi.disable],

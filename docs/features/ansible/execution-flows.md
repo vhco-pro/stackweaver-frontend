@@ -30,7 +30,7 @@ capabilities: [
   {
     "id": "ansible-schedules",
     "name": "Scheduled automation",
-    "summary": "Schedule job templates, inventory-source syncs, playbook syncs and workflows.",
+    "summary": "Schedule job templates, inventory-source syncs, VCS inventory syncs, playbook syncs and workflows.",
     "area": "ansible",
     "availability": "available",
     "limitations": "Use a dedicated inventory-source schedule. The source form's Sync Schedule field does not activate recurring syncs.",
@@ -486,8 +486,8 @@ For *launch on webhook*, `fresh` source mode captures the selected branch's HEAD
 
 A single 30-second loop in the API drives everything time-based. Every API replica runs it, and one replica at a time does each tick's work. Knowing what it owns explains most "why did this happen a few seconds later" questions:
 
-1. **Schedules** - due cron schedules launch their job template or workflow, or request their inventory source's or playbook's sync. With `ANSIBLE_SCHEDULER_ENABLED=false` no schedule fires on its cron; run now and the duties below still run.
-2. **Schedule outcomes** - an inventory source or playbook sync schedule's last run follows its sync: **Queued** while it waits for a launcher, then running, then successful or failed.
+1. **Schedules** - due cron schedules launch their job template or workflow, or request their inventory source's, VCS inventory's or playbook's sync. With `ANSIBLE_SCHEDULER_ENABLED=false` no schedule fires on its cron; run now and the duties below still run.
+2. **Schedule outcomes** - an inventory source, inventory sync or playbook sync schedule's last run follows its sync: **Queued** while it waits for a launcher, then running, then successful or failed.
 3. **Held-job release** - re-evaluates jobs held by the concurrency or dependency gates and dispatches the ones whose conditions cleared.
 4. **Workflow progression** - advances running workflow runs node by node.
 5. **Notification dispatch** - finds job/workflow transitions and delivers configured webhook, email and Microsoft Teams messages. Treat the notification as a signal to inspect the run, not as a transaction proving a remote receiver acted exactly once.
@@ -501,6 +501,15 @@ A single 30-second loop in the API drives everything time-based. Every API repli
 | `inventory_source` | `inventory-source-id` | Request that source's sync, which a launcher of its pool runs; the run is recorded as queued and then as the sync's outcome. |
 | `workflow` | `workflow-id` | Launch the workflow. |
 | `playbook_sync` | `playbook-id` | Request the playbook's sync from its VCS repository, the same sync a manual or webhook sync starts; the run is recorded as queued and then as the sync's outcome. When a sync of the playbook is already in progress, the run follows that one. |
+| `inventory_sync` | `inventory-id` | Request the VCS inventory's file sync, the same sync **Sync from VCS** starts; the run is recorded as queued and then as the sync's outcome. The inventory must be a VCS inventory of the organization with a repository and path whose file sync has applied at least once. A run that requests no sync records `failed` with a reason in `last-run-error`. |
+
+An `inventory_sync` run applies the file exactly as a manual or webhook sync does: a host or group
+the file no longer lists is removed with its hand-set values, hand-made hosts and variables from
+before your installation refused hand edits on VCS inventories are replaced, and a hand edit saved
+while a sync applies can be lost. Sync the inventory by hand and check its hosts before you enable
+the schedule. A schedule refreshes periodically and does not guarantee current hosts, so check the
+inventory's last sync before a run that must use them. See
+[Sync on a schedule](../../user-guides/ansible/dynamic-inventories/repository-plugin-files.md#sync-on-a-schedule).
 
 Use the dedicated inventory-source schedule. A source form's **Sync Schedule** field alone
 does not activate recurring execution. Invalid cron expressions, timezones or targets from
@@ -546,16 +555,23 @@ moment run once. Use `UTC` for a schedule that must keep exact 24-hour spacing.
 
 A schedule update uses a `schedules` document. Supplied `name`, `description`,
 `cron-expression`, `timezone` and `config` fields change; omitted ones remain. Updated
-cron, timezone and `config` values are validated again.
+cron, timezone and `config` values are validated again. A schedule's type and target are fixed at
+create: an update that sends `schedule-type`, a target attribute or the `inventory` relationship
+returns `400`.
 
 - **Enable** recalculates the next run without launching immediately. A schedule can be
-  enabled even if its template is disabled; each refused due launch records a failed run.
+  enabled even if its template is disabled; each refused due launch records a failed run. An
+  `inventory_sync` schedule is enabled only while its inventory is eligible; otherwise enable
+  returns `400`.
 - **Disable** stops recurring launches.
 - **Run now** executes without waiting for cron and answers once the job is launched or the
   sync requested. A disabled job template or a disabled inventory source returns `409` without
   a launch or a sync. For an inventory source schedule the answer carries `last-run-status`
   `pending` and a `last-work-item` relationship naming the sync's work item, which
-  `GET /api/v2/work-items/{id}` reads.
+  `GET /api/v2/work-items/{id}` reads. An `inventory_sync` schedule answers with the run it
+  recorded itself: `pending` with the work item, or `failed` with `last-run-error`, with status
+  `200` either way.
+- The schedule list's `meta` names the accepted types in `schedule-types`.
 - A target missing from the schedule's organization at execution time records a failure.
 
 The enable, disable and run-now actions return the resulting schedule. Use the
