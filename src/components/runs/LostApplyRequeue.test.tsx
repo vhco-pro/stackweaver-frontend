@@ -12,7 +12,7 @@ import { LostApplyRequeue } from './LostApplyRequeue';
 import { isLostApply } from '@/lib/lostApply';
 
 vi.mock('@/api/client', () => ({ runsApi: { apply: vi.fn() } }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const tail = ': the apply was not retried, because running it twice could change infrastructure twice; re-queue the apply to apply the saved plan as a new attempt';
 const lost = 'launcher lost during apply' + tail;

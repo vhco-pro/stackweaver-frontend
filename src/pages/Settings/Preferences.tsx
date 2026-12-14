@@ -13,7 +13,9 @@ import { Surface } from '@/components/ui/surface';
 import { GENERAL_PREFERENCES_STORAGE_KEY } from '@/lib/timeFormat';
 import { useRunDisplayPreferences } from '@/contexts/RunDisplayPreferencesContext';
 import { useControlStyleSetting } from '@/contexts/ControlStyleContext';
+import { useToastStyleSetting } from '@/contexts/ToastStyleContext';
 import type { ControlStyle } from '@/lib/controlStyles';
+import type { ToastStyle } from '@/lib/toastStyles';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 /** A preference picked from a list, on the shared Select so it follows the control style. */
@@ -45,6 +47,11 @@ const PreferenceSelect = ({
 const CONTROL_STYLE_OPTIONS: { value: ControlStyle; label: string; description: string }[] = [
   { value: 'modern', label: 'Modern (default)', description: 'Hairline controls with a soft fill' },
   { value: 'classic', label: 'Classic', description: 'The earlier bordered look' },
+];
+
+const TOAST_STYLE_OPTIONS: { value: ToastStyle; label: string; description: string }[] = [
+  { value: 'frosted', label: 'Frosted (default)', description: 'A frosted card with a tinted status icon' },
+  { value: 'glass', label: 'Glass', description: 'A glass card with a glow in the status colour' },
 ];
 
 const PREFS_STORAGE_KEY = GENERAL_PREFERENCES_STORAGE_KEY;
@@ -83,6 +90,7 @@ function loadPreferences(): GeneralPreferences {
 export default function PreferencesSettings() {
   const { preferences: runDisplayPrefs, updatePreference: updateRunDisplayPref } = useRunDisplayPreferences();
   const { style: controlStyle, setStyle: setControlStyle } = useControlStyleSetting();
+  const { style: toastStyle, setStyle: setToastStyle } = useToastStyleSetting();
   const [preferences, setPreferencesRaw] = useState<GeneralPreferences>(loadPreferences);
 
   const setPreferences: typeof setPreferencesRaw = (action) => {
@@ -147,6 +155,28 @@ export default function PreferencesSettings() {
                   ))}
                 </RadioGroup>
               </div>
+
+              {/* The Classic style keeps its one toast, so only Modern offers the choice. */}
+              {controlStyle === 'modern' && (
+                <div>
+                  <Label id="toast-style-label" className="mb-1 block">Notifications</Label>
+                  <FieldHint id="toast-style-hint" className="mb-2">
+                    How the status messages at the bottom of the screen look.
+                  </FieldHint>
+                  <RadioGroup
+                    className="grid grid-cols-1 gap-3 space-y-0 sm:grid-cols-2"
+                    classicLook="tiles"
+                    aria-labelledby="toast-style-label"
+                    aria-describedby="toast-style-hint"
+                    value={toastStyle}
+                    onValueChange={(value) => { setToastStyle(value as ToastStyle); }}
+                  >
+                    {TOAST_STYLE_OPTIONS.map((option) => (
+                      <RadioOption key={option.value} value={option.value} label={option.label} description={option.description} />
+                    ))}
+                  </RadioGroup>
+                </div>
+              )}
             </div>
           </Surface>
 

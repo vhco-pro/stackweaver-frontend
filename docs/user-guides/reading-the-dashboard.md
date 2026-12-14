@@ -121,6 +121,19 @@ the **Classic** style instead:
 The change applies at once, across the app. Your browser remembers it, so set it again in
 another browser.
 
+<a id="notification-style" style="scroll-margin-top: 7rem"></a>
+
+### Choose how notifications look
+
+In the Modern style, the status messages that appear at the bottom of the screen after an
+action use the **Frosted** look by default. To use the **Glass** look instead:
+
+1. Open **Settings > Preferences**.
+2. Under **Appearance > Notifications**, select **Glass**.
+
+The choice appears only in the Modern style. A message stays longer when it reports a problem
+or has more text, and it waits while you point at it or move the keyboard focus into it.
+
 <a id="when-you-are-just-getting-started" style="scroll-margin-top: 7rem"></a>
 
 ## First-time setup

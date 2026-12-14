@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils';
 import { dangerGhostIcon } from '@/lib/surfaces';
 import { tokensApi, type CreateUserTokenResponse } from '@/api/client';
 import { usePlatformAdmin } from '@/hooks/usePlatformAdmin';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 
 // Personal (user-bound) access tokens. These act as the user across every
 // organization they belong to and carry no scopes - they are the

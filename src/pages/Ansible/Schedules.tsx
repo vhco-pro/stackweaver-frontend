@@ -87,7 +87,7 @@ import {
   Search,
   Globe,
 } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { scheduleTimezones } from '@/lib/schedules/timezones';
 
 // Common cron presets

@@ -9,58 +9,63 @@ describe('formatActivityNotification', () => {
       action: 'create',
       resource_type: 'workspace',
       details: { resource_name: 'prod-vpc' },
-    })).toEqual({ title: 'workspace Created', message: '"prod-vpc" was created', type: 'success' });
+    })).toEqual({ title: 'Workspace created', message: '"prod-vpc" was created', type: 'success' });
   });
 
-  it('uses resource_type as the fallback name when resource_name is absent', () => {
-    // resourceNameRaw = details.resource_name || attrs.resource_type, so resource_type
-    // becomes the quoted name - the "New X created" branch only fires when BOTH are empty.
+  it('never quotes the resource type as if it were the name', () => {
     expect(formatActivityNotification({ action: 'create', resource_type: 'workspace' }))
-      .toEqual({ title: 'workspace Created', message: '"workspace" was created', type: 'success' });
+      .toEqual({ title: 'Workspace created', message: 'New workspace created', type: 'success' });
   });
 
-  it('uses the "New … created" branch only when resource_name AND resource_type are empty', () => {
+  it('reads an empty resource type as "resource"', () => {
     expect(formatActivityNotification({ action: 'create', resource_type: '' }))
-      .toEqual({ title: ' Created', message: 'New  created', type: 'success' });
+      .toEqual({ title: 'Resource created', message: 'New resource created', type: 'success' });
+  });
+
+  it('writes the resource type as words, in sentence case', () => {
+    expect(formatActivityNotification({ action: 'create', resource_type: 'organization', details: { resource_name: 'activity-demo' } }).title)
+      .toBe('Organization created');
+    expect(formatActivityNotification({ action: 'update', resource_type: 'agent_pool' }).title).toBe('Agent pool updated');
+    expect(formatActivityNotification({ action: 'delete', resource_type: 'vcs_connection' }).title).toBe('VCS connection deleted');
   });
 
   it('formats update', () => {
     expect(formatActivityNotification({
       action: 'update', resource_type: 'variable', details: { resource_name: 'TF_LOG' },
-    })).toEqual({ title: 'variable Updated', message: '"TF_LOG" was updated', type: 'info' });
+    })).toEqual({ title: 'Variable updated', message: '"TF_LOG" was updated', type: 'info' });
   });
 
-  it('formats update, falling back to resource_type as the name', () => {
+  it('formats update without a recorded name', () => {
     expect(formatActivityNotification({ action: 'update', resource_type: 'variable' }))
-      .toEqual({ title: 'variable Updated', message: '"variable" was updated', type: 'info' });
+      .toEqual({ title: 'Variable updated', message: 'Variable updated', type: 'info' });
   });
 
   it('formats delete as a warning', () => {
     expect(formatActivityNotification({
       action: 'delete', resource_type: 'api_key', details: { resource_name: 'ci-key' },
-    })).toEqual({ title: 'api_key Deleted', message: '"ci-key" was deleted', type: 'warning' });
+    })).toEqual({ title: 'API key deleted', message: '"ci-key" was deleted', type: 'warning' });
   });
 
   it('formats a run that is started (info)', () => {
     expect(formatActivityNotification({
       action: 'run_apply', resource_type: 'run', details: { operation: 'apply', status: 'started' },
-    })).toEqual({ title: 'Run Started', message: 'apply run started', type: 'info' });
+    })).toEqual({ title: 'Run started', message: 'Apply run started', type: 'info' });
   });
 
   it('formats a completed run as success', () => {
     expect(formatActivityNotification({
       action: 'run_plan', resource_type: 'run', details: { operation: 'plan', status: 'completed' },
-    })).toEqual({ title: 'Run Started', message: 'plan run completed', type: 'success' });
+    })).toEqual({ title: 'Run started', message: 'Plan run completed', type: 'success' });
   });
 
   it('falls back to the action when operation/status are missing on a run', () => {
     expect(formatActivityNotification({ action: 'run_destroy', resource_type: 'run' }))
-      .toEqual({ title: 'Run Started', message: 'run_destroy run started', type: 'info' });
+      .toEqual({ title: 'Run started', message: 'Destroy run started', type: 'info' });
   });
 
   it('uses the default branch for an unknown action', () => {
     expect(formatActivityNotification({ action: 'archived', resource_type: 'project' }))
-      .toEqual({ title: 'Activity', message: 'archived project', type: 'info' });
+      .toEqual({ title: 'Activity', message: 'Archived project', type: 'info' });
   });
 
   it('prefers details.resource_name over resource_type for the name', () => {
@@ -97,32 +102,31 @@ describe('formatActivityDescription', () => {
     })).toBe('Deleted project "platform"');
   });
 
-  it('falls back to the resource type when no name is recorded', () => {
-    // resource_name || resource_type, so the type becomes the quoted name; the unquoted form
-    // only appears when both are empty.
-    expect(formatActivityDescription({ action: 'create', resource_type: 'workspace' }))
-      .toBe('Created workspace "workspace"');
-    expect(formatActivityDescription({ action: 'create', resource_type: '' })).toBe('Created ');
+  it('names only the type when no name is recorded, as words', () => {
+    expect(formatActivityDescription({ action: 'create', resource_type: 'workspace' })).toBe('Created workspace');
+    expect(formatActivityDescription({ action: 'create', resource_type: 'agent_pool' })).toBe('Created agent pool');
+    expect(formatActivityDescription({ action: 'delete', resource_type: 'api_key', details: { resource_name: 'ci' } })).toBe('Deleted API key "ci"');
+    expect(formatActivityDescription({ action: 'create', resource_type: '' })).toBe('Created resource');
   });
 
   it('formats run activity from the operation and status details', () => {
     expect(formatActivityDescription({
       action: 'run_apply', resource_type: 'run', details: { operation: 'apply', status: 'completed' },
-    })).toBe('apply run completed');
+    })).toBe('Apply run completed');
     // Absent status reads as "started" rather than "undefined".
     expect(formatActivityDescription({ action: 'run_plan', resource_type: 'run' }))
-      .toBe('run_plan run started');
+      .toBe('Plan run started');
   });
 
   it('names the workspace suffix only when the activity carries one', () => {
     expect(formatActivityDescription({
       action: 'run_destroy', resource_type: 'run', details: { operation: 'destroy', workspace_id: 'ws-1' },
-    })).toBe('destroy run started for workspace');
+    })).toBe('Destroy run started for workspace');
   });
 
   it('falls back to "<action> <type>" for an unrecognised action', () => {
     expect(formatActivityDescription({ action: 'archived', resource_type: 'change-request' }))
-      .toBe('archived change-request "change-request"');
+      .toBe('Archived change request');
   });
 
   it('JSON-encodes an object detail rather than printing [object Object]', () => {

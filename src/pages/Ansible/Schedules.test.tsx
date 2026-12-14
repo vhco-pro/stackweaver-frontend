@@ -12,7 +12,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ansibleSchedulesApi, ansibleJobTemplatesApi, ansibleWorkflowsApi, ansibleInventoriesApi } from '@/api/ansible';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import type { JsonApiRelationship, JsonApiResource } from '@/utils/jsonapi';
 import Schedules from './Schedules';
 
@@ -38,7 +38,7 @@ vi.mock('@/hooks/usePermissions', () => ({
   usePermissions: () => ({ canManageSchedules: true }),
 }));
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const schedule = {
   id: 'sched-1',

@@ -21,7 +21,7 @@ import {
   workspacesApi,
   type VariableSet,
 } from '@/api/client';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Loader2 } from 'lucide-react';
 import {
   Table,

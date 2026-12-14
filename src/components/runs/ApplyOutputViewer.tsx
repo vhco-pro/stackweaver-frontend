@@ -19,7 +19,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SearchField } from '@/components/ui/search-field';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { JsonViewer } from './JsonViewer';
 import { TerminalOutput } from './TerminalOutput';
 import { ProviderIcon } from './ProviderIcon';

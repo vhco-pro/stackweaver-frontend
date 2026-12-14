@@ -87,7 +87,7 @@ import {
   EyeOff,
   AlertTriangle,
 } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { FieldHint } from '@/components/ui/field';
 
 // Helper functions for job display

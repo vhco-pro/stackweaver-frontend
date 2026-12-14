@@ -17,7 +17,7 @@ import {
   ansibleCredentialsApi,
 } from '@/api/ansible';
 import { vcsConnectionsApi, azureOIDCConfigApi, permissionsApi, type EffectivePermissions } from '@/api/client';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import InventoryDetail from './InventoryDetail';
 
 vi.mock('@/api/ansible', () => ({
@@ -34,7 +34,7 @@ vi.mock('@/api/client', () => ({
   permissionsApi: { getEffective: vi.fn() },
 }));
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 
 const page = (data: unknown[]) => ({ data, meta: { pagination: { 'total-count': data.length, 'total-pages': 1 } } });
 

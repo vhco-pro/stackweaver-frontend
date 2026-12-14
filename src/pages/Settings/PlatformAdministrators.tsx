@@ -30,7 +30,7 @@ import { ACCOUNT_DETAILS_QUERY_KEY } from '@/hooks/usePlatformAdmin';
 import { glassDivider } from '@/lib/surfaces';
 import { Surface } from '@/components/ui/surface';
 import { cn } from '@/lib/utils';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { FieldError } from '@/components/ui/field';
 
 const PAGE_SIZE = 100;

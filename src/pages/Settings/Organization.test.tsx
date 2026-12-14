@@ -18,7 +18,7 @@ vi.mock('@/api/client', () => ({
   terraformVersionsApi: { listEnabled: vi.fn() },
 }));
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 function version(v: string, overrides: Partial<TerraformVersionResource['attributes']> = {}): TerraformVersionResource {
   return {

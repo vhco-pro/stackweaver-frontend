@@ -48,8 +48,9 @@ describe('route contract and provider placement', () => {
   afterEach(() => { auth.session = { user: { id: 'person' } }; localStorage.clear(); });
 
   it('preserves every existing route in order, including guards and layout widths', () => {
-    // /dev/controls is the development-only control gallery; a production build has no such route.
-    const added=new Set(['/dev/controls','/ansible','/blog','/compare/:slug','/blog/:slug','/contact','*']);
+    // /dev/controls (the control gallery) and /dev/toasts (the toast lab) are development-only; a
+    // production build has no such routes.
+    const added=new Set(['/dev/controls','/dev/toasts','/ansible','/blog','/compare/:slug','/blog/:slug','/contact','*']);
     const all=flatten(appRoutes).filter(r=>r.path).map(r=>({path:r.path,wrappers:wrappers(r.element)}));
     // Preserve the captured private/public contract while adding the reviewed public routes.
     expect(all.filter(route=>!added.has(route.path!))).toEqual(contract);
@@ -59,6 +60,7 @@ describe('route contract and provider placement', () => {
       {path:'/compare/:slug',wrappers:[{name:'BlogArticle'}]},
       {path:'/blog/:slug',wrappers:[{name:'BlogArticle'}]},
       {path:'/dev/controls',wrappers:[{name:'ControlGallery'}]},
+      {path:'/dev/toasts',wrappers:[{name:'ToastLab'}]},
       {path:'/contact',wrappers:[{name:'PublicNotFound'}]},
       {path:'*',wrappers:[{name:'PublicNotFound'}]},
     ]);

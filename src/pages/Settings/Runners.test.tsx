@@ -23,7 +23,7 @@ vi.mock('@/api/client', () => ({
   agentPoolsApi: { list: vi.fn() },
 }));
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 function runner(id: string, name: string, labels: string[] = [], runnerType = 'tofu'): Runner {
   return {

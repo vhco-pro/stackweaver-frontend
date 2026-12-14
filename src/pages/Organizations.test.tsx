@@ -24,7 +24,7 @@ vi.mock('@/contexts/OrganizationContext', () => ({
   useOrganization: () => ({ refreshOrganizations: vi.fn(), switchOrganization: vi.fn() }),
 }));
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const profile = (canCreate: boolean): UserProfile => ({
   id: 'user-1',

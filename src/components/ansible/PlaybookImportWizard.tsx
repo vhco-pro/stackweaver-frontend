@@ -27,7 +27,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Loader2, FolderGit2, CheckCircle2, XCircle, SkipForward } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { VcsRepoBranchPicker } from '@/components/vcs/VcsRepoBranchPicker';
 import { registeredPlaybookLabel } from './playbook-selection';
 import { useVcsRepoBrowser } from './useVcsRepoBrowser';

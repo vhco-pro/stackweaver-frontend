@@ -6132,5 +6132,30 @@
       "frontend"
     ],
     "availability": []
+  },
+  {
+    "id": "modern-toasts",
+    "title": "Status messages match the Modern style, with a Frosted or Glass look",
+    "area": "Frontend",
+    "kind": "Changed",
+    "reviewed": true,
+    "audience": "Everyone who uses the web app with the Modern control style.",
+    "before": "Status messages after an action were a plain card at the bottom right that stayed four seconds whatever they said, and activity notifications on the dashboard appeared separately at the top right in their own colours.",
+    "after": "Under the Modern control style, status messages and dashboard activity notifications appear together at the bottom right (full width at the bottom on phones) in the Frosted look, with the status colour on an icon and a ring that shows the time left. Settings > Preferences > Notifications offers a Glass look instead. A message stays longer when it reports a problem or has more text, and waits while you point at it or move the keyboard focus into it. Classic keeps the earlier messages.",
+    "action": "No action is required. To change the look, choose Frosted or Glass under Settings > Preferences > Notifications.",
+    "details": [
+      "In both styles, activity notifications and the Activity Log now name the resource in plain words in sentence case, such as \"Organization created\" and \"Created agent pool\", where they printed the internal type name before."
+    ],
+    "guides": [
+      {
+        "title": "Choose how notifications look",
+        "path": "/docs/user-guides/reading-the-dashboard#notification-style"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "frontend"
+    ],
+    "availability": []
   }
 ]

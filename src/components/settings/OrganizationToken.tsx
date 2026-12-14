@@ -8,7 +8,7 @@ import { Surface } from '@/components/ui/surface';
 import { cn } from '@/lib/utils';
 import { dangerOutline } from '@/lib/surfaces';
 import { KeyRound, Copy, Trash2, Calendar, Loader2, CheckCircle2, RefreshCw, AlertTriangle } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 
 /**
  * OrganizationToken manages an organization's single API token: a powerful automation credential. It

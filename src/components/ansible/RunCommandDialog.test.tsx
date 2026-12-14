@@ -15,7 +15,7 @@ import { RunCommandDialog } from './RunCommandDialog';
 
 vi.mock('@/api/ansible', () => ({ ansibleAdHocApi: { listModules: vi.fn(), runCommand: vi.fn() } }));
 vi.mock('@/api/client', () => ({ agentPoolsApi: { list: vi.fn() } }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const retired = /built-in runner|server-side|platform runner|platform managed|runner pool|\brunner\b/i;
 

@@ -54,7 +54,7 @@ vi.mock('@/hooks/usePermissions', () => ({
   usePermissions: () => ({ canManageJobTemplates: true, canExecuteJobs: true }),
 }));
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 // The real picker walks VCS connections and repositories. Here it only has to show which
 // playbooks the page handed it, and let one be chosen.

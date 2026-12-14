@@ -13,7 +13,7 @@ import { AgentPoolIdentityBindings } from './AgentPoolIdentityBindings';
 vi.mock('@/api/runPlacement', () => ({
   identityBindingsApi: { list: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
 }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 function binding(over: Partial<IdentityBinding>): IdentityBinding {
   return {

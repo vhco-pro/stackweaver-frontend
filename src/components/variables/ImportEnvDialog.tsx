@@ -43,7 +43,7 @@ import {
   SkipForward,
   AlertTriangle,
 } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 
 export type VariableCategory = 'terraform' | 'env';
 

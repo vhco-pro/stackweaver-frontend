@@ -19,7 +19,7 @@ vi.mock('@/api/runPlacement', () => ({
   runImagesApi: { list: vi.fn().mockResolvedValue([]) },
   identityBindingsApi: { list: vi.fn().mockResolvedValue([]) },
 }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const project: Project = {
   id: 'prj-1', organization_id: 'org-1', name: 'platform', description: 'Shared infra',

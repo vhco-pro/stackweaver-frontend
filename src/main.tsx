@@ -12,9 +12,12 @@ import { readPublicDocsBootstrap, seedPublicDocsBootstrap } from './lib/publicDo
 import { preloadRoute } from './components/routes/preloadRoute'
 import { markGeneratedPageShown } from './lib/generatedPage'
 import { applyControlStyleAttribute, readStoredControlStyle } from './contexts/ControlStyleContext'
+import { applyToastStyleAttribute, readStoredToastStyle } from './contexts/ToastStyleContext'
 
 // The control style token is on <html> before the first render (Settings, Preferences).
 applyControlStyleAttribute(readStoredControlStyle())
+// So is the toast style (Settings, Preferences, Notifications).
+applyToastStyleAttribute(readStoredToastStyle())
 
 function start() {
   createRoot(document.getElementById('root')!).render(

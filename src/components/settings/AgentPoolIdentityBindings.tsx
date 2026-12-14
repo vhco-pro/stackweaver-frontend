@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Fingerprint, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { identityBindingsApi, type IdentityBinding, type IdentityBindingInput } from '@/api/runPlacement';
 import { PageDialogContent } from '@/components/layout/Page';
 import { Badge } from '@/components/ui/badge';

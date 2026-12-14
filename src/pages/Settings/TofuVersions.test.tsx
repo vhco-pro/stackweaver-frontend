@@ -26,7 +26,7 @@ vi.mock('@/api/client', () => ({
   },
 }));
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const customVersion: TerraformVersionResource = {
   id: 'tv-custom',

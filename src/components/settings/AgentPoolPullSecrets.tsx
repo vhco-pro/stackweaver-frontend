@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { KeyRound, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { ansibleCredentialsApi } from '@/api/ansible';
 import { pullSecretsApi, type PullSecret, type PullSecretInput } from '@/api/runPlacement';
 import { PageDialogContent } from '@/components/layout/Page';

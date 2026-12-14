@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils';
 import { Surface } from '@/components/ui/surface';
 import { dangerGhostIcon } from '@/lib/surfaces';
 import { settingsApi, organizationsApi, projectsApi, type CreateApiKeyResponse } from '@/api/client';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { FieldHint } from '@/components/ui/field';
 
 // Every API key is bound to exactly one organization (directly, or via a

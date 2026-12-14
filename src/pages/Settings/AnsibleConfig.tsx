@@ -18,7 +18,7 @@ import {
   projectsApi,
 } from '@/api/client';
 import { ansibleConfigApi, type AnsibleConfig } from '@/api/ansible';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import {
   Dialog,
   DialogDescription,

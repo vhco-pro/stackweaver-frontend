@@ -462,5 +462,9 @@
   {
     "id": "heavy-lane-arrival-order",
     "reason": "Internal developer tooling. The heavy-lane script serves queued jobs in arrival order on the development host."
+  },
+  {
+    "commit": "ba2bc919993427d0dec8cb5ac949d6a24472ad13",
+    "reason": "Internal developer tooling. It adds the toast design lab, a route that exists only in development builds; the toast changes customers see are covered by the modern-toasts record."
   }
 ]

@@ -9,6 +9,7 @@ import { PublicNotFound } from '@/components/blog/PublicNotFound';
 const Contact = deferredPage(() => import('./pages/Contact'), 'Contact');
 // Development only: the form control gallery (pages/Dev). A production build drops the route.
 const ControlGallery = import.meta.env.DEV ? deferredPage(() => import('./pages/Dev/ControlGallery'), 'ControlGallery') : null;
+const ToastLab = import.meta.env.DEV ? deferredPage(() => import('./pages/Dev/ToastLab'), 'ToastLab') : null;
 const Landing = deferredPage(() => import('./pages/Landing'), 'Landing');
 
 const AnsiblePublic = deferredPage(() => import('./pages/Blog/Ansible'), 'AnsiblePublic');
@@ -96,6 +97,7 @@ export const appRoutes = createRoutesFromElements(<>
               <Route path="/compare/:slug" element={<BlogArticle />} />
               <Route path="/blog/:slug" element={<BlogArticle />} />
               {ControlGallery && <Route path="/dev/controls" element={<ControlGallery />} />}
+              {ToastLab && <Route path="/dev/toasts" element={<ToastLab />} />}
               <Route path="/contact" element={contactPageEnabled() ? <Contact /> : <PublicNotFound />} />
               <Route path="/landing" element={<Landing />} />
               <Route path="/privacy" element={<Privacy />} />

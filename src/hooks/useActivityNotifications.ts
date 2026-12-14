@@ -41,7 +41,7 @@ export function useActivityNotifications(enabled: boolean = true, pollInterval: 
     // Oldest first, so a burst reads chronologically.
     [...fresh].reverse().forEach(activity => {
       const { title, message, type } = formatActivityNotification(activity.attributes);
-      showNotification(title, message, type, 5000);
+      showNotification(title, message, type);
       seenActivityIdsRef.current.add(activity.id);
     });
 

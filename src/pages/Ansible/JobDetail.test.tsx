@@ -29,7 +29,7 @@ vi.mock('@/api/ansible', () => ({
 // The run viewer draws the events; this test is about the page's own alerts.
 vi.mock('./run-viewer/RunView', () => ({ RunView: () => null }));
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 function jobResource(warnings: unknown[]) {
   return {

@@ -81,7 +81,7 @@ import { StatusFilterChip, StatusFilterChips } from '@/components/filters/Status
 import { cn } from '@/lib/utils';
 import { dangerGhostIcon, dangerOutline } from '@/lib/surfaces';
 import { getVcsProviderIcon, getVcsRepoUrl, getVcsCommitUrl } from '@/lib/vcs';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { effectiveSettingsApi } from '@/api/runPlacement';
 import { InheritedHint } from '@/components/settings/RunPlacementFields';
 import { formatSeconds } from '@/lib/runPlacement';
