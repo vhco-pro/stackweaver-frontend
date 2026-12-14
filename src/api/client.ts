@@ -112,6 +112,11 @@ class ApiClient {
           const errorMessage = errorMessageFrom(errorData, response.status);
           const error = new Error(errorMessage);
           (error as Error & { status?: number }).status = response.status;
+          // False when the server answered without a JSON:API error document, as an API that
+          // predates a route does: callers detecting an optional route read it.
+          (error as Error & { errorDocument?: boolean }).errorDocument = Array.isArray(
+            (errorData as { errors?: unknown }).errors,
+          );
           throw error;
         }
 

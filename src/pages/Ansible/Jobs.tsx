@@ -2,11 +2,11 @@
 
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { usePermissions } from '@/hooks/usePermissions';
-import { ansibleJobsApi, type AnsibleJob, type AnsibleJobStatus } from '@/api/ansible';
-import { getAnsibleJobFromJsonApi } from '@/utils/ansible-jsonapi';
+import { ansibleJobsApi, ansiblePlaybooksApi, type AnsibleJob, type AnsibleJobStatus } from '@/api/ansible';
+import { getAnsibleJobFromJsonApi, getAnsiblePlaybookFromJsonApi } from '@/utils/ansible-jsonapi';
 import { fetchAllPages } from '@/lib/pagination';
 import { Pager } from '@/components/ui/pager';
 import { Button } from '@/components/ui/button';
@@ -58,11 +58,12 @@ import {
   Ban,
   Eye,
   Trash2,
+  X,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
-import { HostStatusCount } from '@/components/ansible/HostStatus';
-import { ANSIBLE_HOST_STATUSES, hostStatusCount } from '@/components/ansible/hostStatus';
+import { HostStatusRow } from '@/components/ansible/HostStatus';
+import { hostStatusTally } from '@/components/ansible/hostStatus';
 import { canRelaunchJob } from '@/components/ansible/jobPlaybook';
 
 // Simple relative time formatter
@@ -92,8 +93,7 @@ const URL_STATUS_FILTERS: AnsibleJobStatus[] = [
   'error',
 ];
 
-function statusFilterFromUrl(): AnsibleJobStatus | 'all' {
-  const requested = new URLSearchParams(window.location.search).get('status');
+function statusFilterFrom(requested: string | null): AnsibleJobStatus | 'all' {
   return URL_STATUS_FILTERS.find(status => status === requested) ?? 'all';
 }
 
@@ -102,20 +102,43 @@ export default function Jobs() {
   const { currentOrg } = useOrganization();
   const selectedOrg = orgName || currentOrg?.name || '';
   const { canExecuteJobs } = usePermissions(selectedOrg);
+  const [searchParams, setSearchParams] = useSearchParams();
+  // `?playbook=<id>` narrows the list to one playbook's jobs; the playbook page links here with it.
+  const playbookFilter = searchParams.get('playbook') ?? '';
 
   const { data: jobs = [], isLoading: loading, isError: loadFailed, refetch: refetchJobs } = useQuery({
-    queryKey: ['jobs', selectedOrg],
+    queryKey: ['jobs', selectedOrg, playbookFilter],
     queryFn: async () => {
       const { items } = await fetchAllPages((page, pageSize) =>
-        ansibleJobsApi.listByOrganization(selectedOrg, { page, pageSize }));
+        ansibleJobsApi.listByOrganization(
+          selectedOrg,
+          { page, pageSize },
+          playbookFilter ? { playbookId: playbookFilter } : undefined,
+        ));
       return items.map(getAnsibleJobFromJsonApi);
     },
     enabled: !!selectedOrg,
   });
+  const { data: filterPlaybookName } = useQuery({
+    queryKey: ['ansible-playbook-name', playbookFilter],
+    queryFn: async () => {
+      const res = await ansiblePlaybooksApi.get(playbookFilter);
+      return getAnsiblePlaybookFromJsonApi(res.data).name;
+    },
+    enabled: !!playbookFilter,
+  });
+  const clearPlaybookFilter = () => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete('playbook');
+      return next;
+    });
+    setJobsPage(1);
+  };
   const [searchQuery, setSearchQuery] = useState('');
   // Seeded from `?status=` so the dashboard's attention rows can deep-link into a bucket. Read once
   // at mount: the filter is user state from then on, and re-reading it would fight the control.
-  const [statusFilter, setStatusFilter] = useState<AnsibleJobStatus | 'all'>(statusFilterFromUrl);
+  const [statusFilter, setStatusFilter] = useState<AnsibleJobStatus | 'all'>(() => statusFilterFrom(searchParams.get('status')));
   const [jobsPage, setJobsPage] = useState(1);
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
   const [jobToCancel, setJobToCancel] = useState<AnsibleJob | null>(null);
@@ -252,10 +275,11 @@ export default function Jobs() {
     return job.has_warnings || false;
   };
 
-  const filtersActive = searchQuery !== '' || statusFilter !== 'all';
+  const filtersActive = searchQuery !== '' || statusFilter !== 'all' || playbookFilter !== '';
   const clearFilters = () => {
     setSearchQuery('');
     setStatusFilter('all');
+    if (playbookFilter) clearPlaybookFilter();
     setJobsPage(1);
   };
   const listState = loading
@@ -316,6 +340,22 @@ export default function Jobs() {
             <SelectItem value="error">Error</SelectItem>
           </SelectContent>
         </Select>
+        {playbookFilter && (
+          <Badge
+            variant="secondary"
+            className="h-10 gap-1 self-center rounded-lg pl-3 pr-1 text-sm font-normal"
+          >
+            Playbook: {filterPlaybookName || jobs.find((j) => j.playbook_id === playbookFilter)?.playbook_name || playbookFilter}
+            <button
+              type="button"
+              aria-label="Remove playbook filter"
+              className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              onClick={clearPlaybookFilter}
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </Badge>
+        )}
       </div>
 
       {/* Jobs Table */}
@@ -379,9 +419,7 @@ export default function Jobs() {
                   <TableCell>
                     {(job.status === 'successful' || job.status === 'failed') && (
                       <div className="flex items-center gap-3">
-                        {ANSIBLE_HOST_STATUSES.map((status) => (
-                          <HostStatusCount key={status} status={status} count={hostStatusCount(job, status)} />
-                        ))}
+                        <HostStatusRow counts={hostStatusTally(job)} />
                         {hasWarnings(job) && (
                           <div className="flex items-center gap-1 ml-4 pl-3 border-l border-border" title={`${job.warnings_count || 0} Warning${(job.warnings_count || 0) !== 1 ? 's' : ''}`}>
                             <AlertTriangle className="h-3.5 w-3.5 text-yellow-600" />

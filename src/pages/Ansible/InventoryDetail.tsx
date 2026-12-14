@@ -31,6 +31,7 @@ import { Pager } from '@/components/ui/pager';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Page } from '@/components/layout/Page';
+import { SectionSelectorBar, SectionSelectorTrigger } from '@/components/layout/SectionSelectorBar';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Input, InputAction } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
@@ -59,7 +60,7 @@ import {
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsContent } from '@/components/ui/tabs';
 import {
   ArrowLeft,
   Server,
@@ -1499,148 +1500,141 @@ export default function InventoryDetail() {
       {/* Unified bar: view selector (tabs carry the counts) + Type / Last Sync info + the
           contextual Add action - folds the old stat-card grid and the separate tab row into one. */}
       <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4">
-        <Card>
-          <CardContent className="flex flex-wrap items-center gap-x-4 gap-y-2 p-2">
-            {/* Tabs styled to blend into the bar: transparent track, active = subtle highlight */}
-            <TabsList className="h-auto gap-1 bg-transparent p-0">
-              <TabsTrigger value="hosts" className="gap-1.5 rounded-md px-2.5 py-1 text-muted-foreground hover:text-foreground data-[state=active]:bg-muted data-[state=active]:text-foreground data-[state=active]:shadow-none">
-                <Server className="h-4 w-4 text-blue-500" />
-                <span className="font-bold text-foreground">
-                  {normalizedQuery ? filteredHosts.length : hostsTotal}
-                </span>
-                {normalizedQuery && <span className="text-muted-foreground">/{hostsTotal}</span>}
-                Hosts
-              </TabsTrigger>
-              <TabsTrigger value="groups" className="gap-1.5 rounded-md px-2.5 py-1 text-muted-foreground hover:text-foreground data-[state=active]:bg-muted data-[state=active]:text-foreground data-[state=active]:shadow-none">
-                <FolderTree className="h-4 w-4 text-green-500" />
-                <span className="font-bold text-foreground">
-                  {normalizedQuery ? filteredGroups.length : groupsTotal}
-                </span>
-                {normalizedQuery && <span className="text-muted-foreground">/{groupsTotal}</span>}
-                Groups
-              </TabsTrigger>
-              {inventory.type === 'vcs' && (
-                <TabsTrigger value="content" className="gap-1.5 rounded-md px-2.5 py-1 text-muted-foreground hover:text-foreground data-[state=active]:bg-muted data-[state=active]:text-foreground data-[state=active]:shadow-none">
-                  <FileText className="h-4 w-4 text-purple-500" />
-                  Content
-                </TabsTrigger>
-              )}
-              {inventory.type === 'dynamic' && (
-                <TabsTrigger value="sources" className="gap-1.5 rounded-md px-2.5 py-1 text-muted-foreground hover:text-foreground data-[state=active]:bg-muted data-[state=active]:text-foreground data-[state=active]:shadow-none">
-                  <Cloud className="h-4 w-4 text-cyan-500" />
-                  <span className="font-bold text-foreground">{sources.length}</span>
-                  Sources
-                </TabsTrigger>
-              )}
-              {inventory.type !== 'static' && (
-                <TabsTrigger value="syncs" className="gap-1.5 rounded-md px-2.5 py-1 text-muted-foreground hover:text-foreground data-[state=active]:bg-muted data-[state=active]:text-foreground data-[state=active]:shadow-none">
-                  <RefreshCw className="h-4 w-4 text-amber-500" />
-                  Syncs
-                </TabsTrigger>
-              )}
-            </TabsList>
-
-            <div className="hidden sm:block h-5 w-px bg-border" />
-
-            <div className="flex items-center gap-1.5 text-sm">
-              <span className="text-muted-foreground">Type</span>
-              {dynamicPlugin ? (
-                <Badge variant="outline" className={`${dynamicPlugin.textClass} ${dynamicPlugin.darkTextClass} border-current/30`}>
-                  <img src={dynamicPlugin.iconPath} alt="" className="h-3 w-3 mr-1" />
-                  {dynamicPlugin.label}
-                </Badge>
-              ) : (
-                <Badge variant="outline" className="uppercase">
-                  {inventory.type === 'vcs' ? 'VCS' : inventory.type}
-                </Badge>
-              )}
-            </div>
-
-            {inventory.type === 'constructed' && (inventory.input_inventories?.length ?? 0) > 0 && (
-              <div className="flex items-center gap-1.5 text-sm min-w-0">
-                <span className="text-muted-foreground">Inputs</span>
-                <div className="flex items-center gap-1 min-w-0 overflow-hidden">
-                  {inventory.input_inventories!.map((input) => (
-                    <Badge key={input.id} variant="secondary" className="shrink-0">{input.name}</Badge>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {(inventory.type === 'vcs' || inventory.type === 'constructed') && inventory.last_sync_at && (
-              <div className="flex items-center gap-1.5 text-sm text-muted-foreground min-w-0">
-                {/* `syncing` (local, set on click) shows the spinner immediately -
-                    the 2s status poll alone misses syncs that finish faster. */}
-                {syncing || inventory.last_sync_status === 'syncing' ? (
-                  <Loader2 className="h-4 w-4 text-blue-500 animate-spin shrink-0" />
-                ) : inventory.last_sync_status === 'successful' ? (
-                  hasSyncWarnings ? (
-                    <button
-                      type="button"
-                      title="Sync completed with warnings - view in the Syncs tab"
-                      aria-label="Sync completed with warnings - view in the Syncs tab"
-                      className="cursor-pointer shrink-0"
-                      onClick={() => { handleTabChange('syncs'); }}
-                    >
-                      <AlertCircle className="h-4 w-4 text-amber-500" />
-                    </button>
-                  ) : (
-                    <CheckCircle2 className="h-4 w-4 text-green-500 shrink-0" />
-                  )
-                ) : inventory.last_sync_status === 'failed' ? (
-                  <XCircle className="h-4 w-4 text-red-500 shrink-0" />
-                ) : inventory.last_sync_status === 'canceled' ? (
-                  <span title={`Sync canceled: ${inventory.last_sync_error || 'no reason recorded'}`} className="inline-flex shrink-0">
-                    <Ban className="h-4 w-4 text-amber-500" aria-label={`Sync canceled: ${inventory.last_sync_error || 'no reason recorded'}`} />
-                  </span>
+        <SectionSelectorBar
+          info={
+            <>
+              <div className="flex items-center gap-1.5 text-sm">
+                <span className="text-muted-foreground">Type</span>
+                {dynamicPlugin ? (
+                  <Badge variant="outline" className={`${dynamicPlugin.textClass} ${dynamicPlugin.darkTextClass} border-current/30`}>
+                    <img src={dynamicPlugin.iconPath} alt="" className="h-3 w-3 mr-1" />
+                    {dynamicPlugin.label}
+                  </Badge>
                 ) : (
-                  <RefreshCw className="h-4 w-4 text-muted-foreground shrink-0" />
+                  <Badge variant="outline" className="uppercase">
+                    {inventory.type === 'vcs' ? 'VCS' : inventory.type}
+                  </Badge>
                 )}
-                <span className="truncate">
-                  {inventory.last_sync_hosts_discovered !== undefined && inventory.last_sync_hosts_discovered !== null
-                    ? `${inventory.last_sync_hosts_discovered} host${inventory.last_sync_hosts_discovered === 1 ? '' : 's'} discovered`
-                    : inventory.last_sync_status}
-                  {' · '}
-                  {new Date(inventory.last_sync_at).toLocaleString()}
-                </span>
               </div>
-            )}
 
-            {inventory.type === 'dynamic' && hasSyncWarnings && (
-              <button
-                type="button"
-                title="Last sync completed with warnings - view in the Syncs tab"
-                aria-label="Last sync completed with warnings - view in the Syncs tab"
-                className="cursor-pointer shrink-0"
-                onClick={() => { handleTabChange('syncs'); }}
-              >
-                <AlertCircle className="h-4 w-4 text-amber-500" />
-              </button>
-            )}
+              {inventory.type === 'constructed' && (inventory.input_inventories?.length ?? 0) > 0 && (
+                <div className="flex items-center gap-1.5 text-sm min-w-0">
+                  <span className="text-muted-foreground">Inputs</span>
+                  <div className="flex items-center gap-1 min-w-0 overflow-hidden">
+                    {inventory.input_inventories!.map((input) => (
+                      <Badge key={input.id} variant="secondary" className="shrink-0">{input.name}</Badge>
+                    ))}
+                  </div>
+                </div>
+              )}
 
-            {/* Contextual action - mirrors the active tab (replaces the per-tab Add buttons) */}
-            <div className="ml-auto flex items-center gap-2">
-              {activeTab === 'hosts' && inventory.type === 'static' && (
-                <GradientButton ramp="app" emphasis="secondary" className="w-auto" size="sm" onClick={() => setAddHostDialogOpen(true)}>
-                  <Plus className="h-4 w-4 mr-2" />
-                  Add Host
-                </GradientButton>
+              {(inventory.type === 'vcs' || inventory.type === 'constructed') && inventory.last_sync_at && (
+                <div className="flex items-center gap-1.5 text-sm text-muted-foreground min-w-0">
+                  {/* `syncing` (local, set on click) shows the spinner immediately -
+                      the 2s status poll alone misses syncs that finish faster. */}
+                  {syncing || inventory.last_sync_status === 'syncing' ? (
+                    <Loader2 className="h-4 w-4 text-blue-500 animate-spin shrink-0" />
+                  ) : inventory.last_sync_status === 'successful' ? (
+                    hasSyncWarnings ? (
+                      <button
+                        type="button"
+                        title="Sync completed with warnings - view in the Syncs tab"
+                        aria-label="Sync completed with warnings - view in the Syncs tab"
+                        className="cursor-pointer shrink-0"
+                        onClick={() => { handleTabChange('syncs'); }}
+                      >
+                        <AlertCircle className="h-4 w-4 text-amber-500" />
+                      </button>
+                    ) : (
+                      <CheckCircle2 className="h-4 w-4 text-green-500 shrink-0" />
+                    )
+                  ) : inventory.last_sync_status === 'failed' ? (
+                    <XCircle className="h-4 w-4 text-red-500 shrink-0" />
+                  ) : inventory.last_sync_status === 'canceled' ? (
+                    <span title={`Sync canceled: ${inventory.last_sync_error || 'no reason recorded'}`} className="inline-flex shrink-0">
+                      <Ban className="h-4 w-4 text-amber-500" aria-label={`Sync canceled: ${inventory.last_sync_error || 'no reason recorded'}`} />
+                    </span>
+                  ) : (
+                    <RefreshCw className="h-4 w-4 text-muted-foreground shrink-0" />
+                  )}
+                  <span className="truncate">
+                    {inventory.last_sync_hosts_discovered !== undefined && inventory.last_sync_hosts_discovered !== null
+                      ? `${inventory.last_sync_hosts_discovered} host${inventory.last_sync_hosts_discovered === 1 ? '' : 's'} discovered`
+                      : inventory.last_sync_status}
+                    {' · '}
+                    {new Date(inventory.last_sync_at).toLocaleString()}
+                  </span>
+                </div>
               )}
-              {activeTab === 'groups' && canAddGroups && (
-                <GradientButton ramp="app" emphasis="secondary" className="w-auto" size="sm" onClick={() => setAddGroupDialogOpen(true)}>
-                  <Plus className="h-4 w-4 mr-2" />
-                  Add Group
-                </GradientButton>
+
+              {inventory.type === 'dynamic' && hasSyncWarnings && (
+                <button
+                  type="button"
+                  title="Last sync completed with warnings - view in the Syncs tab"
+                  aria-label="Last sync completed with warnings - view in the Syncs tab"
+                  className="cursor-pointer shrink-0"
+                  onClick={() => { handleTabChange('syncs'); }}
+                >
+                  <AlertCircle className="h-4 w-4 text-amber-500" />
+                </button>
               )}
-              {activeTab === 'sources' && (
-                <GradientButton ramp="app" emphasis="secondary" className="w-auto" size="sm" onClick={() => setAddSourceDialogOpen(true)}>
-                  <Plus className="h-4 w-4 mr-2" />
-                  Add Source
-                </GradientButton>
-              )}
-            </div>
-          </CardContent>
-        </Card>
+            </>
+          }
+          actions={
+            <>
+                {activeTab === 'hosts' && inventory.type === 'static' && (
+                  <GradientButton ramp="app" emphasis="secondary" className="w-auto" size="sm" onClick={() => setAddHostDialogOpen(true)}>
+                    <Plus className="h-4 w-4 mr-2" />
+                    Add Host
+                  </GradientButton>
+                )}
+                {activeTab === 'groups' && canAddGroups && (
+                  <GradientButton ramp="app" emphasis="secondary" className="w-auto" size="sm" onClick={() => setAddGroupDialogOpen(true)}>
+                    <Plus className="h-4 w-4 mr-2" />
+                    Add Group
+                  </GradientButton>
+                )}
+                {activeTab === 'sources' && (
+                  <GradientButton ramp="app" emphasis="secondary" className="w-auto" size="sm" onClick={() => setAddSourceDialogOpen(true)}>
+                    <Plus className="h-4 w-4 mr-2" />
+                    Add Source
+                  </GradientButton>
+                )}
+            </>
+          }
+        >
+          <SectionSelectorTrigger
+            value="hosts"
+            icon={<Server className="h-4 w-4 text-blue-500" />}
+            count={normalizedQuery ? filteredHosts.length : hostsTotal}
+            countSuffix={normalizedQuery ? `/${hostsTotal}` : undefined}
+          >
+            Hosts
+          </SectionSelectorTrigger>
+          <SectionSelectorTrigger
+            value="groups"
+            icon={<FolderTree className="h-4 w-4 text-green-500" />}
+            count={normalizedQuery ? filteredGroups.length : groupsTotal}
+            countSuffix={normalizedQuery ? `/${groupsTotal}` : undefined}
+          >
+            Groups
+          </SectionSelectorTrigger>
+          {inventory.type === 'vcs' && (
+            <SectionSelectorTrigger value="content" icon={<FileText className="h-4 w-4 text-purple-500" />}>
+              Content
+            </SectionSelectorTrigger>
+          )}
+          {inventory.type === 'dynamic' && (
+            <SectionSelectorTrigger value="sources" icon={<Cloud className="h-4 w-4 text-cyan-500" />} count={sources.length}>
+              Sources
+            </SectionSelectorTrigger>
+          )}
+          {inventory.type !== 'static' && (
+            <SectionSelectorTrigger value="syncs" icon={<RefreshCw className="h-4 w-4 text-amber-500" />}>
+              Syncs
+            </SectionSelectorTrigger>
+          )}
+        </SectionSelectorBar>
 
         {/* Search hosts and groups - filters both tabs at once */}
         {(hosts.length > 0 || groups.length > 0) && (

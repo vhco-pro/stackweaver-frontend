@@ -32,7 +32,7 @@ export type GradientButtonProps = Omit<ButtonProps, 'variant'> & {
  * Radius follows rounded-xl; override with `[--sw-ring-radius:0.375rem]` etc.
  */
 export const GradientButton = forwardRef<HTMLButtonElement, GradientButtonProps>(
-  ({ className, wrapperClassName, ramp = 'brand', emphasis = 'primary', children, ...props }, ref) => {
+  ({ className, wrapperClassName, ramp = 'brand', emphasis = 'primary', size, children, ...props }, ref) => {
     const modern = useControlStyle() === 'modern';
     return (
       <Button
@@ -42,11 +42,15 @@ export const GradientButton = forwardRef<HTMLButtonElement, GradientButtonProps>
           'gradient-ring-btn w-full whitespace-nowrap',
           // A 44px touch target on phone layouts, like the modern outline button.
           modern && 'max-sm:h-11',
+          // The lab's small ring button (.btn.sm.ring) in Modern: 32px, a 10px inset and radius,
+          // 14px type (the lab's 13px plus the scale's 1px). Classic keeps the small button.
+          modern && size === 'sm' && 'h-8 gap-[7px] px-[10px] py-0 text-[14px] font-[550] [--sw-ring-radius:10px]',
           ramp === 'brand' && 'gradient-ring-brand',
           emphasis === 'secondary' && 'gradient-ring-secondary',
           wrapperClassName,
           className
         )}
+        size={size}
         {...props}
       >
         {children}

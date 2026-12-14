@@ -15,6 +15,7 @@ import type {
   AnsibleInventory,
   AnsibleCredential,
   AnsibleJobTemplate,
+  AnsibleTemplateRun,
   AnsibleInventoryHost,
   AnsibleInventoryGroup,
   AnsibleJobEvent,
@@ -37,6 +38,29 @@ import { getAttribute, getRelationship, getRelationships } from './jsonapi';
 /**
  * Transform JSON:API resource to flat AnsibleJob object
  */
+
+/**
+ * An attribute the API may not report: undefined when the key is absent, so a page can tell an
+ * older API from an empty value and hide what the attribute feeds.
+ */
+function presentAttribute<T>(resource: JsonApiResource, name: string): T | undefined {
+  const attrs = resource.attributes ?? {};
+  return name in attrs ? (attrs[name] as T) : undefined;
+}
+
+/** A template's `recent-runs`: undefined when absent, null when the caller may not read its jobs. */
+function templateRuns(resource: JsonApiResource): AnsibleTemplateRun[] | null | undefined {
+  const raw = presentAttribute<Record<string, unknown>[] | null>(resource, 'recent-runs');
+  if (raw === undefined || raw === null) return raw;
+  return raw.map((r) => ({
+    id: typeof r.id === 'string' ? r.id : '',
+    status: typeof r.status === 'string' ? r.status : '',
+    created_at: typeof r['created-at'] === 'string' ? r['created-at'] : '',
+    finished_at: typeof r['finished-at'] === 'string' ? r['finished-at'] : undefined,
+    job_count: typeof r['job-count'] === 'number' ? r['job-count'] : 1,
+  }));
+}
+
 /** One inventory-sync warning as the job resource's `inventory-sync-warnings` attribute carries it. */
 interface InventorySyncWarningAttributes {
   'source-id'?: string;
@@ -52,6 +76,7 @@ export function getAnsibleJobFromJsonApi(resource: JsonApiResource): AnsibleJob 
     project_id: getRelationship(resource, 'project')?.id || '',
     playbook_id: getRelationship(resource, 'playbook')?.id || '',
     playbook_name: getAttribute<string>(resource, 'playbook-name'),
+    source_commit: presentAttribute<string>(resource, 'source-commit'),
     job_type: getAttribute<AnsibleJobType>(resource, 'job-type'),
     inventory_id: getRelationship(resource, 'inventory')?.id || '',
     job_template_id: getRelationship(resource, 'template')?.id,
@@ -116,6 +141,9 @@ export function getAnsiblePlaybookFromJsonApi(resource: JsonApiResource): Ansibl
     vcs_account_name: getAttribute<string>(resource, 'vcs-account-name'),
     playbook_path: getAttribute<string>(resource, 'playbook-path', '') || '',
     source_mode: getAttribute<string>(resource, 'source-mode'),
+    cached_commit_subject: presentAttribute<string>(resource, 'cached-commit-subject'),
+    cached_commit_author: presentAttribute<string>(resource, 'cached-commit-author'),
+    snapshot_current: presentAttribute<boolean>(resource, 'snapshot-current'),
     last_synced_at: getAttribute<string>(resource, 'last-sync-at'),
     last_sync_status: getAttribute<string>(resource, 'last-sync-status'),
     last_sync_commit: getAttribute<string>(resource, 'last-sync-commit'),
@@ -224,6 +252,7 @@ export function getAnsibleJobTemplateFromJsonApi(resource: JsonApiResource): Ans
     allow_callbacks: getAttribute<boolean>(resource, 'allow-callbacks', false) || false,
     launch_on_webhook: getAttribute<boolean>(resource, 'launch-on-webhook', false) || false,
     host_config_key: getAttribute<string>(resource, 'host-config-key'),
+    recent_runs: templateRuns(resource),
     created_at: getAttribute<string>(resource, 'created-at', '') || '',
     updated_at: getAttribute<string>(resource, 'updated-at', '') || '',
   };

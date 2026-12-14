@@ -53,7 +53,7 @@ import { RunView } from './run-viewer/RunView';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { dangerOutline } from '@/lib/surfaces';
-import { HostStatusCount } from '@/components/ansible/HostStatus';
+import { HostStatusRow } from '@/components/ansible/HostStatus';
 import { InventorySyncWarningsAlert } from '@/components/ansible/InventorySyncWarningsAlert';
 import { MetaChip } from '@/components/runs/MetaChip';
 import { metaIconTone } from '@/lib/metaChip';
@@ -971,15 +971,12 @@ export default function JobDetail() {
                     <span className="font-medium">{facts.hostname}</span>
                   </div>
                   {playbookStats.has(facts.hostname) && (
-                    <div className="flex items-center gap-3 text-xs">
-                      {ANSIBLE_HOST_STATUSES.map((status) => (
-                        <HostStatusCount
-                          key={status}
-                          status={status}
-                          count={recapCount(playbookStats.get(facts.hostname), status)}
-                        />
-                      ))}
-                    </div>
+                    <HostStatusRow
+                      className="text-xs"
+                      counts={Object.fromEntries(
+                        ANSIBLE_HOST_STATUSES.map((status) => [status, recapCount(playbookStats.get(facts.hostname), status)]),
+                      )}
+                    />
                   )}
                 </div>
                 <CardContent className="p-4 space-y-4">

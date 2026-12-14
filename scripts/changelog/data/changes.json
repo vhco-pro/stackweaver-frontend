@@ -6157,5 +6157,44 @@
       "frontend"
     ],
     "availability": []
+  },
+  {
+    "id": "ansible-playbook-detail-redesign",
+    "title": "The playbook page shows where a playbook runs from and how its jobs went",
+    "area": "Ansible",
+    "kind": "Changed",
+    "reviewed": true,
+    "audience": "Everyone who opens an Ansible playbook, the Jobs list or a job.",
+    "before": "The playbook page spread a few facts over four tabs, never said which commit jobs ran after a failed sync, and counted at most the ten jobs it had loaded. Host counts showed every status, greyed out at zero.",
+    "after": "The playbook page opens on its source: the repository, the file, the branch, the sync state and the commit jobs run, with its subject and author. Three tiles show the running or last job, recent outcomes and the next scheduled run, and a section bar opens Used by, Recent jobs, Source and Variables at full width. Recent jobs show the commit each job ran. Every host count row shows only the statuses with hosts, with new icons for failed, unreachable, rescued and skipped hosts, and says \"No hosts\" when there are none. The Jobs list filters by playbook. The API reports the synced commit's subject and author and whether the snapshot is current, the commit each job ran, each job template's recent runs, a branch comparison, the playbook file from its snapshot, and a playbook filter on the job template list. YAML on the playbook and Collections pages reads with more line spacing and colours paired for the light and dark themes.",
+    "action": "No action is required. The upgrade adds three columns and one index; once it has migrated, an earlier API release refuses to start against the database, so recover by moving forward.",
+    "details": [],
+    "guides": [
+      {
+        "title": "Managing Ansible playbooks",
+        "path": "/docs/user-guides/ansible/managing-ansible-playbooks"
+      }
+    ],
+    "sourceCommits": [],
+    "draftCommits": [
+      "c013695678931a23dd3b14244145e369249ab671",
+      "eeeca2d94c05395095026fad5010911f5bda2f93",
+      "f0f4e095ba15f58af47a96273386e2c4cd00e7ad",
+      "7b17f9865a539c756bada56bc70a6ce0094df581",
+      "592ca8b84b002c58fb1050d42eb89c5cf33b46e2",
+      "a6f154b58de89349d5de722d51ce086cb185ef77",
+      "484d2365be631381cee78e82c21eb1168cb14483",
+      "7512e2913a4549e8e2bea0a479f906ff5d3f91bf",
+      "d73fac7f40d5f7426b1b86bb90bd4b882653d7a1",
+      "f6cceecd9a2745c7db2245dc71a3367d8ca5e482",
+      "c8bac5cd5e8547b7d84dfe8eba362618a21d6557",
+      "0a6dcb493ec94f3511a66d76d29a9ed3c1c9761d"
+    ],
+    "requiredComponents": [
+      "api",
+      "frontend",
+      "launcher"
+    ],
+    "availability": []
   }
 ]

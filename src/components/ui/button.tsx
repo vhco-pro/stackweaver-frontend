@@ -43,6 +43,8 @@ const buttonVariants = cva(
         size,
         className: modernOutlineSize[size],
       })),
+      // The lab's icon button (.btn.icon): a 10px radius in Modern; Classic keeps rounded-md.
+      { variant: "ghost", look: "modern", size: "icon", className: "rounded-[10px]" },
     ],
     defaultVariants: {
       variant: "default",

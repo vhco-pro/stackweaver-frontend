@@ -125,10 +125,17 @@ export function getVcsBranchUrl(provider: VcsProvider, repo: string, branch: str
   }
 }
 
-/** File blob URL. */
-export function getVcsFileUrl(provider: VcsProvider, repo: string, branch: string, filePath: string, accountName?: string | null): string | null {
+/** File blob URL, at the commit when one is given and otherwise at the branch head. */
+export function getVcsFileUrl(
+  provider: VcsProvider,
+  repo: string,
+  branch: string,
+  filePath: string,
+  accountName?: string | null,
+  commit?: string | null,
+): string | null {
   if (!repo || !filePath) return null;
-  const br = branch || 'main';
+  const br = commit || branch || 'main';
   switch (provider) {
     case 'github':
       return `https://github.com/${repo}/blob/${encodeVcsPath(br)}/${encodeVcsPath(filePath)}`;
@@ -140,7 +147,28 @@ export function getVcsFileUrl(provider: VcsProvider, repo: string, branch: strin
       const parts = parseADOParts(repo, accountName);
       if (!parts) return null;
       const path = filePath.startsWith('/') ? filePath : `/${filePath}`;
-      return `https://dev.azure.com/${parts.org}/${parts.project}/_git/${parts.repoName}?path=${encodeURIComponent(path)}&version=GB${encodeURIComponent(br)}`;
+      const version = commit ? `GC${encodeURIComponent(commit)}` : `GB${encodeURIComponent(br)}`;
+      return `https://dev.azure.com/${parts.org}/${parts.project}/_git/${parts.repoName}?path=${encodeURIComponent(path)}&version=${version}`;
+    }
+    default:
+      return null;
+  }
+}
+
+/** The provider's comparison of two commits, base to head. Null when it cannot be constructed. */
+export function getVcsCompareUrl(provider: VcsProvider, repo: string, base: string, head: string, accountName?: string | null): string | null {
+  if (!repo || !base || !head) return null;
+  switch (provider) {
+    case 'github':
+      return `https://github.com/${repo}/compare/${base}...${head}`;
+    case 'gitlab':
+      return `https://gitlab.com/${repo}/-/compare/${base}...${head}`;
+    case 'bitbucket':
+      return `https://bitbucket.org/${repo}/branches/compare/${head}%0D${base}`;
+    case 'azure_devops': {
+      const parts = parseADOParts(repo, accountName);
+      if (!parts) return null;
+      return `https://dev.azure.com/${parts.org}/${parts.project}/_git/${parts.repoName}/branchCompare?baseVersion=GC${base}&targetVersion=GC${head}`;
     }
     default:
       return null;
