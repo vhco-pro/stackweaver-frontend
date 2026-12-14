@@ -3,6 +3,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BRANDS, brandById, brandForHeading } from './brands';
+import { inMonorepo } from '@/test/monorepo';
 
 const docsRoot = join(__dirname, '../../../docs');
 function markdownFiles(dir: string): string[] {
@@ -56,7 +57,8 @@ describe('brand headings', () => {
   });
 });
 
-describe('docs icon frontmatter', () => {
+// The public docs live in the monorepo; the frontend satellite holds none.
+describe.runIf(inMonorepo)('docs icon frontmatter', () => {
   it('names a known brand on every public page that sets it', () => {
     const unknown = markdownFiles(docsRoot).flatMap(file => {
       const frontmatter = /^---\n([\s\S]*?)\n---/.exec(readFileSync(file, 'utf8'))?.[1] ?? '';

@@ -14,6 +14,7 @@ import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
 import { EXEMPT_PAGES, SWEPT_PAGES } from './design-system.inventory';
+import { inMonorepo } from './test/monorepo';
 
 const SRC = dirname(fileURLToPath(import.meta.url));
 
@@ -27,25 +28,17 @@ function walk(dir: string): string[] {
   return out;
 }
 
-// Out of scope for the sweep: the public landing surface with its cookie banner (its design is
-// a separate spec), the docs viewer, the shadcn primitives, and the animation primitives.
+// Out of scope for the sweep: the shadcn primitives, the animation primitives and the footer. The public
+// landing surface and the docs viewer left the product for the public site (#1143).
 const OUT_OF_SCOPE = [
-  'pages/Landing.tsx',
-  'pages/Blog/',
-  'components/blog/',
-  'pages/Docs/',
-  'components/landing/',
-  'components/docs/',
-  'components/gdpr/',
-  'components/navigation/PublicNav.tsx',
   'components/layout/Footer.tsx',
   'components/ui/',
   'components/animate-ui/',
 ];
 // Surfaces that deliberately use the brand ramp (blue, indigo, purple) instead of a page ramp.
-const BRAND_SURFACE = ['pages/Login/', 'pages/Auth/', 'pages/Auth.tsx', 'pages/Contact.tsx', 'components/auth/'];
+const BRAND_SURFACE = ['pages/Login/', 'pages/Auth/', 'pages/Auth.tsx', 'components/auth/'];
 // The login flow and the screens outside the application shell, which the sweep did not restyle.
-const PUBLIC_OR_LOGIN = [...BRAND_SURFACE, 'pages/OAuthAuthorize.tsx', 'pages/VCS/', 'pages/Privacy.tsx'];
+const PUBLIC_OR_LOGIN = [...BRAND_SURFACE, 'pages/OAuthAuthorize.tsx', 'pages/VCS/'];
 
 const startsWithAny = (file: string, prefixes: string[]) => prefixes.some((p) => file.startsWith(p));
 const FILES = [...walk('pages'), ...walk('components')].filter((f) => !startsWithAny(f, OUT_OF_SCOPE)).sort();
@@ -400,7 +393,8 @@ describe('design-system guard: every page is classified', () => {
     expect(stray).toEqual([]);
   });
 
-  it('the E2E route table covers every swept page', () => {
+  // The route table lives in the monorepo's E2E tree.
+  it.runIf(inMonorepo)('the E2E route table covers every swept page', () => {
     const routes = join(SRC, '..', '..', 'e2e', 'tests', 'design-system.routes.ts');
     expect(existsSync(routes), `${relative(SRC, routes)} is missing`).toBe(true);
     const table = readFileSync(routes, 'utf8');

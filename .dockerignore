@@ -6,3 +6,6 @@ dist
 .DS_Store
 .env
 .env.local
+public/docs*
+public/internal-docs*
+public/public-pages.json

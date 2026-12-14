@@ -29,6 +29,6 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src"],
+  "include": ["src", "dev/**/*.tsx"],
   "exclude": ["src/pages/Ansible/JobDetail.tsx"]
 }

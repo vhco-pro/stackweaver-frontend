@@ -2,7 +2,7 @@
 
 import { useState, type CSSProperties } from 'react';
 import { toast } from '@/lib/toast';
-import { DocsCodeBlock } from '@/components/docs/DocsCodeBlock';
+import { DocsCodeBlock } from 'vhcopress/renderer';
 import { JsonTokens } from '@/components/code/JsonSyntaxHighlighter';
 import { cn } from '@/lib/utils';
 

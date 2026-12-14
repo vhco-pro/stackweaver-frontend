@@ -15,7 +15,7 @@ vi.mock('@/api/client', () => ({
 }));
 
 // Exercise the real page's metadata and controls without loading syntax engines.
-vi.mock('@/components/docs/MarkdownRenderer', () => ({
+vi.mock('vhcopress/renderer', () => ({
   MarkdownRenderer: ({ content }: { content: string }) => <article>{content}</article>,
 }));
 vi.mock('@/components/code/HclSyntaxHighlighter', () => ({

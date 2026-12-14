@@ -1,5 +1,5 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
-import type { DocsCodeBlockPresentation } from '@/components/docs/DocsEnvironment';
+import type { DocsCodeBlockPresentation } from 'vhcopress/renderer';
 
 /**
  * Stackweaver's own choice of docs code frame. The docs framework defaults to the framed style

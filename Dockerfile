@@ -5,19 +5,15 @@ FROM node:24-alpine@sha256:44fce696f38ba8c987c4db89954051000bbd05ffd8d8659ba15ed
 # - Monorepo (context = repo root):              BUILD_ROOT=frontend
 ARG BUILD_ROOT=.
 
-# WORKDIR /frontend so build-docs-index.js relative paths resolve correctly:
-#   script __dirname = /scripts  →  ../docs = /docs  ✓
-#                                    ../frontend/public = /frontend/public  ✓
 WORKDIR /frontend
 
 # Copy package files first for caching
 COPY ${BUILD_ROOT}/package*.json ./
 RUN npm ci --no-audit --no-fund
 
-# Copy frontend source, scripts, and docs to their expected locations
+# The product image is built from the frontend alone: the public site and its docs are another
+# image (#1143).
 COPY ${BUILD_ROOT}/ .
-COPY scripts/ /scripts/
-COPY docs/ /docs/
 # Stage nginx.conf + the security-headers snippet alongside the build output so
 # the runtime stage can find them without needing the BUILD_ROOT arg (args don't
 # carry across stages).
@@ -36,8 +32,9 @@ COPY --from=builder /frontend/dist /usr/share/nginx/html
 # absolute-path `include` directives in nginx.conf.
 COPY --from=builder /frontend/nginx.conf /etc/nginx/conf.d/nginx.default.conf
 COPY --from=builder /frontend/security-headers.conf /etc/nginx/security-headers.conf
-COPY --from=builder /frontend/.public-build/public-site-settings.conf /etc/nginx/public-site-settings.conf
-COPY --from=builder /frontend/.public-build/public-private-routes.conf /etc/nginx/public-private-routes.conf
+# The default settings (no base path) and the application's routes, from scripts/build-app-shell.mjs.
+COPY --from=builder /frontend/.app-build/public-site-settings.conf /etc/nginx/public-site-settings.conf
+COPY --from=builder /frontend/.app-build/app-routes.conf /etc/nginx/app-routes.conf
 
 LABEL org.opencontainers.image.source="https://github.com/vhco-pro/stackweaver-frontend"
 LABEL org.opencontainers.image.licenses="BUSL-1.1"

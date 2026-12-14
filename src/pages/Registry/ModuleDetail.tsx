@@ -36,7 +36,8 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { HclSyntaxHighlighter } from '@/components/code/HclSyntaxHighlighter';
-import { MarkdownRenderer } from '@/components/docs/MarkdownRenderer';
+// READMEs are untrusted: vhcopress renders them without raw HTML (no trustedHtml).
+import { MarkdownRenderer } from 'vhcopress/renderer';
 import { CodeBlock } from '@/components/code/CodeBlock';
 
 type TabType = 'readme' | 'inputs' | 'outputs' | 'dependencies' | 'resources' | 'versions';
@@ -169,7 +170,7 @@ function HclTypeDisplay({ code }: { code: string }) {
   useEffect(() => {
     void (async () => {
       try {
-        const { codeToHtml } = await import('@/lib/highlighter');
+        const { codeToHtml } = await import('vhcopress/renderer');
         
         // Get current theme mode dynamically
         const currentMode: 'dark' | 'light' =
@@ -187,7 +188,7 @@ function HclTypeDisplay({ code }: { code: string }) {
       } catch {
         // If HCL language is not supported, try terraform
         try {
-          const { codeToHtml } = await import('@/lib/highlighter');
+          const { codeToHtml } = await import('vhcopress/renderer');
           
           // Get current theme mode dynamically
           const currentMode: 'dark' | 'light' =

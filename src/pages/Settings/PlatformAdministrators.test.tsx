@@ -114,10 +114,11 @@ describe('PlatformAdministrators', () => {
     const panel = await screen.findByRole('region', { name: 'Deployment settings' });
     expect(await within(panel).findByTestId('organization-creation-value')).toHaveTextContent('Platform administrators only');
     expect(within(panel).getByText(/Declared administrators are set in the deployment configuration/)).toBeInTheDocument();
-    expect(within(panel).getByRole('link', { name: /Platform administration guide/ })).toHaveAttribute(
-      'href',
-      '/docs/user-guides/administration/platform-administration',
-    );
+    // The product serves no docs (#1143): the guide opens on the public docs site, in a new tab.
+    const link = within(panel).getByRole('link', { name: /Platform administration guide/ });
+    expect(link).toHaveAttribute('href', 'https://stackweaver.sh/docs/user-guides/administration/platform-administration');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
   });
 
   it('says no account has the address on an empty lookup, grants nothing and offers no search', async () => {

@@ -20,7 +20,8 @@ import {
 import { getRunFromJsonApi, type JsonApiResource } from '@/utils/jsonapi';
 import { calculateRunDuration, isRunActive, runMatchesStatusFilter } from './WorkspaceDetail.helpers';
 import { useNow } from '@/hooks/useNow';
-import { MarkdownRenderer } from '@/components/docs/MarkdownRenderer';
+// READMEs are untrusted: vhcopress renders them without raw HTML (no trustedHtml).
+import { MarkdownRenderer } from 'vhcopress/renderer';
 import { OutputViewer } from '@/components/runs/OutputViewer';
 import { ProtectedPlanViewer } from '@/components/runs/ProtectedPlanViewer';
 import { RunSourceDisplay } from '@/components/runs/RunSourceDisplay';
