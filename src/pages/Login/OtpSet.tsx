@@ -145,7 +145,7 @@ export default function OtpSet() {
           )}
           <div className="space-y-2">
             <Label htmlFor="verify-code">Verification code</Label>
-            <Input id="verify-code" type="text" inputMode="numeric" maxLength={6} autoFocus value={code} onChange={(e) => { setCode(e.target.value); }} onPaste={handlePaste} placeholder="000000" disabled={loading} className="text-center text-2xl tracking-widest" />
+            <Input id="verify-code" type="text" inputMode="numeric" maxLength={6} autoFocus value={code} onChange={(e) => { setCode(e.target.value); }} onPaste={handlePaste} placeholder="000000" disabled={loading} size="code" />
           </div>
           {error && <p className="text-sm text-destructive">{error}</p>}
           <GradientButton type="submit" disabled={loading}>

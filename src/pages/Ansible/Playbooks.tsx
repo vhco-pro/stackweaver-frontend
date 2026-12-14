@@ -30,12 +30,12 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import {
-  Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { Surface } from '@/components/ui/surface';
 import {
   Dialog,
   DialogContent,
@@ -72,6 +72,7 @@ import { PlaybookImportWizard } from '@/components/ansible/PlaybookImportWizard'
 import { ListSortControl, ListFilterSelect, type ListControlOption } from '@/components/ansible/ListControls';
 import { SyncStatusIndicator } from '@/components/ansible/SyncStatusIndicator';
 import { normalizeSyncState, syncStateRank, type SyncState } from './syncStatus';
+import { FieldHint } from '@/components/ui/field';
 
 // Simple relative time formatter
 function formatRelativeTime(dateString: string): string {
@@ -608,7 +609,7 @@ export default function Playbooks() {
         <>
         <div className="grid gap-4">
           {paginatedPlaybooks.map((playbook) => (
-            <Card key={playbook.id} className="hover:border-primary/50 transition-colors">
+            <Surface variant="card" interactive="border" key={playbook.id}>
               <CardHeader className="pb-3">
                 <div className="flex items-start justify-between">
                   <div className="flex items-start gap-3 min-w-0 flex-1">
@@ -765,7 +766,7 @@ export default function Playbooks() {
                   </span>
                 </div>
               </CardContent>
-            </Card>
+            </Surface>
           ))}
         </div>
         <Pager page={currentPbPage} totalPages={pbTotalPages} onPageChange={setPbPage} />
@@ -798,9 +799,9 @@ export default function Playbooks() {
                 placeholder="my-ansible-playbook"
               />
               {!nameTouched && createForm.vcs_repository && (
-                <p className="text-xs text-muted-foreground">
+                <FieldHint size="sm">
                   Auto-generated from repository, branch, and playbook path
-                </p>
+                </FieldHint>
               )}
             </div>
 
@@ -956,7 +957,7 @@ export default function Playbooks() {
                           }}
                           onClick={(e) => e.stopPropagation()}
                           onKeyDown={(e) => e.stopPropagation()}
-                          className="h-8"
+                          size="sm"
                           autoFocus
                         />
                       </div>
@@ -1054,7 +1055,7 @@ export default function Playbooks() {
                           }}
                           onClick={(e) => e.stopPropagation()}
                           onKeyDown={(e) => e.stopPropagation()}
-                          className="h-8"
+                          size="sm"
                           autoFocus
                         />
                       </div>
@@ -1086,11 +1087,11 @@ export default function Playbooks() {
                     placeholder="site.yml or playbooks/main.yml"
                   />
                 )}
-                <p className="text-xs text-muted-foreground">
+                <FieldHint size="sm">
                   {playbookFiles.length > 0
                     ? `Select a playbook file from the repository (${playbookFiles.length} found)`
                     : 'Path to the main playbook file within the repository (e.g., site.yml, playbooks/deploy.yml)'}
-                </p>
+                </FieldHint>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="source_mode">Source</Label>
@@ -1106,11 +1107,11 @@ export default function Playbooks() {
                     <SelectItem value="fresh">Fresh from remote</SelectItem>
                   </SelectContent>
                 </Select>
-                <p className="text-xs text-muted-foreground">
+                <FieldHint size="sm">
                   {createForm.source_mode === 'fresh'
                     ? 'Each run clones the playbook fresh from the VCS at runtime (always latest HEAD).'
                     : 'Runs the last synced snapshot from storage; the first run syncs it automatically. Keeps critical playbooks runnable even when the VCS is unreachable.'}
-                </p>
+                </FieldHint>
               </div>
               </>
             )}

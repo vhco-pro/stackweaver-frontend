@@ -427,7 +427,8 @@ export default function StateVersionDetail() {
                 aria-label="Filter state JSON"
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
-                className="w-[200px] h-8 text-sm"
+                size="sm"
+                className="w-[200px]"
               />
             </div>
             <Button variant="outline" size="sm" onClick={() => setFilter('')}>

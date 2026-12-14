@@ -3,9 +3,10 @@
 import { useState } from 'react';
 import { Bell, Mail, Smartphone, MessageSquare } from 'lucide-react';
 import { GradientButton } from '@/components/ui/gradient-button';
+import { Switch } from '@/components/ui/switch';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { cn } from '@/lib/utils';
+import { Surface } from '@/components/ui/surface';
 
 interface NotificationSetting {
   id: string;
@@ -70,27 +71,6 @@ export default function NotificationSettings() {
     );
   };
 
-  const ToggleSwitch = ({ enabled, onChange, label }: { enabled: boolean; onChange: () => void; label: string }) => (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={enabled}
-      aria-label={label}
-      onClick={onChange}
-      className={cn(
-        'relative inline-flex h-6 w-11 items-center rounded-full transition-colors',
-        enabled ? 'bg-gradient-to-r from-indigo-500 to-blue-500' : 'bg-gray-300 dark:bg-gray-600'
-      )}
-    >
-      <span
-        className={cn(
-          'inline-block h-4 w-4 transform rounded-full bg-white transition-transform',
-          enabled ? 'translate-x-6' : 'translate-x-1'
-        )}
-      />
-    </button>
-  );
-
   return (
     <Page ramp="notifications" className="space-y-8">
       <PageHeader
@@ -104,12 +84,7 @@ export default function NotificationSettings() {
         {/* Main Settings */}
         <div className="lg:col-span-2 space-y-6">
           {/* Notification Channels */}
-          <div className={cn(
-            'rounded-2xl',
-            'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-            'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-            'p-6 shadow-lg shadow-purple-500/10'
-          )}>
+          <Surface variant="panel" glow="purple" className="p-6">
             <h3 className="text-lg font-semibold mb-6 flex items-center gap-2">
               <Bell className="h-5 w-5 text-indigo-500" />
               Notification Channels
@@ -132,35 +107,35 @@ export default function NotificationSettings() {
                     <div className="flex items-center gap-2">
                       <Mail className="h-4 w-4 text-muted-foreground" />
                       <span className="text-sm">Email</span>
-                      <ToggleSwitch
-                        enabled={setting.email}
-                        onChange={() => toggleSetting(setting.id, 'email')}
-                        label={`${setting.label}: Email`}
+                      <Switch classicLook="indigo-blue"
+                        checked={setting.email}
+                        onCheckedChange={() => { toggleSetting(setting.id, 'email'); }}
+                        aria-label={`${setting.label}: Email`}
                       />
                     </div>
                     <div className="flex items-center gap-2">
                       <Smartphone className="h-4 w-4 text-muted-foreground" />
                       <span className="text-sm">Push</span>
-                      <ToggleSwitch
-                        enabled={setting.push}
-                        onChange={() => toggleSetting(setting.id, 'push')}
-                        label={`${setting.label}: Push`}
+                      <Switch classicLook="indigo-blue"
+                        checked={setting.push}
+                        onCheckedChange={() => { toggleSetting(setting.id, 'push'); }}
+                        aria-label={`${setting.label}: Push`}
                       />
                     </div>
                     <div className="flex items-center gap-2">
                       <MessageSquare className="h-4 w-4 text-muted-foreground" />
                       <span className="text-sm">In-App</span>
-                      <ToggleSwitch
-                        enabled={setting.inApp}
-                        onChange={() => toggleSetting(setting.id, 'inApp')}
-                        label={`${setting.label}: In-App`}
+                      <Switch classicLook="indigo-blue"
+                        checked={setting.inApp}
+                        onCheckedChange={() => { toggleSetting(setting.id, 'inApp'); }}
+                        aria-label={`${setting.label}: In-App`}
                       />
                     </div>
                   </div>
                 </div>
               ))}
             </div>
-          </div>
+          </Surface>
 
           {/* Actions */}
           <div className="flex justify-end">
@@ -172,12 +147,7 @@ export default function NotificationSettings() {
 
         {/* Sidebar Info */}
         <div className="space-y-6">
-          <div className={cn(
-            'rounded-2xl',
-            'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-            'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-            'p-6 shadow-lg shadow-purple-500/10'
-          )}>
+          <Surface variant="panel" glow="purple" className="p-6">
             <h3 className="font-semibold mb-3">Notification Preferences</h3>
             <p className="text-sm text-muted-foreground mb-4">
               Choose how you want to receive notifications. You can enable or disable each channel for different types of events.
@@ -196,7 +166,7 @@ export default function NotificationSettings() {
                 <span>In-app notifications appear in the application</span>
               </div>
             </div>
-          </div>
+          </Surface>
         </div>
       </div>
     </Page>

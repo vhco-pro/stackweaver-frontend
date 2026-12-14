@@ -1,6 +1,6 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ansibleNotificationsApi, type NotificationTriggers } from '@/api/ansible';
 import { Badge } from '@/components/ui/badge';
@@ -15,7 +15,7 @@ import {
 } from '@/components/ui/card';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Field } from '@/components/ui/field';
 import {
   Select,
   SelectContent,
@@ -59,6 +59,7 @@ export function TemplateNotificationsCard({ templateId, orgName, canManage }: Te
   const [showCreate, setShowCreate] = useState(false);
   const emptyChannel = { name: '', type: 'webhook' as 'webhook' | 'email' | 'teams', url: '', secret: '', username: '', from: '', to: '', port: '' };
   const [newChannel, setNewChannel] = useState(emptyChannel);
+  const typeFieldId = useId();
 
   const channelsKey = ['notificationChannels', orgName];
   const { data: channels = [] } = useQuery({
@@ -270,47 +271,39 @@ export function TemplateNotificationsCard({ templateId, orgName, canManage }: Te
             ) : (
               <div className="rounded-md border p-3 space-y-2">
                 <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1">
-                    <Label className="text-xs">Name</Label>
+                  <Field size="sm" label="Name">
                     <Input value={newChannel.name} onChange={(e) => { setNewChannel({ ...newChannel, name: e.target.value }); }} />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">Type</Label>
+                  </Field>
+                  <Field size="sm" label="Type" htmlFor={typeFieldId}>
                     <Select value={newChannel.type} onValueChange={(v) => { setNewChannel({ ...newChannel, type: v as 'webhook' | 'email' | 'teams' }); }}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectTrigger id={typeFieldId}><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="webhook">Webhook</SelectItem>
                         <SelectItem value="teams">Microsoft Teams</SelectItem>
                         <SelectItem value="email">Email (SMTP)</SelectItem>
                       </SelectContent>
                     </Select>
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">{newChannel.type === 'email' ? 'SMTP host' : 'URL'}</Label>
+                  </Field>
+                  <Field size="sm" label={newChannel.type === 'email' ? 'SMTP host' : 'URL'}>
                     <Input value={newChannel.url} onChange={(e) => { setNewChannel({ ...newChannel, url: e.target.value }); }} placeholder={newChannel.type === 'email' ? 'smtp.example.com' : 'https://...'} />
-                  </div>
-                  <div className="space-y-1">
-                    <Label className="text-xs">{newChannel.type === 'email' ? 'SMTP password (optional)' : 'Secret (optional)'}</Label>
+                  </Field>
+                  <Field size="sm" label={newChannel.type === 'email' ? 'SMTP password (optional)' : 'Secret (optional)'}>
                     <Input type="password" value={newChannel.secret} onChange={(e) => { setNewChannel({ ...newChannel, secret: e.target.value }); }} />
-                  </div>
+                  </Field>
                   {newChannel.type === 'email' && (
                     <>
-                      <div className="space-y-1">
-                        <Label className="text-xs">From</Label>
+                      <Field size="sm" label="From">
                         <Input value={newChannel.from} onChange={(e) => { setNewChannel({ ...newChannel, from: e.target.value }); }} placeholder="stackweaver@example.com" />
-                      </div>
-                      <div className="space-y-1">
-                        <Label className="text-xs">To (comma-separated)</Label>
+                      </Field>
+                      <Field size="sm" label="To (comma-separated)">
                         <Input value={newChannel.to} onChange={(e) => { setNewChannel({ ...newChannel, to: e.target.value }); }} placeholder="ops@example.com" />
-                      </div>
-                      <div className="space-y-1">
-                        <Label className="text-xs">SMTP username (optional)</Label>
+                      </Field>
+                      <Field size="sm" label="SMTP username (optional)">
                         <Input value={newChannel.username} onChange={(e) => { setNewChannel({ ...newChannel, username: e.target.value }); }} />
-                      </div>
-                      <div className="space-y-1">
-                        <Label className="text-xs">Port (default 587)</Label>
+                      </Field>
+                      <Field size="sm" label="Port (default 587)">
                         <Input type="number" value={newChannel.port} onChange={(e) => { setNewChannel({ ...newChannel, port: e.target.value }); }} placeholder="587" />
-                      </div>
+                      </Field>
                     </>
                   )}
                 </div>

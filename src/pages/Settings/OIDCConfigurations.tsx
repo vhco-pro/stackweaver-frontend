@@ -5,12 +5,13 @@ import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { Cloud, Shield, Plus, Trash2, Loader2, Settings2, Copy, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Surface } from '@/components/ui/surface';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Page, PageDialogContent } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Field } from '@/components/ui/field';
 import {
   azureOIDCConfigApi,
   awsOIDCConfigApi,
@@ -277,8 +278,7 @@ export default function OIDCConfigurations() {
   const renderFields = (provider: OIDCProvider, form: OIDCForm, setForm: React.Dispatch<React.SetStateAction<OIDCForm>>, idPrefix: string) => (
     <div className="space-y-4 py-4">
       {PROVIDERS[provider].fields.map((f) => (
-        <div key={f.key} className="space-y-2">
-          <Label htmlFor={`${idPrefix}-${f.key}`}>{f.label}</Label>
+        <Field key={f.key} label={f.label} hint={f.hint} hintSize="sm">
           <Input
             id={`${idPrefix}-${f.key}`}
             placeholder={f.placeholder}
@@ -286,8 +286,7 @@ export default function OIDCConfigurations() {
             onChange={(e) => { setForm((prev) => ({ ...prev, [f.key]: e.target.value })); }}
             required={!f.optional}
           />
-          <p className="text-xs text-muted-foreground">{f.hint}</p>
-        </div>
+        </Field>
       ))}
     </div>
   );
@@ -328,16 +327,7 @@ export default function OIDCConfigurations() {
       ) : (
         <div className="space-y-4">
           {configs.map((config) => (
-            <div
-              key={config.id}
-              className={cn(
-                'rounded-2xl p-6',
-                'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-                'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-                'shadow-lg shadow-purple-500/5',
-                'transition-all duration-300 hover:shadow-xl hover:shadow-purple-500/10'
-              )}
-            >
+            <Surface key={config.id} variant="panel" glow="faint" interactive="lift" className="p-6">
               <div className="flex items-start justify-between">
                 <div className="space-y-3">
                   <div className="flex items-center gap-3">
@@ -394,7 +384,7 @@ export default function OIDCConfigurations() {
                   </Button>
                 </div>
               </div>
-            </div>
+            </Surface>
           ))}
         </div>
       )}

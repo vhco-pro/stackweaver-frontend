@@ -7,7 +7,7 @@ import type { DashboardOrgStats, DashboardStats } from '@/api/client';
 import { AnalyticsCard, ErrorState } from '@/components/ui/analytics-card';
 import { CollapsibleSection } from '@/components/ui/collapsible-section';
 import { Skeleton } from '@/components/ui/skeleton';
-import { cn } from '@/lib/utils';
+import { Surface } from '@/components/ui/surface';
 
 /**
  * Every organization the reader belongs to, with what it holds and what it is doing.
@@ -95,62 +95,64 @@ function OrgCard({ org }: { org: DashboardOrgStats }) {
     (org.runners_offline ?? 0);
 
   return (
-    <Link
-      to={`/app/${org.name}/workspaces`}
-      {...intent}
-      className={cn(
-        'group flex flex-col rounded-2xl p-5 shadow-lg backdrop-blur-md transition-all duration-300 hover:shadow-xl',
-        'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-        needsAttention > 0
-          ? 'border border-amber-400/60 dark:border-amber-400/40'
-          : 'border border-gray-300/80 hover:border-blue-300 dark:border-white/10 dark:hover:border-white/20',
-      )}
+    <Surface
+      variant="panel"
+      glow="plain"
+      interactive="raise"
+      attention={needsAttention > 0}
+      asChild
+      className="group flex flex-col p-5"
     >
-      <div className="mb-4 flex items-center gap-3">
-        <span
-          className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-blue-500/20 to-indigo-500/20 transition-all duration-300 group-hover:from-blue-500/30 group-hover:to-indigo-500/30"
-          aria-hidden="true"
-        >
-          <Building2 className="h-5 w-5 text-blue-600 dark:text-blue-400" />
-        </span>
-        <span className="min-w-0">
-          <span className="block truncate font-semibold text-foreground transition-colors group-hover:text-primary">
-            {org.name}
+      <Link
+        to={`/app/${org.name}/workspaces`}
+        {...intent}
+      >
+        <div className="mb-4 flex items-center gap-3">
+          <span
+            className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gradient-to-br from-blue-500/20 to-indigo-500/20 transition-all duration-300 group-hover:from-blue-500/30 group-hover:to-indigo-500/30"
+            aria-hidden="true"
+          >
+            <Building2 className="h-5 w-5 text-blue-600 dark:text-blue-400" />
           </span>
-          {org.description && (
-            <span className="block truncate text-xs text-muted-foreground">{org.description}</span>
+          <span className="min-w-0">
+            <span className="block truncate font-semibold text-foreground transition-colors group-hover:text-primary">
+              {org.name}
+            </span>
+            {org.description && (
+              <span className="block truncate text-xs text-muted-foreground">{org.description}</span>
+            )}
+          </span>
+        </div>
+
+        <dl className="grid grid-cols-3 gap-3">
+          <Count label="Projects" value={org.projects} />
+          <Count label="Workspaces" value={org.terraform_workspaces} />
+          <Count label="Playbooks" value={org.ansible_playbooks} />
+        </dl>
+
+        {/* One line of state, so the card says what the organization is *doing* and not only what it
+            holds. The attention list above is the actionable version; this is the at-a-glance one. */}
+        <p className="mt-4 text-xs">
+          {needsAttention > 0 ? (
+            <span className="font-medium text-amber-600 dark:text-amber-400">
+              {needsAttention} {needsAttention === 1 ? 'item needs' : 'items need'} attention
+              {running > 0 ? ` · ${running} running` : ''}
+            </span>
+          ) : running > 0 ? (
+            <span className="font-medium text-blue-600 dark:text-blue-400">{running} running</span>
+          ) : (
+            <span className="text-muted-foreground">
+              {org.completed_terraform_runs_this_month + org.completed_ansible_jobs_this_month} succeeded this month
+            </span>
           )}
+        </p>
+
+        <span className="mt-4 flex items-center justify-between text-xs text-purple-600 opacity-0 transition-opacity group-hover:opacity-100 dark:text-purple-400">
+          <span>Open workspaces</span>
+          <ArrowRight className="h-4 w-4" aria-hidden="true" />
         </span>
-      </div>
-
-      <dl className="grid grid-cols-3 gap-3">
-        <Count label="Projects" value={org.projects} />
-        <Count label="Workspaces" value={org.terraform_workspaces} />
-        <Count label="Playbooks" value={org.ansible_playbooks} />
-      </dl>
-
-      {/* One line of state, so the card says what the organization is *doing* and not only what it
-          holds. The attention list above is the actionable version; this is the at-a-glance one. */}
-      <p className="mt-4 text-xs">
-        {needsAttention > 0 ? (
-          <span className="font-medium text-amber-600 dark:text-amber-400">
-            {needsAttention} {needsAttention === 1 ? 'item needs' : 'items need'} attention
-            {running > 0 ? ` · ${running} running` : ''}
-          </span>
-        ) : running > 0 ? (
-          <span className="font-medium text-blue-600 dark:text-blue-400">{running} running</span>
-        ) : (
-          <span className="text-muted-foreground">
-            {org.completed_terraform_runs_this_month + org.completed_ansible_jobs_this_month} succeeded this month
-          </span>
-        )}
-      </p>
-
-      <span className="mt-4 flex items-center justify-between text-xs text-purple-600 opacity-0 transition-opacity group-hover:opacity-100 dark:text-purple-400">
-        <span>Open workspaces</span>
-        <ArrowRight className="h-4 w-4" aria-hidden="true" />
-      </span>
-    </Link>
+      </Link>
+    </Surface>
   );
 }
 

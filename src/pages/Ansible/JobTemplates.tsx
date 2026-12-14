@@ -48,12 +48,12 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import {
-  Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { Surface } from '@/components/ui/surface';
 import {
   Dialog,
   DialogContent,
@@ -462,9 +462,11 @@ export default function JobTemplates() {
         <>
         <div className="grid gap-4">
           {paginatedTemplates.map((template) => (
-            <Card
+            <Surface
+              variant="card"
+              interactive="border"
               key={template.id}
-              className="hover:border-primary/50 transition-colors cursor-pointer"
+              className="cursor-pointer"
               onClick={() => window.location.href = `/app/${selectedOrg}/ansible/job-templates/${template.id}`}
             >
               <CardHeader className="pb-3">
@@ -652,7 +654,7 @@ export default function JobTemplates() {
                   </div>
                 </div>
               </CardContent>
-            </Card>
+            </Surface>
           ))}
         </div>
         <Pager page={currentTplPage} totalPages={tplTotalPages} onPageChange={setTplPage} />

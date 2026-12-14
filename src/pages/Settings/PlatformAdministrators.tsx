@@ -27,9 +27,11 @@ import {
   type OrganizationCreationPolicy,
 } from '@/api/client';
 import { ACCOUNT_DETAILS_QUERY_KEY } from '@/hooks/usePlatformAdmin';
-import { glassDivider, glassSurface } from '@/lib/surfaces';
+import { glassDivider } from '@/lib/surfaces';
+import { Surface } from '@/components/ui/surface';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
+import { FieldError } from '@/components/ui/field';
 
 const PAGE_SIZE = 100;
 const ADMINS_QUERY_KEY = ['platform-administrators'] as const;
@@ -66,7 +68,7 @@ function DeploymentSettingsPanel() {
   });
 
   return (
-    <section aria-labelledby="deployment-settings-heading" className={cn(glassSurface, 'p-6 space-y-4')}>
+    <Surface variant="glass" as="section" aria-labelledby="deployment-settings-heading" className="p-6 space-y-4">
       <div className="space-y-1">
         <h2 id="deployment-settings-heading" className="text-lg font-semibold">Deployment settings</h2>
         <p className="text-sm text-muted-foreground">
@@ -100,7 +102,7 @@ function DeploymentSettingsPanel() {
           )}
         </dd>
       </dl>
-    </section>
+    </Surface>
   );
 }
 
@@ -226,7 +228,7 @@ export default function PlatformAdministrators() {
       {data && <DeploymentSettingsPanel />}
 
       {isLoading ? (
-        <div className={cn(glassSurface, 'p-2')} data-testid="administrators-skeleton">
+        <Surface variant="glass" className="p-2" data-testid="administrators-skeleton">
           {[0, 1, 2].map((i) => (
             <div key={i} className="flex items-center gap-4 p-4">
               <Skeleton className="h-9 w-9 rounded-full" />
@@ -236,9 +238,9 @@ export default function PlatformAdministrators() {
               </div>
             </div>
           ))}
-        </div>
+        </Surface>
       ) : isError ? (
-        <div className={cn(glassSurface, 'flex flex-col items-center gap-4 p-8 text-center')}>
+        <Surface variant="glass" className="flex flex-col items-center gap-4 p-8 text-center">
           <p className="text-sm text-muted-foreground">
             {error instanceof Error ? error.message : 'Failed to load the platform administrators.'}
           </p>
@@ -246,7 +248,7 @@ export default function PlatformAdministrators() {
             <RefreshCw className="h-4 w-4 mr-2" />
             Retry
           </Button>
-        </div>
+        </Surface>
       ) : admins.length === 0 ? (
         <PageEmptyState
           icon={ShieldCheck}
@@ -256,7 +258,8 @@ export default function PlatformAdministrators() {
         />
       ) : (
         <>
-          <ul className={cn(glassSurface, 'divide-y')} aria-label="Platform administrators">
+          <Surface variant="glass" asChild className="divide-y">
+            <ul aria-label="Platform administrators">
             {admins.map((admin) => (
               <li key={admin.id} className={cn('flex items-center gap-4 p-4', glassDivider)}>
                 <UserAvatar picture={admin.avatar_url} name={admin.name} email={admin.email} size="md" />
@@ -293,7 +296,8 @@ export default function PlatformAdministrators() {
                 )}
               </li>
             ))}
-          </ul>
+            </ul>
+          </Surface>
           <Pager page={page} totalPages={totalPages} onPageChange={setPage} />
         </>
       )}
@@ -321,7 +325,7 @@ export default function PlatformAdministrators() {
                 disabled={adding}
               />
               {lookupMessage && (
-                <p role="alert" className="text-sm text-red-600 dark:text-red-400">{lookupMessage}</p>
+                <FieldError>{lookupMessage}</FieldError>
               )}
             </div>
             <DialogFooter>

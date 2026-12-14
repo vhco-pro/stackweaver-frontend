@@ -18,8 +18,8 @@ import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { cn } from '@/lib/utils';
 import { TIME_RANGES, useAnalytics, type TimeRange } from './useAnalytics';
+import { SegmentedControl } from '@/components/ui/segmented-control';
 import { formatDuration, formatRate, useChartPalette } from './chartTheme';
 import { AnalyticsCard, ChartSkeleton, ErrorState } from '@/components/ui/analytics-card';
 import { KpiTile } from './components/KpiTile';
@@ -78,32 +78,12 @@ export default function Usage() {
         actions={
           // Bounded presets only - see the note on TimeRange for why "all time" is gone.
           // Organization is chosen from the app-wide selector in the top bar, not here.
-          <div
-            className="inline-flex rounded-xl border border-white/20 bg-white/5 p-1 dark:border-white/10"
-            role="group"
+          <SegmentedControl
             aria-label="Time range"
-          >
-            {TIME_RANGES.map(option => (
-              <button
-                key={option.value}
-                type="button"
-                onClick={() => {
-                  setRange(option.value);
-                }}
-                aria-pressed={range === option.value}
-                title={option.label}
-                className={cn(
-                  'min-h-[32px] rounded-lg px-3 text-xs font-semibold transition-all duration-200',
-                  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500',
-                  range === option.value
-                    ? 'bg-gradient-to-r from-purple-500 to-indigo-500 text-white shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                )}
-              >
-                {option.short}
-              </button>
-            ))}
-          </div>
+            value={range}
+            onValueChange={setRange}
+            options={TIME_RANGES.map(option => ({ value: option.value, label: option.short, title: option.label }))}
+          />
         }
       />
 

@@ -15,6 +15,7 @@
 import { useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { cn } from '@/lib/utils';
+import { Surface } from '@/components/ui/surface';
 import { hostWorstStatus, resultFor, taskAggregate, type RunModel, type TaskMeta } from './model';
 import { cellMatches, isFiltering, NO_FILTERS, type RunFilters } from './filters';
 import { DID_NOT_RUN_GLYPH, STATUS_META, formatDuration, shortPath } from './status';
@@ -252,10 +253,11 @@ export function MatrixView({
   }
 
   return (
+    <Surface variant="frosted" asChild>
     <div
       ref={scrollRef}
       className={cn(
-        'max-h-[calc(100vh-380px)] min-h-[320px] overflow-auto rounded-xl border border-border/60 bg-card/60 backdrop-blur-sm',
+        'max-h-[calc(100vh-380px)] min-h-[320px] overflow-auto',
         className,
       )}
     >
@@ -393,5 +395,6 @@ export function MatrixView({
         </tbody>
       </table>
     </div>
+    </Surface>
   );
 }

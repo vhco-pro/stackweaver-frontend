@@ -18,6 +18,7 @@ import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Input } from '@/components/ui/input';
 import { SearchField } from '@/components/ui/search-field';
 import { Label } from '@/components/ui/label';
+import { FieldHint } from '@/components/ui/field';
 import { Textarea } from '@/components/ui/textarea';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -429,8 +430,8 @@ export default function Workflows() {
                   onCheckedChange={(checked) => setCreateForm({ ...createForm, allow_simultaneous: checked === true })}
                 />
                 <div>
-                  <Label htmlFor="allow_simultaneous" className="text-sm">Allow Simultaneous Runs</Label>
-                  <p className="text-xs text-muted-foreground">Allow multiple runs at the same time</p>
+                  <Label variant="choice" htmlFor="allow_simultaneous">Allow Simultaneous Runs</Label>
+                  <FieldHint size="sm">Allow multiple runs at the same time</FieldHint>
                 </div>
               </div>
               <div className="flex items-center space-x-2">
@@ -440,8 +441,8 @@ export default function Workflows() {
                   onCheckedChange={(checked) => setCreateForm({ ...createForm, ask_variables_on_launch: checked === true })}
                 />
                 <div>
-                  <Label htmlFor="ask_variables" className="text-sm">Prompt for Variables</Label>
-                  <p className="text-xs text-muted-foreground">Ask for extra variables on launch</p>
+                  <Label variant="choice" htmlFor="ask_variables">Prompt for Variables</Label>
+                  <FieldHint size="sm">Ask for extra variables on launch</FieldHint>
                 </div>
               </div>
               <div className="flex items-center space-x-2">
@@ -451,8 +452,8 @@ export default function Workflows() {
                   onCheckedChange={(checked) => setCreateForm({ ...createForm, ask_inventory_on_launch: checked === true })}
                 />
                 <div>
-                  <Label htmlFor="ask_inventory" className="text-sm">Prompt for Inventory</Label>
-                  <p className="text-xs text-muted-foreground">Ask to select inventory on launch</p>
+                  <Label variant="choice" htmlFor="ask_inventory">Prompt for Inventory</Label>
+                  <FieldHint size="sm">Ask to select inventory on launch</FieldHint>
                 </div>
               </div>
               <div className="flex items-center space-x-2">
@@ -462,8 +463,8 @@ export default function Workflows() {
                   onCheckedChange={(checked) => setCreateForm({ ...createForm, survey_enabled: checked === true })}
                 />
                 <div>
-                  <Label htmlFor="survey_enabled" className="text-sm">Enable Survey</Label>
-                  <p className="text-xs text-muted-foreground">Show a survey form on launch</p>
+                  <Label variant="choice" htmlFor="survey_enabled">Enable Survey</Label>
+                  <FieldHint size="sm">Show a survey form on launch</FieldHint>
                 </div>
               </div>
             </div>

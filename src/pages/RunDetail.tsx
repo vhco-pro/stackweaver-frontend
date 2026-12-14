@@ -25,6 +25,7 @@ import { useRunPolling } from '@/hooks/useRunPolling';
 import { useRunDisplayPreferences } from '@/contexts/RunDisplayPreferencesContext';
 import { TerminalOutput } from '@/components/runs/TerminalOutput';
 import { Button } from '@/components/ui/button';
+import { Surface } from '@/components/ui/surface';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -347,7 +348,7 @@ export default function RunDetail() {
   if (!run) {
     return (
       <div className="flex min-h-[400px] items-center justify-center">
-        <div className="text-center space-y-4 p-12 rounded-2xl bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent backdrop-blur-md border border-gray-300/80 dark:border-white/10">
+        <Surface variant="panel" glow="none" className="text-center space-y-4 p-12">
           <h3 className="text-2xl font-semibold mb-2">Run not found</h3>
           <p className="text-muted-foreground mb-6">
             The run you're looking for doesn't exist or you don't have access to it.
@@ -355,7 +356,7 @@ export default function RunDetail() {
           <Button variant="outline" asChild>
             <Link to="/workspaces">Back to Workspaces</Link>
           </Button>
-        </div>
+        </Surface>
       </div>
     );
   }

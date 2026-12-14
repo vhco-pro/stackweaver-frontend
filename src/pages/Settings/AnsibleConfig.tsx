@@ -10,6 +10,7 @@ import { Page, PageDialogContent } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { dangerOutline } from '@/lib/surfaces';
 import { Label } from '@/components/ui/label';
+import { FieldHint } from '@/components/ui/field';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
 import {
@@ -368,7 +369,7 @@ export default function AnsibleConfiguration() {
             <CardContent className="space-y-4">
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <Label>ansible.cfg content</Label>
+                  <Label htmlFor="org-ansible-cfg">ansible.cfg content</Label>
                   {!orgConfig && !orgContent && (
                     <Button
                       variant="outline"
@@ -383,13 +384,15 @@ export default function AnsibleConfiguration() {
                   )}
                 </div>
                 <Textarea
+                  id="org-ansible-cfg"
                   value={orgContent}
                   onChange={(e) => {
                     setOrgContent(e.target.value);
                     setOrgDirty(true);
                   }}
                   placeholder="# Enter ansible.cfg content here..."
-                  className="font-mono text-sm min-h-[400px]"
+                  mono
+                  className="min-h-[400px]"
                 />
               </div>
               <div className="flex items-center justify-between">
@@ -450,6 +453,7 @@ export default function AnsibleConfiguration() {
                     type="number"
                     min="0"
                     className="w-40"
+                    aria-describedby="retention-days-hint"
                     value={retentionDays}
                     onChange={(e) => { setRetentionDraft(e.target.value); }}
                   />
@@ -468,7 +472,7 @@ export default function AnsibleConfiguration() {
                   Save
                 </GradientButton>
               </div>
-              <p className="text-xs text-muted-foreground">0 = keep jobs forever.</p>
+              <FieldHint size="sm" id="retention-days-hint">0 = keep jobs forever.</FieldHint>
             </CardContent>
           </Card>
 
@@ -493,6 +497,7 @@ export default function AnsibleConfiguration() {
                     placeholder="command,shell,ping,setup,..."
                     value={adhocModules}
                     onChange={(e) => { setAdhocDraft(e.target.value); }}
+                    mono
                   />
                 </div>
                 <GradientButton
@@ -527,9 +532,9 @@ export default function AnsibleConfiguration() {
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="space-y-2">
-                <Label>Select Project</Label>
+                <Label htmlFor="ansible-config-project">Select Project</Label>
                 <Select value={selectedProjectId} onValueChange={setSelectedProjectId}>
-                  <SelectTrigger className="w-full md:w-[300px]">
+                  <SelectTrigger id="ansible-config-project" className="w-full md:w-[300px]">
                     <SelectValue placeholder="Select a project" />
                   </SelectTrigger>
                   <SelectContent>
@@ -551,7 +556,7 @@ export default function AnsibleConfiguration() {
                   <>
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
-                        <Label>ansible.cfg content</Label>
+                        <Label htmlFor="project-ansible-cfg">ansible.cfg content</Label>
                         {!projectConfig && !projectContent && (
                           <Button
                             variant="outline"
@@ -566,13 +571,15 @@ export default function AnsibleConfiguration() {
                         )}
                       </div>
                       <Textarea
+                        id="project-ansible-cfg"
                         value={projectContent}
                         onChange={(e) => {
                           setProjectContent(e.target.value);
                           setProjectDirty(true);
                         }}
                         placeholder="# Enter ansible.cfg content here..."
-                        className="font-mono text-sm min-h-[400px]"
+                        mono
+                        className="min-h-[400px]"
                       />
                     </div>
                     <div className="flex items-center justify-between">

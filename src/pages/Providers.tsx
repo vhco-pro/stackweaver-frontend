@@ -6,6 +6,7 @@ import { GradientButton } from '@/components/ui/gradient-button';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { cn } from '@/lib/utils';
+import { Surface } from '@/components/ui/surface';
 
 interface Provider {
   name: string;
@@ -78,17 +79,12 @@ export default function Providers() {
       {/* Providers Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 gap-6">
         {providers.map((provider) => (
-          <div
+          <Surface
             key={provider.name}
-            className={cn(
-              'group relative overflow-hidden rounded-2xl',
-              'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-              'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-              'p-6 shadow-lg shadow-purple-500/10',
-              'transition-all duration-300',
-              'hover:shadow-xl hover:shadow-purple-500/20 hover:scale-[1.02]',
-              'hover:border-purple-500/30'
-            )}
+            variant="panel"
+            glow="purple"
+            interactive="lift-border"
+            className="group relative overflow-hidden p-6"
           >
             <div className="flex items-start justify-between mb-4">
               <div className="flex items-center space-x-3">
@@ -136,17 +132,12 @@ export default function Providers() {
                 {provider.status === 'connected' ? 'Manage' : 'Connect'}
               </Button>
             </div>
-          </div>
+          </Surface>
         ))}
       </div>
 
       {/* Coming Soon Notice */}
-      <div className={cn(
-        'rounded-2xl',
-        'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-        'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-        'p-6 shadow-lg shadow-purple-500/10'
-      )}>
+      <Surface variant="panel" glow="purple" className="p-6">
         <div className="flex items-center space-x-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500 to-blue-500">
             <Cloud className="h-5 w-5 text-white" />
@@ -158,7 +149,7 @@ export default function Providers() {
             </p>
           </div>
         </div>
-      </div>
+      </Surface>
     </Page>
   );
 }

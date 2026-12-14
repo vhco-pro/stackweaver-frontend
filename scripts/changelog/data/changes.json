@@ -6107,5 +6107,30 @@
       "frontend"
     ],
     "availability": []
+  },
+  {
+    "id": "modern-form-fields",
+    "title": "Every form field, dropdown and toggle shares one look, and light mode gets the design lab page surfaces",
+    "area": "Frontend",
+    "kind": "Changed",
+    "reviewed": true,
+    "audience": "Everyone who uses the web app.",
+    "before": "Form fields, dropdowns, checkboxes, radios, switches and toggle groups were styled page by page, so the same control looked different across edit pages. In light mode the page behind the cards was white, and words in body text sat close together.",
+    "after": "Under the Modern control style every text field, text area, dropdown, searchable picker, checkbox, radio, switch, segmented control and chip uses one design: a hairline border, a soft fill, 10px corners, 36px height (44px on phones), text slightly larger than the design lab, and a blue focus edge. Time fields follow the 12-hour or 24-hour clock chosen in Preferences. Words in body text are spaced more evenly. In light mode the page behind the cards is a soft grey-blue, cards are white glass, and page titles are bolder. Classic keeps the earlier look and typeface, and dark mode keeps its page surfaces in both styles.",
+    "action": "No action is required. To keep the earlier look, choose Classic under Settings > Preferences > Control style.",
+    "details": [
+      "Pages that had their own variant of a control now use the shared one in both styles, so a few controls look slightly different under Classic too."
+    ],
+    "guides": [
+      {
+        "title": "Choose the control style",
+        "path": "/docs/user-guides/reading-the-dashboard#control-style"
+      }
+    ],
+    "sourceCommits": [],
+    "requiredComponents": [
+      "frontend"
+    ],
+    "availability": []
   }
 ]

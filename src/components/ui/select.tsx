@@ -6,7 +6,8 @@ import { Check, ChevronDown, ChevronUp } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 import { useControlStyle } from "@/contexts/ControlStyleContext"
-import { modernMenuCheck, modernMenuItem, modernMenuSurface, modernSelectTrigger } from "@/lib/controlStyles"
+import { modernMenuCheck, modernMenuItem, modernMenuSurface } from "@/lib/controlStyles"
+import { useFieldRecipes } from "@/lib/useFieldRecipes"
 import { isMenuEmpty, type MenuContentShape } from "@/components/ui/menu-empty.helpers"
 import { MenuEmptyState } from "@/components/ui/menu-empty"
 
@@ -18,27 +19,43 @@ const SelectValue = SelectPrimitive.Value
 
 const SelectTrigger = React.forwardRef<
   React.ElementRef<typeof SelectPrimitive.Trigger>,
-  React.ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger>
->(({ className, children, ...props }, ref) => {
-  const modern = useControlStyle() === "modern"
+  React.ComponentPropsWithoutRef<typeof SelectPrimitive.Trigger> & {
+    /** An icon before the value, as the lab's time zone picker has its globe. */
+    icon?: React.ReactNode
+  }
+>(({ className, children, icon, ...props }, ref) => {
+  // The lab's .inp.sel in the modern style: every dropdown box is the field box.
+  const r = useFieldRecipes()
   return (
-    <SelectPrimitive.Trigger
-      ref={ref}
-      className={cn(
-        "flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1",
-        modern && modernSelectTrigger,
-        className
+    <SelectPrimitive.Trigger ref={ref} className={cn(r.selectTrigger, icon !== undefined && "gap-2", className)} {...props}>
+      {icon !== undefined && (
+        <i aria-hidden="true" className="flex shrink-0 not-italic text-slate-500 dark:text-slate-400 [&_svg]:h-4 [&_svg]:w-4">{icon}</i>
       )}
-      {...props}
-    >
-      {children}
+      {icon !== undefined ? <span className="min-w-0 flex-1 truncate text-left">{children}</span> : children}
       <SelectPrimitive.Icon asChild>
-        <ChevronDown className={cn("h-4 w-4 opacity-50", modern && "shrink-0 text-muted-foreground opacity-100")} />
+        <ChevronDown className={r.chevron} />
       </SelectPrimitive.Icon>
     </SelectPrimitive.Trigger>
   )
 })
 SelectTrigger.displayName = SelectPrimitive.Trigger.displayName
+
+/**
+ * The field box for a picker that is not a Select: a multi-select whose menu is a DropdownMenu
+ * of checkbox items, with the chosen values as chips inside the box. Use it as the menu trigger
+ * (`<DropdownMenuTrigger asChild><PickerBox>...`), so every dropdown box looks the same.
+ */
+const PickerBox = React.forwardRef<HTMLButtonElement, React.ButtonHTMLAttributes<HTMLButtonElement>>(
+  ({ className, children, type = "button", ...props }, ref) => {
+    const r = useFieldRecipes()
+    return (
+      <button ref={ref} type={type} className={cn(r.selectTrigger, r.pickerBox, "justify-start gap-2 text-left", className)} {...props}>
+        {children}
+      </button>
+    )
+  }
+)
+PickerBox.displayName = "PickerBox"
 
 const SelectScrollUpButton = React.forwardRef<
   React.ElementRef<typeof SelectPrimitive.ScrollUpButton>,
@@ -178,6 +195,7 @@ const SELECT_CONTENT_SHAPE: MenuContentShape = {
 }
 
 export {
+  PickerBox,
   Select,
   SelectGroup,
   SelectValue,

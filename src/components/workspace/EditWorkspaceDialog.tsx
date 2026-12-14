@@ -40,6 +40,7 @@ import {
   resolveEffectiveBranch,
   hasStateInvalidatingChanges,
 } from './EditWorkspaceDialog.helpers';
+import { Field, FieldHint } from '@/components/ui/field';
 
 interface EditWorkspaceDialogProps {
   open: boolean;
@@ -319,8 +320,7 @@ function EditWorkspaceFormBody({
 
       <form onSubmit={(e) => { void handleSubmit(e); }} className="space-y-4 pb-4">
         {/* Name */}
-        <div className="space-y-2">
-          <Label htmlFor="edit-name">Name *</Label>
+        <Field label="Name" required hint="Alphanumeric characters, hyphens, and underscores only" hintSize="sm">
           <Input
             id="edit-name"
             value={name}
@@ -328,10 +328,7 @@ function EditWorkspaceFormBody({
             placeholder="my-workspace"
             required
           />
-          <p className="text-xs text-muted-foreground">
-            Alphanumeric characters, hyphens, and underscores only
-          </p>
-        </div>
+        </Field>
 
         {/* Description */}
         <div className="space-y-2">
@@ -481,7 +478,7 @@ function EditWorkspaceFormBody({
                       }}
                       onClick={(e) => e.stopPropagation()}
                       onKeyDown={(e) => e.stopPropagation()}
-                      className="h-8"
+                      size="sm"
                       autoFocus
                     />
                   </div>
@@ -564,18 +561,14 @@ function EditWorkspaceFormBody({
         )}
 
         {/* Working Directory */}
-        <div className="space-y-2">
-          <Label htmlFor="edit-working-directory">Working Directory</Label>
+        <Field label="Working Directory" hint="Path within the repository where Terraform files are located" hintSize="sm">
           <Input
             id="edit-working-directory"
             value={workingDirectory}
             onChange={(e) => setWorkingDirectory(e.target.value)}
             placeholder="/terraform or /infra/prod (leave empty for root)"
           />
-          <p className="text-xs text-muted-foreground">
-            Path within the repository where Terraform files are located
-          </p>
-        </div>
+        </Field>
 
         {/* OpenTofu Version */}
         <div className="space-y-2">
@@ -644,9 +637,9 @@ function EditWorkspaceFormBody({
               </SelectContent>
             </Select>
             {agentPools.length === 0 && (
-              <p className="text-xs text-muted-foreground">
+              <FieldHint size="sm">
                 No agent pools found. Create one in Settings &gt; Agent Pools first.
-              </p>
+              </FieldHint>
             )}
           </div>
         )}
@@ -691,7 +684,7 @@ function EditWorkspaceFormBody({
               checked={autoQueueRuns}
               onCheckedChange={(checked) => setAutoQueueRuns(checked === true)}
             />
-            <Label htmlFor="edit-auto-queue-runs" className="cursor-pointer">
+            <Label variant="choice" htmlFor="edit-auto-queue-runs">
               Automatically queue runs on VCS push
             </Label>
           </div>
@@ -704,14 +697,14 @@ function EditWorkspaceFormBody({
             checked={autoApply}
             onCheckedChange={(checked) => setAutoApply(checked === true)}
           />
-          <Label htmlFor="edit-auto-apply" className="cursor-pointer">
+          <Label variant="choice" htmlFor="edit-auto-apply">
             Auto-apply runs
           </Label>
         </div>
 
         {/* Destruction and Deletion */}
         <div className="space-y-2 rounded-md border border-destructive/20 bg-destructive/5 p-3">
-          <Label className="text-sm font-medium text-destructive">Destruction and Deletion</Label>
+          <h4 className="text-sm font-medium text-destructive">Destruction and Deletion</h4>
           {/* The label is the control's name on its own; the rest of the sentence is its
               description, so the row reads like force delete below it while assistive technology
               and tests reach it as "Allow destroy plans". */}
@@ -722,8 +715,8 @@ function EditWorkspaceFormBody({
               onCheckedChange={(checked) => setAllowDestroyPlan(checked === true)}
               aria-describedby="edit-allow-destroy-plan-help"
             />
-            <p className="text-sm font-medium">
-              <Label htmlFor="edit-allow-destroy-plan" className="cursor-pointer">Allow destroy plans</Label>
+            <p className="text-sm">
+              <Label variant="choice" htmlFor="edit-allow-destroy-plan">Allow destroy plans</Label>
               <span id="edit-allow-destroy-plan-help"> - permits destroy runs to be queued on this workspace</span>
             </p>
           </div>
@@ -733,7 +726,7 @@ function EditWorkspaceFormBody({
               checked={forceDelete}
               onCheckedChange={(checked) => setForceDelete(checked === true)}
             />
-            <Label htmlFor="edit-force-delete" className="cursor-pointer text-sm">
+            <Label variant="choice" htmlFor="edit-force-delete">
               Allow force delete - permits deletion even when the workspace has active infrastructure
             </Label>
           </div>

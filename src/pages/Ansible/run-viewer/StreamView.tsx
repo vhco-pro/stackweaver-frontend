@@ -14,6 +14,7 @@ import { FileCode2 } from 'lucide-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { JsonSyntaxHighlighter } from '@/components/code/JsonSyntaxHighlighter';
 import { cn } from '@/lib/utils';
+import { Surface } from '@/components/ui/surface';
 import type { StreamLine } from './model';
 import { STATUS_META, formatOffset } from './status';
 import { HostStatusIcon } from '@/components/ansible/HostStatus';
@@ -132,9 +133,10 @@ export function StreamView({ lines, startMs, query, emptyNote, rawAvailable = tr
           Raw
         </button>
       </div>
+      <Surface variant="frosted" asChild>
       <div
         ref={scrollRef}
-        className="max-h-[calc(100vh-420px)] min-h-[320px] overflow-auto rounded-xl border border-border/60 bg-card/60 font-mono text-xs backdrop-blur-sm"
+        className="max-h-[calc(100vh-420px)] min-h-[320px] overflow-auto font-mono text-xs"
       >
       <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
         {virtualizer.getVirtualItems().map((item) => {
@@ -205,6 +207,7 @@ export function StreamView({ lines, startMs, query, emptyNote, rawAvailable = tr
         })}
         </div>
       </div>
+      </Surface>
     </div>
   );
 }

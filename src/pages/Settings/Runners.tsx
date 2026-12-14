@@ -49,7 +49,9 @@ import { cn } from '@/lib/utils';
 import { config } from '@/config';
 import { containerLauncherCommand, inProcessLauncherCommand, launcherServer } from '@/lib/runnerCommand';
 import { engineLabel } from '@/lib/launcherEngines';
-import { dangerGhostIcon, dangerOutline, glassSurface } from '@/lib/surfaces';
+import { dangerGhostIcon, dangerOutline } from '@/lib/surfaces';
+import { Surface } from '@/components/ui/surface';
+import { FieldHint } from '@/components/ui/field';
 
 /** The commands the Add a launcher dialog offers: the container driver, or in-process per engine. */
 type LauncherCommandKind = 'container' | 'tofu' | 'ansible';
@@ -376,8 +378,9 @@ export default function Runners() {
           ) : (
             <>
             {/* Bulk selection bar */}
-            <div
-              className={cn(glassSurface, 'px-4 sm:px-6 py-3 flex flex-wrap items-center gap-3')}
+            <Surface
+              variant="glass"
+              className="px-4 sm:px-6 py-3 flex flex-wrap items-center gap-3"
               role="toolbar"
               aria-label="Bulk launcher actions"
             >
@@ -417,16 +420,9 @@ export default function Runners() {
                   </Button>
                 </div>
               )}
-            </div>
+            </Surface>
             {runners.map((runner) => (
-              <div
-                key={runner.id}
-                className={cn(
-                  glassSurface,
-                  'p-6 transition-all duration-300',
-                  selected.has(runner.id) && 'ring-2 ring-purple-500/40 dark:ring-purple-400/40',
-                )}
-              >
+              <Surface key={runner.id} variant="glass" interactive="transition" highlight={selected.has(runner.id) ? 'purple' : undefined} className="p-6">
                 <div className="flex items-start justify-between gap-4">
                   <Checkbox
                     className="mt-1.5"
@@ -504,7 +500,7 @@ export default function Runners() {
                     </Button>
                   </div>
                 </div>
-              </div>
+              </Surface>
             ))}
             </>
           )}
@@ -536,9 +532,9 @@ export default function Runners() {
                 </SelectContent>
               </Select>
               {pools.length === 0 && (
-                <p className="text-sm text-muted-foreground">
+                <FieldHint>
                   No pools found. <Link to={`/app/${orgName}/settings/agent-pools`} className="text-primary hover:underline">Create an agent pool</Link> first.
-                </p>
+                </FieldHint>
               )}
             </div>
 

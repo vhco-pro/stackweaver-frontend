@@ -15,6 +15,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { MAX_RUN_TIMEOUT_MINUTES, minutesText, parseTimeoutMinutes } from '@/lib/runTimeout';
+import { FieldHint, FieldError } from '@/components/ui/field';
 
 /** The execution mode select value that means "inherit the organization's defaults". */
 const INHERIT_MODE = '__inherit__';
@@ -125,7 +126,7 @@ function EditProjectForm({ orgName, project, onOpenChange, onUpdated }: Omit<Edi
               {pools.map(p => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
             </SelectContent>
           </Select>
-          {needsPool && <p className="text-xs text-red-600 dark:text-red-400">Agent mode needs a pool.</p>}
+          {needsPool && <FieldError size="sm">Agent mode needs a pool.</FieldError>}
         </div>
       )}
 
@@ -143,8 +144,8 @@ function EditProjectForm({ orgName, project, onOpenChange, onUpdated }: Omit<Edi
           onChange={e => { setTimeoutMinutes(e.target.value); }}
           placeholder="Inherit from the organization"
         />
-        <p className="text-xs text-muted-foreground">Empty or 0 inherits the organization's, then the platform default.</p>
-        {timeout.error && <p data-testid="project-run-timeout-error" className="text-xs text-red-600 dark:text-red-400">{timeout.error}</p>}
+        <FieldHint size="sm">Empty or 0 inherits the organization's, then the platform default.</FieldHint>
+        {timeout.error && <FieldError size="sm" data-testid="project-run-timeout-error">{timeout.error}</FieldError>}
       </div>
       <RunImageSelect
         id="project-tofu-run-image"

@@ -175,7 +175,7 @@ export default function Otp() {
               onPaste={handlePaste}
               placeholder={isTotp ? '000000' : '00000000'}
               disabled={loading}
-              className="text-center text-2xl tracking-widest"
+              size="code"
             />
           </div>
 

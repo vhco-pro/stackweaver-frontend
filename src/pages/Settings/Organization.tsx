@@ -10,6 +10,7 @@ import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Field, FieldHint } from '@/components/ui/field';
 import { Switch } from '@/components/ui/switch';
 import {
   Card,
@@ -52,8 +53,8 @@ function PolicyRow({
   return (
     <div className="flex items-start justify-between gap-6 py-3">
       <div className="space-y-1">
-        <Label htmlFor={id} className="font-medium">{label}</Label>
-        <p className="text-sm text-muted-foreground">{description}</p>
+        <Label htmlFor={id}>{label}</Label>
+        <FieldHint>{description}</FieldHint>
       </div>
       <Switch
         id={id}
@@ -227,13 +228,17 @@ export default function OrganizationSettings() {
                 onChange={(e) => { setEmail(e.target.value); setGeneralDirty(true); }}
               />
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="org-auth-policy">Collaborator authentication policy</Label>
+            <Field
+              label="Collaborator authentication policy"
+              htmlFor="org-auth-policy"
+              hint="Stored for TFE compatibility; enforcement arrives with the identity-provider MFA integration."
+              hintSize="sm"
+            >
               <Select
                 value={authPolicy}
                 onValueChange={(value) => { setAuthPolicy(value as typeof authPolicy); setGeneralDirty(true); }}
               >
-                <SelectTrigger id="org-auth-policy">
+                <SelectTrigger id="org-auth-policy" aria-describedby="org-auth-policy-hint">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -241,10 +246,7 @@ export default function OrganizationSettings() {
                   <SelectItem value="two_factor_mandatory">Two-factor mandatory</SelectItem>
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">
-                Stored for TFE compatibility; enforcement arrives with the identity-provider MFA integration.
-              </p>
-            </div>
+            </Field>
           </div>
           <div className="flex justify-end">
             <GradientButton
@@ -278,12 +280,12 @@ export default function OrganizationSettings() {
         <CardContent className="divide-y">
           <div className="flex flex-wrap items-start justify-between gap-6 py-3">
             <div className="space-y-1">
-              <Label htmlFor="default-terraform-version" className="font-medium">Default OpenTofu version</Label>
-              <p className="text-sm text-muted-foreground">
+              <Label htmlFor="default-terraform-version">Default OpenTofu version</Label>
+              <FieldHint>
                 Used when a workspace and its project set no OpenTofu version. With Installation default, such a
                 workspace runs the installation's engine; any other version is downloaded once per organization and
                 then served from the organization's cache.
-              </p>
+              </FieldHint>
             </div>
             <div className="flex items-center gap-2">
               {savingFlag === 'default-terraform-version' && (

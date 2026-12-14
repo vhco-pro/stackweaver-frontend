@@ -12,8 +12,10 @@
 import { useRef } from 'react';
 import { Check, Copy, Search, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { Input, InputAction } from '@/components/ui/input';
+import { ToggleChips } from '@/components/ui/toggle-chips';
 import { TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Surface } from '@/components/ui/surface';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { cn } from '@/lib/utils';
 import { RUN_STATUSES, type RunModel, type RunStatus } from './model';
@@ -52,38 +54,39 @@ export function StatusToggles({
   onToggleStatus: (status: RunStatus) => void;
   className?: string;
 }) {
+  const statusOptions = RUN_STATUSES.map((status) => {
+    const meta = STATUS_META[status];
+    return {
+      value: status,
+      'aria-label': `Filter to ${meta.label} results`,
+      label: (
+        <>
+          <span
+            aria-hidden="true"
+            className={cn('inline-flex h-5 w-5 items-center justify-center rounded-md border', meta.cell)}
+          >
+            <meta.Icon className="h-3 w-3" />
+          </span>
+          {meta.label}
+        </>
+      ),
+    };
+  });
   return (
-    <div className={cn('flex flex-wrap items-center gap-1', className)} role="group" aria-label="Filter by result status">
+    <div className={cn('flex flex-wrap items-center gap-1', className)}>
       {/* A legend is conventionally passive, so one word says these are also
           controls - without it the filtering is only discoverable by hovering. */}
       <span className="mr-0.5 text-xs text-muted-foreground">Filter:</span>
-      {RUN_STATUSES.map((status) => {
-        const meta = STATUS_META[status];
-        const active = filters.statuses.has(status);
-        return (
-          <button
-            key={status}
-            type="button"
-            aria-pressed={active}
-            aria-label={`Filter to ${meta.label} results`}
-            onClick={() => { onToggleStatus(status); }}
-            className={cn(
-              'flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-xs transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              active
-                ? cn(meta.cell, 'font-medium')
-                : 'border-transparent text-muted-foreground hover:border-border/60 hover:bg-muted/60',
-            )}
-          >
-            <span
-              aria-hidden="true"
-              className={cn('inline-flex h-5 w-5 items-center justify-center rounded-md border', meta.cell)}
-            >
-              <meta.Icon className="h-3 w-3" />
-            </span>
-            {meta.label}
-          </button>
-        );
-      })}
+      <ToggleChips
+        multiple
+        aria-label="Filter by result status"
+        value={RUN_STATUSES.filter((status) => filters.statuses.has(status))}
+        onValueChange={(next) => {
+          const changed = RUN_STATUSES.find((status) => next.includes(status) !== filters.statuses.has(status));
+          if (changed) onToggleStatus(changed);
+        }}
+        options={statusOptions}
+      />
       <span className="flex items-center gap-1.5 px-2 py-1 text-xs text-muted-foreground">
         <span aria-hidden="true" className="inline-flex h-5 w-5 items-center justify-center text-muted-foreground/40">
           {DID_NOT_RUN_GLYPH}
@@ -129,7 +132,7 @@ export function FilterBar({
       {/* One status strip, not a card per status: glyph + count, no labels.
           The words live on the legend toggles, which is also where filtering
           happens - so this row stays a read-out and nothing competes with it. */}
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-border/60 bg-card/60 px-4 py-2 backdrop-blur-sm">
+      <Surface variant="frosted" className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2">
         <span className="flex items-baseline gap-1.5">
           <span className="text-lg font-semibold tabular-nums">{model.hosts.length}</span>
           <span className="text-xs text-muted-foreground">hosts</span>
@@ -162,7 +165,7 @@ export function FilterBar({
             <span className="text-xs">ignored</span>
           </span>
         ) : null}
-      </div>
+      </Surface>
 
       <div className="flex flex-wrap items-center gap-3">
         <TabsList>
@@ -171,27 +174,23 @@ export function FilterBar({
           <TabsTrigger value="stream">Stream</TabsTrigger>
         </TabsList>
 
-        <div className="relative min-w-[220px] flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            ref={searchRef}
-            value={searchInput}
-            onChange={(event) => { onSearchInput(event.target.value); }}
-            placeholder="Search hosts, tasks, and results…  (press /)"
-            aria-label="Search hosts, tasks, and results"
-            className="h-9 pl-9 pr-9"
-          />
-          {searchInput && (
-            <button
-              type="button"
+        <Input
+          ref={searchRef}
+          value={searchInput}
+          onChange={(event) => { onSearchInput(event.target.value); }}
+          placeholder="Search hosts, tasks, and results…  (press /)"
+          aria-label="Search hosts, tasks, and results"
+          boxClassName="min-w-[220px] flex-1"
+          leading={<Search />}
+          trailing={searchInput ? (
+            <InputAction
               onClick={() => { onSearchInput(''); }}
               aria-label="Clear search"
-              className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1 text-muted-foreground transition-colors duration-200 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              <X className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
+              <X />
+            </InputAction>
+          ) : null}
+        />
 
         {filtering && (
           <>

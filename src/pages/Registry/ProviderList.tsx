@@ -3,13 +3,12 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams, useNavigate } from 'react-router-dom';
-import { Package, Plus, Search, Upload } from 'lucide-react';
+import { Package, Plus, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
-import { cn } from '@/lib/utils';
 import { registryApi } from '@/api/client';
 import { toast } from 'sonner';
 import {
@@ -31,6 +30,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { SearchField } from '@/components/ui/search-field';
 import { Loader2 } from 'lucide-react';
 
 export default function ProviderList() {
@@ -132,26 +132,12 @@ export default function ProviderList() {
       />
 
       {/* Search Bar */}
-      <div className="relative">
-        <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-gray-500 dark:text-muted-foreground" />
-        <input
-          type="text"
-          placeholder="Search providers..."
-          aria-label="Search providers"
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-          className={cn(
-            'w-full pl-12 pr-4 py-3 rounded-xl',
-            'bg-white dark:bg-white/5',
-            'backdrop-blur-md border border-gray-300 dark:border-white/10',
-            'text-gray-900 dark:text-white',
-            'focus:outline-hidden focus:ring-2 focus:ring-blue-500/50 focus:border-blue-500 dark:focus:border-blue-500/50',
-            'transition-all duration-300',
-            'placeholder:text-gray-400 dark:placeholder:text-muted-foreground',
-            'shadow-xs dark:shadow-none'
-          )}
-        />
-      </div>
+      <SearchField
+        placeholder="Search providers..."
+        aria-label="Search providers"
+        value={searchQuery}
+        onChange={(e) => setSearchQuery(e.target.value)}
+      />
 
       {/* Providers Table */}
       {loading ? (

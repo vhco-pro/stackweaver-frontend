@@ -11,13 +11,16 @@ import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Input } from '@/components/ui/input';
+import { DateInput } from '@/components/ui/date-input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
+import { Surface } from '@/components/ui/surface';
 import { dangerGhostIcon } from '@/lib/surfaces';
 import { settingsApi, organizationsApi, projectsApi, type CreateApiKeyResponse } from '@/api/client';
 import { toast } from 'sonner';
+import { FieldHint } from '@/components/ui/field';
 
 // Every API key is bound to exactly one organization (directly, or via a
 // project/runner scope that resolves to one). The organization is always the
@@ -318,12 +321,7 @@ export default function ApiKeysSettings() {
 
       {/* Create Form */}
       {showCreateForm && (
-        <div className={cn(
-          'rounded-2xl',
-          'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-          'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-          'p-6 shadow-lg shadow-purple-500/10'
-        )}>
+        <Surface variant="panel" glow="purple" className="p-6">
           <h3 className="text-lg font-semibold mb-4">Create New API Key</h3>
           <form onSubmit={(e) => { void handleCreateKey(e); }} className="space-y-4">
             <div className="space-y-2">
@@ -339,26 +337,25 @@ export default function ApiKeysSettings() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="key-expiry">Expiry Date (Optional)</Label>
-              <Input
+              <DateInput
                 id="key-expiry"
-                type="date"
                 value={newKeyExpiry}
-                onChange={(e) => setNewKeyExpiry(e.target.value)}
                 min={new Date().toISOString().split('T')[0]}
                 disabled={creating}
+                onValueChange={setNewKeyExpiry}
               />
             </div>
 
             {/* Scope Selection */}
             <div className="space-y-4 border-t pt-4">
               <div className="space-y-2">
-                <Label>Scope Type</Label>
+                <Label htmlFor="scope-type">Scope Type</Label>
                 <Select value={scopeType} onValueChange={(value) => {
                   setScopeType(value as ScopeType);
                   setSelectedProjectId('');
                   setPermissions({ read: false, write: false, admin: false });
                 }} disabled={creating}>
-                  <SelectTrigger>
+                  <SelectTrigger id="scope-type">
                     <SelectValue placeholder="Select scope type" />
                   </SelectTrigger>
                   <SelectContent>
@@ -399,7 +396,7 @@ export default function ApiKeysSettings() {
                 <div className="space-y-2">
                   <Label htmlFor="project-select">Project</Label>
                   <Select value={selectedProjectId} onValueChange={setSelectedProjectId} disabled={creating}>
-                    <SelectTrigger>
+                    <SelectTrigger id="project-select">
                       <SelectValue placeholder="Select project" />
                     </SelectTrigger>
                     <SelectContent>
@@ -414,10 +411,10 @@ export default function ApiKeysSettings() {
               )}
 
               {scopeType === 'runner' && (
-                <p className="text-sm text-muted-foreground">
+                <FieldHint>
                   This key lets launchers register with this organization's agent pools.
                   Use this key when starting a launcher with <code className="px-1 py-0.5 rounded-sm bg-muted">STACKWEAVER_TOKEN</code>.
-                </p>
+                </FieldHint>
               )}
 
               {scopeType !== 'runner' && (
@@ -433,7 +430,7 @@ export default function ApiKeysSettings() {
                         }
                         disabled={creating}
                       />
-                      <Label htmlFor="perm-read" className="font-normal cursor-pointer">
+                      <Label variant="choice" htmlFor="perm-read">
                         Read
                       </Label>
                     </div>
@@ -446,7 +443,7 @@ export default function ApiKeysSettings() {
                         }
                         disabled={creating}
                       />
-                      <Label htmlFor="perm-write" className="font-normal cursor-pointer">
+                      <Label variant="choice" htmlFor="perm-write">
                         Write
                       </Label>
                     </div>
@@ -459,7 +456,7 @@ export default function ApiKeysSettings() {
                         }
                         disabled={creating}
                       />
-                      <Label htmlFor="perm-admin" className="font-normal cursor-pointer">
+                      <Label variant="choice" htmlFor="perm-admin">
                         Admin
                       </Label>
                     </div>
@@ -502,7 +499,7 @@ export default function ApiKeysSettings() {
               </GradientButton>
             </div>
           </form>
-        </div>
+        </Surface>
       )}
 
       {/* API Keys List */}
@@ -517,16 +514,7 @@ export default function ApiKeysSettings() {
             const isExpired = apiKey.expires_at && new Date(apiKey.expires_at) < new Date();
             
             return (
-              <div
-                key={apiKey.id}
-                className={cn(
-                  'rounded-2xl',
-                  'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-                  'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-                  'p-6 shadow-lg shadow-purple-500/10',
-                  isExpired && 'opacity-60'
-                )}
-              >
+              <Surface key={apiKey.id} variant="panel" glow="purple" dimmed={Boolean(isExpired)} className="p-6">
                 <div className="flex items-start justify-between mb-4">
                   <div className="flex-1">
                     <div className="flex items-center gap-3 mb-2">
@@ -609,7 +597,7 @@ export default function ApiKeysSettings() {
                     </div>
                   </div>
                 </div>
-              </div>
+              </Surface>
             );
           })}
         </div>

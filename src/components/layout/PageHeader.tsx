@@ -8,6 +8,8 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { RAMPS, useRamp } from '@/lib/ramps';
 import { cn } from '@/lib/utils';
+import { useControlStyle } from '@/contexts/ControlStyleContext';
+import { modernLight } from '@/lib/controlStyles';
 
 /**
  * What the page knows about its list, which decides where the primary action shows.
@@ -64,6 +66,7 @@ export function PageHeader({
   className,
 }: PageHeaderProps) {
   const ramp = RAMPS[useRamp()];
+  const modern = useControlStyle() === 'modern';
   const showAction = action && listState !== 'empty' && listState !== 'loading';
   const showSkeleton = action && listState === 'loading';
 
@@ -89,6 +92,7 @@ export function PageHeader({
           <h1
             className={cn(
               'mb-2 flex items-center gap-3 bg-gradient-to-r bg-clip-text text-3xl font-bold text-transparent',
+              modern && modernLight.title,
               ramp.title
             )}
           >

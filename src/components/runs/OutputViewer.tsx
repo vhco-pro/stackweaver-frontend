@@ -11,7 +11,6 @@ import {
   FileText,
   ChevronRight,
   ChevronDown,
-  Search,
   RotateCw,
   Copy,
   ArrowLeftRight
@@ -24,6 +23,8 @@ import { OpenTofuIcon, ProviderIcon } from './ProviderIcon';
 import { TerminalOutput } from './TerminalOutput';
 import { useRunDisplayPreferences } from '@/contexts/RunDisplayPreferencesContext';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
+import { SearchField } from '@/components/ui/search-field';
 import { JsonSyntaxHighlighter } from '@/components/code/JsonSyntaxHighlighter';
 
 interface OutputViewerProps {
@@ -856,19 +857,16 @@ export function OutputViewer({ data, showJsonViewer = true, title = "OpenTofu Pl
             <div className="flex flex-wrap items-center gap-3">
               {hasChanges && (
                 <>
-                  <div className="relative flex-1 min-w-[200px]">
-                    <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                    <input
-                      type="text"
-                      id="plan-address-filter"
-                      name="plan-address-filter"
-                      placeholder="Filter resources by address..."
-                      aria-label="Filter resources by address"
-                      value={addressFilter}
-                      onChange={(e) => setAddressFilter(e.target.value)}
-                      className="w-full pl-9 pr-3 py-2 text-sm border rounded-md bg-background focus:outline-hidden focus:ring-2 focus:ring-primary"
-                    />
-                  </div>
+                  <SearchField
+                    id="plan-address-filter"
+                    name="plan-address-filter"
+                    placeholder="Filter resources by address..."
+                    aria-label="Filter resources by address"
+                    value={addressFilter}
+                    onChange={(e) => setAddressFilter(e.target.value)}
+                    classicInset="pl-9"
+                    className="flex-1 min-w-[200px]"
+                  />
                   <ActionFilterSelect id="plan-action-filter" value={actionFilter} onChange={setActionFilter} />
                 </>
               )}
@@ -878,12 +876,9 @@ export function OutputViewer({ data, showJsonViewer = true, title = "OpenTofu Pl
                   checked={showDataSources}
                   onCheckedChange={(checked) => setShowDataSources(checked === true)}
                 />
-                <label
-                  htmlFor="show-data-sources"
-                  className="text-sm text-muted-foreground cursor-pointer select-none"
-                >
+                <Label variant="choice" htmlFor="show-data-sources">
                   Show data sources
-                </label>
+                </Label>
               </div>
             </div>
 

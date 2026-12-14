@@ -5,6 +5,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Loader2, Check, X } from 'lucide-react';
 import { createUser, getPasswordComplexitySettings, getLegalSettings } from '@/api/auth-client';
 import type { PasswordComplexitySettings } from '@/api/auth-client';
@@ -154,15 +155,15 @@ export default function Register() {
         </div>
 
         {tosRequired && (
-          <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" checked={tosAccepted} onChange={(e) => { setTosAccepted(e.target.checked); }} className="mt-1" />
-            <span className="text-muted-foreground">
+          <div className="flex items-start gap-2">
+            <Checkbox classicLook="native" id="reg-tos" checked={tosAccepted} onCheckedChange={(v) => { setTosAccepted(v === true); }} className="mt-0.5" />
+            <Label variant="choice" htmlFor="reg-tos">
               I agree to the{' '}
               {legal?.tosLink && <a href={legal.tosLink} target="_blank" rel="noopener noreferrer" className="underline">Terms of Service</a>}
               {legal?.tosLink && legal?.privacyPolicyLink && ' and '}
               {legal?.privacyPolicyLink && <a href={legal.privacyPolicyLink} target="_blank" rel="noopener noreferrer" className="underline">Privacy Policy</a>}
-            </span>
-          </label>
+            </Label>
+          </div>
         )}
 
         {error && <p className="text-sm text-destructive">{error}</p>}

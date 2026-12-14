@@ -5,7 +5,12 @@ import { Globe, Palette, Languages, Clock, Layout } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Label } from '@/components/ui/label';
-import { cn } from '@/lib/utils';
+import { FieldHint } from '@/components/ui/field';
+import { Switch } from '@/components/ui/switch';
+import { RadioGroup, RadioOption } from '@/components/ui/radio-group';
+import { SegmentedControl } from '@/components/ui/segmented-control';
+import { Surface } from '@/components/ui/surface';
+import { GENERAL_PREFERENCES_STORAGE_KEY } from '@/lib/timeFormat';
 import { useRunDisplayPreferences } from '@/contexts/RunDisplayPreferencesContext';
 import { useControlStyleSetting } from '@/contexts/ControlStyleContext';
 import type { ControlStyle } from '@/lib/controlStyles';
@@ -37,33 +42,12 @@ const PreferenceSelect = ({
   </Select>
 );
 
-const ToggleSwitch = ({ enabled, onChange, label }: { enabled: boolean; onChange: () => void; label: string }) => (
-  <button
-    type="button"
-    role="switch"
-    aria-checked={enabled}
-    aria-label={label}
-    onClick={onChange}
-    className={cn(
-      'relative inline-flex h-6 w-11 items-center rounded-full transition-colors',
-      enabled ? 'bg-gradient-to-r from-indigo-500 to-violet-500' : 'bg-gray-300 dark:bg-gray-600'
-    )}
-  >
-    <span
-      className={cn(
-        'inline-block h-4 w-4 transform rounded-full bg-white transition-transform',
-        enabled ? 'translate-x-6' : 'translate-x-1'
-      )}
-    />
-  </button>
-);
-
 const CONTROL_STYLE_OPTIONS: { value: ControlStyle; label: string; description: string }[] = [
   { value: 'modern', label: 'Modern (default)', description: 'Hairline controls with a soft fill' },
   { value: 'classic', label: 'Classic', description: 'The earlier bordered look' },
 ];
 
-const PREFS_STORAGE_KEY = 'general-preferences';
+const PREFS_STORAGE_KEY = GENERAL_PREFERENCES_STORAGE_KEY;
 
 interface GeneralPreferences {
   theme: string;
@@ -126,12 +110,7 @@ export default function PreferencesSettings() {
         {/* Main Settings */}
         <div className="lg:col-span-2 space-y-6">
           {/* Appearance */}
-          <div className={cn(
-            'rounded-2xl',
-            'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-            'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-            'p-6 shadow-lg shadow-purple-500/10'
-          )}>
+          <Surface variant="panel" glow="purple" className="p-6">
             <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
               <Palette className="h-5 w-5 text-indigo-500" />
               Appearance
@@ -139,70 +118,40 @@ export default function PreferencesSettings() {
             
             <div className="space-y-4">
               <div>
-                <Label className="mb-2 block">Theme</Label>
-                <div className="grid grid-cols-3 gap-3">
-                  {['light', 'dark', 'system'].map((theme) => (
-                    <button
-                      key={theme}
-                      type="button"
-                      onClick={() => setPreferences(prev => ({ ...prev, theme }))}
-                      className={cn(
-                        'p-3 rounded-xl border-2 transition-all',
-                        preferences.theme === theme
-                          ? 'border-indigo-500 bg-indigo-500/10'
-                          : 'border-slate-300 hover:border-slate-400 dark:border-white/10 dark:hover:border-white/20'
-                      )}
-                    >
-                      <div className="text-sm font-medium capitalize">{theme}</div>
-                    </button>
-                  ))}
-                </div>
+                <Label id="theme-label" className="mb-2 block">Theme</Label>
+                <SegmentedControl
+                  aria-labelledby="theme-label"
+                  classicLook="tiles"
+                  className="grid grid-cols-3 gap-3"
+                  options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'system', label: 'System' }]}
+                  value={preferences.theme}
+                  onValueChange={(theme) => setPreferences(prev => ({ ...prev, theme }))}
+                />
               </div>
 
               <div>
                 <Label id="control-style-label" className="mb-1 block">Control style</Label>
-                <p id="control-style-hint" className="mb-2 text-sm text-muted-foreground">
+                <FieldHint id="control-style-hint" className="mb-2">
                   How buttons, search fields and menus look across the app.
-                </p>
-                <div
-                  role="radiogroup"
+                </FieldHint>
+                <RadioGroup
+                  className="grid grid-cols-1 gap-3 space-y-0 sm:grid-cols-2"
+                  classicLook="tiles"
                   aria-labelledby="control-style-label"
                   aria-describedby="control-style-hint"
-                  className="grid grid-cols-1 gap-3 sm:grid-cols-2"
+                  value={controlStyle}
+                  onValueChange={(value) => { setControlStyle(value as ControlStyle); }}
                 >
-                  {CONTROL_STYLE_OPTIONS.map((option) => {
-                    const selected = controlStyle === option.value;
-                    return (
-                      <button
-                        key={option.value}
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        onClick={() => { setControlStyle(option.value); }}
-                        className={cn(
-                          'min-h-11 rounded-xl border-2 p-3 text-left transition-all duration-150',
-                          selected
-                            ? 'border-indigo-500 bg-indigo-500/10'
-                            : 'border-slate-300 hover:border-slate-400 dark:border-white/10 dark:hover:border-white/20'
-                        )}
-                      >
-                        <div className="text-sm font-medium">{option.label}</div>
-                        <div className="text-xs text-muted-foreground">{option.description}</div>
-                      </button>
-                    );
-                  })}
-                </div>
+                  {CONTROL_STYLE_OPTIONS.map((option) => (
+                    <RadioOption key={option.value} value={option.value} label={option.label} description={option.description} />
+                  ))}
+                </RadioGroup>
               </div>
             </div>
-          </div>
+          </Surface>
 
           {/* Language & Region */}
-          <div className={cn(
-            'rounded-2xl',
-            'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-            'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-            'p-6 shadow-lg shadow-purple-500/10'
-          )}>
+          <Surface variant="panel" glow="purple" className="p-6">
             <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
               <Languages className="h-5 w-5 text-indigo-500" />
               Language & Region
@@ -229,15 +178,10 @@ export default function PreferencesSettings() {
                 />
               </div>
             </div>
-          </div>
+          </Surface>
 
           {/* Date & Time */}
-          <div className={cn(
-            'rounded-2xl',
-            'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-            'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-            'p-6 shadow-lg shadow-purple-500/10'
-          )}>
+          <Surface variant="panel" glow="purple" className="p-6">
             <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
               <Clock className="h-5 w-5 text-indigo-500" />
               Date & Time
@@ -255,35 +199,21 @@ export default function PreferencesSettings() {
               </div>
               
               <div>
-                <Label htmlFor="time-format" className="mb-2 block">Time Format</Label>
-                <div className="grid grid-cols-2 gap-3">
-                  {['12h', '24h'].map((format) => (
-                    <button
-                      key={format}
-                      type="button"
-                      onClick={() => setPreferences(prev => ({ ...prev, timeFormat: format }))}
-                      className={cn(
-                        'p-3 rounded-xl border-2 transition-all',
-                        preferences.timeFormat === format
-                          ? 'border-indigo-500 bg-indigo-500/10'
-                          : 'border-slate-300 hover:border-slate-400 dark:border-white/10 dark:hover:border-white/20'
-                      )}
-                    >
-                      <div className="text-sm font-medium">{format}</div>
-                    </button>
-                  ))}
-                </div>
+                <Label id="time-format-label" className="mb-2 block">Time Format</Label>
+                <SegmentedControl
+                  aria-labelledby="time-format-label"
+                  classicLook="tiles"
+                  className="grid grid-cols-2 gap-3"
+                  options={[{ value: '12h', label: '12h' }, { value: '24h', label: '24h' }]}
+                  value={preferences.timeFormat}
+                  onValueChange={(timeFormat) => setPreferences(prev => ({ ...prev, timeFormat }))}
+                />
               </div>
             </div>
-          </div>
+          </Surface>
 
           {/* Display Options */}
-          <div className={cn(
-            'rounded-2xl',
-            'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-            'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-            'p-6 shadow-lg shadow-purple-500/10'
-          )}>
+          <Surface variant="panel" glow="purple" className="p-6">
             <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
               <Layout className="h-5 w-5 text-indigo-500" />
               Display Options
@@ -293,26 +223,21 @@ export default function PreferencesSettings() {
               <div className="flex items-center justify-between">
                 <div>
                   <div className="font-medium">Compact Mode</div>
-                  <div className="text-sm text-muted-foreground">
+                  <FieldHint>
                     Reduce spacing and padding for a more compact view
-                  </div>
+                  </FieldHint>
                 </div>
-                <ToggleSwitch
-                  enabled={preferences.compactMode}
-                  onChange={() => setPreferences(prev => ({ ...prev, compactMode: !prev.compactMode }))}
-                  label="Compact Mode"
+                <Switch classicLook="indigo-violet"
+                  checked={preferences.compactMode}
+                  onCheckedChange={() => setPreferences(prev => ({ ...prev, compactMode: !prev.compactMode }))}
+                  aria-label="Compact Mode"
                 />
               </div>
             </div>
-          </div>
+          </Surface>
 
           {/* Run Display Options */}
-          <div className={cn(
-            'rounded-2xl',
-            'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-            'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-            'p-6 shadow-lg shadow-purple-500/10'
-          )}>
+          <Surface variant="panel" glow="purple" className="p-6">
             <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
               <Layout className="h-5 w-5 text-indigo-500" />
               Run Display Options
@@ -322,87 +247,65 @@ export default function PreferencesSettings() {
               <div className="flex items-center justify-between">
                 <div>
                   <div className="font-medium">Show Action Text</div>
-                  <div className="text-sm text-muted-foreground">
+                  <FieldHint>
                     Display text labels next to action icons (Create, Update, Delete, Replace)
-                  </div>
+                  </FieldHint>
                 </div>
-                <ToggleSwitch
-                  enabled={runDisplayPrefs.showActionText}
-                  onChange={() => updateRunDisplayPref('showActionText', !runDisplayPrefs.showActionText)}
-                  label="Show Action Text"
+                <Switch classicLook="indigo-violet"
+                  checked={runDisplayPrefs.showActionText}
+                  onCheckedChange={() => updateRunDisplayPref('showActionText', !runDisplayPrefs.showActionText)}
+                  aria-label="Show Action Text"
                 />
               </div>
               <div className="flex items-center justify-between">
                 <div>
                   <div className="font-medium">Show Total Changes Badge</div>
-                  <div className="text-sm text-muted-foreground">
+                  <FieldHint>
                     Display the total changes summary badge in run details
-                  </div>
+                  </FieldHint>
                 </div>
-                <ToggleSwitch
-                  enabled={runDisplayPrefs.showTotalChangesBadge}
-                  onChange={() => updateRunDisplayPref('showTotalChangesBadge', !runDisplayPrefs.showTotalChangesBadge)}
-                  label="Show Total Changes Badge"
+                <Switch classicLook="indigo-violet"
+                  checked={runDisplayPrefs.showTotalChangesBadge}
+                  onCheckedChange={() => updateRunDisplayPref('showTotalChangesBadge', !runDisplayPrefs.showTotalChangesBadge)}
+                  aria-label="Show Total Changes Badge"
                 />
               </div>
               <div className="flex items-center justify-between">
                 <div>
                   <div className="font-medium">Show Terminal During Planning</div>
-                  <div className="text-sm text-muted-foreground">
+                  <FieldHint>
                     Display live terminal output during plan phase (default: spinner view)
-                  </div>
+                  </FieldHint>
                 </div>
-                <ToggleSwitch
-                  enabled={runDisplayPrefs.showTerminalDuringPlanning}
-                  onChange={() => updateRunDisplayPref('showTerminalDuringPlanning', !runDisplayPrefs.showTerminalDuringPlanning)}
-                  label="Show Terminal During Planning"
+                <Switch classicLook="indigo-violet"
+                  checked={runDisplayPrefs.showTerminalDuringPlanning}
+                  onCheckedChange={() => updateRunDisplayPref('showTerminalDuringPlanning', !runDisplayPrefs.showTerminalDuringPlanning)}
+                  aria-label="Show Terminal During Planning"
                 />
               </div>
               <div className="flex items-center justify-between">
                 <div>
                   <div className="font-medium">JSON String Color</div>
-                  <div className="text-sm text-muted-foreground">
+                  <FieldHint>
                     Color for JSON strings in syntax highlighting (white for better visibility/accessibility)
-                  </div>
+                  </FieldHint>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={() => updateRunDisplayPref('jsonStringColor', 'green')}
-                    className={cn(
-                      "px-3 py-1.5 text-sm rounded-md transition-colors",
-                      runDisplayPrefs.jsonStringColor === 'green'
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-muted hover:bg-muted/80 text-muted-foreground"
-                    )}
-                  >
-                    Green
-                  </button>
-                  <button
-                    onClick={() => updateRunDisplayPref('jsonStringColor', 'white')}
-                    className={cn(
-                      "px-3 py-1.5 text-sm rounded-md transition-colors",
-                      runDisplayPrefs.jsonStringColor === 'white'
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-muted hover:bg-muted/80 text-muted-foreground"
-                    )}
-                  >
-                    White
-                  </button>
-                </div>
+                <SegmentedControl
+                  aria-label="JSON String Color"
+                  classicLook="pills"
+                  options={[{ value: 'green', label: 'Green' }, { value: 'white', label: 'White' }]}
+                  value={runDisplayPrefs.jsonStringColor}
+                  onValueChange={(color) => updateRunDisplayPref('jsonStringColor', color)}
+                />
               </div>
             </div>
-          </div>
+          </Surface>
 
         </div>
 
         {/* Sidebar Info */}
         <div className="space-y-6">
-          <div className={cn(
-            'rounded-2xl',
-            'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-            'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-            'p-6 shadow-lg shadow-purple-500/10'
-          )}>
+          <Surface variant="panel" glow="purple" className="p-6">
             <h3 className="font-semibold mb-3">Preferences</h3>
             <p className="text-sm text-muted-foreground mb-4">
               Customize how the application looks and behaves to match your preferences.
@@ -417,7 +320,7 @@ export default function PreferencesSettings() {
                 <span>Language changes require a page refresh</span>
               </div>
             </div>
-          </div>
+          </Surface>
         </div>
       </div>
     </Page>

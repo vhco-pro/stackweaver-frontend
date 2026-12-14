@@ -4,6 +4,7 @@ import { teamsApi, type TeamToken as TeamTokenModel } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Surface } from '@/components/ui/surface';
 import { cn } from '@/lib/utils';
 import { dangerOutline } from '@/lib/surfaces';
 import { KeyRound, Copy, Trash2, Calendar, Loader2, CheckCircle2, RefreshCw, AlertTriangle } from 'lucide-react';
@@ -113,10 +114,7 @@ export function TeamToken({ teamId }: { teamId: string }) {
       {isLoading ? (
         <div className="flex items-center gap-2 text-muted-foreground text-sm"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</div>
       ) : token ? (
-        <div className={cn(
-          'rounded-2xl bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-          'backdrop-blur-md border border-gray-300/80 dark:border-white/10 p-6 shadow-lg shadow-blue-500/10'
-        )}>
+        <Surface variant="panel" glow="blue" className="p-6">
           <div className="flex items-start justify-between gap-4">
             <div className="flex items-center gap-3">
               <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-cyan-500">
@@ -142,12 +140,9 @@ export function TeamToken({ teamId }: { teamId: string }) {
               </Button>
             </div>
           </div>
-        </div>
+        </Surface>
       ) : (
-        <div className={cn(
-          'rounded-2xl bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-          'backdrop-blur-md border border-gray-300/80 dark:border-white/10 p-6 flex items-center justify-between gap-4'
-        )}>
+        <Surface variant="panel" glow="none" className="p-6 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <AlertTriangle className="h-4 w-4 text-muted-foreground" />
             No team token yet.
@@ -157,7 +152,7 @@ export function TeamToken({ teamId }: { teamId: string }) {
             {createMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
             Generate token
           </GradientButton>
-        </div>
+        </Surface>
       )}
 
       <ConfirmDialog

@@ -4,12 +4,14 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Key, Plus, Copy, Trash2, Calendar, Loader2, CheckCircle2, Terminal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Surface } from '@/components/ui/surface';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Input } from '@/components/ui/input';
+import { DateInput } from '@/components/ui/date-input';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
@@ -216,12 +218,7 @@ export default function PersonalAccessTokens() {
 
       {/* Create personal token form */}
       {showTokenForm && (
-        <div className={cn(
-          'rounded-2xl',
-          'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-          'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-          'p-6 shadow-lg shadow-purple-500/10'
-        )}>
+        <Surface variant="panel" glow="purple" className="p-6">
           <h3 className="text-lg font-semibold mb-4">Create Personal Token</h3>
           <form onSubmit={(e) => { void handleCreateToken(e); }} className="space-y-4">
             <div className="space-y-2">
@@ -237,13 +234,12 @@ export default function PersonalAccessTokens() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="token-expiry">Expiry Date (Optional)</Label>
-              <Input
+              <DateInput
                 id="token-expiry"
-                type="date"
                 value={newTokenExpiry}
-                onChange={(e) => setNewTokenExpiry(e.target.value)}
                 min={new Date().toISOString().split('T')[0]}
                 disabled={creatingToken}
+                onValueChange={setNewTokenExpiry}
               />
             </div>
             {isSiteAdmin && (
@@ -255,7 +251,7 @@ export default function PersonalAccessTokens() {
                   disabled={creatingToken}
                   className="mt-0.5"
                 />
-                <Label htmlFor="token-platform-admin" className="font-normal leading-snug">
+                <Label variant="choice" htmlFor="token-platform-admin">
                   Platform admin: this token may call the install-wide admin API
                 </Label>
               </div>
@@ -292,7 +288,7 @@ export default function PersonalAccessTokens() {
               </GradientButton>
             </div>
           </form>
-        </div>
+        </Surface>
       )}
 
       {/* Personal tokens list */}
@@ -301,16 +297,7 @@ export default function PersonalAccessTokens() {
           {userTokens.map((token) => {
             const isExpired = token.expires_at && new Date(token.expires_at) < new Date();
             return (
-              <div
-                key={token.id}
-                className={cn(
-                  'rounded-2xl',
-                  'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-                  'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-                  'p-6 shadow-lg shadow-purple-500/10',
-                  isExpired && 'opacity-60'
-                )}
-              >
+              <Surface key={token.id} variant="panel" glow="purple" dimmed={Boolean(isExpired)} className="p-6">
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex items-center gap-3">
                     <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-purple-500 to-fuchsia-500">
@@ -359,7 +346,7 @@ export default function PersonalAccessTokens() {
                     )}
                   </Button>
                 </div>
-              </div>
+              </Surface>
             );
           })}
         </div>

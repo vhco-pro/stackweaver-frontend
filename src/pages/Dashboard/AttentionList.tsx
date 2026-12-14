@@ -15,6 +15,7 @@ import type { DashboardStats } from '@/api/client';
 import { AnalyticsCard, ErrorState } from '@/components/ui/analytics-card';
 import { CollapsibleSection } from '@/components/ui/collapsible-section';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Surface } from '@/components/ui/surface';
 import { cn } from '@/lib/utils';
 import { attentionItems, type AttentionItem, type AttentionKind } from './attention';
 
@@ -68,10 +69,10 @@ export function AttentionList({
           ))}
         </div>
       ) : items.length === 0 ? (
-        <p className="flex items-center gap-2 rounded-2xl border border-gray-300/80 bg-gradient-to-br from-white/90 via-white/75 to-white/60 p-4 text-sm text-muted-foreground shadow-lg backdrop-blur-md dark:border-white/10 dark:from-black/10 dark:via-black/5 dark:to-transparent">
+        <Surface variant="panel" glow="plain" as="p" className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
           <CheckCircle2 className="h-4 w-4 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
           Nothing needs your attention in any of your organizations.
-        </p>
+        </Surface>
       ) : (
         // One surface holding dense rows rather than a stack of cards: this is a list to scan, and
         // an estate of any size produces enough rows that a card each would fill the screen.

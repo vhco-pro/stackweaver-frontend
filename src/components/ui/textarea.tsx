@@ -1,24 +1,19 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import * as React from "react"
-
 import { cn } from "@/lib/utils"
+import { useFieldRecipes } from "@/lib/useFieldRecipes"
 
-const Textarea = React.forwardRef<HTMLTextAreaElement, React.TextareaHTMLAttributes<HTMLTextAreaElement>>(
-  ({ className, ...props }, ref) => {
-    return (
-      <textarea
-        className={cn(
-          "flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
-          className
-        )}
-        ref={ref}
-        {...props}
-      />
-    )
-  }
-)
+export interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
+  /** The code face (the lab's YAML extra vars): YAML, JSON, scripts, keys. `"sm"` is a step smaller. */
+  mono?: boolean | "sm"
+}
+
+/** The one multi-line field. Its look comes from the control style; call sites pass layout only. */
+const Textarea = React.forwardRef<HTMLTextAreaElement, TextareaProps>(({ className, mono, ...props }, ref) => {
+  const r = useFieldRecipes()
+  return <textarea className={cn(r.textarea, mono === "sm" ? r.monoSm : mono && r.mono, className)} ref={ref} {...props} />
+})
 Textarea.displayName = "Textarea"
 
 export { Textarea }
-

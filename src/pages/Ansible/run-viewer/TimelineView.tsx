@@ -8,6 +8,7 @@
  */
 
 import { cn } from '@/lib/utils';
+import { Surface } from '@/components/ui/surface';
 import { resultFor, taskAggregate, type RunModel, type TaskMeta } from './model';
 import { STATUS_META, formatDuration, shortPath } from './status';
 
@@ -38,7 +39,7 @@ export function TimelineView({ model, tasks, onSelectTask }: TimelineViewProps) 
   }
 
   return (
-    <div className="space-y-1 rounded-xl border border-border/60 bg-card/60 p-4 backdrop-blur-sm">
+    <Surface variant="frosted" className="space-y-1 p-4">
       {tasks.map((task) => {
         const counts = taskAggregate(model, task.id);
         const hostCount = model.hosts.filter((host) => resultFor(model, host, task.id)).length;
@@ -102,6 +103,6 @@ export function TimelineView({ model, tasks, onSelectTask }: TimelineViewProps) 
         </div>
         <div />
       </div>
-    </div>
+    </Surface>
   );
 }

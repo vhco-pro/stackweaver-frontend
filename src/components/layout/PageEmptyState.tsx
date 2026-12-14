@@ -3,7 +3,7 @@
 import type { ComponentType, ReactNode } from 'react';
 
 import { Button } from '@/components/ui/button';
-import { glassDashedEmpty } from '@/lib/surfaces';
+import { Surface } from '@/components/ui/surface';
 import { cn } from '@/lib/utils';
 
 interface PageEmptyStateProps {
@@ -47,9 +47,10 @@ export function PageEmptyState({
   className,
 }: PageEmptyStateProps) {
   return (
-    <div
+    <Surface
+      variant="dashed"
       data-page-empty={filtered ? 'filtered' : 'empty'}
-      className={cn(glassDashedEmpty, 'flex flex-col items-center gap-2 px-6 py-12 text-center', className)}
+      className={cn('flex flex-col items-center gap-2 px-6 py-12 text-center', className)}
     >
       <Icon className="mb-2 h-12 w-12 text-muted-foreground/50" />
       <h3 className="text-lg font-semibold text-foreground">{title}</h3>
@@ -66,6 +67,6 @@ export function PageEmptyState({
               {secondaryAction}
             </div>
           )}
-    </div>
+    </Surface>
   );
 }

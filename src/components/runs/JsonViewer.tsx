@@ -1,9 +1,9 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { useState, useMemo } from 'react';
-import { Copy, ChevronRight, ChevronDown, Search, Download, Maximize2, Minimize2 } from 'lucide-react';
+import { Copy, ChevronRight, ChevronDown, Download, Maximize2, Minimize2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
+import { SearchField } from '@/components/ui/search-field';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
 import { jsonTokenColors } from '@/lib/jsonTokenColors';
@@ -364,16 +364,14 @@ export function JsonViewer({
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <div className="relative">
-              <Search className="absolute left-2 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Search..."
-                aria-label="Search"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-8 h-8 w-48 text-sm"
-              />
-            </div>
+            <SearchField size="sm"
+              placeholder="Search..."
+              aria-label="Search"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              classicInset="pl-9"
+              className="w-48"
+            />
             <Button
               variant="ghost"
               size="sm"

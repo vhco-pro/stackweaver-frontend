@@ -32,7 +32,7 @@ import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { Input } from '@/components/ui/input';
+import { Input, InputAction } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import {
   Card,
@@ -40,6 +40,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { Surface } from '@/components/ui/surface';
 import {
   Dialog,
   DialogContent,
@@ -56,6 +57,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
@@ -96,8 +98,8 @@ import { effectiveSettingsApi } from '@/api/runPlacement';
 import { IdentityBindingSelect, InheritedBindingHint, InheritedHint, RunImageSelect } from '@/components/settings/RunPlacementFields';
 import { useIdentityBindingOptions, useRunImages } from '@/hooks/useRunPlacement';
 import { bindingLabel, formatSeconds, runImageLabel } from '@/lib/runPlacement';
-import { dangerOutline } from '@/lib/surfaces';
-import { detectDynamicInventoryPlugin, type DynamicInventoryPlugin } from '@/utils/dynamic-inventory';
+import { dangerOutline, type NoticeTone } from '@/lib/surfaces';
+import { detectDynamicInventoryPlugin, type CloudProvider, type DynamicInventoryPlugin } from '@/utils/dynamic-inventory';
 import {
   Select,
   SelectContent,
@@ -105,6 +107,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Field, FieldHint } from '@/components/ui/field';
 
 interface InventoryDetailData {
   inventory: AnsibleInventory;
@@ -120,6 +123,13 @@ interface InventoryDetailData {
   azureOIDCConfig: AzureOIDCConfiguration | null;
 }
 
+/** The info banner's notice tone per dynamic-inventory provider, matching the plugin's colour. */
+const PLUGIN_NOTICE_TONE: Record<CloudProvider, NoticeTone> = {
+  azure: 'blue',
+  aws: 'orange',
+  gcp: 'red',
+  vmware: 'purple',
+};
 
 // Azure dynamic-inventory auth methods. Every mode runs plain ansible-inventory; the azure_rm
 // collection authenticates natively. Persisted in the source config as `auth_method`.
@@ -145,7 +155,7 @@ const AZURE_AUTH_OPTIONS: ReadonlyArray<{
 function SyncWarningCard({ title, log }: { title: string; log: string }) {
   const [open, setOpen] = useState(true);
   return (
-    <Card className="bg-amber-500/5 border-amber-500/20">
+    <Surface variant="notice" tone="amber">
       <CardContent className="py-4">
         <div className="flex items-center gap-3">
           <AlertCircle className="h-5 w-5 text-amber-500 shrink-0" />
@@ -191,7 +201,7 @@ function SyncWarningCard({ title, log }: { title: string; log: string }) {
           </pre>
         )}
       </CardContent>
-    </Card>
+    </Surface>
   );
 }
 
@@ -1328,14 +1338,12 @@ export default function InventoryDetail() {
                             const idx = editForm.input_inventory_ids.indexOf(inv.id);
                             return (
                               <label key={inv.id} className="flex items-center gap-2 px-3 py-2 text-sm cursor-pointer hover:bg-muted/50">
-                                <input
-                                  type="checkbox"
-                                  className="rounded-sm border-gray-300"
+                                <Checkbox classicLook="native"
                                   checked={idx >= 0}
-                                  onChange={(e) => {
+                                  onCheckedChange={(v) => {
                                     setEditForm({
                                       ...editForm,
-                                      input_inventory_ids: e.target.checked
+                                      input_inventory_ids: v === true
                                         ? [...editForm.input_inventory_ids, inv.id]
                                         : editForm.input_inventory_ids.filter((id) => id !== inv.id),
                                     });
@@ -1347,20 +1355,17 @@ export default function InventoryDetail() {
                             );
                           })}
                         </div>
-                        <p className="text-xs text-muted-foreground">Changes apply on the next rebuild.</p>
+                        <FieldHint size="sm">Changes apply on the next rebuild.</FieldHint>
                       </div>
-                      <div className="space-y-2">
-                        <Label htmlFor="edit-source-vars">Constructed rules (YAML)</Label>
+                      <Field label="Constructed rules (YAML)" hint="compose / groups / keyed_groups for ansible.builtin.constructed. Takes effect on the next rebuild." hintSize="sm">
                         <Textarea
                           id="edit-source-vars"
-                          className="font-mono text-xs min-h-32"
+                          mono="sm"
+                          className="min-h-32"
                           value={editForm.source_vars}
                           onChange={(e) => setEditForm({ ...editForm, source_vars: e.target.value })}
                         />
-                        <p className="text-xs text-muted-foreground">
-                          compose / groups / keyed_groups for ansible.builtin.constructed. Takes effect on the next rebuild.
-                        </p>
-                      </div>
+                      </Field>
                       <div className="space-y-2">
                         <Label htmlFor="edit-constructed-limit">Limit</Label>
                         <Input
@@ -1448,7 +1453,7 @@ export default function InventoryDetail() {
                         onChange={(e) => setConfirmName(e.target.value)}
                         placeholder={inventory.name}
                         disabled={deleting}
-                        className="font-mono"
+                        mono
                       />
                     </div>
                   </div>
@@ -1639,37 +1644,32 @@ export default function InventoryDetail() {
 
         {/* Search hosts and groups - filters both tabs at once */}
         {(hosts.length > 0 || groups.length > 0) && (
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-            <Input
-              placeholder="Search hosts and groups..."
-              aria-label="Search hosts and groups"
-              value={searchQuery}
-              onChange={(e) => {
-                setSearchQuery(e.target.value);
-                setHostsPage(1);
-                setGroupsPage(1);
-              }}
-              className="pl-9 pr-9"
-            />
-            {searchQuery && (
-              <button
-                type="button"
+          <Input
+            placeholder="Search hosts and groups..."
+            aria-label="Search hosts and groups"
+            value={searchQuery}
+            onChange={(e) => {
+              setSearchQuery(e.target.value);
+              setHostsPage(1);
+              setGroupsPage(1);
+            }}
+            leading={<Search />}
+            trailing={searchQuery ? (
+              <InputAction
                 aria-label="Clear search"
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                 onClick={() => { setSearchQuery(''); }}
               >
-                <X className="h-4 w-4" />
-              </button>
-            )}
-          </div>
+                <X />
+              </InputAction>
+            ) : null}
+          />
         )}
 
         {/* Hosts Tab */}
         <TabsContent value="hosts" className="space-y-4">
           {/* Dynamic inventory info banner */}
           {inventory.type === 'dynamic' && (
-            <Card className="bg-blue-500/5 border-blue-500/20">
+            <Surface variant="notice" tone="blue">
               <CardContent className="flex items-start gap-3 py-4">
                 <Info className="h-5 w-5 text-blue-500 shrink-0 mt-0.5" />
                 <div className="space-y-1">
@@ -1683,12 +1683,12 @@ export default function InventoryDetail() {
                   </p>
                 </div>
               </CardContent>
-            </Card>
+            </Surface>
           )}
 
           {/* Sync error banners for dynamic inventories (from sources) */}
           {inventory.type === 'dynamic' && sources.filter(s => s.status === 'failed' && s.last_sync_error).map(source => (
-            <Card key={`err-${source.id}`} className="bg-red-500/5 border-red-500/20">
+            <Surface variant="notice" tone="red" key={`err-${source.id}`}>
               <CardContent className="flex items-start gap-3 py-4">
                 <XCircle className="h-5 w-5 text-red-500 shrink-0 mt-0.5" />
                 <div className="space-y-1 flex-1">
@@ -1717,15 +1717,12 @@ export default function InventoryDetail() {
                   </pre>
                 </div>
               </CardContent>
-            </Card>
+            </Surface>
           ))}
 
           {/* VCS inventory info banner */}
           {inventory.type === 'vcs' && (
-            <Card className={dynamicPlugin
-              ? `${dynamicPlugin.bgClassLight} ${dynamicPlugin.borderClass}`
-              : 'bg-purple-500/5 border-purple-500/20'
-            }>
+            <Surface variant="notice" tone={dynamicPlugin ? PLUGIN_NOTICE_TONE[dynamicPlugin.provider] : 'purple'}>
               <CardContent className="py-4">
                 <button
                   type="button"
@@ -1801,12 +1798,12 @@ export default function InventoryDetail() {
                   </div>
                 )}
               </CardContent>
-            </Card>
+            </Surface>
           )}
 
           {/* Sync error/warning for VCS inventories */}
           {inventory.type === 'vcs' && (inventory.last_sync_status === 'failed' || inventory.last_sync_status === 'canceled') && inventory.last_sync_error && (
-            <Card className={inventory.last_sync_status === 'canceled' ? 'bg-amber-500/5 border-amber-500/20' : 'bg-red-500/5 border-red-500/20'}>
+            <Surface variant="notice" tone={inventory.last_sync_status === 'canceled' ? 'amber' : 'red'}>
               <CardContent className="py-4">
                 <div className="flex items-center gap-3">
                   {inventory.last_sync_status === 'canceled' ? (
@@ -1856,7 +1853,7 @@ export default function InventoryDetail() {
                   </pre>
                 )}
               </CardContent>
-            </Card>
+            </Surface>
           )}
 
           {/* Add Host dialog - opened from the toolbar action in the bar above */}
@@ -1870,18 +1867,14 @@ export default function InventoryDetail() {
                     </DialogDescription>
                   </DialogHeader>
                   <div className="space-y-4 py-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="host-name">Name</Label>
+                    <Field label="Name" hint="Leave blank to use hostname/IP as name" hintSize="sm">
                       <Input
                         id="host-name"
                         placeholder="web-server-01 (auto-filled from hostname if blank)"
                         value={hostForm.name}
                         onChange={(e) => setHostForm({ ...hostForm, name: e.target.value })}
                       />
-                      <p className="text-xs text-muted-foreground">
-                        Leave blank to use hostname/IP as name
-                      </p>
-                    </div>
+                    </Field>
                     <div className="space-y-2">
                       <Label htmlFor="host-hostname">Hostname / IP *</Label>
                       <Input
@@ -1968,10 +1961,13 @@ export default function InventoryDetail() {
                 const groupsExpanded = expandedHostGroups.has(host.id);
                 const visibleGroups = groupsExpanded ? hostGroups : hostGroups.slice(0, MAX_GROUP_BADGES);
                 const groupsOverflow = hostGroups.length - visibleGroups.length;
+                const hostEditable = inventory.type === 'static';
                 return (
-                <Card
+                <Surface
+                  variant="card"
+                  interactive={hostEditable ? 'border' : 'colors'}
                   key={host.id}
-                  className={`group ${inventory.type === 'static' ? 'cursor-pointer hover:border-primary/50' : ''} transition-colors`}
+                  className={hostEditable ? 'group cursor-pointer' : 'group'}
                   onClick={() => {
                     if (inventory.type === 'static') {
                       handleEditHost(host);
@@ -2096,7 +2092,7 @@ export default function InventoryDetail() {
                       </div>
                     )}
                   </CardContent>
-                </Card>
+                </Surface>
                 );
               })}
             </div>
@@ -2450,12 +2446,12 @@ export default function InventoryDetail() {
                             ))}
                           </SelectContent>
                         </Select>
-                        <p className="text-xs text-muted-foreground">
+                        <FieldHint size="sm">
                           {AZURE_AUTH_OPTIONS.find((o) => o.value === azureAuthMethod)?.hint}
-                        </p>
+                        </FieldHint>
                         {azureAuthMethod === 'managed_identity' && (
                           <div className="space-y-1">
-                            <Label htmlFor="source-mi-client-id" className="text-xs">User-assigned client ID (optional)</Label>
+                            <Label size="sm" htmlFor="source-mi-client-id">User-assigned client ID (optional)</Label>
                             <Input
                               id="source-mi-client-id"
                               placeholder="Leave blank for system-assigned identity"
@@ -2511,9 +2507,9 @@ export default function InventoryDetail() {
                               ))}
                           </SelectContent>
                         </Select>
-                        <p className="text-xs text-muted-foreground">
+                        <FieldHint size="sm">
                           Select a cloud credential or leave empty to use environment variables.
-                        </p>
+                        </FieldHint>
                       </div>
                     )}
                     <div className="space-y-2">
@@ -2536,61 +2532,48 @@ export default function InventoryDetail() {
                     <div className="space-y-3">
                       <Label>Grouping Options</Label>
                       <div className="flex items-center space-x-2">
-                        <input
-                          type="checkbox"
+                        <Checkbox classicLook="native"
                           id="group-by-region"
                           checked={sourceForm.group_by_region}
-                          onChange={(e) => setSourceForm({ ...sourceForm, group_by_region: e.target.checked })}
-                          className="rounded-sm border-gray-300"
+                          onCheckedChange={(v) => setSourceForm({ ...sourceForm, group_by_region: v === true })}
                         />
-                        <label htmlFor="group-by-region" className="text-sm">Group by region</label>
+                        <Label variant="choice" htmlFor="group-by-region">Group by region</Label>
                       </div>
                       <div className="flex items-center space-x-2">
-                        <input
-                          type="checkbox"
+                        <Checkbox classicLook="native"
                           id="group-by-az"
                           checked={sourceForm.group_by_availability_zone}
-                          onChange={(e) => setSourceForm({ ...sourceForm, group_by_availability_zone: e.target.checked })}
-                          className="rounded-sm border-gray-300"
+                          onCheckedChange={(v) => setSourceForm({ ...sourceForm, group_by_availability_zone: v === true })}
                         />
-                        <label htmlFor="group-by-az" className="text-sm">Group by availability zone</label>
+                        <Label variant="choice" htmlFor="group-by-az">Group by availability zone</Label>
                       </div>
                       <div className="flex items-center space-x-2">
-                        <input
-                          type="checkbox"
+                        <Checkbox classicLook="native"
                           id="group-by-instance-id"
                           checked={sourceForm.group_by_instance_id}
-                          onChange={(e) => setSourceForm({ ...sourceForm, group_by_instance_id: e.target.checked })}
-                          className="rounded-sm border-gray-300"
+                          onCheckedChange={(v) => setSourceForm({ ...sourceForm, group_by_instance_id: v === true })}
                         />
-                        <label htmlFor="group-by-instance-id" className="text-sm">Group by instance ID</label>
+                        <Label variant="choice" htmlFor="group-by-instance-id">Group by instance ID</Label>
                       </div>
                     </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="group-by-tag">Group by Tag</Label>
+                    <Field label="Group by Tag" hint={<>Tag key to use for grouping (e.g., "Environment" creates groups like "Environment_production").</>} hintSize="sm">
                       <Input
                         id="group-by-tag"
                         placeholder="Environment"
                         value={sourceForm.group_by_tag || ''}
                         onChange={(e) => setSourceForm({ ...sourceForm, group_by_tag: e.target.value })}
                       />
-                      <p className="text-xs text-muted-foreground">
-                        Tag key to use for grouping (e.g., "Environment" creates groups like "Environment_production").
-                      </p>
-                    </div>
+                    </Field>
                     <div className="flex items-center space-x-2">
-                      <input
-                        type="checkbox"
+                      <Checkbox classicLook="native"
                         id="update-on-launch"
                         checked={sourceForm.update_on_launch}
-                        onChange={(e) => setSourceForm({ ...sourceForm, update_on_launch: e.target.checked })}
-                        className="rounded-sm border-gray-300"
+                        onCheckedChange={(v) => setSourceForm({ ...sourceForm, update_on_launch: v === true })}
                       />
-                      <label htmlFor="update-on-launch" className="text-sm">Update on launch (sync before each job run)</label>
+                      <Label variant="choice" htmlFor="update-on-launch">Update on launch (sync before each job run)</Label>
                     </div>
                     {sourceForm.update_on_launch && (
-                      <div className="space-y-2">
-                        <Label htmlFor="update-cache-timeout">Cache timeout (seconds)</Label>
+                      <Field label="Cache timeout (seconds)" hint="Skip the pre-launch sync when the last successful sync is newer than this. 0 always syncs." hintSize="sm">
                         <Input
                           id="update-cache-timeout"
                           type="number"
@@ -2598,13 +2581,9 @@ export default function InventoryDetail() {
                           value={sourceForm.update_cache_timeout ?? 0}
                           onChange={(e) => setSourceForm({ ...sourceForm, update_cache_timeout: Number(e.target.value) || 0 })}
                         />
-                        <p className="text-xs text-muted-foreground">
-                          Skip the pre-launch sync when the last successful sync is newer than this. 0 always syncs.
-                        </p>
-                      </div>
+                      </Field>
                     )}
-                    <div className="space-y-2">
-                      <Label htmlFor="sync-timeout">Sync timeout (seconds)</Label>
+                    <Field label="Sync timeout (seconds)" hint="Stop a sync that runs longer than this. 0 uses the project's run timeout, then the organization's, then the platform default." hintSize="sm">
                       <Input
                         id="sync-timeout"
                         type="number"
@@ -2612,29 +2591,22 @@ export default function InventoryDetail() {
                         value={sourceForm.sync_timeout ?? 0}
                         onChange={(e) => setSourceForm({ ...sourceForm, sync_timeout: Math.max(0, Number(e.target.value) || 0) })}
                       />
-                      <p className="text-xs text-muted-foreground">
-                        Stop a sync that runs longer than this. 0 uses the project's run timeout, then the organization's, then the platform default.
-                      </p>
-                    </div>
+                    </Field>
                     <div className="flex items-center space-x-2">
-                      <input
-                        type="checkbox"
+                      <Checkbox classicLook="native"
                         id="source-overwrite"
                         checked={sourceForm.overwrite ?? false}
-                        onChange={(e) => setSourceForm({ ...sourceForm, overwrite: e.target.checked })}
-                        className="rounded-sm border-gray-300"
+                        onCheckedChange={(v) => setSourceForm({ ...sourceForm, overwrite: v === true })}
                       />
-                      <label htmlFor="source-overwrite" className="text-sm">Overwrite (remove hosts and groups this source no longer reports)</label>
+                      <Label variant="choice" htmlFor="source-overwrite">Overwrite (remove hosts and groups this source no longer reports)</Label>
                     </div>
                     <div className="flex items-center space-x-2">
-                      <input
-                        type="checkbox"
+                      <Checkbox classicLook="native"
                         id="source-overwrite-vars"
                         checked={sourceForm.overwrite_vars ?? false}
-                        onChange={(e) => setSourceForm({ ...sourceForm, overwrite_vars: e.target.checked })}
-                        className="rounded-sm border-gray-300"
+                        onCheckedChange={(v) => setSourceForm({ ...sourceForm, overwrite_vars: v === true })}
                       />
-                      <label htmlFor="source-overwrite-vars" className="text-sm">Overwrite variables (replace host variables instead of merging)</label>
+                      <Label variant="choice" htmlFor="source-overwrite-vars">Overwrite variables (replace host variables instead of merging)</Label>
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor="source-verbosity">Sync verbosity</Label>
@@ -2653,22 +2625,22 @@ export default function InventoryDetail() {
                           <SelectItem value="4">4 (-vvvv)</SelectItem>
                         </SelectContent>
                       </Select>
-                      <p className="text-xs text-muted-foreground">
+                      <FieldHint size="sm">
                         Diagnostic detail of ansible-inventory in the sync log.
-                      </p>
+                      </FieldHint>
                     </div>
 
                     {/* Sync Schedule */}
                     <div className="space-y-2 border-t pt-4">
-                      <Label htmlFor="source-schedule" className="flex items-center gap-2">
-                        <Clock className="h-4 w-4" />
+                      <Label htmlFor="source-schedule" className="flex gap-2">
+                        <Clock className="h-4 w-4 self-center" />
                         Sync Schedule
                       </Label>
                       <Select
                         value={sourceForm.sync_schedule || 'none'}
                         onValueChange={(value) => setSourceForm({ ...sourceForm, sync_schedule: value === 'none' ? undefined : value })}
                       >
-                        <SelectTrigger>
+                        <SelectTrigger id="source-schedule">
                           <SelectValue placeholder="No automatic sync" />
                         </SelectTrigger>
                         <SelectContent>
@@ -2681,9 +2653,9 @@ export default function InventoryDetail() {
                           <SelectItem value="0 0 * * 1">Weekly (Monday midnight)</SelectItem>
                         </SelectContent>
                       </Select>
-                      <p className="text-xs text-muted-foreground">
+                      <FieldHint size="sm">
                         Automatically sync this inventory source on a schedule (cron expression).
-                      </p>
+                      </FieldHint>
                     </div>
                   </div>
                   <DialogFooter>
@@ -2895,14 +2867,12 @@ export default function InventoryDetail() {
               />
             </div>
             <div className="flex items-center space-x-2">
-              <input
-                type="checkbox"
+              <Checkbox classicLook="native"
                 id="edit-host-enabled"
                 checked={editHostForm.enabled}
-                onChange={(e) => setEditHostForm({ ...editHostForm, enabled: e.target.checked })}
-                className="rounded-sm border-gray-300"
+                onCheckedChange={(v) => setEditHostForm({ ...editHostForm, enabled: v === true })}
               />
-              <label htmlFor="edit-host-enabled" className="text-sm">Host enabled</label>
+              <Label variant="choice" htmlFor="edit-host-enabled">Host enabled</Label>
             </div>
           </div>
           <DialogFooter>
@@ -2978,12 +2948,12 @@ export default function InventoryDetail() {
                     ))}
                   </SelectContent>
                 </Select>
-                <p className="text-xs text-muted-foreground">
+                <FieldHint size="sm">
                   {AZURE_AUTH_OPTIONS.find((o) => o.value === editAzureAuthMethod)?.hint}
-                </p>
+                </FieldHint>
                 {editAzureAuthMethod === 'managed_identity' && (
                   <div className="space-y-1">
-                    <Label htmlFor="edit-source-mi-client-id" className="text-xs">User-assigned client ID (optional)</Label>
+                    <Label size="sm" htmlFor="edit-source-mi-client-id">User-assigned client ID (optional)</Label>
                     <Input
                       id="edit-source-mi-client-id"
                       placeholder="Leave blank for system-assigned identity"
@@ -3063,34 +3033,28 @@ export default function InventoryDetail() {
             <div className="space-y-3">
               <Label>Grouping Options</Label>
               <div className="flex items-center space-x-2">
-                <input
-                  type="checkbox"
+                <Checkbox classicLook="native"
                   id="edit-group-by-region"
                   checked={editSourceForm.group_by_region}
-                  onChange={(e) => setEditSourceForm({ ...editSourceForm, group_by_region: e.target.checked })}
-                  className="rounded-sm border-gray-300"
+                  onCheckedChange={(v) => setEditSourceForm({ ...editSourceForm, group_by_region: v === true })}
                 />
-                <label htmlFor="edit-group-by-region" className="text-sm">Group by region</label>
+                <Label variant="choice" htmlFor="edit-group-by-region">Group by region</Label>
               </div>
               <div className="flex items-center space-x-2">
-                <input
-                  type="checkbox"
+                <Checkbox classicLook="native"
                   id="edit-group-by-az"
                   checked={editSourceForm.group_by_availability_zone}
-                  onChange={(e) => setEditSourceForm({ ...editSourceForm, group_by_availability_zone: e.target.checked })}
-                  className="rounded-sm border-gray-300"
+                  onCheckedChange={(v) => setEditSourceForm({ ...editSourceForm, group_by_availability_zone: v === true })}
                 />
-                <label htmlFor="edit-group-by-az" className="text-sm">Group by availability zone</label>
+                <Label variant="choice" htmlFor="edit-group-by-az">Group by availability zone</Label>
               </div>
               <div className="flex items-center space-x-2">
-                <input
-                  type="checkbox"
+                <Checkbox classicLook="native"
                   id="edit-group-by-instance-id"
                   checked={editSourceForm.group_by_instance_id}
-                  onChange={(e) => setEditSourceForm({ ...editSourceForm, group_by_instance_id: e.target.checked })}
-                  className="rounded-sm border-gray-300"
+                  onCheckedChange={(v) => setEditSourceForm({ ...editSourceForm, group_by_instance_id: v === true })}
                 />
-                <label htmlFor="edit-group-by-instance-id" className="text-sm">Group by instance ID</label>
+                <Label variant="choice" htmlFor="edit-group-by-instance-id">Group by instance ID</Label>
               </div>
             </div>
 
@@ -3105,18 +3069,15 @@ export default function InventoryDetail() {
             </div>
 
             <div className="flex items-center space-x-2">
-              <input
-                type="checkbox"
+              <Checkbox classicLook="native"
                 id="edit-update-on-launch"
                 checked={editSourceForm.update_on_launch}
-                onChange={(e) => setEditSourceForm({ ...editSourceForm, update_on_launch: e.target.checked })}
-                className="rounded-sm border-gray-300"
+                onCheckedChange={(v) => setEditSourceForm({ ...editSourceForm, update_on_launch: v === true })}
               />
-              <label htmlFor="edit-update-on-launch" className="text-sm">Update on launch (sync before each job run)</label>
+              <Label variant="choice" htmlFor="edit-update-on-launch">Update on launch (sync before each job run)</Label>
             </div>
             {editSourceForm.update_on_launch && (
-              <div className="space-y-2">
-                <Label htmlFor="edit-update-cache-timeout">Cache timeout (seconds)</Label>
+              <Field label="Cache timeout (seconds)" hint="Skip the pre-launch sync when the last successful sync is newer than this. 0 always syncs." hintSize="sm">
                 <Input
                   id="edit-update-cache-timeout"
                   type="number"
@@ -3124,10 +3085,7 @@ export default function InventoryDetail() {
                   value={editSourceForm.update_cache_timeout ?? 0}
                   onChange={(e) => setEditSourceForm({ ...editSourceForm, update_cache_timeout: Number(e.target.value) || 0 })}
                 />
-                <p className="text-xs text-muted-foreground">
-                  Skip the pre-launch sync when the last successful sync is newer than this. 0 always syncs.
-                </p>
-              </div>
+              </Field>
             )}
             <div className="space-y-2">
               <Label htmlFor="edit-sync-timeout">Sync timeout (seconds)</Label>
@@ -3138,9 +3096,9 @@ export default function InventoryDetail() {
                 value={editSourceForm.sync_timeout ?? 0}
                 onChange={(e) => setEditSourceForm({ ...editSourceForm, sync_timeout: Math.max(0, Number(e.target.value) || 0) })}
               />
-              <p className="text-xs text-muted-foreground">
+              <FieldHint size="sm">
                 Stop a sync that runs longer than this. 0 uses the project's run timeout, then the organization's, then the platform default.
-              </p>
+              </FieldHint>
               {!editSourceForm.sync_timeout && (
                 <InheritedHint
                   setting={sourceEffective?.run_timeout}
@@ -3188,24 +3146,20 @@ export default function InventoryDetail() {
               />
             </div>
             <div className="flex items-center space-x-2">
-              <input
-                type="checkbox"
+              <Checkbox classicLook="native"
                 id="edit-source-overwrite"
                 checked={editSourceForm.overwrite ?? false}
-                onChange={(e) => setEditSourceForm({ ...editSourceForm, overwrite: e.target.checked })}
-                className="rounded-sm border-gray-300"
+                onCheckedChange={(v) => setEditSourceForm({ ...editSourceForm, overwrite: v === true })}
               />
-              <label htmlFor="edit-source-overwrite" className="text-sm">Overwrite (remove hosts and groups this source no longer reports)</label>
+              <Label variant="choice" htmlFor="edit-source-overwrite">Overwrite (remove hosts and groups this source no longer reports)</Label>
             </div>
             <div className="flex items-center space-x-2">
-              <input
-                type="checkbox"
+              <Checkbox classicLook="native"
                 id="edit-source-overwrite-vars"
                 checked={editSourceForm.overwrite_vars ?? false}
-                onChange={(e) => setEditSourceForm({ ...editSourceForm, overwrite_vars: e.target.checked })}
-                className="rounded-sm border-gray-300"
+                onCheckedChange={(v) => setEditSourceForm({ ...editSourceForm, overwrite_vars: v === true })}
               />
-              <label htmlFor="edit-source-overwrite-vars" className="text-sm">Overwrite variables (replace host variables instead of merging)</label>
+              <Label variant="choice" htmlFor="edit-source-overwrite-vars">Overwrite variables (replace host variables instead of merging)</Label>
             </div>
             <div className="space-y-2">
               <Label htmlFor="edit-source-verbosity">Sync verbosity</Label>
@@ -3228,15 +3182,15 @@ export default function InventoryDetail() {
 
             {/* Sync Schedule */}
             <div className="space-y-2 border-t pt-4">
-              <Label htmlFor="edit-source-schedule" className="flex items-center gap-2">
-                <Clock className="h-4 w-4" />
+              <Label htmlFor="edit-source-schedule" className="flex gap-2">
+                <Clock className="h-4 w-4 self-center" />
                 Sync Schedule
               </Label>
               <Select
                 value={editSourceForm.sync_schedule || 'none'}
                 onValueChange={(value) => setEditSourceForm({ ...editSourceForm, sync_schedule: value === 'none' ? undefined : value })}
               >
-                <SelectTrigger>
+                <SelectTrigger id="edit-source-schedule">
                   <SelectValue placeholder="No automatic sync" />
                 </SelectTrigger>
                 <SelectContent>
@@ -3252,14 +3206,12 @@ export default function InventoryDetail() {
             </div>
 
             <div className="flex items-center space-x-2">
-              <input
-                type="checkbox"
+              <Checkbox classicLook="native"
                 id="edit-source-enabled"
                 checked={editSourceForm.enabled}
-                onChange={(e) => setEditSourceForm({ ...editSourceForm, enabled: e.target.checked })}
-                className="rounded-sm border-gray-300"
+                onCheckedChange={(v) => setEditSourceForm({ ...editSourceForm, enabled: v === true })}
               />
-              <label htmlFor="edit-source-enabled" className="text-sm">Source enabled</label>
+              <Label variant="choice" htmlFor="edit-source-enabled">Source enabled</Label>
             </div>
           </div>
           <DialogFooter>

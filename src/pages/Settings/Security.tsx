@@ -8,38 +8,16 @@ import { GradientButton } from '@/components/ui/gradient-button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { Input } from '@/components/ui/input';
+import { Input, InputAction } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Field } from '@/components/ui/field';
+import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
+import { Surface } from '@/components/ui/surface';
 import { dangerOutline } from '@/lib/surfaces';
 import { twoFactorApi, settingsApi, type MFADevice, type Session } from '@/api/client';
 import QRCode from 'qrcode';
 import { useAuth } from '@/contexts/AuthContext';
-
-// Module-scope so it isn't re-created on every SecuritySettings render (it closes
-// over nothing but its props and the module-level `cn`).
-function ToggleSwitch({ enabled, onChange, label }: { enabled: boolean; onChange: () => void; label: string }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={enabled}
-      aria-label={label}
-      onClick={onChange}
-      className={cn(
-        'relative inline-flex h-6 w-11 items-center rounded-full transition-colors',
-        enabled ? 'bg-gradient-to-r from-blue-500 to-cyan-500' : 'bg-gray-300 dark:bg-gray-600'
-      )}
-    >
-      <span
-        className={cn(
-          'inline-block h-4 w-4 transform rounded-full bg-white transition-transform',
-          enabled ? 'translate-x-6' : 'translate-x-1'
-        )}
-      />
-    </button>
-  );
-}
 
 export default function SecuritySettings() {
   const [showCurrentPassword, setShowCurrentPassword] = useState(false);
@@ -289,12 +267,7 @@ export default function SecuritySettings() {
 
       <div className="space-y-6">
         {/* Change Password */}
-        <div className={cn(
-          'rounded-2xl',
-          'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-          'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-          'p-6 shadow-lg shadow-purple-500/10'
-        )}>
+        <Surface variant="panel" glow="purple" className="p-6">
           <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
             <Lock className="h-5 w-5 text-blue-500" />
             Change Password
@@ -317,65 +290,59 @@ export default function SecuritySettings() {
           <form onSubmit={(e) => { void handlePasswordSubmit(e); }} className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor="current-password">Current Password</Label>
-              <div className="relative">
-                <Input
-                  id="current-password"
-                  type={showCurrentPassword ? 'text' : 'password'}
-                  value={passwordData.current}
-                  onChange={(e) => handlePasswordChange('current', e.target.value)}
-                  placeholder="Enter current password"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowCurrentPassword(!showCurrentPassword)}
-                  aria-label={showCurrentPassword ? 'Hide current password' : 'Show current password'}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                >
-                  {showCurrentPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
+              <Input
+                id="current-password"
+                type={showCurrentPassword ? 'text' : 'password'}
+                value={passwordData.current}
+                onChange={(e) => handlePasswordChange('current', e.target.value)}
+                placeholder="Enter current password"
+                trailing={
+                  <InputAction
+                    onClick={() => { setShowCurrentPassword(!showCurrentPassword); }}
+                    aria-label={showCurrentPassword ? 'Hide current password' : 'Show current password'}
+                  >
+                    {showCurrentPassword ? <EyeOff /> : <Eye />}
+                  </InputAction>
+                }
+              />
             </div>
             
             <div className="space-y-2">
               <Label htmlFor="new-password">New Password</Label>
-              <div className="relative">
-                <Input
-                  id="new-password"
-                  type={showNewPassword ? 'text' : 'password'}
-                  value={passwordData.new}
-                  onChange={(e) => handlePasswordChange('new', e.target.value)}
-                  placeholder="Enter new password"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowNewPassword(!showNewPassword)}
-                  aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                >
-                  {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
+              <Input
+                id="new-password"
+                type={showNewPassword ? 'text' : 'password'}
+                value={passwordData.new}
+                onChange={(e) => handlePasswordChange('new', e.target.value)}
+                placeholder="Enter new password"
+                trailing={
+                  <InputAction
+                    onClick={() => { setShowNewPassword(!showNewPassword); }}
+                    aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}
+                  >
+                    {showNewPassword ? <EyeOff /> : <Eye />}
+                  </InputAction>
+                }
+              />
             </div>
             
             <div className="space-y-2">
               <Label htmlFor="confirm-password">Confirm New Password</Label>
-              <div className="relative">
-                <Input
-                  id="confirm-password"
-                  type={showConfirmPassword ? 'text' : 'password'}
-                  value={passwordData.confirm}
-                  onChange={(e) => handlePasswordChange('confirm', e.target.value)}
-                  placeholder="Confirm new password"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                  aria-label={showConfirmPassword ? 'Hide confirmed password' : 'Show confirmed password'}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                >
-                  {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
+              <Input
+                id="confirm-password"
+                type={showConfirmPassword ? 'text' : 'password'}
+                value={passwordData.confirm}
+                onChange={(e) => handlePasswordChange('confirm', e.target.value)}
+                placeholder="Confirm new password"
+                trailing={
+                  <InputAction
+                    onClick={() => { setShowConfirmPassword(!showConfirmPassword); }}
+                    aria-label={showConfirmPassword ? 'Hide confirmed password' : 'Show confirmed password'}
+                  >
+                    {showConfirmPassword ? <EyeOff /> : <Eye />}
+                  </InputAction>
+                }
+              />
             </div>
             
             <div className="flex justify-end">
@@ -396,15 +363,10 @@ export default function SecuritySettings() {
               </GradientButton>
             </div>
           </form>
-        </div>
+        </Surface>
 
         {/* Two-Factor Authentication */}
-        <div className={cn(
-          'rounded-2xl',
-          'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-          'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-          'p-6 shadow-lg shadow-purple-500/10'
-        )}>
+        <Surface variant="panel" glow="purple" className="p-6">
           <div className="flex items-center justify-between mb-4">
             <div>
               <h3 className="text-lg font-semibold mb-1 flex items-center gap-2">
@@ -416,16 +378,16 @@ export default function SecuritySettings() {
               </p>
             </div>
             {!loading2FA && (
-              <ToggleSwitch 
-                enabled={twoFAEnabled} 
-                onChange={() => {
+              <Switch classicLook="blue-cyan"
+                checked={twoFAEnabled}
+                onCheckedChange={() => {
                   if (twoFAEnabled) {
                     setConfirmingDisable2FA(true);
                   } else {
                     void start2FASetup();
                   }
-                }} 
-                label="Two-Factor Authentication"
+                }}
+                aria-label="Two-Factor Authentication"
               />
             )}
             {loading2FA && (
@@ -473,8 +435,7 @@ export default function SecuritySettings() {
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="totp-code">Enter verification code</Label>
+              <Field label="Enter verification code" hint="Enter the 6-digit code from your authenticator app" hintSize="sm">
                 <Input
                   id="totp-code"
                   type="text"
@@ -487,12 +448,9 @@ export default function SecuritySettings() {
                     setError(null);
                   }}
                   placeholder="000000"
-                  className="text-center text-2xl tracking-widest font-mono"
+                  mono
                 />
-                <p className="text-xs text-muted-foreground">
-                  Enter the 6-digit code from your authenticator app
-                </p>
-              </div>
+              </Field>
 
               <div className="flex gap-3">
                 <Button
@@ -552,15 +510,10 @@ export default function SecuritySettings() {
               )}
             </div>
           )}
-        </div>
+        </Surface>
 
         {/* Active MFA Devices */}
-        <div className={cn(
-          'rounded-2xl',
-          'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-          'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-          'p-6 shadow-lg shadow-purple-500/10'
-        )}>
+        <Surface variant="panel" glow="purple" className="p-6">
           <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
             <Shield className="h-5 w-5 text-blue-500" />
             Active MFA Devices
@@ -648,15 +601,10 @@ export default function SecuritySettings() {
               })}
             </div>
           )}
-        </div>
+        </Surface>
 
         {/* Active Sessions */}
-        <div className={cn(
-          'rounded-2xl',
-          'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-          'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-          'p-6 shadow-lg shadow-purple-500/10'
-        )}>
+        <Surface variant="panel" glow="purple" className="p-6">
           <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
             <Monitor className="h-5 w-5 text-blue-500" />
             Active Sessions
@@ -731,7 +679,7 @@ export default function SecuritySettings() {
               })}
             </div>
           )}
-        </div>
+        </Surface>
       </div>
 
       <ConfirmDialog

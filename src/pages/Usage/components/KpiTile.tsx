@@ -2,6 +2,7 @@
 
 import { ArrowDown, ArrowUp, Minus } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Surface } from '@/components/ui/surface';
 import { cn } from '@/lib/utils';
 import type { KpiDelta } from '../delta';
 
@@ -29,13 +30,7 @@ export function KpiTile({
   loading?: boolean;
 }) {
   return (
-    <div
-      className={cn(
-        'rounded-2xl bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-        'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-        'p-4 shadow-lg'
-      )}
-    >
+    <Surface variant="panel" glow="plain" className="p-4">
       <p className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">{label}</p>
       {loading ? (
         <div className="mt-2 space-y-2">
@@ -79,7 +74,7 @@ export function KpiTile({
           ) : null}
         </div>
       )}
-    </div>
+    </Surface>
   );
 }
 

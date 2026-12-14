@@ -7,6 +7,7 @@ import { useIdentityBindingOptions, useRunImages } from '@/hooks/useRunPlacement
 import { INHERIT, bindingLabel, bindingsForPool } from '@/lib/runPlacement';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { FieldHint } from '@/components/ui/field';
 
 const LEVEL_LABELS: Record<SettingLevel, string> = {
   workspace: 'the workspace',
@@ -39,13 +40,13 @@ export function InheritedHint<T>({
   if (!setting || setting.level === ownLevel) return null;
   const from = setting.level ? LEVEL_LABELS[setting.level] : 'nothing';
   return (
-    <p className="flex items-center gap-1.5 text-xs text-muted-foreground" data-testid={testId}>
+    <FieldHint size="sm" className="flex items-center gap-1.5" data-testid={testId}>
       <Layers className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       <span>
         Inherited from {from}: <span className="font-medium text-foreground">{describe(setting.value)}</span>
         {note && <> {note}</>}
       </span>
-    </p>
+    </FieldHint>
   );
 }
 
@@ -124,9 +125,9 @@ export function RunImageSelect({ id, orgName, kind, value, onChange, label = 'Ru
       </Select>
       {hint}
       {!isLoading && ofKind.length === 0 && (
-        <p className="text-xs text-muted-foreground">
+        <FieldHint size="sm">
           No {kind === 'tofu' ? 'OpenTofu' : 'Ansible'} run images yet. Add one in Settings &gt; Run Images.
-        </p>
+        </FieldHint>
       )}
     </div>
   );
@@ -167,9 +168,9 @@ export function IdentityBindingSelect({ id, orgName, poolId, inventoryId, value,
         </SelectContent>
       </Select>
       {hint}
-      <p className="text-xs text-muted-foreground">
+      <FieldHint size="sm">
         The cloud identity jobs run as. A binding belongs to a pool and applies when the job runs on that pool.
-      </p>
+      </FieldHint>
     </div>
   );
 }

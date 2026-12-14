@@ -2,19 +2,11 @@
 
 import * as React from "react"
 import { cn } from "@/lib/utils"
+import { Surface } from "@/components/ui/surface"
 
-const Card = React.forwardRef<
-  HTMLDivElement,
-  React.HTMLAttributes<HTMLDivElement>
->(({ className, ...props }, ref) => (
-  <div
-    ref={ref}
-    className={cn(
-      "rounded-xl border bg-card text-card-foreground shadow",
-      className
-    )}
-    {...props}
-  />
+/** The plain card: `Surface variant="card"`. Its look comes from the surface tokens. */
+const Card = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>((props, ref) => (
+  <Surface ref={ref} variant="card" {...props} />
 ))
 Card.displayName = "Card"
 

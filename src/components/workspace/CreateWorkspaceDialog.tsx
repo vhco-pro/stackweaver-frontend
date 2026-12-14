@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Field, FieldHint } from '@/components/ui/field';
 import {
   Select,
   SelectContent,
@@ -253,8 +254,7 @@ export function CreateWorkspaceDialog({
 
         <form onSubmit={(e) => { void handleSubmit(e); }} className="space-y-4 pb-4">
           {/* Name */}
-          <div className="space-y-2">
-            <Label htmlFor="name">Name *</Label>
+          <Field label="Name *" hint="Alphanumeric characters, hyphens, and underscores only" hintSize="sm">
             <Input
               id="name"
               value={name}
@@ -262,10 +262,7 @@ export function CreateWorkspaceDialog({
               placeholder="my-workspace"
               required
             />
-            <p className="text-xs text-muted-foreground">
-              Alphanumeric characters, hyphens, and underscores only
-            </p>
-          </div>
+          </Field>
 
           {/* Description */}
           <div className="space-y-2">
@@ -435,7 +432,7 @@ export function CreateWorkspaceDialog({
                         }}
                         onClick={(e) => e.stopPropagation()}
                         onKeyDown={(e) => e.stopPropagation()}
-                        className="h-8"
+                        size="sm"
                         autoFocus
                       />
                     </div>
@@ -503,18 +500,14 @@ export function CreateWorkspaceDialog({
 
           {/* Working Directory */}
           {vcsConnectionId && (
-            <div className="space-y-2">
-              <Label htmlFor="working-directory">Working Directory</Label>
+            <Field label="Working Directory" hint="Leave empty for repository root, or specify path like /terraform" hintSize="sm">
               <Input
                 id="working-directory"
                 value={workingDirectory}
                 onChange={(e) => setWorkingDirectory(e.target.value)}
                 placeholder="/terraform or /infra/prod"
               />
-              <p className="text-xs text-muted-foreground">
-                Leave empty for repository root, or specify path like /terraform
-              </p>
-            </div>
+            </Field>
           )}
 
           {/* OpenTofu Version */}
@@ -546,7 +539,7 @@ export function CreateWorkspaceDialog({
                 checked={autoQueueRuns}
                 onCheckedChange={(checked) => setAutoQueueRuns(checked === true)}
               />
-              <Label htmlFor="auto-queue-runs" className="cursor-pointer">
+              <Label variant="choice" htmlFor="auto-queue-runs">
                 Automatically queue runs on VCS push
               </Label>
             </div>
@@ -559,7 +552,7 @@ export function CreateWorkspaceDialog({
               checked={autoApply}
               onCheckedChange={(checked) => setAutoApply(checked === true)}
             />
-            <Label htmlFor="auto-apply" className="cursor-pointer">
+            <Label variant="choice" htmlFor="auto-apply">
               Automatically apply successful plans
             </Label>
           </div>
@@ -574,8 +567,8 @@ export function CreateWorkspaceDialog({
               onCheckedChange={(checked) => setAllowDestroyPlan(checked === true)}
               aria-describedby="allow-destroy-plan-help"
             />
-            <p className="text-sm font-medium">
-              <Label htmlFor="allow-destroy-plan" className="cursor-pointer">Allow destroy plans</Label>
+            <p className="text-sm">
+              <Label variant="choice" htmlFor="allow-destroy-plan">Allow destroy plans</Label>
               <span id="allow-destroy-plan-help"> - permits destroy runs to be queued on this workspace</span>
             </p>
           </div>
@@ -613,9 +606,9 @@ export function CreateWorkspaceDialog({
                 </SelectContent>
               </Select>
               {agentPools.length === 0 && (
-                <p className="text-xs text-muted-foreground">
+                <FieldHint size="sm">
                   No agent pools found. Create one in Settings &gt; Agent Pools first.
-                </p>
+                </FieldHint>
               )}
             </div>
           )}

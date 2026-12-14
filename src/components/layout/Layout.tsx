@@ -44,7 +44,7 @@ export function Layout({ children, width }: LayoutProps) {
       />
       <div className="flex flex-1 flex-col overflow-hidden relative">
         <Navbar onMenuClick={() => setSidebarOpen(!sidebarOpen)} />
-        <main className="flex-1 overflow-y-auto bg-gradient-to-br from-background via-background/95 to-background/90">
+        <main data-app-canvas className="flex-1 overflow-y-auto bg-gradient-to-br from-background via-background/95 to-background/90">
           <PageContainer width={width}>
             {children}
           </PageContainer>

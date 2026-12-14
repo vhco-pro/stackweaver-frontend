@@ -33,7 +33,8 @@ import { SearchField } from '@/components/ui/search-field';
 import { Badge } from '@/components/ui/badge';
 import { RAMPS } from '@/lib/ramps';
 import { cn } from '@/lib/utils';
-import { Label } from '@/components/ui/label';
+import { Field } from '@/components/ui/field';
+import { Combobox } from '@/components/ui/combobox';
 import { Textarea } from '@/components/ui/textarea';
 import {
   Card,
@@ -83,6 +84,8 @@ import {
   Pause,
   Trash2,
   RefreshCw,
+  Search,
+  Globe,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { scheduleTimezones } from '@/lib/schedules/timezones';
@@ -160,23 +163,19 @@ function formatRelativeTime(dateString: string): string {
   return date.toLocaleDateString();
 }
 
-// The create dialog's time zone picker. Radix Select renders its items even while closed, and the
-// list holds every zone the browser knows (a few hundred), so it is memoized: typing in the other
-// fields of the dialog does not re-render the whole list.
+// The create dialog's time zone picker: every zone the browser knows (a few hundred), searchable.
+// It is memoized so typing in the other fields of the dialog does not rebuild the option list.
 const TimezoneSelect = memo(function TimezoneSelect({ value, onChange }: { value: string; onChange: (timezone: string) => void }) {
   return (
-    <Select value={value} onValueChange={onChange}>
-      <SelectTrigger id="schedule-timezone">
-        <SelectValue placeholder="Select timezone" />
-      </SelectTrigger>
-      <SelectContent>
-        {scheduleTimezones(value).map(tz => (
-          <SelectItem key={tz} value={tz}>
-            {tz}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
+    <Combobox
+      id="schedule-timezone"
+      icon={<Globe />}
+      placeholder="Select timezone"
+      searchPlaceholder="Search time zones"
+      options={scheduleTimezones(value).map((tz) => ({ value: tz, label: tz }))}
+      value={value}
+      onValueChange={onChange}
+    />
   );
 });
 
@@ -463,26 +462,23 @@ export default function Schedules() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4 max-h-[60vh] overflow-y-auto">
-            <div className="space-y-2">
-              <Label htmlFor="schedule-name">Name *</Label>
+            <Field label="Name" required>
               <Input
                 id="schedule-name"
                 placeholder="nightly-backup"
                 value={scheduleForm.name}
                 onChange={(e) => setScheduleForm({ ...scheduleForm, name: e.target.value })}
               />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="schedule-description">Description</Label>
+            </Field>
+            <Field label="Description">
               <Textarea
                 id="schedule-description"
                 placeholder="Run backup playbook every night"
                 value={scheduleForm.description}
                 onChange={(e) => setScheduleForm({ ...scheduleForm, description: e.target.value })}
               />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="schedule-type">Schedule Type</Label>
+            </Field>
+            <Field label="Schedule Type" htmlFor="schedule-type">
               <Select
                 value={scheduleForm.type}
                 onValueChange={(value: ScheduleType) =>
@@ -511,87 +507,72 @@ export default function Schedules() {
                   )}
                 </SelectContent>
               </Select>
-            </div>
-            
+            </Field>
+
             {scheduleForm.type === 'workflow' && (
-              <div className="space-y-2">
-                <Label htmlFor="schedule-workflow">Workflow *</Label>
-                <Select
-                  value={scheduleForm.workflow_id || ''}
+              <Field label="Workflow" required>
+                <Combobox
+                  id="schedule-workflow"
+                  icon={<Search />}
+                  placeholder="Select workflow"
+                  searchPlaceholder="Search workflows"
+                  options={workflows.map((wf) => ({ value: wf.id, label: wf.name }))}
+                  value={scheduleForm.workflow_id}
                   onValueChange={(value) => setScheduleForm({ ...scheduleForm, workflow_id: value })}
-                >
-                  <SelectTrigger id="schedule-workflow">
-                    <SelectValue placeholder="Select workflow" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {workflows.map((wf) => (
-                      <SelectItem key={wf.id} value={wf.id}>
-                        {wf.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+                />
+              </Field>
             )}
 
             {scheduleForm.type === 'job_template' && (
-              <div className="space-y-2">
-                <Label htmlFor="schedule-template">Job Template *</Label>
-                <Select
-                  value={scheduleForm.job_template_id || ''}
+              <Field label="Job Template" required>
+                <Combobox
+                  id="schedule-template"
+                  icon={<Search />}
+                  placeholder="Select job template"
+                  searchPlaceholder="Search job templates"
+                  options={jobTemplates.map((template) => ({ value: template.id, label: template.name }))}
+                  value={scheduleForm.job_template_id}
                   onValueChange={(value) => setScheduleForm({ ...scheduleForm, job_template_id: value })}
-                >
-                  <SelectTrigger id="schedule-template">
-                    <SelectValue placeholder="Select job template" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {jobTemplates.map(template => (
-                      <SelectItem key={template.id} value={template.id}>
-                        {template.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+                />
+              </Field>
             )}
 
             {scheduleForm.type === 'inventory_sync' && (
-              <div className="space-y-2">
-                <Label htmlFor="schedule-inventory">Inventory *</Label>
-                <Select
-                  value={scheduleForm.inventory_id || ''}
+              <Field label="Inventory" required hint={INVENTORY_SYNC_NOTICE} hintSize="sm">
+                <Combobox
+                  id="schedule-inventory"
+                  icon={<Search />}
+                  placeholder="Select VCS inventory"
+                  searchPlaceholder="Search inventories"
+                  options={vcsInventories.map((inv) => ({ value: inv.id, label: inv.name }))}
+                  value={scheduleForm.inventory_id}
                   onValueChange={(value) => setScheduleForm({ ...scheduleForm, inventory_id: value })}
-                >
-                  <SelectTrigger id="schedule-inventory">
-                    <SelectValue placeholder="Select VCS inventory" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {vcsInventories.map((inv) => (
-                      <SelectItem key={inv.id} value={inv.id}>
-                        {inv.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-muted-foreground">{INVENTORY_SYNC_NOTICE}</p>
-              </div>
+                />
+              </Field>
             )}
-            
-            <div className="space-y-2">
-              <Label htmlFor="schedule-cron">Cron Expression *</Label>
+
+            <Field
+              label="Cron Expression"
+              required
+              htmlFor="schedule-cron"
+              hint={'Format: minute hour day month weekday (e.g., "0 2 * * *" = every day at 2 AM)'}
+              hintSize="sm"
+            >
               <div className="flex gap-2">
                 <Input
                   id="schedule-cron"
+                  mono
                   placeholder="0 2 * * *"
+                  aria-describedby="schedule-cron-hint"
                   value={scheduleForm.cron}
                   onChange={(e) => setScheduleForm({ ...scheduleForm, cron: e.target.value })}
                   className="flex-1"
                 />
-                <Select 
-                  value="" 
+                <Select
+                  value=""
                   onValueChange={(value) => setScheduleForm({ ...scheduleForm, cron: value })}
                 >
-                  <SelectTrigger className="w-[180px]">
+                  <SelectTrigger className="w-[180px]" aria-label="Cron presets">
                     <SelectValue placeholder="Presets" />
                   </SelectTrigger>
                   <SelectContent>
@@ -603,15 +584,11 @@ export default function Schedules() {
                   </SelectContent>
                 </Select>
               </div>
-              <p className="text-xs text-muted-foreground">
-                Format: minute hour day month weekday (e.g., "0 2 * * *" = every day at 2 AM)
-              </p>
-            </div>
-            
-            <div className="space-y-2">
-              <Label htmlFor="schedule-timezone">Timezone</Label>
+            </Field>
+
+            <Field label="Timezone" htmlFor="schedule-timezone">
               <TimezoneSelect value={scheduleForm.timezone || 'UTC'} onChange={setTimezone} />
-            </div>
+            </Field>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateDialogOpen(false)}>

@@ -5,8 +5,7 @@ import { AlertCircle, Cloud, RefreshCw } from 'lucide-react';
 import { hostedCapacityApi } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
-import { cn } from '@/lib/utils';
-import { glassSurface } from '@/lib/surfaces';
+import { Surface } from '@/components/ui/surface';
 
 function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
   return (
@@ -37,7 +36,7 @@ export function HostedCapacity({ orgName }: { orgName: string }) {
   if (isError && (error as { status?: number })?.status === 404) return null;
 
   return (
-    <section className={cn(glassSurface, 'p-6 space-y-4')} aria-labelledby="hosted-capacity-title" data-testid="hosted-capacity">
+    <Surface variant="glass" as="section" className="p-6 space-y-4" aria-labelledby="hosted-capacity-title" data-testid="hosted-capacity">
       <div className="flex items-start gap-2">
         <Cloud className="h-5 w-5 text-sky-500 mt-0.5" />
         <div>
@@ -76,6 +75,6 @@ export function HostedCapacity({ orgName }: { orgName: string }) {
           <Stat label="Placement group" value={data.placement_group || 'default'} />
         </dl>
       )}
-    </section>
+    </Surface>
   );
 }

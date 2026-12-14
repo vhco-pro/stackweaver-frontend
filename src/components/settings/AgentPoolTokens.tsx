@@ -175,7 +175,7 @@ export function AgentPoolTokens({ poolId }: { poolId: string }) {
           onChange={(e) => setDescription(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); create(); } }}
           placeholder="Token description (e.g. production agents)"
-          className="h-9 text-sm"
+          size="sm"
           aria-label="Agent token description"
         />
         <GradientButton ramp="app" emphasis="secondary" size="sm" onClick={create} disabled={createMutation.isPending}

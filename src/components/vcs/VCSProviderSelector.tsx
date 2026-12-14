@@ -14,7 +14,7 @@ function AzureDevOpsIcon({ className }: { className?: string }) {
 }
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
+import { Field } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
 import { vcsConnectionsApi } from '@/api/client';
 import { toast } from 'sonner';
@@ -232,16 +232,17 @@ export function VCSProviderSelector({
         </div>
         {!hasADOConnection && showAdoInput && (
           <div className="mt-3 pt-3 border-t border-gray-200 dark:border-white/10 space-y-2" onClick={e => e.stopPropagation()}>
-            <Label htmlFor="ado-org-selector" className="text-xs">Azure DevOps Organization Name</Label>
-            <Input
-              id="ado-org-selector"
-              placeholder="e.g. mycompany"
-              value={adoOrg}
-              onChange={(e) => setAdoOrg(e.target.value)}
-              onKeyDown={(e) => { if (e.key === 'Enter') { void handleConnectAzureDevOps(); } }}
-              className="h-8 text-xs"
-              autoFocus
-            />
+            <Field size="sm" label="Azure DevOps Organization Name">
+              <Input
+                id="ado-org-selector"
+                placeholder="e.g. mycompany"
+                value={adoOrg}
+                onChange={(e) => setAdoOrg(e.target.value)}
+                onKeyDown={(e) => { if (e.key === 'Enter') { void handleConnectAzureDevOps(); } }}
+                size="sm"
+                autoFocus
+              />
+            </Field>
             <Button
               type="button"
               size="sm"

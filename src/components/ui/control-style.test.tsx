@@ -25,7 +25,7 @@ import { dangerOutline } from '@/lib/surfaces';
 const CLASSIC_OUTLINE =
   'inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 border border-input bg-background hover:bg-accent hover:text-accent-foreground h-10 px-4 py-2';
 const CLASSIC_TRIGGER =
-  'flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1';
+  'flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1 aria-invalid:border-destructive';
 
 function withStyle(style: 'modern' | 'classic' | null, ui: ReactNode) {
   if (style) localStorage.setItem(CONTROL_STYLE_STORAGE_KEY, style);
@@ -47,7 +47,7 @@ describe('control styles', () => {
       const c = classes(screen.getByRole('button', { name: 'Edit' }));
       expect(c).toEqual(
         expect.arrayContaining([
-          'h-9', 'max-sm:h-11', 'px-[13px]', 'gap-[7px]', 'rounded-[10px]', 'text-[13.5px]', 'font-[550]',
+          'h-9', 'max-sm:h-11', 'px-[13px]', 'gap-[7px]', 'rounded-[10px]', 'text-[14.5px]', 'font-[550]',
           'border-slate-300', 'dark:border-white/14', 'bg-white/75', 'dark:bg-white/[0.045]',
           'hover:bg-slate-900/5', 'hover:border-slate-400', 'dark:hover:bg-white/6', 'dark:hover:border-slate-500',
           'active:scale-[.97]', 'duration-150',
@@ -110,13 +110,13 @@ describe('control styles', () => {
       expect(classes(box as HTMLElement)).toEqual(
         expect.arrayContaining(['h-9', 'max-sm:h-11', 'rounded-[10px]', 'border-slate-300', 'bg-white/75', 'max-w-md'])
       );
-      // The lab's soft accent focus, not the thick offset ring of the classic Input.
+      // One blue edge on the box (its border and a hugging ring), not the classic offset ring.
       const box2 = classes(box as HTMLElement);
       expect(box2).toEqual(
-        expect.arrayContaining(['focus-within:border-violet-600', 'focus-within:ring-violet-600/25', 'dark:focus-within:ring-violet-400/25'])
+        expect.arrayContaining(['has-[:focus-visible]:outline-2', 'has-[:focus-visible]:-outline-offset-2', 'has-[:focus-visible]:outline-blue-600', 'has-[:focus-visible]:border-blue-600', 'dark:has-[:focus-visible]:outline-blue-400'])
       );
       expect(box2).not.toContain('focus-within:ring-offset-2');
-      expect(classes(input)).toEqual(expect.arrayContaining(['border-0', 'bg-transparent', 'text-[13.5px]']));
+      expect(classes(input)).toEqual(expect.arrayContaining(['border-0', 'bg-transparent', 'text-[14.5px]']));
     });
 
     it('is the inset Input in the classic style, with the page inset', () => {
@@ -147,7 +147,7 @@ describe('control styles', () => {
       withStyle(null, sortSelect());
       const trigger = screen.getByRole('combobox', { name: 'Sort by' });
       expect(classes(trigger)).toEqual(
-        expect.arrayContaining(['h-9', 'rounded-[10px]', 'border-slate-300', 'bg-white/75', 'text-[13.5px]'])
+        expect.arrayContaining(['h-9', 'rounded-[10px]', 'border-slate-300', 'bg-white/75', 'text-[14.5px]'])
       );
 
       await user.click(trigger);
@@ -157,7 +157,7 @@ describe('control styles', () => {
         expect.arrayContaining(['rounded-xl', 'border-slate-200', 'bg-white/90', 'backdrop-blur-xl', 'dark:bg-slate-900/85'])
       );
       expect(classes(screen.getByRole('option', { name: 'Created' }))).toEqual(
-        expect.arrayContaining(['rounded-lg', 'text-[13.5px]', 'focus:bg-slate-900/5'])
+        expect.arrayContaining(['rounded-lg', 'text-[14.5px]', 'focus:bg-slate-900/5'])
       );
     });
 
@@ -185,7 +185,7 @@ describe('control styles', () => {
       withStyle(null, rowMenu());
       await user.click(screen.getByRole('button', { name: 'Actions' }));
       expect(classes(await screen.findByRole('menu'))).toEqual(expect.arrayContaining(['rounded-xl', 'bg-white/90']));
-      expect(classes(screen.getByRole('menuitem', { name: 'Edit' }))).toEqual(expect.arrayContaining(['rounded-lg', 'text-[13.5px]']));
+      expect(classes(screen.getByRole('menuitem', { name: 'Edit' }))).toEqual(expect.arrayContaining(['rounded-lg', 'text-[14.5px]']));
       // The red delete entry keeps its red and takes the quiet red hover fill.
       expect(classes(screen.getByRole('menuitem', { name: 'Delete' }))).toEqual(
         expect.arrayContaining([

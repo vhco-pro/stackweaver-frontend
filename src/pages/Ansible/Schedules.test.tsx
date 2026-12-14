@@ -170,7 +170,7 @@ describe('Schedules inventory sync', () => {
     renderPage();
     const dialog = await openCreate(user);
     await user.type(within(dialog).getByLabelText('Name *'), 'refresh-azure');
-    await user.click(screen.getByRole('combobox', { name: 'Job Template *' }));
+    await user.click(screen.getByRole('combobox', { name: 'Job Template' }));
     await user.click(await screen.findByRole('option', { name: 'deploy' }));
 
     await chooseType(user, 'Inventory sync');
@@ -179,7 +179,7 @@ describe('Schedules inventory sync', () => {
     expect(within(dialog).getByText(/hand-made hosts and variables from before this release are replaced/)).toBeInTheDocument();
     expect(within(dialog).getByText(/a hand edit saved while a sync applies can be lost/)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('combobox', { name: 'Inventory *' }));
+    await user.click(screen.getByRole('combobox', { name: 'Inventory' }));
     expect(await screen.findByRole('option', { name: 'azure-prod' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: 'lab' })).not.toBeInTheDocument();
     await user.click(screen.getByRole('option', { name: 'azure-prod' }));

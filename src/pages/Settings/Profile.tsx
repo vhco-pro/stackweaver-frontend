@@ -8,8 +8,9 @@ import { GradientButton } from '@/components/ui/gradient-button';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { cn } from '@/lib/utils';
+import { Field } from '@/components/ui/field';
+import { Textarea } from '@/components/ui/textarea';
+import { Surface } from '@/components/ui/surface';
 import { accountApi, type UserProfileUpdate } from '@/api/client';
 
 export default function ProfileSettings() {
@@ -120,12 +121,7 @@ export default function ProfileSettings() {
         <div className="lg:col-span-2 space-y-6">
           <form onSubmit={(e) => { void handleSubmit(e); }} className="space-y-6">
             {/* Profile Picture */}
-            <div className={cn(
-              'rounded-2xl',
-              'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-              'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-              'p-6 shadow-lg shadow-blue-500/10'
-            )}>
+            <Surface variant="panel" glow="blue" className="p-6">
               <div className="flex items-center gap-6">
                 <div className="relative">
                   <div className="h-24 w-24 rounded-full bg-gradient-to-br from-blue-500 to-cyan-500 flex items-center justify-center text-white text-2xl font-bold">
@@ -149,41 +145,33 @@ export default function ProfileSettings() {
                   </Button>
                 </div>
               </div>
-            </div>
+            </Surface>
 
             {/* Basic Information */}
-            <div className={cn(
-              'rounded-2xl',
-              'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-              'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-              'p-6 shadow-lg shadow-blue-500/10 space-y-4'
-            )}>
+            <Surface variant="panel" glow="blue" className="p-6 space-y-4">
               <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
                 <User className="h-5 w-5 text-blue-500" />
                 Basic Information
               </h3>
               
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-2">
-                  <Label htmlFor="name">Full Name</Label>
+                <Field label="Full Name">
                   <Input
                     id="name"
                     value={formData.name}
                     onChange={(e) => handleChange('name', e.target.value)}
                     placeholder="John Doe"
                   />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="username">Username</Label>
+                </Field>
+                <Field label="Username">
                   <Input
                     id="username"
                     value={formData.username}
                     onChange={(e) => handleChange('username', e.target.value)}
                     placeholder="johndoe"
                   />
-                </div>
-                <div className="space-y-2 md:col-span-2">
-                  <Label htmlFor="email">Email Address</Label>
+                </Field>
+                <Field label="Email Address" className="md:col-span-2">
                   <Input
                     id="email"
                     type="email"
@@ -191,42 +179,34 @@ export default function ProfileSettings() {
                     onChange={(e) => handleChange('email', e.target.value)}
                     placeholder="john.doe@example.com"
                   />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="company">Company</Label>
+                </Field>
+                <Field label="Company">
                   <Input
                     id="company"
                     value={formData.company}
                     onChange={(e) => handleChange('company', e.target.value)}
                     placeholder="Acme Corp"
                   />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="location">Location</Label>
+                </Field>
+                <Field label="Location">
                   <Input
                     id="location"
                     value={formData.location}
                     onChange={(e) => handleChange('location', e.target.value)}
                     placeholder="San Francisco, CA"
                   />
-                </div>
-                <div className="space-y-2 md:col-span-2">
-                  <Label htmlFor="bio">Bio</Label>
-                  <textarea
+                </Field>
+                <Field label="Bio" className="md:col-span-2">
+                  <Textarea
                     id="bio"
                     value={formData.bio}
                     onChange={(e) => handleChange('bio', e.target.value)}
                     placeholder="Tell us about yourself..."
-                    className={cn(
-                      'flex min-h-[100px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm',
-                      'ring-offset-background placeholder:text-muted-foreground',
-                      'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-                      'disabled:cursor-not-allowed disabled:opacity-50'
-                    )}
+                    className="min-h-[100px]"
                   />
-                </div>
+                </Field>
               </div>
-            </div>
+            </Surface>
 
             {/* Actions */}
             <div className="flex justify-end gap-3">
@@ -243,12 +223,7 @@ export default function ProfileSettings() {
 
         {/* Sidebar Info */}
         <div className="space-y-6">
-          <div className={cn(
-            'rounded-2xl',
-            'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-            'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-            'p-6 shadow-lg shadow-blue-500/10'
-          )}>
+          <Surface variant="panel" glow="blue" className="p-6">
             <h3 className="font-semibold mb-3">Account Information</h3>
             <div className="space-y-3 text-sm">
               <div>
@@ -260,7 +235,7 @@ export default function ProfileSettings() {
                 <p className="font-medium">2 days ago</p>
               </div>
             </div>
-          </div>
+          </Surface>
         </div>
         </div>
       )}

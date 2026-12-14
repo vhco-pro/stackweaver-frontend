@@ -12,6 +12,8 @@ import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { FieldHint } from '@/components/ui/field';
+import { RadioGroup, RadioOption } from '@/components/ui/radio-group';
 import { Textarea } from '@/components/ui/textarea';
 import {
   variableSetsApi,
@@ -57,6 +59,7 @@ import {
   DropdownMenuCheckboxItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { PickerBox } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { dangerGhostIcon } from '@/lib/surfaces';
 import { ImportEnvDialog, type ImportedVariable, type ImportAction } from '@/components/variables/ImportEnvDialog';
@@ -662,49 +665,27 @@ export default function VariableSets() {
                   />
                 </div>
                 <div>
-                  <Label>Variable set scope</Label>
-                  <div className="space-y-3 mt-2">
-                    <div className="flex items-start space-x-3">
-                      <input
-                        type="radio"
-                        id="scope-all"
-                        name="scope"
-                        value="all"
-                        checked={variableSetForm.global}
-                        onChange={() => setVariableSetForm({ ...variableSetForm, global: true })}
-                        disabled={creating}
-                        className="mt-1"
-                      />
-                      <div className="flex-1">
-                        <Label htmlFor="scope-all" className="font-medium cursor-pointer">
-                          Apply to all projects and workspaces
-                        </Label>
-                        <p className="text-sm text-muted-foreground mt-1">
-                          All current and future workspaces in this organization will access this variable set.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-start space-x-3">
-                      <input
-                        type="radio"
-                        id="scope-specific"
-                        name="scope"
-                        value="specific"
-                        checked={!variableSetForm.global}
-                        onChange={() => setVariableSetForm({ ...variableSetForm, global: false })}
-                        disabled={creating}
-                        className="mt-1"
-                      />
-                      <div className="flex-1">
-                        <Label htmlFor="scope-specific" className="font-medium cursor-pointer">
-                          Apply to specific projects and workspaces
-                        </Label>
-                        <p className="text-sm text-muted-foreground mt-1">
-                          You can assign this variable set to specific projects or workspaces after creation.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
+                  <Label id="scope-label">Variable set scope</Label>
+                  <RadioGroup
+                    aria-labelledby="scope-label"
+                    value={variableSetForm.global ? 'all' : 'specific'}
+                    onValueChange={(value) => setVariableSetForm({ ...variableSetForm, global: value === 'all' })}
+                    disabled={creating}
+                    className="mt-2"
+                  >
+                    <RadioOption
+                      id="scope-all"
+                      value="all"
+                      label="Apply to all projects and workspaces"
+                      description="All current and future workspaces in this organization will access this variable set."
+                    />
+                    <RadioOption
+                      id="scope-specific"
+                      value="specific"
+                      label="Apply to specific projects and workspaces"
+                      description="You can assign this variable set to specific projects or workspaces after creation."
+                    />
+                  </RadioGroup>
                   <div className={cn(
                     "p-3 rounded-lg border mt-3",
                     variableSetForm.global
@@ -745,15 +726,15 @@ export default function VariableSets() {
                   <div className="space-y-4 mt-4">
                     <div>
                       <Label>Apply to projects</Label>
-                      <p className="text-sm text-muted-foreground mt-1 mb-2">
+                      <FieldHint className="mt-1 mb-2">
                         All current and future workspaces in the selected projects will access this variable set.
-                      </p>
+                      </FieldHint>
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <div className="flex h-10 w-full cursor-pointer items-center rounded-md border border-dashed border-input bg-background px-3 py-2 text-sm text-muted-foreground ring-offset-background hover:bg-accent hover:text-accent-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50">
+                          <PickerBox>
                             <ChevronDown className="mr-2 h-4 w-4 shrink-0" />
                             {variableSetForm.selectedProjects.length > 0 ? (
-                              <div className="flex flex-wrap gap-1.5 flex-1">
+                              <span className="flex flex-wrap gap-1.5 flex-1">
                                 {variableSetForm.selectedProjects.map((projectId) => {
                                   const project = projects.find(p => p.id === projectId);
                                   return project ? (
@@ -762,11 +743,11 @@ export default function VariableSets() {
                                     </Badge>
                                   ) : null;
                                 })}
-                              </div>
+                              </span>
                             ) : (
                               <span className="flex-1">Select projects</span>
                             )}
-                          </div>
+                          </PickerBox>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent emptyMessage="No projects available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
                           {(showSelectedProjects 
@@ -841,15 +822,15 @@ export default function VariableSets() {
                     )}
                     <div>
                       <Label>Apply to workspaces</Label>
-                      <p className="text-sm text-muted-foreground mt-1 mb-2">
+                      <FieldHint className="mt-1 mb-2">
                         Only the selected workspaces will access this variable set.
-                      </p>
+                      </FieldHint>
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <div className="flex h-10 w-full cursor-pointer items-center rounded-md border border-dashed border-input bg-background px-3 py-2 text-sm text-muted-foreground ring-offset-background hover:bg-accent hover:text-accent-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50">
+                          <PickerBox>
                             <ChevronDown className="mr-2 h-4 w-4 shrink-0" />
                             {variableSetForm.selectedWorkspaces.length > 0 ? (
-                              <div className="flex flex-wrap gap-1.5 flex-1">
+                              <span className="flex flex-wrap gap-1.5 flex-1">
                                 {variableSetForm.selectedWorkspaces.map((workspaceId) => {
                                   const workspace = workspaces.find(w => w.id === workspaceId);
                                   return workspace ? (
@@ -858,11 +839,11 @@ export default function VariableSets() {
                                     </Badge>
                                   ) : null;
                                 })}
-                              </div>
+                              </span>
                             ) : (
                               <span className="flex-1">Select workspaces</span>
                             )}
-                          </div>
+                          </PickerBox>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent emptyMessage="No workspaces available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
                           {(showSelectedWorkspaces 
@@ -941,9 +922,9 @@ export default function VariableSets() {
                   <div className="flex items-center justify-between">
                     <div>
                       <Label htmlFor="vs-priority">Prioritize the variables in this set</Label>
-                      <p className="text-sm text-muted-foreground mt-1">
+                      <FieldHint className="mt-1">
                         Override any other variable values, even if the other variable set has a more specific scope.
-                      </p>
+                      </FieldHint>
                     </div>
                     <Switch
                       id="vs-priority"
@@ -1079,7 +1060,7 @@ export default function VariableSets() {
                       onCheckedChange={(checked) => setVariableForm({ ...variableForm, sensitive: checked === true })}
                       disabled={creating}
                     />
-                    <Label htmlFor="create-var-sensitive" className="text-sm font-normal cursor-pointer">
+                    <Label variant="choice" htmlFor="create-var-sensitive">
                       Sensitive - Variable value will be hidden in the UI
                     </Label>
                   </div>
@@ -1169,9 +1150,9 @@ export default function VariableSets() {
                 <div className="flex items-center justify-between">
                   <div>
                     <Label htmlFor="manage-vs-priority">Prioritize the variables in this set</Label>
-                    <p className="text-sm text-muted-foreground mt-1">
+                    <FieldHint className="mt-1">
                       Override any other variable values, even if the other variable set has a more specific scope.
-                    </p>
+                    </FieldHint>
                   </div>
                   <Switch
                     id="manage-vs-priority"
@@ -1318,7 +1299,7 @@ export default function VariableSets() {
                     checked={variableForm.sensitive}
                     onCheckedChange={(checked) => setVariableForm({ ...variableForm, sensitive: checked as boolean })}
                   />
-                  <Label htmlFor="manage-var-sensitive" className="text-sm font-normal cursor-pointer">
+                  <Label variant="choice" htmlFor="manage-var-sensitive">
                     Sensitive - Variable value will be hidden in the UI
                   </Label>
                 </div>
@@ -1336,55 +1317,35 @@ export default function VariableSets() {
 
             <TabsContent value="assignment" className="space-y-4 py-4">
               <div>
-                <Label>Variable set scope</Label>
-                <div className="space-y-3 mt-2">
-                  <div className="flex items-start space-x-3">
-                    <input
-                      type="radio"
-                      id="manage-scope-all"
-                      name="manage-scope"
-                      value="all"
-                      checked={variableSetForm.global}
-                      onChange={() => {
-                        setVariableSetForm({ ...variableSetForm, global: true });
-                        setAssignedProjects([]);
-                        setAssignedWorkspaces([]);
-                      }}
-                      disabled={saving}
-                      className="mt-1"
-                    />
-                    <div className="flex-1">
-                      <Label htmlFor="manage-scope-all" className="font-medium cursor-pointer">
-                        Apply to all projects and workspaces
-                      </Label>
-                      <p className="text-sm text-muted-foreground mt-1">
-                        All current and future workspaces in this organization will access this variable set.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-start space-x-3">
-                    <input
-                      type="radio"
-                      id="manage-scope-specific"
-                      name="manage-scope"
-                      value="specific"
-                      checked={!variableSetForm.global}
-                      onChange={() => {
-                        setVariableSetForm({ ...variableSetForm, global: false });
-                      }}
-                      disabled={saving}
-                      className="mt-1"
-                    />
-                    <div className="flex-1">
-                      <Label htmlFor="manage-scope-specific" className="font-medium cursor-pointer">
-                        Apply to specific projects and workspaces
-                      </Label>
-                      <p className="text-sm text-muted-foreground mt-1">
-                        This variable set will be assigned to specific projects or workspaces. Configure assignments below.
-                      </p>
-                    </div>
-                  </div>
-                </div>
+                <Label id="manage-scope-label">Variable set scope</Label>
+                <RadioGroup
+                  aria-labelledby="manage-scope-label"
+                  value={variableSetForm.global ? 'all' : 'specific'}
+                  onValueChange={(value) => {
+                    if (value === 'all') {
+                      setVariableSetForm({ ...variableSetForm, global: true });
+                      setAssignedProjects([]);
+                      setAssignedWorkspaces([]);
+                    } else {
+                      setVariableSetForm({ ...variableSetForm, global: false });
+                    }
+                  }}
+                  disabled={saving}
+                  className="mt-2"
+                >
+                  <RadioOption
+                    id="manage-scope-all"
+                    value="all"
+                    label="Apply to all projects and workspaces"
+                    description="All current and future workspaces in this organization will access this variable set."
+                  />
+                  <RadioOption
+                    id="manage-scope-specific"
+                    value="specific"
+                    label="Apply to specific projects and workspaces"
+                    description="This variable set will be assigned to specific projects or workspaces. Configure assignments below."
+                  />
+                </RadioGroup>
                 <div className={cn(
                   "p-3 rounded-lg border mt-3",
                   variableSetForm.global
@@ -1425,15 +1386,15 @@ export default function VariableSets() {
                 <div className="space-y-4 mt-4">
                   <div>
                     <Label>Apply to projects</Label>
-                    <p className="text-sm text-muted-foreground mt-1 mb-2">
+                    <FieldHint className="mt-1 mb-2">
                       All current and future workspaces in the selected projects will access this variable set.
-                    </p>
+                    </FieldHint>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <div className="flex h-10 w-full cursor-pointer items-center rounded-md border border-dashed border-input bg-background px-3 py-2 text-sm text-muted-foreground ring-offset-background hover:bg-accent hover:text-accent-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50">
+                        <PickerBox>
                           <ChevronDown className="mr-2 h-4 w-4 shrink-0" />
                           {assignedProjects.length > 0 ? (
-                            <div className="flex flex-wrap gap-1.5 flex-1">
+                            <span className="flex flex-wrap gap-1.5 flex-1">
                               {assignedProjects.map((projectId) => {
                                 const project = projects.find(p => p.id === projectId);
                                 return project ? (
@@ -1442,11 +1403,11 @@ export default function VariableSets() {
                                   </Badge>
                                 ) : null;
                               })}
-                            </div>
+                            </span>
                           ) : (
                             <span className="flex-1">Select projects</span>
                           )}
-                        </div>
+                        </PickerBox>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent emptyMessage="No projects available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
                         {(showSelectedProjects 
@@ -1512,15 +1473,15 @@ export default function VariableSets() {
                   )}
                   <div>
                     <Label>Apply to workspaces</Label>
-                    <p className="text-sm text-muted-foreground mt-1 mb-2">
+                    <FieldHint className="mt-1 mb-2">
                       Only the selected workspaces will access this variable set.
-                    </p>
+                    </FieldHint>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild>
-                        <div className="flex h-10 w-full cursor-pointer items-center rounded-md border border-dashed border-input bg-background px-3 py-2 text-sm text-muted-foreground ring-offset-background hover:bg-accent hover:text-accent-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50">
+                        <PickerBox>
                           <ChevronDown className="mr-2 h-4 w-4 shrink-0" />
                           {assignedWorkspaces.length > 0 ? (
-                            <div className="flex flex-wrap gap-1.5 flex-1">
+                            <span className="flex flex-wrap gap-1.5 flex-1">
                               {assignedWorkspaces.map((workspaceId) => {
                                 const workspace = workspaces.find(w => w.id === workspaceId);
                                 return workspace ? (
@@ -1529,11 +1490,11 @@ export default function VariableSets() {
                                   </Badge>
                                 ) : null;
                               })}
-                            </div>
+                            </span>
                           ) : (
                             <span className="flex-1">Select workspaces</span>
                           )}
-                        </div>
+                        </PickerBox>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent emptyMessage="No workspaces available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
                         {(showSelectedWorkspaces 

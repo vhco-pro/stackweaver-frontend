@@ -38,7 +38,9 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Input } from '@/components/ui/input';
+import { RadioGroup, RadioOption } from '@/components/ui/radio-group';
 import { Label } from '@/components/ui/label';
+import { Field, FieldHint } from '@/components/ui/field';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
 import { dangerGhostIcon } from '@/lib/surfaces';
@@ -330,8 +332,7 @@ export default function UsersSettings() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
+            <Field label="Email" hint="Users are added without permissions. Add them to teams via the Teams tab to grant access.">
               <Input
                 id="email"
                 type="email"
@@ -339,10 +340,7 @@ export default function UsersSettings() {
                 value={newEmail}
                 onChange={(e) => setNewEmail(e.target.value)}
               />
-              <p className="text-sm text-muted-foreground">
-                Users are added without permissions. Add them to teams via the Teams tab to grant access.
-              </p>
-            </div>
+            </Field>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowAddDialog(false)}>
@@ -867,7 +865,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
               <div className="space-y-2">
                 <Label htmlFor="team-visibility">Visibility</Label>
                 <Select value={newTeamVisibility} onValueChange={(value) => setNewTeamVisibility(value as 'organization' | 'secret')}>
-                  <SelectTrigger>
+                  <SelectTrigger id="team-visibility">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -876,18 +874,14 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="team-sso-id">SSO Team ID (Optional)</Label>
+              <Field label="SSO Team ID (Optional)" hint="SSO team ID for OIDC/SAML integration">
                 <Input
                   id="team-sso-id"
                   placeholder="sso-team-id"
                   value={newTeamSSOID}
                   onChange={(e) => setNewTeamSSOID(e.target.value)}
                 />
-                <p className="text-sm text-muted-foreground">
-                  SSO team ID for OIDC/SAML integration
-                </p>
-              </div>
+              </Field>
               <div className="flex items-center space-x-2">
                 <Checkbox
                   id="team-allow-token-mgmt"
@@ -895,8 +889,8 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                   onCheckedChange={(checked) => setNewTeamAllowTokenMgmt(checked === true)}
                 />
                 <Label
+                  variant="choice"
                   htmlFor="team-allow-token-mgmt"
-                  className="text-sm font-normal cursor-pointer"
                 >
                   Allow Member Token Management
                 </Label>
@@ -905,7 +899,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
 
             <div className="space-y-4 border-t pt-4">
               <div>
-                <Label className="text-base font-semibold">Organization Access Permissions</Label>
+                <p className="text-base font-semibold leading-none">Organization Access Permissions</p>
                 <p className="text-sm text-muted-foreground mt-1">
                   Grant organization-level permissions to this team
                 </p>
@@ -917,7 +911,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                     checked={newTeamOrgAccess['manage-policies']}
                     onCheckedChange={(checked) => setNewTeamOrgAccess({ ...newTeamOrgAccess, 'manage-policies': checked === true })}
                   />
-                  <Label htmlFor="org-access-manage-policies" className="text-sm font-normal cursor-pointer">
+                  <Label variant="choice" htmlFor="org-access-manage-policies">
                     Manage Policies
                   </Label>
                 </div>
@@ -927,7 +921,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                     checked={newTeamOrgAccess['manage-policy-overrides']}
                     onCheckedChange={(checked) => setNewTeamOrgAccess({ ...newTeamOrgAccess, 'manage-policy-overrides': checked === true })}
                   />
-                  <Label htmlFor="org-access-manage-policy-overrides" className="text-sm font-normal cursor-pointer">
+                  <Label variant="choice" htmlFor="org-access-manage-policy-overrides">
                     Manage Policy Overrides
                   </Label>
                 </div>
@@ -937,7 +931,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                     checked={newTeamOrgAccess['manage-workspaces']}
                     onCheckedChange={(checked) => setNewTeamOrgAccess({ ...newTeamOrgAccess, 'manage-workspaces': checked === true })}
                   />
-                  <Label htmlFor="org-access-manage-workspaces" className="text-sm font-normal cursor-pointer">
+                  <Label variant="choice" htmlFor="org-access-manage-workspaces">
                     Manage Workspaces
                   </Label>
                 </div>
@@ -947,7 +941,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                     checked={newTeamOrgAccess['manage-vcs-settings']}
                     onCheckedChange={(checked) => setNewTeamOrgAccess({ ...newTeamOrgAccess, 'manage-vcs-settings': checked === true })}
                   />
-                  <Label htmlFor="org-access-manage-vcs-settings" className="text-sm font-normal cursor-pointer">
+                  <Label variant="choice" htmlFor="org-access-manage-vcs-settings">
                     Manage VCS Settings
                   </Label>
                 </div>
@@ -957,7 +951,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                     checked={newTeamOrgAccess['manage-providers']}
                     onCheckedChange={(checked) => setNewTeamOrgAccess({ ...newTeamOrgAccess, 'manage-providers': checked === true })}
                   />
-                  <Label htmlFor="org-access-manage-providers" className="text-sm font-normal cursor-pointer">
+                  <Label variant="choice" htmlFor="org-access-manage-providers">
                     Manage Providers
                   </Label>
                 </div>
@@ -967,7 +961,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                     checked={newTeamOrgAccess['manage-modules']}
                     onCheckedChange={(checked) => setNewTeamOrgAccess({ ...newTeamOrgAccess, 'manage-modules': checked === true })}
                   />
-                  <Label htmlFor="org-access-manage-modules" className="text-sm font-normal cursor-pointer">
+                  <Label variant="choice" htmlFor="org-access-manage-modules">
                     Manage Modules
                   </Label>
                 </div>
@@ -977,7 +971,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                     checked={newTeamOrgAccess['manage-run-tasks']}
                     onCheckedChange={(checked) => setNewTeamOrgAccess({ ...newTeamOrgAccess, 'manage-run-tasks': checked === true })}
                   />
-                  <Label htmlFor="org-access-manage-run-tasks" className="text-sm font-normal cursor-pointer">
+                  <Label variant="choice" htmlFor="org-access-manage-run-tasks">
                     Manage Run Tasks
                   </Label>
                 </div>
@@ -987,7 +981,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                     checked={newTeamOrgAccess['manage-projects']}
                     onCheckedChange={(checked) => setNewTeamOrgAccess({ ...newTeamOrgAccess, 'manage-projects': checked === true })}
                   />
-                  <Label htmlFor="org-access-manage-projects" className="text-sm font-normal cursor-pointer">
+                  <Label variant="choice" htmlFor="org-access-manage-projects">
                     Manage Projects
                   </Label>
                 </div>
@@ -997,7 +991,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                     checked={newTeamOrgAccess['read-workspaces']}
                     onCheckedChange={(checked) => setNewTeamOrgAccess({ ...newTeamOrgAccess, 'read-workspaces': checked === true })}
                   />
-                  <Label htmlFor="org-access-read-workspaces" className="text-sm font-normal cursor-pointer">
+                  <Label variant="choice" htmlFor="org-access-read-workspaces">
                     Read Workspaces
                   </Label>
                 </div>
@@ -1007,7 +1001,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                     checked={newTeamOrgAccess['read-projects']}
                     onCheckedChange={(checked) => setNewTeamOrgAccess({ ...newTeamOrgAccess, 'read-projects': checked === true })}
                   />
-                  <Label htmlFor="org-access-read-projects" className="text-sm font-normal cursor-pointer">
+                  <Label variant="choice" htmlFor="org-access-read-projects">
                     Read Projects
                   </Label>
                 </div>
@@ -1017,7 +1011,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                     checked={newTeamOrgAccess['manage-membership']}
                     onCheckedChange={(checked) => setNewTeamOrgAccess({ ...newTeamOrgAccess, 'manage-membership': checked === true })}
                   />
-                  <Label htmlFor="org-access-manage-membership" className="text-sm font-normal cursor-pointer">
+                  <Label variant="choice" htmlFor="org-access-manage-membership">
                     Manage Membership
                   </Label>
                 </div>
@@ -1027,7 +1021,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                     checked={newTeamOrgAccess['manage-teams']}
                     onCheckedChange={(checked) => setNewTeamOrgAccess({ ...newTeamOrgAccess, 'manage-teams': checked === true })}
                   />
-                  <Label htmlFor="org-access-manage-teams" className="text-sm font-normal cursor-pointer">
+                  <Label variant="choice" htmlFor="org-access-manage-teams">
                     Manage Teams
                   </Label>
                 </div>
@@ -1037,7 +1031,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                     checked={newTeamOrgAccess['manage-organization-access']}
                     onCheckedChange={(checked) => setNewTeamOrgAccess({ ...newTeamOrgAccess, 'manage-organization-access': checked === true })}
                   />
-                  <Label htmlFor="org-access-manage-organization-access" className="text-sm font-normal cursor-pointer">
+                  <Label variant="choice" htmlFor="org-access-manage-organization-access">
                     Manage Organization Access
                   </Label>
                 </div>
@@ -1047,7 +1041,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                     checked={newTeamOrgAccess['access-secret-teams']}
                     onCheckedChange={(checked) => setNewTeamOrgAccess({ ...newTeamOrgAccess, 'access-secret-teams': checked === true })}
                   />
-                  <Label htmlFor="org-access-access-secret-teams" className="text-sm font-normal cursor-pointer">
+                  <Label variant="choice" htmlFor="org-access-access-secret-teams">
                     Access Secret Teams
                   </Label>
                 </div>
@@ -1057,7 +1051,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                     checked={newTeamOrgAccess['manage-agent-pools']}
                     onCheckedChange={(checked) => setNewTeamOrgAccess({ ...newTeamOrgAccess, 'manage-agent-pools': checked === true })}
                   />
-                  <Label htmlFor="org-access-manage-agent-pools" className="text-sm font-normal cursor-pointer">
+                  <Label variant="choice" htmlFor="org-access-manage-agent-pools">
                     Manage Agent Pools
                   </Label>
                 </div>
@@ -1106,18 +1100,14 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                   onChange={(e) => setEditingTeamName(e.target.value)}
                 />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="edit-team-sso-id">SSO Team ID (Optional)</Label>
+              <Field label="SSO Team ID (Optional)" hint="SSO team ID for OIDC/SAML integration">
                 <Input
                   id="edit-team-sso-id"
                   placeholder="sso-team-id"
                   value={editingTeamSSOID}
                   onChange={(e) => setEditingTeamSSOID(e.target.value)}
                 />
-                <p className="text-sm text-muted-foreground">
-                  SSO team ID for OIDC/SAML integration
-                </p>
-              </div>
+              </Field>
               <div className="flex items-center space-x-2">
                 <Checkbox
                   id="edit-team-allow-token-mgmt"
@@ -1125,8 +1115,8 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                   onCheckedChange={(checked) => setEditingTeamAllowTokenMgmt(checked === true)}
                 />
                 <Label
+                  variant="choice"
                   htmlFor="edit-team-allow-token-mgmt"
-                  className="text-sm font-normal cursor-pointer"
                 >
                   Allow Member Token Management
                 </Label>
@@ -1144,220 +1134,102 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
 
               {/* Project Permissions - Radio Buttons */}
               <div className="space-y-3">
-                <Label className="text-base font-medium">Project permissions</Label>
-                <div className="space-y-3">
-                  <div className="flex items-start space-x-2">
-                    <input
-                      type="radio"
-                      id="project-perm-none"
-                      name="project-permission"
-                      value="none"
-                      checked={editingProjectPermission === 'none'}
-                      onChange={() => setEditingProjectPermission('none')}
-                      className="mt-1"
-                    />
-                    <div className="flex-1">
-                      <Label htmlFor="project-perm-none" className="font-normal cursor-pointer">
-                        None
-                      </Label>
-                      <p className="text-sm text-muted-foreground">
-                        Does not grant members any explicit access to projects. Permissions may still be granted on individual projects.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-start space-x-2">
-                    <input
-                      type="radio"
-                      id="project-perm-read"
-                      name="project-permission"
-                      value="read"
-                      checked={editingProjectPermission === 'read'}
-                      onChange={() => setEditingProjectPermission('read')}
-                      className="mt-1"
-                    />
-                    <div className="flex-1">
-                      <Label htmlFor="project-perm-read" className="font-normal cursor-pointer">
-                        View all projects
-                      </Label>
-                      <p className="text-sm text-muted-foreground">
-                        Allow this team to view all projects in this organization.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-start space-x-2">
-                    <input
-                      type="radio"
-                      id="project-perm-manage"
-                      name="project-permission"
-                      value="manage"
-                      checked={editingProjectPermission === 'manage'}
-                      onChange={() => setEditingProjectPermission('manage')}
-                      className="mt-1"
-                    />
-                    <div className="flex-1">
-                      <Label htmlFor="project-perm-manage" className="font-normal cursor-pointer">
-                        Manage all projects
-                      </Label>
-                      <p className="text-sm text-muted-foreground">
-                        Grants members the ability to view, edit, delete, and assign team access to all projects in this organization, as well as the ability to create new workspaces in any project.
-                      </p>
-                    </div>
-                  </div>
-                </div>
+                <p id="project-perm-heading" className="text-base font-medium leading-none">Project permissions</p>
+                <RadioGroup
+                  aria-labelledby="project-perm-heading"
+                  value={editingProjectPermission}
+                  onValueChange={(value) => { setEditingProjectPermission(value as 'none' | 'read' | 'manage'); }}
+                >
+                  <RadioOption
+                    id="project-perm-none"
+                    value="none"
+                    label="None"
+                    description="Does not grant members any explicit access to projects. Permissions may still be granted on individual projects."
+                  />
+                  <RadioOption
+                    id="project-perm-read"
+                    value="read"
+                    label="View all projects"
+                    description="Allow this team to view all projects in this organization."
+                  />
+                  <RadioOption
+                    id="project-perm-manage"
+                    value="manage"
+                    label="Manage all projects"
+                    description="Grants members the ability to view, edit, delete, and assign team access to all projects in this organization, as well as the ability to create new workspaces in any project."
+                  />
+                </RadioGroup>
               </div>
 
               {/* Workspace Permissions - Radio Buttons */}
               <div className="space-y-3">
-                <Label className="text-base font-medium">Workspace permissions</Label>
-                <div className="space-y-3">
-                  <div className="flex items-start space-x-2">
-                    <input
-                      type="radio"
-                      id="workspace-perm-none"
-                      name="workspace-permission"
-                      value="none"
-                      checked={editingWorkspacePermission === 'none'}
-                      onChange={() => setEditingWorkspacePermission('none')}
-                      className="mt-1"
-                    />
-                    <div className="flex-1">
-                      <Label htmlFor="workspace-perm-none" className="font-normal cursor-pointer">
-                        None
-                      </Label>
-                      <p className="text-sm text-muted-foreground">
-                        Does not grant members any explicit access to workspaces. Permissions may still be granted on individual workspaces.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-start space-x-2">
-                    <input
-                      type="radio"
-                      id="workspace-perm-read"
-                      name="workspace-permission"
-                      value="read"
-                      checked={editingWorkspacePermission === 'read'}
-                      onChange={() => setEditingWorkspacePermission('read')}
-                      className="mt-1"
-                    />
-                    <div className="flex-1">
-                      <Label htmlFor="workspace-perm-read" className="font-normal cursor-pointer">
-                        View all workspaces
-                      </Label>
-                      <p className="text-sm text-muted-foreground">
-                        Allow this team to view all workspaces in this organization.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-start space-x-2">
-                    <input
-                      type="radio"
-                      id="workspace-perm-manage"
-                      name="workspace-permission"
-                      value="manage"
-                      checked={editingWorkspacePermission === 'manage'}
-                      onChange={() => setEditingWorkspacePermission('manage')}
-                      className="mt-1"
-                    />
-                    <div className="flex-1">
-                      <Label htmlFor="workspace-perm-manage" className="font-normal cursor-pointer">
-                        Manage all workspaces
-                      </Label>
-                      <p className="text-sm text-muted-foreground">
-                        Grants members the ability to view, edit, delete, and assign team access to all workspaces in this organization, as well as the ability to create new workspaces in the default project.
-                      </p>
-                    </div>
-                  </div>
-                </div>
+                <p id="workspace-perm-heading" className="text-base font-medium leading-none">Workspace permissions</p>
+                <RadioGroup
+                  aria-labelledby="workspace-perm-heading"
+                  value={editingWorkspacePermission}
+                  onValueChange={(value) => { setEditingWorkspacePermission(value as 'none' | 'read' | 'manage'); }}
+                >
+                  <RadioOption
+                    id="workspace-perm-none"
+                    value="none"
+                    label="None"
+                    description="Does not grant members any explicit access to workspaces. Permissions may still be granted on individual workspaces."
+                  />
+                  <RadioOption
+                    id="workspace-perm-read"
+                    value="read"
+                    label="View all workspaces"
+                    description="Allow this team to view all workspaces in this organization."
+                  />
+                  <RadioOption
+                    id="workspace-perm-manage"
+                    value="manage"
+                    label="Manage all workspaces"
+                    description="Grants members the ability to view, edit, delete, and assign team access to all workspaces in this organization, as well as the ability to create new workspaces in the default project."
+                  />
+                </RadioGroup>
               </div>
 
               {/* Team Permissions - Radio Buttons */}
               <div className="space-y-3">
-                <Label className="text-base font-medium">Team permissions</Label>
-                <div className="space-y-3">
-                  <div className="flex items-start space-x-2">
-                    <input
-                      type="radio"
-                      id="team-perm-none"
-                      name="team-permission"
-                      value="none"
-                      checked={editingTeamPermission === 'none'}
-                      onChange={() => setEditingTeamPermission('none')}
-                      className="mt-1"
-                    />
-                    <div className="flex-1">
-                      <Label htmlFor="team-perm-none" className="font-normal cursor-pointer">
-                        None
-                      </Label>
-                      <p className="text-sm text-muted-foreground">
-                        Does not grant members any explicit access to teams.
-                      </p>
-                    </div>
+                <p id="team-perm-heading" className="text-base font-medium leading-none">Team permissions</p>
+                <RadioGroup
+                  aria-labelledby="team-perm-heading"
+                  value={editingTeamPermission}
+                  onValueChange={(value) => { setEditingTeamPermission(value as typeof editingTeamPermission); }}
+                >
+                  <RadioOption
+                    id="team-perm-none"
+                    value="none"
+                    label="None"
+                    description="Does not grant members any explicit access to teams."
+                  />
+                  <RadioOption
+                    id="team-perm-membership"
+                    value="manage-membership"
+                    label="Manage membership"
+                    description="Allow members to add and remove users from the organization, and to manage the membership of teams. This permission allows members to assign themselves to other teams."
+                  />
+                  <RadioOption
+                    id="team-perm-teams"
+                    value="manage-teams"
+                    label="Manage teams"
+                    description="Grant members the ability to manage membership, as well as to create and delete teams and team tokens. This permission allows members to manage all teams, including those that they are not a part of."
+                  />
+                  <RadioOption
+                    id="team-perm-org-access"
+                    value="manage-organization-access"
+                    label="Manage organization access"
+                    description="Grant members the ability to manage team memberships, permissions, and organization access. This permission level is similar to that of an organization owner, giving this individual the power to grant access to an organization's resources and settings to themselves or others."
+                  />
+                </RadioGroup>
+                {editingTeamPermission === 'manage-organization-access' && (
+                  <div className="mt-2 p-3 bg-yellow-500/10 border border-yellow-500/20 rounded-md">
+                    <p className="text-sm text-yellow-600 dark:text-yellow-400">
+                      ⚠️ This permission should only be granted to trusted users.
+                    </p>
                   </div>
-                  <div className="flex items-start space-x-2">
-                    <input
-                      type="radio"
-                      id="team-perm-membership"
-                      name="team-permission"
-                      value="manage-membership"
-                      checked={editingTeamPermission === 'manage-membership'}
-                      onChange={() => setEditingTeamPermission('manage-membership')}
-                      className="mt-1"
-                    />
-                    <div className="flex-1">
-                      <Label htmlFor="team-perm-membership" className="font-normal cursor-pointer">
-                        Manage membership
-                      </Label>
-                      <p className="text-sm text-muted-foreground">
-                        Allow members to add and remove users from the organization, and to manage the membership of teams. This permission allows members to assign themselves to other teams.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-start space-x-2">
-                    <input
-                      type="radio"
-                      id="team-perm-teams"
-                      name="team-permission"
-                      value="manage-teams"
-                      checked={editingTeamPermission === 'manage-teams'}
-                      onChange={() => setEditingTeamPermission('manage-teams')}
-                      className="mt-1"
-                    />
-                    <div className="flex-1">
-                      <Label htmlFor="team-perm-teams" className="font-normal cursor-pointer">
-                        Manage teams
-                      </Label>
-                      <p className="text-sm text-muted-foreground">
-                        Grant members the ability to manage membership, as well as to create and delete teams and team tokens. This permission allows members to manage all teams, including those that they are not a part of.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-start space-x-2">
-                    <input
-                      type="radio"
-                      id="team-perm-org-access"
-                      name="team-permission"
-                      value="manage-organization-access"
-                      checked={editingTeamPermission === 'manage-organization-access'}
-                      onChange={() => setEditingTeamPermission('manage-organization-access')}
-                      className="mt-1"
-                    />
-                    <div className="flex-1">
-                      <Label htmlFor="team-perm-org-access" className="font-normal cursor-pointer">
-                        Manage organization access
-                      </Label>
-                      <p className="text-sm text-muted-foreground">
-                        Grant members the ability to manage team memberships, permissions, and organization access. This permission level is similar to that of an organization owner, giving this individual the power to grant access to an organization&apos;s resources and settings to themselves or others.
-                      </p>
-                      {editingTeamPermission === 'manage-organization-access' && (
-                        <div className="mt-2 p-3 bg-yellow-500/10 border border-yellow-500/20 rounded-md">
-                          <p className="text-sm text-yellow-600 dark:text-yellow-400">
-                            ⚠️ This permission should only be granted to trusted users.
-                          </p>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
+                )}
               </div>
 
               {/* Include Secret Teams Checkbox */}
@@ -1369,18 +1241,18 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                   className="mt-1"
                 />
                 <div className="flex-1">
-                  <Label htmlFor="edit-access-secret-teams" className="font-normal cursor-pointer">
+                  <Label variant="choice" htmlFor="edit-access-secret-teams">
                     Include secret teams
                   </Label>
-                  <p className="text-sm text-muted-foreground">
+                  <FieldHint>
                     Allow members to access secret teams. Members will be able to view all secret teams and potentially manage them depending on their level of team permissions.
-                  </p>
+                  </FieldHint>
                 </div>
               </div>
 
               {/* Settings Permissions - Checkboxes */}
               <div className="space-y-3">
-                <Label className="text-base font-medium">Settings permissions</Label>
+                <p className="text-base font-medium leading-none">Settings permissions</p>
                 <div className="space-y-3">
                   <div className="flex items-start space-x-2">
                     <Checkbox
@@ -1390,12 +1262,12 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                       className="mt-1"
                     />
                     <div className="flex-1">
-                      <Label htmlFor="edit-manage-policies" className="font-normal cursor-pointer">
+                      <Label variant="choice" htmlFor="edit-manage-policies">
                         Manage policies
                       </Label>
-                      <p className="text-sm text-muted-foreground">
+                      <FieldHint>
                         Allow members to create, edit, read, list and delete the organization&apos;s policies
-                      </p>
+                      </FieldHint>
                     </div>
                   </div>
                   <div className="flex items-start space-x-2">
@@ -1406,12 +1278,12 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                       className="mt-1"
                     />
                     <div className="flex-1">
-                      <Label htmlFor="edit-manage-policy-overrides" className="font-normal cursor-pointer">
+                      <Label variant="choice" htmlFor="edit-manage-policy-overrides">
                         Manage policy overrides
                       </Label>
-                      <p className="text-sm text-muted-foreground">
+                      <FieldHint>
                         Allow members to override soft-mandatory policy checks
-                      </p>
+                      </FieldHint>
                     </div>
                   </div>
                   <div className="flex items-start space-x-2">
@@ -1422,12 +1294,12 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                       className="mt-1"
                     />
                     <div className="flex-1">
-                      <Label htmlFor="edit-manage-run-tasks" className="font-normal cursor-pointer">
+                      <Label variant="choice" htmlFor="edit-manage-run-tasks">
                         Manage run tasks
                       </Label>
-                      <p className="text-sm text-muted-foreground">
+                      <FieldHint>
                         Allow members to create, update, and delete run tasks on an organization
-                      </p>
+                      </FieldHint>
                     </div>
                   </div>
                   <div className="flex items-start space-x-2">
@@ -1438,12 +1310,12 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                       className="mt-1"
                     />
                     <div className="flex-1">
-                      <Label htmlFor="edit-manage-vcs-settings" className="font-normal cursor-pointer">
+                      <Label variant="choice" htmlFor="edit-manage-vcs-settings">
                         Manage version control settings
                       </Label>
-                      <p className="text-sm text-muted-foreground">
+                      <FieldHint>
                         Allow members to manage the organization&apos;s VCS Providers and SSH keys
-                      </p>
+                      </FieldHint>
                     </div>
                   </div>
                   <div className="flex items-start space-x-2">
@@ -1454,12 +1326,12 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                       className="mt-1"
                     />
                     <div className="flex-1">
-                      <Label htmlFor="edit-manage-agent-pools" className="font-normal cursor-pointer">
+                      <Label variant="choice" htmlFor="edit-manage-agent-pools">
                         Manage agent pools
                       </Label>
-                      <p className="text-sm text-muted-foreground">
+                      <FieldHint>
                         Allow members to create, update, and delete the organization&apos;s agent pools
-                      </p>
+                      </FieldHint>
                     </div>
                   </div>
                 </div>
@@ -1467,7 +1339,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
 
               {/* Private Registry Permissions - Parent + Nested */}
               <div className="space-y-3">
-                <Label className="text-base font-medium">Private registry permissions</Label>
+                <p className="text-base font-medium leading-none">Private registry permissions</p>
                 <div className="space-y-3 pl-6">
                   <div className="flex items-start space-x-2">
                     <Checkbox
@@ -1483,7 +1355,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                       className="mt-1"
                     />
                     <div className="flex-1">
-                      <Label htmlFor="edit-manage-private-registry" className="font-normal cursor-pointer">
+                      <Label variant="choice" htmlFor="edit-manage-private-registry">
                         Manage private registry
                       </Label>
                     </div>
@@ -1498,12 +1370,12 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                           className="mt-1"
                         />
                         <div className="flex-1">
-                          <Label htmlFor="edit-manage-modules" className="font-normal cursor-pointer">
+                          <Label variant="choice" htmlFor="edit-manage-modules">
                             Manage modules
                           </Label>
-                          <p className="text-sm text-muted-foreground">
+                          <FieldHint>
                             Allow members to publish and delete modules in the organization&apos;s private registry
-                          </p>
+                          </FieldHint>
                         </div>
                       </div>
                       <div className="flex items-start space-x-2">
@@ -1514,12 +1386,12 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                           className="mt-1"
                         />
                         <div className="flex-1">
-                          <Label htmlFor="edit-manage-providers" className="font-normal cursor-pointer">
+                          <Label variant="choice" htmlFor="edit-manage-providers">
                             Manage providers
                           </Label>
-                          <p className="text-sm text-muted-foreground">
+                          <FieldHint>
                             Allow members to publish and delete providers in the organization&apos;s private registry
-                          </p>
+                          </FieldHint>
                         </div>
                       </div>
                     </div>
@@ -1529,36 +1401,18 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
 
               {/* Ansible Permissions - Parent Radio + Fine-Grained Checkboxes */}
               <div className="space-y-3">
-                <Label className="text-base font-medium">Ansible permissions</Label>
+                <p id="ansible-perm-heading" className="text-base font-medium leading-none">Ansible permissions</p>
                 <div className="space-y-2 pl-6">
-                  <div className="flex items-center space-x-2">
-                    <input type="radio" id="edit-ansible-none" name="edit-ansible-perm"
-                      checked={editingAnsiblePermission === 'none'}
-                      onChange={() => setEditingAnsiblePermission('none')}
-                      className="h-4 w-4" />
-                    <Label htmlFor="edit-ansible-none" className="font-normal cursor-pointer">None</Label>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <input type="radio" id="edit-ansible-read" name="edit-ansible-perm"
-                      checked={editingAnsiblePermission === 'read'}
-                      onChange={() => setEditingAnsiblePermission('read')}
-                      className="h-4 w-4" />
-                    <Label htmlFor="edit-ansible-read" className="font-normal cursor-pointer">Read all Ansible resources</Label>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <input type="radio" id="edit-ansible-manage" name="edit-ansible-perm"
-                      checked={editingAnsiblePermission === 'manage'}
-                      onChange={() => setEditingAnsiblePermission('manage')}
-                      className="h-4 w-4" />
-                    <Label htmlFor="edit-ansible-manage" className="font-normal cursor-pointer">Manage all Ansible resources</Label>
-                  </div>
-                  <div className="flex items-center space-x-2">
-                    <input type="radio" id="edit-ansible-custom" name="edit-ansible-perm"
-                      checked={editingAnsiblePermission === 'custom'}
-                      onChange={() => setEditingAnsiblePermission('custom')}
-                      className="h-4 w-4" />
-                    <Label htmlFor="edit-ansible-custom" className="font-normal cursor-pointer">Custom</Label>
-                  </div>
+                  <RadioGroup
+                    aria-labelledby="ansible-perm-heading"
+                    value={editingAnsiblePermission}
+                    onValueChange={(value) => { setEditingAnsiblePermission(value as typeof editingAnsiblePermission); }}
+                  >
+                    <RadioOption id="edit-ansible-none" value="none" label="None" />
+                    <RadioOption id="edit-ansible-read" value="read" label="Read all Ansible resources" />
+                    <RadioOption id="edit-ansible-manage" value="manage" label="Manage all Ansible resources" />
+                    <RadioOption id="edit-ansible-custom" value="custom" label="Custom" />
+                  </RadioGroup>
                   {editingAnsiblePermission === 'custom' && (
                     <div className="space-y-3 pl-6 pt-1">
                       <div className="flex items-start space-x-2">
@@ -1567,8 +1421,8 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                           onCheckedChange={(checked) => setEditingManageAnsiblePlaybooks(checked === true)}
                           className="mt-1" />
                         <div className="flex-1">
-                          <Label htmlFor="edit-manage-ansible-playbooks" className="font-normal cursor-pointer">Manage playbooks</Label>
-                          <p className="text-sm text-muted-foreground">Create, update, delete, and sync playbooks</p>
+                          <Label variant="choice" htmlFor="edit-manage-ansible-playbooks">Manage playbooks</Label>
+                          <FieldHint>Create, update, delete, and sync playbooks</FieldHint>
                         </div>
                       </div>
                       <div className="flex items-start space-x-2">
@@ -1577,8 +1431,8 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                           onCheckedChange={(checked) => setEditingManageAnsibleInventories(checked === true)}
                           className="mt-1" />
                         <div className="flex-1">
-                          <Label htmlFor="edit-manage-ansible-inventories" className="font-normal cursor-pointer">Manage inventories</Label>
-                          <p className="text-sm text-muted-foreground">Create, update, delete, and sync inventories</p>
+                          <Label variant="choice" htmlFor="edit-manage-ansible-inventories">Manage inventories</Label>
+                          <FieldHint>Create, update, delete, and sync inventories</FieldHint>
                         </div>
                       </div>
                       <div className="flex items-start space-x-2">
@@ -1587,8 +1441,8 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                           onCheckedChange={(checked) => setEditingManageAnsibleCredentials(checked === true)}
                           className="mt-1" />
                         <div className="flex-1">
-                          <Label htmlFor="edit-manage-ansible-credentials" className="font-normal cursor-pointer">Manage credentials</Label>
-                          <p className="text-sm text-muted-foreground">Create, update, and delete credentials</p>
+                          <Label variant="choice" htmlFor="edit-manage-ansible-credentials">Manage credentials</Label>
+                          <FieldHint>Create, update, and delete credentials</FieldHint>
                         </div>
                       </div>
                       <div className="flex items-start space-x-2">
@@ -1597,8 +1451,8 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                           onCheckedChange={(checked) => setEditingManageAnsibleJobTemplates(checked === true)}
                           className="mt-1" />
                         <div className="flex-1">
-                          <Label htmlFor="edit-manage-ansible-job-templates" className="font-normal cursor-pointer">Manage job templates</Label>
-                          <p className="text-sm text-muted-foreground">Create, update, and delete job templates</p>
+                          <Label variant="choice" htmlFor="edit-manage-ansible-job-templates">Manage job templates</Label>
+                          <FieldHint>Create, update, and delete job templates</FieldHint>
                         </div>
                       </div>
                       <div className="flex items-start space-x-2">
@@ -1607,8 +1461,8 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                           onCheckedChange={(checked) => setEditingManageAnsibleJobs(checked === true)}
                           className="mt-1" />
                         <div className="flex-1">
-                          <Label htmlFor="edit-manage-ansible-jobs" className="font-normal cursor-pointer">Execute jobs</Label>
-                          <p className="text-sm text-muted-foreground">Launch, cancel, and relaunch job runs</p>
+                          <Label variant="choice" htmlFor="edit-manage-ansible-jobs">Execute jobs</Label>
+                          <FieldHint>Launch, cancel, and relaunch job runs</FieldHint>
                         </div>
                       </div>
                       <div className="flex items-start space-x-2">
@@ -1617,8 +1471,8 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                           onCheckedChange={(checked) => setEditingManageAnsibleSchedules(checked === true)}
                           className="mt-1" />
                         <div className="flex-1">
-                          <Label htmlFor="edit-manage-ansible-schedules" className="font-normal cursor-pointer">Manage schedules</Label>
-                          <p className="text-sm text-muted-foreground">Create, update, enable, and disable schedules</p>
+                          <Label variant="choice" htmlFor="edit-manage-ansible-schedules">Manage schedules</Label>
+                          <FieldHint>Create, update, enable, and disable schedules</FieldHint>
                         </div>
                       </div>
                     </div>
@@ -1793,11 +1647,10 @@ function TeamMembersManager({
                 )}
               >
                 <div className="flex items-center gap-3">
-                  <input
-                    type="checkbox"
+                  <Checkbox classicLook="native-16"
                     checked={isSelected}
-                    onChange={() => toggleMembership(membership.id)}
-                    className="h-4 w-4"
+                    onCheckedChange={() => { toggleMembership(membership.id); }}
+                    aria-label={`Select ${membership.user?.email || membership.id}`}
                   />
                   <div>
                     <div className="font-medium">
