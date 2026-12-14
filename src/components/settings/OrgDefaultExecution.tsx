@@ -10,7 +10,7 @@ import { FieldHint } from '@/components/ui/field';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Cpu, Loader2 } from 'lucide-react';
 import { Surface } from '@/components/ui/surface';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 
 type Mode = 'remote' | 'agent' | 'local';
 

@@ -5,7 +5,7 @@ import { Copy, ChevronRight, ChevronDown, Download, Maximize2, Minimize2 } from 
 import { Button } from '@/components/ui/button';
 import { SearchField } from '@/components/ui/search-field';
 import { cn } from '@/lib/utils';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { jsonTokenColors } from '@/lib/jsonTokenColors';
 
 interface JsonViewerProps {

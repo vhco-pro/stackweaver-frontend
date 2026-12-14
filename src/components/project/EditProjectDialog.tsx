@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { agentPoolsApi, projectsApi, type Project } from '@/api/client';
 import { PageDialogContent } from '@/components/layout/Page';
 import { IdentityBindingSelect, RunImageSelect } from '@/components/settings/RunPlacementFields';

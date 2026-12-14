@@ -23,7 +23,7 @@ import {
 } from '@/components/ui/dialog';
 import { runnersApi } from '@/api/client';
 import { deleteTreatingNotFoundAsDone } from './runnerSelection';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { engineLabel } from '@/lib/launcherEngines';
 import { dangerOutline } from '@/lib/surfaces';

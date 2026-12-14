@@ -93,7 +93,7 @@ import { RunCommandDialog } from '@/components/ansible/RunCommandDialog';
 import { changedHostFields, type HostEditForm } from './hostEditChanges';
 import { getVcsProviderIcon, getVcsRepoUrl, getVcsFileUrl } from '@/lib/vcs';
 import { InventoryFileViewer } from '@/components/code/InventoryFileViewer';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { effectiveSettingsApi } from '@/api/runPlacement';
 import { IdentityBindingSelect, InheritedBindingHint, InheritedHint, RunImageSelect } from '@/components/settings/RunPlacementFields';
 import { useIdentityBindingOptions, useRunImages } from '@/hooks/useRunPlacement';

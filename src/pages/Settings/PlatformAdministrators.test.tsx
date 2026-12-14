@@ -25,7 +25,7 @@ vi.mock('@/api/client', () => ({
   platformSettingsApi: { get: vi.fn() },
 }));
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const declared: AdminUser = {
   id: 'user-root',

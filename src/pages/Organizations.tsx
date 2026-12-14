@@ -23,7 +23,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Surface } from '@/components/ui/surface';
 import { CopyButton } from '@/components/animate-ui/components/buttons/copy';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Loader2, Building2, Plus, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { dangerGhostIcon } from '@/lib/surfaces';

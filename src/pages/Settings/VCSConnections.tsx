@@ -19,7 +19,7 @@ import { Field, FieldHint } from '@/components/ui/field';
 import { organizationsApi, vcsConnectionsApi, type Organization, type VCSConnection } from '@/api/client';
 import { usePermissions } from '@/hooks/usePermissions';
 import { Switch } from '@/components/ui/switch';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Loader2 } from 'lucide-react';
 import {
   Table,

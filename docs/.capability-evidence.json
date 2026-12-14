@@ -249,7 +249,7 @@
         },
         {
           "path": "frontend/src/pages/Ansible/Workflows.tsx",
-          "sha256": "b999cb8a8e0c0ddd72e4564ffdaae6f8e0812f9411db9b56ed00b81373986083"
+          "sha256": "b3f4a2e93b631cd8907affd074fbe350a37130a8163474b0ff67496fd4e3847b"
         }
       ]
     },
@@ -312,7 +312,7 @@
     {
       "id": "dashboard",
       "guide": "user-guides/reading-the-dashboard.md",
-      "guideHash": "a658a61785995ebed82a444b84bd045ffe392a7c28bf8e4904afd84638a0fc99",
+      "guideHash": "099c0e512499f86df34ac63f1323c76565b973593ba1f9db16360bdfc503b73a",
       "metadataHash": "ae940e4240d2a662718826712a9527a51eb93d27d2c40393f585964eaed43f12",
       "evidence": [
         {
@@ -389,7 +389,7 @@
         },
         {
           "path": "frontend/src/pages/Settings/Organization.tsx",
-          "sha256": "acb9550ec7f3771796647f6e297f0903965f7dcada6355c9e125791c5e41ea02"
+          "sha256": "df07b29242a8de04fd94c7618123eef2340955c4ca18360f57be7197de29b394"
         }
       ]
     },
@@ -513,7 +513,7 @@
         },
         {
           "path": "frontend/src/pages/WorkspaceDetail.tsx",
-          "sha256": "a81b46f14bda58f71243600931f863d950a627a82deb34e1f2ad40d1cdbc5e93"
+          "sha256": "3abedd4f1644ec2e9f40d88b2e0862ba6d9cfe5d5324b2ab6be7010c3d5682d0"
         }
       ]
     },
@@ -601,11 +601,11 @@
         },
         {
           "path": "frontend/src/components/workspace/WorkspaceChangeRequests.tsx",
-          "sha256": "9b17ee8d590f9755f5441865297c293a9eca299a6b44242c4b05cfed1b2e9bec"
+          "sha256": "9483a074293aeef21eff3d1c9927d823cbba4cd1c0f3cd73a899098eb59beb3d"
         },
         {
           "path": "frontend/src/pages/Settings/ChangeRequests.tsx",
-          "sha256": "34a3e0792c21c7a530ea846f6d99ee599de6d39a833bc1ff91e1027ba5637ceb"
+          "sha256": "7e06a11fcf8a6b67dd8cb747d96a4c95f407331684f092639c03104c290d3a3b"
         }
       ]
     },
@@ -641,7 +641,7 @@
         },
         {
           "path": "frontend/src/pages/WorkspaceDetail.tsx",
-          "sha256": "a81b46f14bda58f71243600931f863d950a627a82deb34e1f2ad40d1cdbc5e93"
+          "sha256": "3abedd4f1644ec2e9f40d88b2e0862ba6d9cfe5d5324b2ab6be7010c3d5682d0"
         }
       ]
     },

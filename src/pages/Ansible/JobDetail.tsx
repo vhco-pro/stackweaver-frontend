@@ -50,7 +50,7 @@ import {
   LayoutGrid,
 } from 'lucide-react';
 import { RunView } from './run-viewer/RunView';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { dangerOutline } from '@/lib/surfaces';
 import { HostStatusCount } from '@/components/ansible/HostStatus';

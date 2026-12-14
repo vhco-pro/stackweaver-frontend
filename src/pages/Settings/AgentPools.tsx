@@ -23,7 +23,7 @@ import {
 import { OrgDefaultExecution } from '@/components/settings/OrgDefaultExecution';
 import { HostedCapacity } from '@/components/settings/HostedCapacity';
 import { networkModeLabel } from '@/lib/placement';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import {
   Dialog,
   DialogDescription,

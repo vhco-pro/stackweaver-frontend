@@ -10,7 +10,7 @@ import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { registryApi } from '@/api/client';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import {
   Table,
   TableBody,

@@ -33,7 +33,7 @@ vi.mock('@/api/ansible', () => ({
   },
 }));
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 type Organization = Awaited<ReturnType<typeof organizationsApi.get>>;
 

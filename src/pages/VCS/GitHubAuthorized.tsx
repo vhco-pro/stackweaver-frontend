@@ -3,7 +3,7 @@
 import { useRef } from 'react';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { vcsConnectionsApi } from '@/api/client';
 import { readGitHubAuthorizeState } from '@/lib/vcs';
 

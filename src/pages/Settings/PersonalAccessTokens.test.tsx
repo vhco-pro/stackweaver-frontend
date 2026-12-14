@@ -28,7 +28,7 @@ vi.mock('@/api/client', () => ({
   tokensApi: { list: vi.fn(), create: vi.fn(), delete: vi.fn() },
 }));
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const adminToken: UserToken = { id: 't-1', description: 'Provider admin', created_at: '2026-10-01T00:00:00Z', platform_admin: true };
 const plainToken: UserToken = { id: 't-2', description: 'Laptop CLI', created_at: '2026-10-01T00:00:00Z', platform_admin: false };

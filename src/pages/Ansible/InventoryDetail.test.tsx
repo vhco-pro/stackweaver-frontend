@@ -37,7 +37,7 @@ vi.mock('@/api/client', () => ({
   permissionsApi: { getEffective: vi.fn() },
 }));
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 type InventoryType = 'static' | 'constructed' | 'vcs';
 

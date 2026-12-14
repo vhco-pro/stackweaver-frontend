@@ -29,7 +29,7 @@ import {
   agentPoolsApi,
   type Runner,
 } from '@/api/client';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import {
   Dialog,
   DialogDescription,

@@ -29,7 +29,7 @@ import {
 import { organizationsApi, terraformVersionsApi, type Organization } from '@/api/client';
 import { compareVersionsDesc } from '@/lib/semver';
 import { OrgRunDefaults } from '@/components/settings/OrgRunDefaults';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 
 // Settings → Organization: the org-level TFE-compatible settings (tfe_organization). Every toggle
 // maps 1:1 onto a kebab-case attribute of PATCH /api/v2/organizations/:name.

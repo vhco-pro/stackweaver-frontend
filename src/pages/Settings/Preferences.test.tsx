@@ -9,22 +9,31 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { RunDisplayPreferencesProvider } from '@/contexts/RunDisplayPreferencesContext';
 import { ControlStyleProvider, useControlStyle } from '@/contexts/ControlStyleContext';
+import { ToastStyleProvider, useToastStyle } from '@/contexts/ToastStyleContext';
 import { CONTROL_STYLE_STORAGE_KEY } from '@/lib/controlStyles';
+import { TOAST_STYLE_STORAGE_KEY } from '@/lib/toastStyles';
 import Preferences from './Preferences';
 
 // Shows the style the rest of the app reads, so a test proves the switch is applied, not only stored.
 function StyleProbe() {
-  return <output aria-label="active control style">{useControlStyle()}</output>;
+  return (
+    <>
+      <output aria-label="active control style">{useControlStyle()}</output>
+      <output aria-label="active toast style">{useToastStyle()}</output>
+    </>
+  );
 }
 
 function renderPage() {
   return render(
     <MemoryRouter>
       <ControlStyleProvider>
-        <RunDisplayPreferencesProvider>
-          <Preferences />
-          <StyleProbe />
-        </RunDisplayPreferencesProvider>
+        <ToastStyleProvider>
+          <RunDisplayPreferencesProvider>
+            <Preferences />
+            <StyleProbe />
+          </RunDisplayPreferencesProvider>
+        </ToastStyleProvider>
       </ControlStyleProvider>
     </MemoryRouter>
   );
@@ -101,5 +110,37 @@ describe('Preferences control style', () => {
     await user.click(screen.getByRole('radio', { name: /Modern/ }));
     expect(screen.getByLabelText('active control style')).toHaveTextContent('modern');
     expect(localStorage.getItem(CONTROL_STYLE_STORAGE_KEY)).toBe('modern');
+  });
+});
+
+describe('Preferences notifications', () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
+  it('offers Frosted, the default, and Glass in the Modern style', () => {
+    renderPage();
+    expect(screen.getByRole('radiogroup', { name: 'Notifications' })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /Frosted \(default\)/ })).toBeChecked();
+    expect(screen.getByRole('radio', { name: /Glass/ })).not.toBeChecked();
+    expect(screen.getByLabelText('active toast style')).toHaveTextContent('frosted');
+  });
+
+  it('applies Glass app-wide and stores it', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole('radio', { name: /Glass/ }));
+    expect(screen.getByLabelText('active toast style')).toHaveTextContent('glass');
+    expect(localStorage.getItem(TOAST_STYLE_STORAGE_KEY)).toBe('glass');
+    expect(document.documentElement.dataset.toastStyle).toBe('glass');
+  });
+
+  it('is not offered in the Classic style, which keeps its one toast', async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(screen.getByRole('radio', { name: /Classic/ }));
+    expect(screen.queryByRole('radiogroup', { name: 'Notifications' })).not.toBeInTheDocument();
   });
 });

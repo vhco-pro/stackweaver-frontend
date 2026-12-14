@@ -8,7 +8,7 @@ import { Surface } from '@/components/ui/surface';
 import { cn } from '@/lib/utils';
 import { dangerOutline } from '@/lib/surfaces';
 import { KeyRound, Copy, Trash2, Calendar, Loader2, CheckCircle2, RefreshCw, AlertTriangle } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 
 /**
  * TeamToken manages a team's single API token (tfe_team_token): an automation credential that acts as

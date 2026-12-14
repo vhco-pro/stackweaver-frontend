@@ -1,7 +1,7 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { useState, type CSSProperties } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { DocsCodeBlock } from '@/components/docs/DocsCodeBlock';
 import { JsonTokens } from '@/components/code/JsonSyntaxHighlighter';
 import { cn } from '@/lib/utils';

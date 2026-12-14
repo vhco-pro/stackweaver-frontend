@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ControlStyleScope } from '@/contexts/ControlStyleContext';
 import { NotificationProvider, useNotifications } from '@/contexts/NotificationContext';
 import { useActivityNotifications } from '@/hooks/useActivityNotifications';
 import { NotificationBell } from '@/components/NotificationBell';
@@ -34,7 +35,11 @@ function wrapper({ children }: { children: ReactNode }) {
   return (
     <MemoryRouter>
       <QueryClientProvider client={client}>
-        <NotificationProvider>{children}</NotificationProvider>
+        {/* Classic keeps the in-app activity list these tests read; Modern raises the shared toast
+            (contexts/NotificationContext.test.tsx). */}
+        <ControlStyleScope style="classic">
+          <NotificationProvider>{children}</NotificationProvider>
+        </ControlStyleScope>
       </QueryClientProvider>
     </MemoryRouter>
   );

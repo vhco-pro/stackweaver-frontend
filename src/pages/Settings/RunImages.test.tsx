@@ -16,7 +16,7 @@ vi.mock('@/api/runPlacement', () => ({
   runImagesApi: { list: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
 }));
 vi.mock('@/api/ansible', () => ({ ansibleCredentialsApi: { list: vi.fn() } }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const image: RunImage = {
   id: 'ri-1', name: 'tofu-aws-tools', kind: 'tofu', image: 'ghcr.io/acme/tofu-aws:1.9', digest: 'sha256:abc',

@@ -27,7 +27,7 @@ vi.mock('@/components/settings/PoolPlacementSettings', () => ({
   LauncherDriver: () => null,
   PoolSettingsSummary: () => null,
 }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const pool: AgentPool = {
   id: 'apool-1', name: 'build-pool', organization_scoped: false, agent_count: 0, created_at: '2026-12-01T00:00:00Z',

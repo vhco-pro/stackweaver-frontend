@@ -19,9 +19,9 @@ export interface ActivityAttributes {
  */
 export function formatActivityDescription(attrs: ActivityAttributes): string {
   const details = attrs.details || {};
-  const resourceNameStr = stringifyDetail(details.resource_name || attrs.resource_type, '');
+  const resourceNameStr = stringifyDetail(details.resource_name, '');
   const named = resourceNameStr ? ` "${resourceNameStr}"` : '';
-  const resourceType = String(attrs.resource_type);
+  const resourceType = resourceLabel(attrs.resource_type);
 
   switch (attrs.action) {
     case 'create':
@@ -33,14 +33,33 @@ export function formatActivityDescription(attrs: ActivityAttributes): string {
     case 'run_plan':
     case 'run_apply':
     case 'run_destroy': {
-      const operation = stringifyDetail(details.operation || attrs.action, '');
+      const operation = runOperation(stringifyDetail(details.operation || attrs.action, ''));
       const status = stringifyDetail(details.status || 'started', 'started');
-      return `${operation} run ${status}${details.workspace_id ? ' for workspace' : ''}`;
+      return `${sentenceStart(operation)} run ${status}${details.workspace_id ? ' for workspace' : ''}`;
     }
     default:
-      return `${String(attrs.action)} ${resourceType}${named}`;
+      return `${sentenceStart(String(attrs.action))} ${resourceType}${named}`;
   }
 }
+
+// Words a resource type spells in capitals when it is shown to a person.
+const ACRONYMS: Record<string, string> = { api: 'API', vcs: 'VCS', ssh: 'SSH', oidc: 'OIDC', gpg: 'GPG', tls: 'TLS', ip: 'IP', url: 'URL' };
+
+/**
+ * A resource type as words a person reads: `agent_pool` is "agent pool", `api_key` "API key". An
+ * empty type is "resource". Activity rows carry the API's type identifier, never display text.
+ */
+export function resourceLabel(type: unknown): string {
+  const words = stringifyDetail(type, '').split(/[_\s-]+/).filter(Boolean);
+  if (words.length === 0) return 'resource';
+  return words.map((w) => ACRONYMS[w.toLowerCase()] ?? w.toLowerCase()).join(' ');
+}
+
+/** The label at the start of a sentence: "Agent pool", "API key". */
+const sentenceStart = (label: string) => label.charAt(0).toUpperCase() + label.slice(1);
+
+/** A run's operation: the details' operation, or the action without its `run_` prefix. */
+const runOperation = (operation: string) => operation.replace(/^run_/, '');
 
 /** Renders an untyped detail value as text, JSON-encoding objects rather than printing [object Object]. */
 function stringifyDetail(value: unknown, fallback: string): string {
@@ -59,7 +78,8 @@ export interface ActivityNotificationContent {
 
 export function formatActivityNotification(attrs: ActivityAttributes): ActivityNotificationContent {
   const details = attrs.details || {};
-  const resourceNameRaw = details.resource_name || attrs.resource_type;
+  // The name is the recorded resource name only; the type is never shown as if it were one.
+  const resourceNameRaw = details.resource_name;
   let resourceNameStr = '';
   if (resourceNameRaw) {
     if (typeof resourceNameRaw === 'string') {
@@ -77,26 +97,28 @@ export function formatActivityNotification(attrs: ActivityAttributes): ActivityN
   let message: string;
   let type: 'success' | 'error' | 'info' | 'warning';
 
+  const label = resourceLabel(attrs.resource_type);
+
   switch (attrs.action) {
     case 'create':
-      title = `${String(attrs.resource_type)} Created`;
-      message = resourceNameStr ? `"${resourceNameStr}" was created` : `New ${String(attrs.resource_type)} created`;
+      title = `${sentenceStart(label)} created`;
+      message = resourceNameStr ? `"${resourceNameStr}" was created` : `New ${label} created`;
       type = 'success';
       break;
     case 'update':
-      title = `${String(attrs.resource_type)} Updated`;
-      message = resourceNameStr ? `"${resourceNameStr}" was updated` : `${String(attrs.resource_type)} updated`;
+      title = `${sentenceStart(label)} updated`;
+      message = resourceNameStr ? `"${resourceNameStr}" was updated` : `${sentenceStart(label)} updated`;
       type = 'info';
       break;
     case 'delete':
-      title = `${String(attrs.resource_type)} Deleted`;
-      message = resourceNameStr ? `"${resourceNameStr}" was deleted` : `${String(attrs.resource_type)} deleted`;
+      title = `${sentenceStart(label)} deleted`;
+      message = resourceNameStr ? `"${resourceNameStr}" was deleted` : `${sentenceStart(label)} deleted`;
       type = 'warning';
       break;
     case 'run_plan':
     case 'run_apply':
     case 'run_destroy': {
-      title = 'Run Started';
+      title = 'Run started';
       const operationRaw = details.operation || attrs.action;
       const statusRaw = details.status || 'started';
       const operationStr = typeof operationRaw === 'string'
@@ -107,13 +129,13 @@ export function formatActivityNotification(attrs: ActivityAttributes): ActivityN
         ? statusRaw
         // eslint-disable-next-line @typescript-eslint/no-base-to-string
         : (statusRaw != null && typeof statusRaw !== 'object' ? String(statusRaw) : 'started');
-      message = `${operationStr} run ${statusStr}`;
+      message = `${sentenceStart(runOperation(operationStr))} run ${statusStr}`;
       type = details.status === 'completed' || details.status === 'applied' || details.status === 'planned_and_finished' ? 'success' : 'info';
       break;
     }
     default:
       title = 'Activity';
-      message = `${String(attrs.action)} ${String(attrs.resource_type)}`;
+      message = `${sentenceStart(String(attrs.action))} ${label}`;
       type = 'info';
   }
 

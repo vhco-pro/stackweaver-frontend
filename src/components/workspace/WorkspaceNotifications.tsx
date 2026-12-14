@@ -9,7 +9,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Bell, Plus, Trash2, Loader2, Send, Webhook } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { dangerGhostIcon } from '@/lib/surfaces';
 
 // Triggers are scope-specific, matching the provider: workspace and project configs fire on the run

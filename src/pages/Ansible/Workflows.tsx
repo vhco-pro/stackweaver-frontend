@@ -61,7 +61,7 @@ import {
   GitBranch,
   Play,
 } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { WorkflowRunsDialog } from '@/components/ansible/WorkflowRunsDialog';
 import type { JsonApiResource } from '@/utils/jsonapi';
 

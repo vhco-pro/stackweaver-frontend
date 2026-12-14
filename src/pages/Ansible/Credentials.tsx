@@ -68,7 +68,7 @@ import {
   KeyRound,
   Package,
 } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 
 const CREDENTIAL_TYPES: { value: CredentialType; label: string; description: string }[] = [
   { value: 'ssh', label: 'SSH', description: 'SSH private key authentication' },

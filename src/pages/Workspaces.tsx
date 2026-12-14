@@ -72,7 +72,7 @@ import {
 import { CreateWorkspaceDialog } from '@/components/workspace/CreateWorkspaceDialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 
 type StatusFilter = WorkspaceStatusFilter;
 const emptyOrganizations: Organization[] = [];

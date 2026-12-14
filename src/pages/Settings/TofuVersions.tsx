@@ -15,7 +15,7 @@ import { SearchField } from '@/components/ui/search-field';
 import { adminTerraformVersionsApi, type TerraformVersionResource } from '@/api/client';
 import { PlatformNotFound } from '@/components/platform/PlatformNotFound';
 import { isNotFound, retryUnlessNotFound } from '@/components/platform/notFound';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import {
   Dialog,
   DialogDescription,

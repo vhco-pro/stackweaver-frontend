@@ -87,7 +87,7 @@ import {
   XCircle,
   Clock,
 } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 
 // Simple relative time formatter
 function formatRelativeTime(dateString: string): string {

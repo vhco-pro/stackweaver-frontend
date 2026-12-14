@@ -7,7 +7,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { vcsConnectionsApi } from '@/api/client';
 import { readAzureDevOpsInstallState } from '@/lib/vcs';
 import AzureDevOpsCallback from './AzureDevOpsCallback';
@@ -18,7 +18,7 @@ vi.mock('@/api/client', () => ({
   },
 }));
 
-vi.mock('sonner', () => ({
+vi.mock('@/lib/toast', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 

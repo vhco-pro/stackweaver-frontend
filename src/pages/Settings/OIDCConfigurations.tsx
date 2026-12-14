@@ -21,7 +21,7 @@ import {
   type OIDCConfiguration,
   type OIDCProvider,
 } from '@/api/client';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import {
   Dialog,
   DialogDescription,

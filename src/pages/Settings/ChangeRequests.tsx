@@ -9,7 +9,7 @@ import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { ClipboardList, Check, Loader2, FolderOpen } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 
 function formatDate(iso: string): string {
   const d = new Date(iso);

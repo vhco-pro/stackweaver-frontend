@@ -2,6 +2,8 @@
 
 import { createContext, useContext, useState, useCallback, type ReactNode } from 'react';
 import { type NotificationItem, type NotificationType } from '@/components/notifications/NotificationToast';
+import { useControlStyle } from '@/contexts/ControlStyleContext';
+import { toast } from '@/lib/toast';
 
 interface NotificationContextType {
   showNotification: (title: string, message?: string, type?: NotificationType, duration?: number) => void;
@@ -11,26 +13,40 @@ interface NotificationContextType {
 
 const NotificationContext = createContext<NotificationContextType | undefined>(undefined);
 
+/**
+ * Activity notifications. In the Classic style they keep their own top-right toast
+ * (NotificationContainer), exactly as before; in the Modern style they are raised through the
+ * shared toast, so there is one toast system with one position, timing and pause rule (owner
+ * decision, 2026-12-14; docs/internal/analysis/toast-inventory.md). Either way the browser
+ * notification is shown when its permission is already granted.
+ */
 export function NotificationProvider({ children }: { children: ReactNode }) {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const modern = useControlStyle() === 'modern';
 
   const showNotification = useCallback((
     title: string,
     message?: string,
     type: NotificationType = 'info',
-    duration: number = 5000
+    requestedDuration?: number
   ) => {
     const id = `notification-${Date.now()}-${Math.random()}`;
-    const notification: NotificationItem = {
-      id,
-      title,
-      message,
-      type,
-      duration,
-    };
+    const duration = requestedDuration ?? 5000;
 
-    setNotifications((prev) => [...prev, notification]);
-    console.log(`[NotificationContext] Added notification: ${title}`, notification);
+    if (modern) {
+      // The shared toast times it by severity and length unless the caller set a duration.
+      toast[type](title, { description: message, duration: requestedDuration });
+    } else {
+      const notification: NotificationItem = {
+        id,
+        title,
+        message,
+        type,
+        duration,
+      };
+      setNotifications((prev) => [...prev, notification]);
+      console.log(`[NotificationContext] Added notification: ${title}`, notification);
+    }
 
     // Show a browser notification only when the permission is already granted. It is never asked for
     // here: browsers allow that only from a user action, so the notification bell asks when opened.
@@ -58,7 +74,7 @@ export function NotificationProvider({ children }: { children: ReactNode }) {
         console.warn('Failed to show browser notification:', err);
       }
     }
-  }, []);
+  }, [modern]);
 
   const dismissNotification = useCallback((id: string) => {
     setNotifications((prev) => prev.filter((n) => n.id !== id));

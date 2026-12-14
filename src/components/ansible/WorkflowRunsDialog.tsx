@@ -14,7 +14,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { CheckCircle, ChevronLeft, Clock, Loader2, ThumbsDown, ThumbsUp, XCircle } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 
 interface WorkflowRun {
   id: string;

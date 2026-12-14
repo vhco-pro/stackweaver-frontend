@@ -20,7 +20,7 @@ import {
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Zap, Plus, Loader2, Globe2, Pencil, Trash2, Link2 } from 'lucide-react';
 import { dangerGhostIcon } from '@/lib/surfaces';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 
 const ALL_STAGES: TaskStageName[] = ['pre_plan', 'post_plan', 'pre_apply', 'post_apply'];
 const STAGE_LABELS: Record<TaskStageName, string> = {

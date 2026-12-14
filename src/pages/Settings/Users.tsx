@@ -13,7 +13,7 @@ import { PageHeader, type PageListState } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Badge } from '@/components/ui/badge';
 import { organizationMembershipsApi, teamsApi, type OrganizationMembership, type Team } from '@/api/client';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { Loader2 } from 'lucide-react';
 import {
   Table,

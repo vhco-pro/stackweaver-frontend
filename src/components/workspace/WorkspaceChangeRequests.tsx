@@ -4,7 +4,7 @@ import { changeRequestsApi, type ChangeRequest } from '@/api/client';
 import { usePermissions } from '@/hooks/usePermissions';
 import { Button } from '@/components/ui/button';
 import { ClipboardList, Check, Loader2, Archive, ChevronDown, ChevronRight } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 
 /** Formats an ISO timestamp as a short absolute date; falls back to the raw value if unparseable. */
 function formatDate(iso: string): string {

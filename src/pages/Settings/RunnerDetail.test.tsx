@@ -20,7 +20,7 @@ vi.mock('@/api/client', () => ({
   },
 }));
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 function runner(overrides: Partial<Runner> = {}): Runner {
   return {

@@ -24,7 +24,7 @@ import {
 import { cn } from '@/lib/utils';
 import { dangerOutline } from '@/lib/surfaces';
 import { KeyRound, Copy, Trash2, Loader2, CheckCircle2, Plus, RefreshCw } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { DEFAULT_GRACE_HOURS, GRACE_OPTIONS, expiryStatus } from './agentTokenRotation';
 
 // A secret shown once: a freshly created token, or the replacement minted by a rotation (which also

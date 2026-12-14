@@ -14,7 +14,7 @@ import {
   CheckCircle2, XCircle, Loader2, Clock, ShieldAlert, ExternalLink, ChevronDown, ChevronRight, Zap,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 
 const STAGE_LABELS: Record<TaskStageName, string> = {
   pre_plan: 'Pre-plan tasks',

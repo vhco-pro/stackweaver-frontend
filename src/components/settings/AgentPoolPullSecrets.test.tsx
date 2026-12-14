@@ -17,7 +17,7 @@ vi.mock('@/api/runPlacement', () => ({
 }));
 vi.mock('@/api/ansible', () => ({ ansibleCredentialsApi: { list: vi.fn() } }));
 vi.mock('@/utils/ansible-jsonapi', () => ({ getAnsibleCredentialFromJsonApi: (c: { id: string; attributes: { name: string } }) => ({ id: c.id, name: c.attributes.name }) }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 function secret(over: Partial<PullSecret>): PullSecret {
   return {

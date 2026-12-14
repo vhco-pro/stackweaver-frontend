@@ -186,7 +186,7 @@ describe('terminology guard', () => {
 
   it('fails on a retired term in each place a user reads text, and passes the kept names', () => {
     const fixture = [
-      "import { toast } from 'sonner';",
+      "import { toast } from '@/lib/toast';",
       'export const tiles = [{ title: "Self-hosted runners", href: "/settings/runners" }];',
       'export function Page() {',
       '  toast.success("Runner deleted");',

@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Box, Loader2, Save } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { organizationsApi, platformSettingsApi, type Organization } from '@/api/client';
 import { IdentityBindingSelect, RunImageSelect } from '@/components/settings/RunPlacementFields';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
