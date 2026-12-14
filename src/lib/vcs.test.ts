@@ -1,7 +1,7 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { describe, expect, it } from 'vitest';
-import { getVcsBranchUrl, getVcsFileUrl } from './vcs';
+import { getVcsBranchUrl, getVcsCompareUrl, getVcsFileUrl } from './vcs';
 
 const pathProviders = [
   { provider: 'github', branchRoot: 'https://github.com/acme/infrastructure/tree/', fileRoot: 'https://github.com/acme/infrastructure/blob/' },
@@ -76,5 +76,50 @@ describe('browse URL guards and unchanged Azure URLs', () => {
   it('retains Azure missing-account guards', () => {
     expect(getVcsBranchUrl('azure_devops', 'project/repo', 'main')).toBeNull();
     expect(getVcsFileUrl('azure_devops', 'project/repo', 'main', 'main.tf')).toBeNull();
+  });
+});
+
+describe('file URLs at a commit', () => {
+  const sha = '4f2c9e1a7b3d5e8f0a1b2c3d4e5f6a7b8c9d0e1f';
+
+  it.each(pathProviders)('$provider puts the commit in the path in place of the branch', ({ provider, fileRoot }) => {
+    expect(getVcsFileUrl(provider, 'acme/infrastructure', 'feature/topic', 'playbooks/site.yml', null, sha)).toBe(
+      `${fileRoot}${sha}/playbooks/site.yml`,
+    );
+  });
+
+  it('addresses an Azure DevOps file at a commit with version=GC', () => {
+    expect(getVcsFileUrl('azure_devops', 'project/repo', 'main', 'playbooks/site.yml', 'example', sha)).toBe(
+      `https://dev.azure.com/example/project/_git/repo?path=%2Fplaybooks%2Fsite.yml&version=GC${sha}`,
+    );
+  });
+
+  it('keeps the branch form when no commit is given', () => {
+    expect(getVcsFileUrl('azure_devops', 'project/repo', 'main', 'site.yml', 'example', null)).toBe(
+      'https://dev.azure.com/example/project/_git/repo?path=%2Fsite.yml&version=GBmain',
+    );
+    expect(getVcsFileUrl('github', 'acme/infrastructure', 'main', 'site.yml', null, '')).toBe(
+      'https://github.com/acme/infrastructure/blob/main/site.yml',
+    );
+  });
+});
+
+describe('compare URLs', () => {
+  it.each([
+    ['github', 'acme/infra', 'https://github.com/acme/infra/compare/aaa...bbb'],
+    ['gitlab', 'acme/infra', 'https://gitlab.com/acme/infra/-/compare/aaa...bbb'],
+    ['bitbucket', 'acme/infra', 'https://bitbucket.org/acme/infra/branches/compare/bbb%0Daaa'],
+  ])('%s compares base to head', (provider, repo, want) => {
+    expect(getVcsCompareUrl(provider, repo, 'aaa', 'bbb')).toBe(want);
+  });
+
+  it('compares two commits on Azure DevOps', () => {
+    expect(getVcsCompareUrl('azure_devops', 'project/repo', 'aaa', 'bbb', 'example')).toBe(
+      'https://dev.azure.com/example/project/_git/repo/branchCompare?baseVersion=GCaaa&targetVersion=GCbbb',
+    );
+  });
+
+  it('returns null without both commits', () => {
+    expect(getVcsCompareUrl('github', 'acme/infra', '', 'bbb')).toBeNull();
   });
 });

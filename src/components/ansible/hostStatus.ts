@@ -19,7 +19,7 @@
  * surfaces.
  */
 
-import { AlertCircle, Ban, CheckCircle, CircleDot, EyeOff, RefreshCw, Zap, type LucideIcon } from 'lucide-react';
+import { CheckCircle, CircleX, EyeOff, LifeBuoy, RefreshCw, SkipForward, Unplug, type LucideIcon } from 'lucide-react';
 
 /** Per-host outcome of one task, plus the two recap-only counters. */
 export type HostStatus = 'ok' | 'changed' | 'failed' | 'unreachable' | 'skipped' | 'rescued' | 'ignored';
@@ -66,6 +66,14 @@ export function hostStatusCount(job: HostStatusCounts, status: HostStatus): numb
   }
 }
 
+/** Per-status host counts; a missing status counts as zero. */
+export type HostStatusTally = Partial<Record<HostStatus, number>>;
+
+/** A job's counters as a tally, so a row and a bar read the same numbers. */
+export function hostStatusTally(job: HostStatusCounts): HostStatusTally {
+  return Object.fromEntries(ANSIBLE_HOST_STATUSES.map((s) => [s, hostStatusCount(job, s)]));
+}
+
 export interface HostStatusMeta {
   label: string;
   Icon: LucideIcon;
@@ -94,28 +102,28 @@ export const HOST_STATUS_META: Record<HostStatus, HostStatusMeta> = {
   },
   failed: {
     label: 'failed',
-    Icon: AlertCircle,
+    Icon: CircleX,
     text: 'text-red-600 dark:text-red-500',
     cell: 'bg-red-600/10 text-red-600 border-red-600/25 dark:bg-red-500/15 dark:text-red-400 dark:border-red-500/30',
     dot: 'bg-red-600 dark:bg-red-500',
   },
   unreachable: {
     label: 'unreachable',
-    Icon: Zap,
+    Icon: Unplug,
     text: 'text-fuchsia-800 dark:text-fuchsia-500',
     cell: 'bg-fuchsia-800/10 text-fuchsia-800 border-fuchsia-800/25 dark:bg-fuchsia-500/15 dark:text-fuchsia-400 dark:border-fuchsia-500/30',
     dot: 'bg-fuchsia-800 dark:bg-fuchsia-500',
   },
   skipped: {
     label: 'skipped',
-    Icon: Ban,
+    Icon: SkipForward,
     text: 'text-cyan-600 dark:text-sky-500',
     cell: 'bg-cyan-600/10 text-cyan-700 border-cyan-600/25 dark:bg-sky-500/15 dark:text-sky-400 dark:border-sky-500/30',
     dot: 'bg-cyan-600 dark:bg-sky-500',
   },
   rescued: {
     label: 'rescued',
-    Icon: CircleDot,
+    Icon: LifeBuoy,
     text: 'text-purple-600 dark:text-purple-400',
     cell: 'bg-purple-600/10 text-purple-600 border-purple-600/25 dark:bg-purple-500/15 dark:text-purple-400 dark:border-purple-500/30',
     dot: 'bg-purple-600 dark:bg-purple-400',

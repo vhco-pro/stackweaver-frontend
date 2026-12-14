@@ -1,9 +1,15 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-// eslint-disable-next-line no-restricted-imports -- legitimate dependency-based effect
-import { useEffect, useState, useRef } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { useMountEffect } from '@/hooks/useMountEffect';
+/**
+ * The playbook detail page, direction E of the design lab
+ * (docs/internal/design/prototypes/playbook-detail-lab, decisions in
+ * docs/internal/design/playbook-detail-decisions.md): the header, a sync banner only when
+ * something is wrong, the source card, three status tiles, and the inventory page's section
+ * selector opening one full-width section at a time.
+ */
+
+import { useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Select,
   SelectContent,
@@ -13,31 +19,34 @@ import {
 } from '@/components/ui/select';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { useOrganization } from '@/contexts/OrganizationContext';
-import { 
-  ansiblePlaybooksApi, 
+import { useAuth } from '@/contexts/AuthContext';
+import { usePermissions } from '@/hooks/usePermissions';
+import {
+  ansiblePlaybooksApi,
   ansibleJobTemplatesApi,
   ansibleJobsApi,
+  ansibleSchedulesApi,
   type AnsibleJob,
+  type AnsibleJobTemplate,
+  type AnsiblePlaybook,
 } from '@/api/ansible';
 import { vcsConnectionsApi } from '@/api/client';
 import {
   getAnsiblePlaybookFromJsonApi,
   getAnsibleJobTemplateFromJsonApi,
   getAnsibleJobFromJsonApi,
+  getAnsibleScheduleFromJsonApi,
 } from '@/utils/ansible-jsonapi';
+import { fetchAllPages } from '@/lib/pagination';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { SectionSelectorBar, SectionSelectorTrigger } from '@/components/layout/SectionSelectorBar';
+import { SegmentedControl } from '@/components/ui/segmented-control';
 import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
-import { YamlViewer } from '@/components/code/YamlViewer';
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
   Dialog,
   DialogContent,
@@ -48,136 +57,78 @@ import {
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
+import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
-import { dangerOutline } from '@/lib/surfaces';
-import { getVcsProviderIcon, getVcsConnectionLabel, getVcsProviderLabel, getVcsRepoUrl, getVcsBranchUrl, getVcsFileUrl, getVcsCommitUrl, getVcsManageUrl } from '@/lib/vcs';
+import { dangerGhostIcon } from '@/lib/surfaces';
+import { getVcsProviderIcon, getVcsConnectionLabel, getVcsCompareUrl, getVcsManageUrl } from '@/lib/vcs';
 import { VCSProviderSelector } from '@/components/vcs/VCSProviderSelector';
 import { VCSProjectSelect } from '@/components/vcs/VCSProjectSelect';
+import { SourceCard } from '@/components/ansible/playbook-detail/SourceCard';
+import { SyncBanner } from '@/components/ansible/playbook-detail/SyncBanner';
+import { StatusTiles } from '@/components/ansible/playbook-detail/StatusTiles';
+import { UsedBySection } from '@/components/ansible/playbook-detail/UsedBySection';
+import { RecentJobsSection } from '@/components/ansible/playbook-detail/RecentJobsSection';
+import { SourceSection } from '@/components/ansible/playbook-detail/SourceSection';
+import { VariablesSection } from '@/components/ansible/playbook-detail/VariablesSection';
+import { usePlaybookFile } from '@/components/ansible/playbook-detail/usePlaybookFile';
+import { missingPrompts, playbookVariables } from '@/components/ansible/playbook-detail/playbookFile';
+import { anyTemplateNewestFailed, bannerCase, formatDate, formatRelativeTime, latestFailedJob, type SourceStatus } from '@/components/ansible/playbook-detail/model';
+import { LatestFailureNotice } from '@/components/ansible/playbook-detail/LatestFailureNotice';
+import { useFailureDismissal } from '@/components/ansible/playbook-detail/failureDismissal';
 import {
   ArrowLeft,
-  FileText,
-  Loader2,
-  GitBranch,
-  RefreshCw,
-  FolderGit2,
-  Clock,
-  Edit,
-  Trash2,
-  Layers,
-  Play,
-  CheckCircle,
-  XCircle,
-  AlertCircle,
-  ExternalLink,
-  Code,
-  Ban,
-  Plus,
-  CheckCircle2,
-  WifiOff,
-  CircleDot,
-  EyeOff,
   AlertTriangle,
+  ArrowRight,
+  Braces,
+  CircleX,
+  FileCode2,
+  CheckCircle2,
+  FileText,
+  Layers,
+  Loader2,
+  Edit,
+  Play,
+  Plus,
+  RefreshCw,
+  Trash2,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { FieldHint } from '@/components/ui/field';
+import { useControlStyle } from '@/contexts/ControlStyleContext';
 
-// Helper functions for job display
-function formatRelativeTime(dateString: string): string {
-  const date = new Date(dateString);
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffSecs = Math.floor(diffMs / 1000);
-  const diffMins = Math.floor(diffSecs / 60);
-  const diffHours = Math.floor(diffMins / 60);
-  const diffDays = Math.floor(diffHours / 24);
+type Section = 'used' | 'jobs' | 'source' | 'vars';
 
-  if (diffSecs < 60) return 'just now';
-  if (diffMins < 60) return `${diffMins} minute${diffMins > 1 ? 's' : ''} ago`;
-  if (diffHours < 24) return `${diffHours} hour${diffHours > 1 ? 's' : ''} ago`;
-  if (diffDays < 30) return `${diffDays} day${diffDays > 1 ? 's' : ''} ago`;
-  return date.toLocaleDateString();
-}
-
-function formatDuration(startedAt?: string, finishedAt?: string) {
-  if (!startedAt) return '-';
-  const start = new Date(startedAt);
-  const end = finishedAt ? new Date(finishedAt) : new Date();
-  const durationMs = end.getTime() - start.getTime();
-  const seconds = Math.floor(durationMs / 1000);
-  const minutes = Math.floor(seconds / 60);
-  const hours = Math.floor(minutes / 60);
-
-  if (hours > 0) {
-    return `${hours}h ${minutes % 60}m`;
-  } else if (minutes > 0) {
-    return `${minutes}m ${seconds % 60}s`;
-  } else {
-    return `${seconds}s`;
-  }
-}
-
-function getStatusIcon(status: string) {
-  switch (status) {
-    case 'pending':
-      return <Clock className="h-4 w-4" />;
-    case 'running':
-      return <Loader2 className="h-4 w-4 animate-spin" />;
-    case 'successful':
-      return <CheckCircle className="h-4 w-4" />;
-    case 'failed':
-    case 'error':
-      return <AlertCircle className="h-4 w-4" />;
-    case 'canceled':
-      return <Ban className="h-4 w-4" />;
-    default:
-      return <Clock className="h-4 w-4" />;
-  }
-}
-
-function getStatusColor(status: string) {
-  switch (status) {
-    case 'pending':
-      return 'bg-yellow-500/10 text-yellow-600 border-yellow-500/20';
-    case 'running':
-      return 'bg-blue-500/10 text-blue-600 border-blue-500/20';
-    case 'successful':
-      return 'bg-green-500/10 text-green-600 border-green-500/20';
-    case 'failed':
-    case 'error':
-      return 'bg-red-500/10 text-red-600 border-red-500/20';
-    case 'canceled':
-      return 'bg-gray-500/10 text-gray-600 border-gray-500/20';
-    default:
-      return 'bg-gray-500/10 text-gray-600 border-gray-500/20';
-  }
-}
-
-function hasWarnings(job: AnsibleJob): boolean {
-  return job.has_warnings || false;
-}
+/** How many of the playbook's newest jobs the page loads. */
+const RECENT_JOBS = 10;
 
 export default function PlaybookDetail() {
   const { orgName, playbookId } = useParams<{ orgName: string; playbookId: string }>();
   const { currentOrg } = useOrganization();
   const selectedOrg = orgName || currentOrg?.name || '';
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { canExecuteJobs } = usePermissions(selectedOrg);
+  const { session } = useAuth();
+  const [dismissedFailure, dismissFailure] = useFailureDismissal(session?.user.id ?? 'anonymous', playbookId ?? '');
 
-  const [activeTab, setActiveTab] = useState('overview');
-  
-  // File content state
-  const [fileContent, setFileContent] = useState<string | null>(null);
-  const [fileContentLoading, setFileContentLoading] = useState(false);
-  const [fileContentError, setFileContentError] = useState<string | null>(null);
-  
+  const [section, setSection] = useState<Section | null>(null);
+  const [sourceView, setSourceView] = useState<'source' | 'outline'>('source');
+  const [launching, setLaunching] = useState<string | null>(null);
+  // True between the sync request and the playbook reporting `syncing`.
+  const [syncRequested, setSyncRequested] = useState(false);
+  // Set when this user started the sync, so settling it shows a toast.
+  const syncStartedHere = useRef(false);
+  // Set from the sync request until a read shows it settled: a quick sync can finish before the
+  // page ever reads `syncing`.
+  const awaitingSettle = useRef(false);
+  // The header's actions take the lab's full-size button in Modern; Classic keeps the small one it
+  // had, as Classic renders exactly as before.
+  const headerButtonSize = useControlStyle() === 'modern' ? 'default' : 'sm';
+  // Counts settled syncs. It is part of the branch comparison's key, so every settled sync, failed
+  // ones included, starts a fresh comparison: TanStack Query hands an invalidated query whose first
+  // fetch is still pending that same fetch, so invalidating alone could keep a stale comparison.
+  const [settledSyncs, setSettledSyncs] = useState(0);
+
   // Edit playbook state
   const [editingPlaybookId, setEditingPlaybookId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -207,41 +158,146 @@ export default function PlaybookDetail() {
   // switches the delete dialog into the force-delete escalation.
   const [forceDeleteDetail, setForceDeleteDetail] = useState<string | null>(null);
   
-  // Sync state
-  const [syncing, setSyncing] = useState(false);
-  const syncPollIntervalRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Fetch playbook details
-  const { isLoading: loading, data: playbookData, refetch: refetchPlaybook } = useQuery({
-    queryKey: ['playbookDetail', playbookId, orgName],
-    queryFn: async () => {
-      const pbRes = await ansiblePlaybooksApi.get(playbookId!);
-      const pb = getAnsiblePlaybookFromJsonApi(pbRes.data);
-      const [templatesRes, jobsRes] = await Promise.all([
-        ansibleJobTemplatesApi.listByOrganization(orgName!),
-        ansibleJobsApi.listByOrganization(orgName!, { page: 1, pageSize: 10 }, { playbookId: playbookId! }),
-      ]);
-      const relatedTemplates = (templatesRes.data || []).map(getAnsibleJobTemplateFromJsonApi).filter(t => t.playbook_id === playbookId);
-      const relatedJobs = (jobsRes.data || []).map(getAnsibleJobFromJsonApi);
-      return { playbook: pb, templates: relatedTemplates, recentJobs: relatedJobs };
-    },
-    enabled: !!playbookId && !!orgName,
-  });
-
-  const playbook = playbookData?.playbook ?? null;
-  const editDialogOpen = editingPlaybookId !== null && editingPlaybookId === playbook?.id;
-  const templates = playbookData?.templates ?? [];
-  const recentJobs = playbookData?.recentJobs ?? [];
-
-  // Cleanup polling interval on unmount
-  useMountEffect(() => {
-    return () => {
-      if (syncPollIntervalRef.current) {
-        clearInterval(syncPollIntervalRef.current);
-        syncPollIntervalRef.current = null;
+  const playbookKey = ['ansible-playbook', playbookId];
+  const {
+    isLoading: loading,
+    data: playbook = null,
+    refetch: refetchPlaybook,
+  } = useQuery({
+    queryKey: playbookKey,
+    queryFn: async (): Promise<AnsiblePlaybook> => {
+      const previous = queryClient.getQueryData<AnsiblePlaybook>(playbookKey);
+      const next = getAnsiblePlaybookFromJsonApi((await ansiblePlaybooksApi.get(playbookId!)).data);
+      if ((previous?.last_sync_status === 'syncing' || awaitingSettle.current) && next.last_sync_status !== 'syncing') {
+        awaitingSettle.current = false;
+        syncSettled(next);
       }
-    };
+      return next;
+    },
+    enabled: !!playbookId,
+    // Poll while a sync runs; the request above notices when it settles.
+    refetchInterval: (query) => (syncRequested || query.state.data?.last_sync_status === 'syncing' ? 1000 : false),
   });
+
+  // Every template of the playbook: the server filters by playbook where it can, every page is
+  // read, and the browser filters again for an API that ignores the filter.
+  const { data: templates = [], isLoading: templatesLoading } = useQuery({
+    queryKey: ['playbook-templates', selectedOrg, playbookId],
+    queryFn: async () => {
+      const { items } = await fetchAllPages((page, pageSize) =>
+        ansibleJobTemplatesApi.listByOrganization(selectedOrg, { page, pageSize }, { playbookId: playbookId! }));
+      return items.map(getAnsibleJobTemplateFromJsonApi).filter((t) => t.playbook_id === playbookId);
+    },
+    enabled: !!playbookId && !!selectedOrg,
+  });
+
+  const { data: jobs = [] } = useQuery({
+    queryKey: ['playbook-jobs', selectedOrg, playbookId],
+    queryFn: async () => {
+      const res = await ansibleJobsApi.listByOrganization(selectedOrg, { page: 1, pageSize: RECENT_JOBS }, { playbookId: playbookId! });
+      return (res.data || []).map(getAnsibleJobFromJsonApi);
+    },
+    enabled: !!playbookId && !!selectedOrg,
+    refetchInterval: (query) => (query.state.data?.some((j) => j.status === 'running' || j.status === 'pending') ? 5000 : false),
+  });
+
+  const { data: schedules = [] } = useQuery({
+    queryKey: ['ansible-schedules', selectedOrg],
+    queryFn: async () => {
+      const { items } = await fetchAllPages((page, pageSize) => ansibleSchedulesApi.list(selectedOrg, { page, pageSize }));
+      return items.map(getAnsibleScheduleFromJsonApi);
+    },
+    enabled: !!selectedOrg && templates.length > 0,
+  });
+
+  // The playbook file, read once on page load: Source, Variables and the selector all read it.
+  const hasVcs = !!playbook?.vcs_connection_id && !!playbook.vcs_repository;
+  const fileQuery = usePlaybookFile(playbook);
+  const variables = useMemo(
+    () => (fileQuery.data ? playbookVariables(fileQuery.data.content, templates) : []),
+    [fileQuery.data, templates],
+  );
+  const missing = useMemo(() => missingPrompts(variables, templates), [variables, templates]);
+
+  // The branch compared with the published snapshot: a live provider read, so it is kept for a
+  // minute and refreshed when a sync settles. It is keyed by the snapshot it compares, so a
+  // comparison still in flight when a sync publishes a new one never stands for the new snapshot.
+  // An API without the route answers 404: no banner.
+  const { data: sourceStatus = null } = useQuery({
+    queryKey: ['playbook-source-status', playbookId, playbook?.cached_commit, playbook?.cached_at, settledSyncs],
+    queryFn: async (): Promise<SourceStatus | null> => {
+      try {
+        const res = await ansiblePlaybooksApi.sourceStatus(playbookId!);
+        const s = res.meta?.['source-status'];
+        return s
+          ? {
+              branch: s.branch, snapshot_commit: s['snapshot-commit'], head_commit: s['head-commit'],
+              ahead_by: s['ahead-by'], behind_by: s['behind-by'], state: s.state, reason: s.reason,
+            }
+          : null;
+      } catch (err: unknown) {
+        if (err instanceof Error && (err as Error & { status?: number }).status === 404) return null;
+        throw err;
+      }
+    },
+    enabled: hasVcs && playbook?.source_mode !== 'fresh' && !!playbook?.cached_commit,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+
+  const editDialogOpen = editingPlaybookId !== null && editingPlaybookId === playbook?.id;
+  const syncing = syncRequested || playbook?.last_sync_status === 'syncing';
+
+  function syncSettled(next: AnsiblePlaybook) {
+    setSyncRequested(false);
+    if (syncStartedHere.current) {
+      syncStartedHere.current = false;
+      if (next.last_sync_status === 'successful') toast.success('Playbook synced from VCS');
+      else if (next.last_sync_status === 'failed') toast.error('Playbook sync failed');
+    }
+    setSettledSyncs((n) => n + 1);
+    void queryClient.invalidateQueries({ queryKey: ['playbook-snapshot-file', playbookId] });
+  }
+
+  const handleSync = async () => {
+    if (!playbook) return;
+    setSyncRequested(true);
+    syncStartedHere.current = true;
+    try {
+      await ansiblePlaybooksApi.sync(playbook.id);
+      awaitingSettle.current = true;
+      await refetchPlaybook();
+    } catch (err: unknown) {
+      console.error('Failed to sync playbook:', err);
+      toast.error(err instanceof Error ? err.message : 'Failed to sync playbook');
+      syncStartedHere.current = false;
+      awaitingSettle.current = false;
+    } finally {
+      setSyncRequested(false);
+    }
+  };
+
+  const handleLaunch = async (template: AnsibleJobTemplate) => {
+    setLaunching(template.id);
+    try {
+      const response = await ansibleJobTemplatesApi.launch(template.id);
+      const job = getAnsibleJobFromJsonApi(response.data);
+      toast.success('Job launched successfully');
+      void queryClient.invalidateQueries({ queryKey: ['playbook-jobs', selectedOrg, playbookId] });
+      void queryClient.invalidateQueries({ queryKey: ['playbook-templates', selectedOrg, playbookId] });
+      void Promise.resolve(navigate(`/app/${selectedOrg}/ansible/jobs/${job.id}`));
+    } catch (err: unknown) {
+      console.error('Failed to launch job:', err);
+      toast.error(err instanceof Error ? err.message : 'Failed to launch job');
+    } finally {
+      setLaunching(null);
+    }
+  };
+
+  const templateName = (job: AnsibleJob) =>
+    templates.find((t) => t.id === job.job_template_id)?.name || job.name || 'Ad hoc';
 
   // VCS cascade for the edit dialog (connection -> repositories -> branches ->
   // YAML files), loaded via React Query. Each query is scoped to the dialog being
@@ -323,23 +379,15 @@ export default function PlaybookDetail() {
     ? [editForm.playbook_path, ...playbookFiles]
     : playbookFiles;
 
-  // Auto-focus search input when repository select opens
-  useEffect(() => {
-    if (repositorySelectOpen && repositorySearchInputRef.current) {
-      setTimeout(() => {
-        repositorySearchInputRef.current?.focus();
-      }, 100);
-    }
-  }, [repositorySelectOpen]);
-
-  // Auto-focus search input when playbook path select opens
-  useEffect(() => {
-    if (playbookPathSelectOpen && playbookPathSearchInputRef.current) {
-      setTimeout(() => {
-        playbookPathSearchInputRef.current?.focus();
-      }, 100);
-    }
-  }, [playbookPathSelectOpen]);
+  // Focus a select's search box once it opens.
+  const openRepositorySelect = (open: boolean) => {
+    setRepositorySelectOpen(open);
+    if (open) setTimeout(() => { repositorySearchInputRef.current?.focus(); }, 100);
+  };
+  const openPlaybookPathSelect = (open: boolean) => {
+    setPlaybookPathSelectOpen(open);
+    if (open) setTimeout(() => { playbookPathSearchInputRef.current?.focus(); }, 100);
+  };
 
   const openEditDialog = () => {
     if (!playbook) return;
@@ -409,106 +457,6 @@ export default function PlaybookDetail() {
     }
   };
 
-  const handleSync = async () => {
-    if (!playbook) return;
-
-    // Clear any existing polling interval
-    if (syncPollIntervalRef.current) {
-      clearInterval(syncPollIntervalRef.current);
-      syncPollIntervalRef.current = null;
-    }
-
-    setSyncing(true);
-    try {
-      // Start the sync
-      await ansiblePlaybooksApi.sync(playbook.id);
-      void refetchPlaybook();
-
-      // Poll the playbook until sync status changes from "syncing"
-      syncPollIntervalRef.current = setInterval(() => {
-        void (async () => {
-          try {
-            const pollRes = await ansiblePlaybooksApi.get(playbook.id);
-            const polledPlaybook = getAnsiblePlaybookFromJsonApi(pollRes.data);
-            void refetchPlaybook();
-
-          // Stop polling if sync is complete (not "syncing")
-          if (polledPlaybook.last_sync_status !== 'syncing') {
-            if (syncPollIntervalRef.current) {
-              clearInterval(syncPollIntervalRef.current);
-              syncPollIntervalRef.current = null;
-            }
-            setSyncing(false);
-            
-            if (polledPlaybook.last_sync_status === 'successful') {
-              toast.success('Playbook synced from VCS');
-            } else if (polledPlaybook.last_sync_status === 'failed') {
-              toast.error('Playbook sync failed');
-            }
-          }
-          } catch (err) {
-            console.error('Failed to poll playbook status:', err);
-              if (syncPollIntervalRef.current) {
-                clearInterval(syncPollIntervalRef.current);
-                syncPollIntervalRef.current = null;
-              }
-              setSyncing(false);
-            }
-          })();
-        }, 1000); // Poll every 1 second
-
-      // Cleanup: stop polling after 60 seconds max (timeout)
-      setTimeout(() => {
-        if (syncPollIntervalRef.current) {
-          clearInterval(syncPollIntervalRef.current);
-          syncPollIntervalRef.current = null;
-        }
-        setSyncing(false);
-      }, 60000);
-    } catch (err: unknown) {
-      console.error('Failed to sync playbook:', err);
-      toast.error(err instanceof Error ? err.message : 'Failed to sync playbook');
-      setSyncing(false);
-    }
-  };
-
-  // Load file content when switching to content tab
-  const loadFileContent = async () => {
-    if (!playbook || !playbook.vcs_connection_id || !playbook.vcs_repository) return;
-    
-    setFileContentLoading(true);
-    setFileContentError(null);
-    try {
-      // Parse owner/repo from vcs_repository
-      const [owner, repo] = playbook.vcs_repository.split('/');
-      if (!owner || !repo) {
-        throw new Error('Invalid repository format');
-      }
-      
-      const res = await vcsConnectionsApi.getFileContent(
-        playbook.vcs_connection_id,
-        owner,
-        repo,
-        playbook.playbook_path,
-        playbook.vcs_branch
-      );
-      setFileContent(res.content);
-    } catch (err: unknown) {
-      console.error('Failed to load file content:', err);
-      setFileContentError(err instanceof Error ? err.message : 'Failed to load file content');
-    } finally {
-      setFileContentLoading(false);
-    }
-  };
-
-  // Handle tab change
-  const handleTabChange = (tab: string) => {
-    setActiveTab(tab);
-    if (tab === 'content' && !fileContent && !fileContentLoading) {
-      void loadFileContent();
-    }
-  };
-
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
@@ -537,490 +485,224 @@ export default function PlaybookDetail() {
     );
   }
 
+  const banner = bannerCase(playbook, syncing, sourceStatus);
+  const compareUrl = sourceStatus
+    ? getVcsCompareUrl(playbook.vcs_provider ?? '', playbook.vcs_repository ?? '', sourceStatus.snapshot_commit, sourceStatus.head_commit, playbook.vcs_account_name)
+    : null;
+  const activeSection: Section = section ?? (templatesLoading || templates.length > 0 ? 'used' : 'source');
+  const anyRunning = jobs.some((j) => j.status === 'running' || j.status === 'pending');
+  // The red icon follows each template's newest run and ignores the notice's dismissal.
+  const redIcon = anyTemplateNewestFailed(templates, jobs);
+  const latestFailure = latestFailedJob(jobs);
+  const showFailure = latestFailure !== null && latestFailure.id !== dismissedFailure;
+  const branch = playbook.vcs_branch || 'main';
+  const openSection = (next: Section) => { setSection(next); };
+
   return (
     <Page className="container py-6 max-w-6xl">
       <PageHeader
         title={playbook.name}
-        subtitle={
-          (playbook.vcs_connection_id || playbook.description) && (
-            <div className="flex flex-wrap items-center gap-2">
-              {playbook.vcs_connection_id && (
-                <Badge variant="outline">VCS</Badge>
-              )}
-              {playbook.description && <span>{playbook.description}</span>}
-            </div>
-          )
-        }
+        subtitle={playbook.description || undefined}
         backTo={{ to: `/app/${orgName}/ansible/playbooks`, label: 'Back to playbooks' }}
         actions={
           <>
             <Button
               variant="outline"
-              size="sm"
+              size={headerButtonSize}
               onClick={() => { void handleSync(); }}
               disabled={syncing || !playbook.vcs_connection_id}
+              title={!playbook.vcs_connection_id ? 'Connect this playbook to version control to sync it' : undefined}
+              className="min-h-11 sm:min-h-8"
             >
               {syncing ? (
                 <Loader2 className="h-4 w-4 animate-spin mr-2" />
               ) : (
                 <RefreshCw className="h-4 w-4 mr-2" />
               )}
-              Sync from VCS
+              Sync now
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={openEditDialog}
-            >
+            <Button variant="outline" size={headerButtonSize} className="min-h-11 sm:min-h-8" onClick={openEditDialog}>
               <Edit className="h-4 w-4 mr-2" />
               Edit
             </Button>
             <Button
-              variant="outline"
-              size="sm"
-              className={dangerOutline}
+              variant="ghost"
+              size="icon"
+              className={cn(dangerGhostIcon, 'h-11 w-11 sm:h-10 sm:w-10')}
+              aria-label="Delete playbook"
+              title="Delete playbook"
               onClick={() => setDeleteDialogOpen(true)}
             >
-              <Trash2 className="h-4 w-4 mr-2" />
-              Delete
+              <Trash2 className="h-4 w-4" />
             </Button>
           </>
         }
       />
 
-      {/* Tabs */}
-      <Tabs value={activeTab} onValueChange={handleTabChange}>
-        <TabsList className="mb-4">
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="content">
-            <Code className="h-4 w-4 mr-1" />
-            Content
-          </TabsTrigger>
-          <TabsTrigger value="templates">
-            Job Templates ({templates.length})
-          </TabsTrigger>
-          <TabsTrigger value="jobs">
-            Recent Jobs ({recentJobs.length})
-          </TabsTrigger>
-        </TabsList>
+      <div className="space-y-4">
+        {banner && (
+          <SyncBanner
+            banner={banner}
+            playbook={playbook}
+            orgName={selectedOrg}
+            compareUrl={compareUrl}
+            onSync={() => { void handleSync(); }}
+            syncDisabled={syncing || !playbook.vcs_connection_id}
+          />
+        )}
 
-        {/* Overview Tab */}
-        <TabsContent value="overview" className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* VCS Configuration */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-lg">
-                  {getVcsProviderIcon(playbook.vcs_provider ?? '', 'h-5 w-5')}
-                  {playbook.vcs_provider ? `${getVcsProviderLabel(playbook.vcs_provider)} Configuration` : 'VCS Configuration'}
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                {(() => {
-                  const provider = playbook.vcs_provider ?? '';
-                  const accountName = playbook.vcs_account_name;
-                  const repo = playbook.vcs_repository ?? '';
-                  const branch = playbook.vcs_branch || 'main';
-                  const repoUrl = getVcsRepoUrl(provider, repo, accountName);
-                  const branchUrl = getVcsBranchUrl(provider, repo, branch, accountName);
-                  const fileUrl = playbook.playbook_path ? getVcsFileUrl(provider, repo, branch, playbook.playbook_path, accountName) : null;
-                  return (
-                    <>
-                      <div>
-                        <p className="text-sm text-muted-foreground">Repository</p>
-                        {repo ? (
-                          repoUrl ? (
-                            <a href={repoUrl} target="_blank" rel="noopener noreferrer"
-                              className="font-mono text-sm text-foreground hover:underline flex items-center gap-1">
-                              {repo}<ExternalLink className="h-3 w-3 text-blue-500" />
-                            </a>
-                          ) : (
-                            <p className="font-mono text-sm text-foreground">{repo}</p>
-                          )
-                        ) : (
-                          <p className="font-mono text-sm text-muted-foreground">Not configured</p>
-                        )}
-                      </div>
-                      <div>
-                        <p className="text-sm text-muted-foreground">Branch</p>
-                        {repo ? (
-                          branchUrl ? (
-                            <a href={branchUrl} target="_blank" rel="noopener noreferrer"
-                              className="flex items-center gap-2 text-foreground hover:underline">
-                              <GitBranch className="h-4 w-4 text-purple-600 dark:text-purple-400" />
-                              <span>{branch}</span>
-                              <ExternalLink className="h-3 w-3 text-blue-500" />
-                            </a>
-                          ) : (
-                            <div className="flex items-center gap-2">
-                              <GitBranch className="h-4 w-4 text-purple-600 dark:text-purple-400" />
-                              <span>{branch}</span>
-                            </div>
-                          )
-                        ) : (
-                          <div className="flex items-center gap-2">
-                            <GitBranch className="h-4 w-4 text-purple-600 dark:text-purple-400" />
-                            <span>{branch}</span>
-                          </div>
-                        )}
-                      </div>
-                      <div>
-                        <p className="text-sm text-muted-foreground">Playbook Path</p>
-                        {repo && fileUrl ? (
-                          <a href={fileUrl} target="_blank" rel="noopener noreferrer"
-                            className="font-mono text-sm text-foreground hover:underline flex items-center gap-1">
-                            {playbook.playbook_path}<ExternalLink className="h-3 w-3 text-blue-500" />
-                          </a>
-                        ) : (
-                          <p className="font-mono text-sm">{playbook.playbook_path}</p>
-                        )}
-                      </div>
-                    </>
-                  );
-                })()}
-              </CardContent>
-            </Card>
+        <SourceCard playbook={playbook} syncing={syncing} />
 
-            {/* Sync Status */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-lg">
-                  <Clock className="h-5 w-5 text-blue-600 dark:text-blue-400" />
-                  Sync Status
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <div>
-                  <p className="text-sm text-muted-foreground">Status</p>
-                  <div className="flex items-center gap-2">
-                    {playbook.last_sync_status === 'successful' && (
-                      <Badge variant="outline" className="flex items-center gap-1 bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/20">
-                        <CheckCircle className="h-3 w-3" />
-                        Synced
-                      </Badge>
-                    )}
-                    {playbook.last_sync_status === 'syncing' && (
-                      <Badge variant="outline" className="flex items-center gap-1 bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20">
-                        <Loader2 className="h-3 w-3 animate-spin" />
-                        Syncing...
-                      </Badge>
-                    )}
-                    {playbook.last_sync_status === 'failed' && (
-                      <Badge variant="outline" className="flex items-center gap-1 bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20">
-                        <XCircle className="h-3 w-3" />
-                        Failed
-                      </Badge>
-                    )}
-                    {!playbook.last_sync_status && (
-                      <Badge variant="outline" className="flex items-center gap-1">
-                        <AlertCircle className="h-3 w-3" />
-                        Never synced
-                      </Badge>
-                    )}
-                  </div>
-                </div>
-                {playbook.last_sync_error && (
-                  <div>
-                    <p className="text-sm text-muted-foreground">Error</p>
-                    <p className="text-sm text-red-500">{playbook.last_sync_error}</p>
-                  </div>
-                )}
-                {playbook.last_sync_commit && (
-                  <div>
-                    <p className="text-sm text-muted-foreground">Last Commit</p>
-                    {playbook.vcs_repository ? (() => {
-                      const commitUrl = getVcsCommitUrl(playbook.vcs_provider ?? '', playbook.vcs_repository ?? '', playbook.last_sync_commit ?? '', playbook.vcs_account_name);
-                      return commitUrl ? (
-                        <a
-                          href={commitUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="font-mono text-xs text-foreground hover:underline flex items-center gap-1"
-                        >
-                          {playbook.last_sync_commit.substring(0, 8)}
-                          <ExternalLink className="h-3 w-3 text-blue-500" />
-                        </a>
-                      ) : (
-                        <span className="font-mono text-xs text-foreground">{playbook.last_sync_commit.substring(0, 8)}</span>
-                      );
-                    })() : (
-                      <p className="font-mono text-xs">{playbook.last_sync_commit.substring(0, 8)}</p>
-                    )}
-                  </div>
-                )}
-                <div>
-                  <p className="text-sm text-muted-foreground">Last Synced</p>
-                  <p>{playbook.last_synced_at ? formatRelativeTime(playbook.last_synced_at) : 'Never'}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Created</p>
-                  <p>{formatRelativeTime(playbook.created_at)}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Updated</p>
-                  <p>{formatRelativeTime(playbook.updated_at)}</p>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
+        {(templates.length > 0 || jobs.length > 0) && (
+          <StatusTiles
+            jobs={jobs}
+            templates={templates}
+            schedules={schedules}
+            templateName={templateName}
+            onOpen={openSection}
+          />
+        )}
 
-          {/* Quick Stats */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-lg">Usage Statistics</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-3 gap-4 text-center">
-                <div>
-                  <p className="text-3xl font-bold">{templates.length}</p>
-                  <p className="text-sm text-muted-foreground">Job Templates</p>
-                </div>
-                <div>
-                  <p className="text-3xl font-bold">{recentJobs.length}</p>
-                  <p className="text-sm text-muted-foreground">Recent Jobs</p>
-                </div>
-                <div>
-                  <p className="text-3xl font-bold">
-                    {recentJobs.filter(j => j.status === 'successful').length}
-                  </p>
-                  <p className="text-sm text-muted-foreground">Successful</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* Content Tab */}
-        <TabsContent value="content">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Code className="h-5 w-5 text-purple-600 dark:text-purple-400" />
-                  {playbook.playbook_path}
-                </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => { void loadFileContent(); }}
-                  disabled={fileContentLoading || !playbook.vcs_connection_id}
-                >
-                  {fileContentLoading ? (
-                    <Loader2 className="h-4 w-4 animate-spin mr-2" />
-                  ) : (
-                    <RefreshCw className="h-4 w-4 mr-2" />
-                  )}
-                  Refresh
-                </Button>
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {!playbook.vcs_connection_id ? (
-                <div className="text-center py-12">
-                  <FolderGit2 className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
-                  <h3 className="text-lg font-semibold">No VCS Connection</h3>
-                  <p className="text-muted-foreground">
-                    This playbook is not connected to a VCS repository.
-                  </p>
-                </div>
-              ) : fileContentLoading ? (
-                <div className="flex items-center justify-center py-12">
-                  <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-                </div>
-              ) : fileContentError ? (
-                <div className="text-center py-12">
-                  <AlertCircle className="h-12 w-12 mx-auto mb-4 text-destructive" />
-                  <h3 className="text-lg font-semibold">Failed to Load Content</h3>
-                  <p className="text-muted-foreground">{fileContentError}</p>
-                  <Button
-                    variant="outline"
+        <Tabs value={activeSection} onValueChange={(v) => { setSection(v as Section); }} className="space-y-4">
+          <SectionSelectorBar
+            phoneGrid
+            className="light:rounded-xl"
+            actions={
+              <>
+                {activeSection === 'used' && (
+                  <GradientButton
+                    ramp="app"
+                    emphasis="secondary"
+                    className="min-h-11 w-auto sm:min-h-8"
                     size="sm"
-                    onClick={() => { void loadFileContent(); }}
-                    className="mt-4"
+                    onClick={() => { void Promise.resolve(navigate(`/app/${orgName}/ansible/job-templates`)); }}
                   >
-                    <RefreshCw className="h-4 w-4 mr-2" />
-                    Retry
+                    <Plus className="h-4 w-4 mr-2" />
+                    New job template
+                  </GradientButton>
+                )}
+                {activeSection === 'jobs' && jobs.length > 0 && (
+                  <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" asChild>
+                    <Link to={`/app/${orgName}/ansible/jobs?playbook=${playbook.id}`}>
+                      All jobs for this playbook
+                      <ArrowRight className="h-4 w-4 ml-2" />
+                    </Link>
                   </Button>
-                </div>
-              ) : fileContent ? (
-                <YamlViewer 
-                  content={fileContent}
-                  maxHeight="600px"
-                  showLineNumbers={true}
-                  showCopyButton={true}
-                  showWrapToggle={true}
-                />
-              ) : (
-                <div className="text-center py-12">
-                  <FileText className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
-                  <p className="text-muted-foreground">
-                    Click the Content tab to load the playbook file.
-                  </p>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
+                )}
+                {activeSection === 'source' && (
+                  <SegmentedControl
+                    aria-label="File view"
+                    options={[
+                      { value: 'source', label: 'Source' },
+                      { value: 'outline', label: 'Outline' },
+                    ]}
+                    value={sourceView}
+                    onValueChange={setSourceView}
+                    className="max-sm:w-full"
+                  />
+                )}
+              </>
+            }
+          >
+            <SectionSelectorTrigger value="used" icon={<Layers className="h-4 w-4 text-blue-500" />} count={templates.length}>
+              Used by
+            </SectionSelectorTrigger>
+            <SectionSelectorTrigger
+              value="jobs"
+              icon={<Play className="h-4 w-4 text-green-500" />}
+              count={jobs.length}
+              indicator={
+                <>
+                  {anyRunning && (
+                    <>
+                      <Loader2 aria-hidden="true" className="h-3.5 w-3.5 animate-spin text-blue-500" />
+                      <span className="sr-only">, a job is running</span>
+                    </>
+                  )}
+                  {redIcon && (
+                    <span title="A template's last job failed" className="inline-flex" data-testid="recent-jobs-failed-icon">
+                      <CircleX aria-hidden="true" className="h-3.5 w-3.5 text-red-500" />
+                      <span className="sr-only">, a template's last job failed</span>
+                    </span>
+                  )}
+                </>
+              }
+            >
+              Recent jobs
+            </SectionSelectorTrigger>
+            <SectionSelectorTrigger value="source" icon={<FileCode2 className="h-4 w-4 text-purple-500" />}>
+              Source
+            </SectionSelectorTrigger>
+            <SectionSelectorTrigger
+              value="vars"
+              icon={<Braces className="h-4 w-4 text-amber-500" />}
+              count={fileQuery.isLoading ? <Skeleton className="inline-block h-3.5 w-4 align-middle" data-testid="variables-count-loading" /> : fileQuery.isError ? undefined : variables.length}
+              indicator={
+                missing.length > 0 ? (
+                  <span title="A template does not set a required variable" className="inline-flex" data-testid="variables-warning-icon">
+                    <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5 text-amber-500" />
+                    <span className="sr-only">, a template does not set a required variable</span>
+                  </span>
+                ) : undefined
+              }
+            >
+              Variables
+            </SectionSelectorTrigger>
+          </SectionSelectorBar>
 
-        {/* Job Templates Tab */}
-        <TabsContent value="templates">
-          {templates.length === 0 ? (
-            <Card>
-              <CardContent className="py-12 text-center">
-                <Layers className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
-                <h3 className="text-lg font-semibold">No Job Templates</h3>
-                <p className="text-muted-foreground mb-4">
-                  No job templates are using this playbook yet.
-                </p>
-                <Button asChild>
-                  <Link to={`/app/${orgName}/ansible/job-templates`}>
-                    View Job Templates
-                  </Link>
-                </Button>
-              </CardContent>
-            </Card>
-          ) : (
-            <div className="space-y-2">
-              {templates.map((template) => (
-                <Card key={template.id}>
-                  <CardContent className="py-4">
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <Link
-                          to={`/app/${orgName}/ansible/job-templates/${template.id}`}
-                          className="font-medium hover:underline"
-                        >
-                          {template.name}
-                        </Link>
-                        {template.description && (
-                          <p className="text-sm text-muted-foreground">{template.description}</p>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2">
-                        <Badge variant="outline">v{template.verbosity}</Badge>
-                        <Badge variant="outline">{template.forks} forks</Badge>
-                        <Button size="icon" variant="ghost" asChild>
-                          <Link
-                            to={`/app/${orgName}/ansible/job-templates/${template.id}`}
-                            aria-label={`Open job template ${template.name}`}
-                          >
-                            <ExternalLink className="h-4 w-4" />
-                          </Link>
-                        </Button>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
+          {showFailure && (
+            <LatestFailureNotice
+              job={latestFailure}
+              orgName={selectedOrg}
+              templateName={templateName(latestFailure)}
+              onDismiss={() => { dismissFailure(latestFailure.id); }}
+            />
           )}
-        </TabsContent>
 
-        {/* Recent Jobs Tab */}
-        <TabsContent value="jobs">
-          {recentJobs.length === 0 ? (
-            <Card>
-              <CardContent className="py-12 text-center">
-                <Play className="h-12 w-12 mx-auto mb-4 text-blue-500" />
-                <h3 className="text-lg font-semibold">No Jobs Yet</h3>
-                <p className="text-muted-foreground">
-                  No jobs have been run using this playbook.
-                </p>
-              </CardContent>
-            </Card>
-          ) : (
-            <div className="rounded-lg border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Started</TableHead>
-                    <TableHead>Duration</TableHead>
-                    <TableHead>Stats</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {recentJobs.map((job) => (
-                    <TableRow key={job.id}>
-                      <TableCell>
-                        <Link
-                          to={`/app/${orgName}/ansible/jobs/${job.id}`}
-                          className="font-medium hover:underline"
-                        >
-                          {job.name || `Job ${job.id.slice(0, 8)}`}
-                        </Link>
-                        <div className="text-xs text-muted-foreground">
-                          {job.id.slice(0, 8)}...
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge
-                          variant="outline"
-                          className={cn("capitalize", getStatusColor(job.status))}
-                        >
-                          {getStatusIcon(job.status)}
-                          <span className="ml-1">{job.status}</span>
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
-                        {job.started_at
-                          ? formatRelativeTime(job.started_at)
-                          : job.created_at
-                          ? formatRelativeTime(job.created_at)
-                          : '-'}
-                      </TableCell>
-                      <TableCell className="text-sm">
-                        {formatDuration(job.started_at, job.finished_at)}
-                      </TableCell>
-                      <TableCell>
-                        {(job.status === 'successful' || job.status === 'failed') && (
-                          <div className="flex items-center gap-3">
-                            <div className="flex items-center gap-1" title="OK">
-                              <CheckCircle className="h-3.5 w-3.5 text-green-600" />
-                              <span className="text-xs font-medium text-green-600">{job.hosts_ok}</span>
-                            </div>
-                            <div className="flex items-center gap-1" title="Changed">
-                              <RefreshCw className="h-3.5 w-3.5 text-blue-600" />
-                              <span className="text-xs font-medium text-blue-600">{job.hosts_changed}</span>
-                            </div>
-                            <div className="flex items-center gap-1" title="Failed">
-                              <AlertCircle className="h-3.5 w-3.5 text-red-600" />
-                              <span className="text-xs font-medium text-red-600">{job.hosts_failed}</span>
-                            </div>
-                            <div className="flex items-center gap-1" title="Unreachable">
-                              <WifiOff className="h-3.5 w-3.5 text-orange-600" />
-                              <span className="text-xs font-medium text-orange-600">{job.hosts_unreachable}</span>
-                            </div>
-                            <div className="flex items-center gap-1" title="Rescued">
-                              <CircleDot className="h-3.5 w-3.5 text-purple-600" />
-                              <span className="text-xs font-medium text-purple-600">{job.hosts_rescued || 0}</span>
-                            </div>
-                            <div className="flex items-center gap-1" title="Skipped">
-                              <Ban className="h-3.5 w-3.5 text-gray-400" />
-                              <span className="text-xs font-medium text-gray-400">{job.hosts_skipped}</span>
-                            </div>
-                            <div className="flex items-center gap-1" title="Ignored">
-                              <EyeOff className="h-3.5 w-3.5 text-gray-600" />
-                              <span className="text-xs font-medium text-gray-600">{job.hosts_ignored || 0}</span>
-                            </div>
-                            {hasWarnings(job) && (
-                              <div className="flex items-center gap-1 ml-4 pl-3 border-l border-border" title={`${job.warnings_count || 0} Warning${(job.warnings_count || 0) !== 1 ? 's' : ''}`}>
-                                <AlertTriangle className="h-3.5 w-3.5 text-yellow-600" />
-                                <span className="text-xs font-medium text-yellow-600">{job.warnings_count || 0}</span>
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </TabsContent>
-      </Tabs>
+          <TabsContent value="used" className="mt-0">
+            <UsedBySection
+              orgName={selectedOrg}
+              templates={templates}
+              jobs={jobs}
+              schedules={schedules}
+              branch={branch}
+              canLaunch={canExecuteJobs}
+              launching={launching}
+              onLaunch={(t) => { void handleLaunch(t); }}
+            />
+          </TabsContent>
+
+          <TabsContent value="jobs" className="mt-0">
+            <RecentJobsSection orgName={selectedOrg} jobs={jobs} templateName={templateName} />
+          </TabsContent>
+
+          <TabsContent value="source" className="mt-0">
+            <SourceSection
+              path={playbook.playbook_path}
+              file={fileQuery.data}
+              loading={fileQuery.isLoading}
+              error={fileQuery.error}
+              view={sourceView}
+            />
+          </TabsContent>
+
+          <TabsContent value="vars" className="mt-0">
+            <VariablesSection
+              orgName={selectedOrg}
+              variables={variables}
+              missing={missing}
+              templates={templates}
+              loading={fileQuery.isLoading}
+              error={fileQuery.error}
+              onRetry={() => { void fileQuery.refetch(); }}
+            />
+          </TabsContent>
+        </Tabs>
+
+        <p className={cn('px-1 text-xs leading-[18px] text-muted-foreground dark:leading-4')}>
+          Created {formatDate(playbook.created_at)} · updated {formatRelativeTime(playbook.updated_at)}
+        </p>
+      </div>
 
       {/* Edit Dialog */}
       <Dialog open={editDialogOpen} onOpenChange={closeEditDialog}>
@@ -1176,7 +858,7 @@ export default function PlaybookDetail() {
                       setEditForm({ ...editForm, vcs_repository: value, vcs_branch: '', playbook_path: '' });
                     }}
                     open={repositorySelectOpen}
-                    onOpenChange={setRepositorySelectOpen}
+                    onOpenChange={openRepositorySelect}
                   >
                     <SelectTrigger>
                       <SelectValue placeholder="Select a repository" />
@@ -1273,7 +955,7 @@ export default function PlaybookDetail() {
                     value={editForm.playbook_path}
                     onValueChange={(value) => setEditForm({ ...editForm, playbook_path: value })}
                     open={playbookPathSelectOpen}
-                    onOpenChange={setPlaybookPathSelectOpen}
+                    onOpenChange={openPlaybookPathSelect}
                   >
                     <SelectTrigger>
                       <SelectValue placeholder="Select a playbook file" />

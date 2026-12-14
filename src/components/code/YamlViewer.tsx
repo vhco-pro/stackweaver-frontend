@@ -161,21 +161,22 @@ function tokenizeValue(value: string, tokens: Token[]): void {
   }
 }
 
-// Color classes for different token types - matching app styling
+// Token colours, from the design lab (docs/internal/design/prototypes/playbook-detail-lab): muted
+// violet keys, readable values, and every colour paired for the light and dark themes.
 const tokenColors: Record<Token['type'], string> = {
-  key: 'text-sky-400',            // Keys/params - dark vibrant blue
-  value: 'text-gray-100',         // Unquoted values - white/light gray
-  string: 'text-emerald-400',     // Quoted strings - green
-  number: 'text-purple-400',      // Numbers - purple
-  boolean: 'text-amber-400',      // Booleans - amber
-  null: 'text-red-400',           // Null values - red
-  comment: 'text-gray-500 italic', // Comments - gray italic
-  anchor: 'text-pink-400',        // YAML anchors - pink
-  alias: 'text-pink-400',         // YAML aliases - pink
-  tag: 'text-cyan-400',           // YAML tags - cyan
-  punctuation: 'text-gray-400',   // Punctuation - gray
-  indent: '',                     // Indentation - no color
-  text: 'text-white',             // Normal text - white
+  key: 'text-violet-600 dark:text-violet-400',
+  value: 'text-slate-900 dark:text-slate-100',
+  string: 'text-emerald-600 dark:text-emerald-400',
+  number: 'text-blue-600 dark:text-blue-400',
+  boolean: 'text-blue-600 dark:text-blue-400',
+  null: 'text-blue-600 dark:text-blue-400',
+  comment: 'text-slate-500 italic',
+  anchor: 'text-fuchsia-600 dark:text-fuchsia-400',
+  alias: 'text-fuchsia-600 dark:text-fuchsia-400',
+  tag: 'text-violet-600 dark:text-violet-400',
+  punctuation: 'text-slate-500 dark:text-slate-400',
+  indent: '',
+  text: 'text-slate-900 dark:text-slate-100',
 };
 
 export function YamlViewer({
@@ -190,7 +191,8 @@ export function YamlViewer({
   const [wordWrap, setWordWrap] = useState(true);
   
   const tokenizedLines = useMemo<TokenizedLine[]>(() => {
-    const lines = content.split('\n');
+    // A trailing newline ends the last line; it does not start an empty one.
+    const lines = content.replace(/\n$/, '').split('\n');
     return lines.map((line, index) => ({
       lineNumber: index + 1,
       tokens: tokenizeLine(line),
@@ -204,7 +206,7 @@ export function YamlViewer({
   };
   
   return (
-    <div className={cn('relative rounded-lg bg-[#1e1e2e] overflow-hidden', className)}>
+    <div className={cn('relative overflow-hidden rounded-lg bg-slate-50 dark:bg-black/25', className)}>
       {/* Toolbar */}
       {(showCopyButton || showWrapToggle) && (
         <div className="absolute top-2 right-2 z-10 flex items-center gap-1">
@@ -214,8 +216,8 @@ export function YamlViewer({
               size="icon"
               aria-label="Toggle word wrap"
               className={cn(
-                "h-7 w-7 text-gray-400 hover:text-gray-100 hover:bg-white/10",
-                wordWrap && "bg-white/10 text-gray-100"
+                "h-7 w-7 max-sm:h-11 max-sm:w-11 text-slate-500 hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-slate-100",
+                wordWrap && "bg-slate-900/5 text-slate-900 dark:bg-white/10 dark:text-slate-100"
               )}
               onClick={() => setWordWrap(!wordWrap)}
               title={wordWrap ? 'Disable word wrap' : 'Enable word wrap'}
@@ -228,12 +230,12 @@ export function YamlViewer({
               variant="ghost"
               size="icon"
               aria-label="Copy to clipboard"
-              className="h-7 w-7 text-gray-400 hover:text-gray-100 hover:bg-white/10"
+              className="h-7 w-7 max-sm:h-11 max-sm:w-11 text-slate-500 hover:bg-slate-900/5 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-slate-100"
               onClick={() => { void handleCopy(); }}
               title="Copy to clipboard"
             >
               {copied ? (
-                <Check className="h-4 w-4 text-green-400" />
+                <Check className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
               ) : (
                 <Copy className="h-4 w-4" />
               )}
@@ -247,7 +249,7 @@ export function YamlViewer({
         className="overflow-auto"
         style={{ maxHeight }}
       >
-        <div className="p-4 font-mono text-sm">
+        <div className="py-3 pr-4 font-[ui-monospace,SFMono-Regular,'JetBrains_Mono',Menlo,Consolas,monospace] text-sm font-normal leading-[1.65]">
           {tokenizedLines.map((line) => (
             <div 
               key={line.lineNumber} 
@@ -257,7 +259,7 @@ export function YamlViewer({
               )}
             >
               {showLineNumbers && (
-                <span className="select-none text-gray-600 text-right pr-4 min-w-[3rem]">
+                <span className="w-[38px] shrink-0 select-none pr-3 text-right text-slate-500">
                   {line.lineNumber}
                 </span>
               )}

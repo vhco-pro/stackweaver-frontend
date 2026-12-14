@@ -101,13 +101,13 @@ import {
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { dangerGhostIcon, dangerOutline } from '@/lib/surfaces';
-import { HostStatusCount } from '@/components/ansible/HostStatus';
+import { HostStatusRow } from '@/components/ansible/HostStatus';
+import { hostStatusTally } from '@/components/ansible/hostStatus';
 import { effectiveSettingsApi } from '@/api/runPlacement';
 import { IdentityBindingSelect, InheritedHint, RunImageSelect } from '@/components/settings/RunPlacementFields';
 import { useIdentityBindingOptions, useRunImages } from '@/hooks/useRunPlacement';
 import { bindingLabel, formatSeconds, runImageLabel } from '@/lib/runPlacement';
 import { MAX_RUN_TIMEOUT_MINUTES, minutesText, parseTimeoutMinutes } from '@/lib/runTimeout';
-import { ANSIBLE_HOST_STATUSES, hostStatusCount } from '@/components/ansible/hostStatus';
 import { CodeBlock } from '@/components/code/CodeBlock';
 
 // Helper functions for job display
@@ -924,9 +924,7 @@ export default function JobTemplateDetail() {
                       <TableCell>
                         {(job.status === 'successful' || job.status === 'failed') && (
                           <div className="flex items-center gap-3">
-                            {ANSIBLE_HOST_STATUSES.map((status) => (
-                              <HostStatusCount key={status} status={status} count={hostStatusCount(job, status)} />
-                            ))}
+                            <HostStatusRow counts={hostStatusTally(job)} />
                             {hasWarnings(job) && (
                               <div className="flex items-center gap-1 ml-4 pl-3 border-l border-border" title={`${job.warnings_count || 0} Warning${(job.warnings_count || 0) !== 1 ? 's' : ''}`}>
                                 <AlertTriangle className="h-3.5 w-3.5 text-yellow-600" />

@@ -133,6 +133,15 @@ export interface AnsiblePlaybook {
   vcs_account_name?: string;
   playbook_path: string;
   source_mode?: string;
+  /** The published snapshot's commit subject; undefined when the API does not report it. */
+  cached_commit_subject?: string;
+  /** The published snapshot's commit author name; undefined when the API does not report it. */
+  cached_commit_author?: string;
+  /**
+   * True when a published snapshot exists and was captured from the playbook's current source;
+   * undefined when the API does not report it.
+   */
+  snapshot_current?: boolean;
   last_synced_at?: string;
   last_sync_status?: string;
   last_sync_commit?: string;
@@ -152,6 +161,26 @@ export interface CreatePlaybookInput {
   vcs_branch?: string;
   playbook_path: string;
   source_mode?: string;
+}
+
+/** How a playbook's branch head compares with its published snapshot. */
+export interface PlaybookSourceStatus {
+  branch: string;
+  'snapshot-commit': string;
+  'head-commit': string;
+  'ahead-by': number;
+  'behind-by': number;
+  state: 'current' | 'ahead' | 'rewound' | 'diverged' | 'unknown' | 'not-applicable';
+  reason?: string;
+  'checked-at': string;
+}
+
+/** The playbook file as the published snapshot holds it. */
+export interface PlaybookSnapshotFile {
+  path: string;
+  commit: string;
+  content: string;
+  'size-bytes': number;
 }
 
 export interface AnsibleJobTemplate {
@@ -183,8 +212,23 @@ export interface AnsibleJobTemplate {
   allow_callbacks: boolean;
   launch_on_webhook: boolean;
   host_config_key?: string;
+  /**
+   * Up to eight most recent runs, newest first; a sliced launch is one run. Null when the caller may
+   * read the template but not its jobs; undefined when the API does not report run history.
+   */
+  recent_runs?: AnsibleTemplateRun[] | null;
   created_at: string;
   updated_at: string;
+}
+
+/** One run of a job template: a job, or the sibling slices of one sliced launch. */
+export interface AnsibleTemplateRun {
+  /** The run's first job. */
+  id: string;
+  status: string;
+  created_at: string;
+  finished_at?: string;
+  job_count: number;
 }
 
 export interface CreateJobTemplateInput {
@@ -262,6 +306,11 @@ export interface AnsibleJob {
   agent_pool_name?: string;
   runner_id?: string;
   runner_name?: string;
+  /**
+   * The commit of the playbook snapshot the job ran; empty for ad hoc jobs and older jobs, undefined
+   * when the API does not report it.
+   */
+  source_commit?: string;
   /** Set when this job is one slice of a sliced launch; ties the siblings together. */
   slice_group_id?: string;
   slice_number?: number;
@@ -654,6 +703,24 @@ export const ansiblePlaybooksApi = {
       `/ansible/playbooks/${id}`
     ),
 
+  /**
+   * How the playbook's branch head compares with its published snapshot, as JSON:API meta. 404 from
+   * an API without the route.
+   */
+  sourceStatus: (id: string) =>
+    apiClient.get<{ meta?: { 'source-status'?: PlaybookSourceStatus } }>(
+      `/ansible/playbooks/${id}/source-status`
+    ),
+
+  /**
+   * The playbook file from the published snapshot jobs run, as JSON:API meta. 404 when the playbook
+   * has no published snapshot, or from an API without the route.
+   */
+  snapshotFile: (id: string) =>
+    apiClient.get<{ meta?: { 'snapshot-file'?: PlaybookSnapshotFile } }>(
+      `/ansible/playbooks/${id}/snapshot-file`
+    ),
+
   create: (organizationName: string, data: CreatePlaybookInput & { project_id?: string }) =>
     apiClient.post<JsonApiResponse<JsonApiResource>>(
       `/organizations/${organizationName}/ansible/playbooks`,
@@ -812,9 +879,12 @@ export interface BulkImportMeta {
 
 // Job Template API
 export const ansibleJobTemplatesApi = {
-  listByOrganization: (organizationName: string, params?: PageParams) =>
+  /** An organization's job templates, optionally narrowed to one playbook's. */
+  listByOrganization: (organizationName: string, params?: PageParams, filter?: { playbookId?: string }) =>
     apiClient.get<JsonApiListResponse<JsonApiResource>>(
-      `/organizations/${organizationName}/ansible/job-templates${pageQuery(params)}`
+      `/organizations/${organizationName}/ansible/job-templates${pageQuery(params, {
+        ...(filter?.playbookId && { 'filter[playbook-id]': filter.playbookId }),
+      })}`
     ),
 
   list: (projectId: string, params?: PageParams) =>

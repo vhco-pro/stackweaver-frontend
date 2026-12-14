@@ -130,7 +130,10 @@ const glassFill = 'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark
 // the white glass gradient and a 12px blur.
 const labCardLight =
   'light:rounded-2xl light:border-gray-300/80 light:shadow-[0_1px_2px_rgb(15_23_42/0.06),0_8px_24px_-8px_rgb(15_23_42/0.14)] light:backdrop-blur-md';
-const labFillLight = 'light:bg-transparent light:bg-gradient-to-br light:from-white/90 light:via-white/75 light:to-white/60';
+// The fill is an arbitrary property, not light:bg-transparent: tailwind-merge in cn() treats
+// bg-transparent and bg-gradient-to-br as one group and keeps only the later, which left the
+// Classic bg-card colour painted under the glass (the same pitfall as the dark pair above).
+const labFillLight = 'light:[background-color:transparent] light:bg-gradient-to-br light:from-white/90 light:via-white/75 light:to-white/60';
 
 export const surfaceTokens = {
   classic: {

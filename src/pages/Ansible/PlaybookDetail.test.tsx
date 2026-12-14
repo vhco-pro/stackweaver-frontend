@@ -1,19 +1,38 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
+// The playbook detail page, direction E: what it lands on, what the banner and the source card's
+// commit line say in each case of the design's table, and how Used by and Recent jobs read the API,
+// with and without the API additions the page detects at runtime.
+
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { expect, it, vi } from 'vitest';
-import { ansiblePlaybooksApi, type AnsiblePlaybook } from '@/api/ansible';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  ansibleJobTemplatesApi,
+  ansibleJobsApi,
+  ansiblePlaybooksApi,
+  ansibleSchedulesApi,
+} from '@/api/ansible';
 import { vcsConnectionsApi } from '@/api/client';
+import { HOST_STATUS_META } from '@/components/ansible/hostStatus';
+import type { JsonApiResource } from '@/utils/jsonapi';
 import PlaybookDetail from './PlaybookDetail';
 
 vi.mock('@/api/ansible', () => ({
   ansiblePlaybooksApi: {
     get: vi.fn(),
+    sync: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
     listVcsFiles: vi.fn().mockResolvedValue({ data: [] }),
+    snapshotFile: vi.fn(),
+    sourceStatus: vi.fn(),
   },
+  ansibleJobTemplatesApi: { listByOrganization: vi.fn(), launch: vi.fn() },
+  ansibleJobsApi: { listByOrganization: vi.fn() },
+  ansibleSchedulesApi: { list: vi.fn() },
 }));
 
 vi.mock('@/api/client', () => ({
@@ -22,6 +41,7 @@ vi.mock('@/api/client', () => ({
     listAllRepositories: vi.fn().mockResolvedValue([]),
     listBranches: vi.fn().mockResolvedValue([]),
     listProjects: vi.fn().mockResolvedValue([]),
+    getFileContent: vi.fn(),
   },
 }));
 
@@ -29,20 +49,111 @@ vi.mock('@/contexts/OrganizationContext', () => ({
   useOrganization: () => ({ currentOrg: null }),
 }));
 
-function renderCachedPlaybook() {
-  const playbook: AnsiblePlaybook = {
-    id: 'playbook-1', project_id: 'project-1', name: 'Patch web servers',
-    description: 'Scheduled maintenance', playbook_path: 'ops/patch.yml',
-    vcs_connection_id: 'vcs-1', vcs_repository: 'acme/playbooks', vcs_branch: 'stable',
-    created_at: '2026-10-21T12:00:00Z', updated_at: '2026-10-21T12:00:00Z',
+vi.mock('@/contexts/AuthContext', () => ({
+  useAuth: () => ({ session: { id: 'session-1', user: { id: 'user-1', email: 'user@example.com' } } }),
+}));
+
+vi.mock('@/hooks/usePermissions', () => ({
+  usePermissions: () => ({ canExecuteJobs: true, canManageJobTemplates: true }),
+}));
+
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+const SHA = '4f2c9e1a7b3d5e8f0a1b2c3d4e5f6a7b8c9d0e1f';
+const HOUR_AGO = new Date(Date.now() - 3_600_000).toISOString();
+
+type Attrs = Record<string, unknown>;
+
+function playbookResource(attrs: Attrs = {}, vcs = true): JsonApiResource {
+  return {
+    id: 'pb-1',
+    type: 'ansible-playbooks',
+    attributes: {
+      name: 'Patch Linux fleet',
+      description: 'Monthly patching',
+      'playbook-path': 'playbooks/patching/site.yml',
+      'source-mode': 'cached',
+      'last-sync-status': 'successful',
+      'cached-commit': SHA,
+      'cached-at': HOUR_AGO,
+      'cached-size-bytes': 12_800,
+      'created-at': '2026-10-01T12:00:00Z',
+      'updated-at': '2026-12-01T12:00:00Z',
+      ...(vcs ? { 'vcs-repository': 'acme/infra', 'vcs-branch': 'stable', 'vcs-provider': 'github' } : {}),
+      ...attrs,
+    },
+    relationships: vcs ? { 'vcs-connection': { data: { id: 'vcs-1', type: 'vcs-connections' } } } : {},
   };
-  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
-  client.setQueryData(['playbookDetail', playbook.id, 'acme'], {
-    playbook, templates: [], recentJobs: [],
+}
+
+function template(id: string, name: string, attrs: Attrs = {}, playbookId = 'pb-1'): JsonApiResource {
+  return {
+    id,
+    type: 'ansible-job-templates',
+    attributes: { name, enabled: true, 'launch-on-webhook': false, ...attrs },
+    relationships: {
+      playbook: { data: { id: playbookId, type: 'ansible-playbooks' } },
+      inventory: { data: { id: 'inv-1', type: 'ansible-inventories' } },
+    },
+  };
+}
+
+function job(id: string, templateId: string, status: string, attrs: Attrs = {}, minutesAgo = 10): JsonApiResource {
+  const at = new Date(Date.now() - minutesAgo * 60_000).toISOString();
+  return {
+    id,
+    type: 'ansible-jobs',
+    attributes: { name: `job ${id}`, status, 'created-at': at, 'started-at': at, 'finished-at': at, ...attrs },
+    relationships: {
+      template: { data: { id: templateId, type: 'ansible-job-templates' } },
+      playbook: { data: { id: 'pb-1', type: 'ansible-playbooks' } },
+    },
+  };
+}
+
+function page(data: JsonApiResource[], next: number | null = null) {
+  const current = next === null ? 1 : next - 1;
+  return {
+    data,
+    meta: {
+      pagination: {
+        'current-page': current,
+        'page-size': 20,
+        'prev-page': null,
+        'next-page': next,
+        'total-pages': null,
+        'total-count': null,
+      },
+    },
+  };
+}
+
+let templatePages: JsonApiResource[][];
+let jobList: JsonApiResource[];
+let schedules: JsonApiResource[];
+
+function serve(pb: JsonApiResource) {
+  vi.mocked(ansiblePlaybooksApi.get).mockResolvedValue({ data: pb });
+  vi.mocked(ansibleJobTemplatesApi.listByOrganization).mockImplementation((_org, params) => {
+    const n = params?.page ?? 1;
+    return Promise.resolve(page(templatePages[n - 1] ?? [], n < templatePages.length ? n + 1 : null));
   });
+  vi.mocked(ansibleJobsApi.listByOrganization).mockImplementation(() => Promise.resolve(page(jobList)));
+  vi.mocked(ansibleSchedulesApi.list).mockImplementation(() => Promise.resolve(page(schedules)));
+  vi.mocked(vcsConnectionsApi.getFileContent).mockResolvedValue({ content: '- hosts: all\n', path: 'playbooks/patching/site.yml', ref: 'stable' });
+  // An API without the source-status and snapshot-file routes answers 404 for both, with no
+  // JSON:API error document.
+  vi.mocked(ansiblePlaybooksApi.snapshotFile).mockRejectedValue(
+    Object.assign(new Error('HTTP error! status: 404'), { status: 404, errorDocument: false }),
+  );
+  vi.mocked(ansiblePlaybooksApi.sourceStatus).mockRejectedValue(Object.assign(new Error('Not Found'), { status: 404 }));
+}
+
+function renderPage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/app/acme/ansible/playbooks/playbook-1']}>
+      <MemoryRouter initialEntries={['/app/acme/ansible/playbooks/pb-1']}>
         <Routes>
           <Route path="/app/:orgName/ansible/playbooks/:playbookId" element={<PlaybookDetail />} />
         </Routes>
@@ -51,42 +162,597 @@ function renderCachedPlaybook() {
   );
 }
 
-it('opens the saved playbook configuration from fresh cache', async () => {
-  const user = userEvent.setup();
-  renderCachedPlaybook();
-  await user.click(screen.getByRole('button', { name: /^Edit$/ }));
-  const edit = within(screen.getByRole('dialog', { name: 'Edit Playbook' }));
-  expect(edit.getByLabelText('Name')).toHaveValue('Patch web servers');
-  expect(edit.getByLabelText('Description')).toHaveValue('Scheduled maintenance');
-  expect(await edit.findByDisplayValue('ops/patch.yml')).toBeInTheDocument();
-  expect(ansiblePlaybooksApi.get).not.toHaveBeenCalled();
+const loaded = () => screen.findByRole('heading', { name: 'Patch Linux fleet' });
+const follows = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  templatePages = [[template('tpl-1', 'Nightly patch', { 'launch-on-webhook': true })]];
+  jobList = [job('job-1', 'tpl-1', 'successful', { 'hosts-ok': 12, 'hosts-changed': 9 })];
+  schedules = [];
+  serve(playbookResource());
 });
 
-it('restores the saved repository after cancelling an Azure project change', async () => {
-  vi.mocked(vcsConnectionsApi.list).mockResolvedValueOnce([{
-    id: 'vcs-1', organization_id: 'acme', provider: 'azure_devops',
-    account_name: 'acme', account_type: 'organization', created_at: '', updated_at: '',
-  }]);
-  vi.mocked(vcsConnectionsApi.listProjects).mockResolvedValueOnce([
-    { id: 'ops', name: 'Operations' }, { id: 'other', name: 'Other project' },
-  ]);
-  const repository = { id: 1, description: '', private: false, default_branch: 'stable', url: '', clone_url: '', ssh_url: '' };
-  vi.mocked(vcsConnectionsApi.listAllRepositories)
-    .mockResolvedValueOnce([{ ...repository, name: 'playbooks', full_name: 'acme/playbooks' }])
-    .mockResolvedValueOnce([{ ...repository, id: 2, name: 'other', full_name: 'acme/other' }]);
-  const user = userEvent.setup();
-  renderCachedPlaybook();
-  const openEdit = () => user.click(screen.getByRole('button', { name: /^Edit$/ }));
-  await openEdit();
-  const edit = within(screen.getByRole('dialog', { name: 'Edit Playbook' }));
-  expect(await edit.findByText('acme/playbooks')).toBeInTheDocument();
-  await user.click(await edit.findByRole('combobox', { name: 'Project' }));
-  await user.click(await screen.findByRole('option', { name: 'Other project' }));
-  expect(edit.getByRole('combobox', { name: 'Project' })).toHaveTextContent('Other project');
+describe('landing', () => {
+  it('shows the header, source card, tiles, selector and created line in order', async () => {
+    serve(playbookResource());
+    renderPage();
+    await loaded();
+    const card = await screen.findByTestId('source-card');
+    const tiles = await screen.findByTestId('status-tiles');
+    const tablist = screen.getByRole('tablist');
+    const created = screen.getByText(/^Created .* · updated /);
+    expect(follows(screen.getByRole('heading', { name: 'Patch Linux fleet' }), card)).toBe(true);
+    expect(follows(card, tiles)).toBe(true);
+    expect(follows(tiles, tablist)).toBe(true);
+    expect(follows(tablist, created)).toBe(true);
+    expect(screen.queryByTestId('sync-banner')).toBeNull();
+    expect(screen.getByRole('button', { name: /Sync now/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^Edit$/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete playbook' })).toBeInTheDocument();
+  });
 
-  await user.click(edit.getByRole('button', { name: 'Cancel' }));
-  await openEdit();
-  const reopened = within(screen.getByRole('dialog', { name: 'Edit Playbook' }));
-  expect(reopened.getByRole('combobox', { name: 'Project' })).toHaveTextContent('All projects');
-  expect(await reopened.findByText('acme/playbooks')).toBeInTheDocument();
+  it('renders a playbook without version control with "No repository" and Sync now disabled', async () => {
+    serve(playbookResource({ 'cached-commit': undefined }, false));
+    renderPage();
+    await loaded();
+    expect(screen.getByTestId('source-card')).toHaveTextContent('No repository: this playbook is not connected to version control');
+    expect(screen.getByRole('button', { name: /Sync now/ })).toBeDisabled();
+  });
+
+  it('links the repository and the file at the snapshot commit', async () => {
+    serve(playbookResource());
+    renderPage();
+    await loaded();
+    const card = within(screen.getByTestId('source-card'));
+    expect(card.getByRole('link', { name: 'acme/infra' })).toHaveAttribute('href', 'https://github.com/acme/infra');
+    expect(card.getByTestId('source-file-name').closest('a')).toHaveAttribute(
+      'href',
+      `https://github.com/acme/infra/blob/${SHA}/playbooks/patching/site.yml`,
+    );
+  });
+});
+
+describe('sync banner and commit line', () => {
+  it('a cached playbook with a current snapshot and a failed sync keeps running the snapshot', async () => {
+    serve(playbookResource({ 'last-sync-status': 'failed', 'last-sync-error': 'auth failed', 'snapshot-current': true }));
+    renderPage();
+    const banner = await screen.findByTestId('sync-banner');
+    expect(banner).toHaveTextContent(`The last sync failed. Jobs still run ${SHA.slice(0, 7)}, synced 1 hour ago.`);
+    expect(banner).toHaveTextContent('auth failed');
+    expect(within(banner).getByRole('button', { name: /Retry sync/ })).toBeInTheDocument();
+    expect(within(banner).getByRole('link', { name: /Open VCS connection/ })).toBeInTheDocument();
+    expect(screen.getByTestId('commit-run-text')).toHaveTextContent('jobs run this, synced 1 hour ago');
+  });
+
+  it('a first failed sync says jobs capture the branch and omits the commit line', async () => {
+    serve(playbookResource({ 'last-sync-status': 'failed', 'cached-commit': undefined, 'snapshot-current': false }));
+    renderPage();
+    expect(await screen.findByTestId('sync-banner')).toHaveTextContent(
+      'The last sync failed. Jobs capture the branch when they launch until a sync succeeds.',
+    );
+    expect(screen.queryByTestId('commit-line')).toBeNull();
+  });
+
+  it('after a source edit the snapshot was captured before the source changed', async () => {
+    serve(playbookResource({ 'last-sync-status': 'failed', 'snapshot-current': false }));
+    renderPage();
+    expect(await screen.findByTestId('sync-banner')).toHaveTextContent(
+      'Jobs capture the branch when they launch until a sync succeeds.',
+    );
+    expect(screen.getByTestId('commit-run-text')).toHaveTextContent('captured before the source changed');
+  });
+
+  it('a fresh-mode playbook says jobs capture the branch at launch', async () => {
+    serve(playbookResource({ 'last-sync-status': 'failed', 'source-mode': 'fresh' }));
+    renderPage();
+    const banner = await screen.findByTestId('sync-banner');
+    expect(banner.querySelector('p')).toHaveTextContent(/^The last sync failed\.$/);
+    expect(screen.getByTestId('commit-run-text')).toHaveTextContent('jobs capture the branch at launch; last captured 1 hour ago');
+  });
+
+  it('shows the commit subject and author when the API reports them', async () => {
+    serve(playbookResource({ 'cached-commit-subject': 'Pin kernel to 6.8', 'cached-commit-author': 'Ada', 'snapshot-current': true }));
+    renderPage();
+    const line = await screen.findByTestId('commit-line');
+    expect(line).toHaveTextContent('Pin kernel to 6.8');
+    expect(line).toHaveTextContent('by Ada');
+  });
+});
+
+describe('sections', () => {
+  it('opens on Used by, and on Source when no template uses the playbook', async () => {
+    serve(playbookResource());
+    const first = renderPage();
+    await loaded();
+    expect(await screen.findByRole('tab', { name: /Used by/, selected: true })).toBeInTheDocument();
+    first.unmount();
+
+    templatePages = [[]];
+    jobList = [];
+    renderPage();
+    await loaded();
+    expect(await screen.findByRole('tab', { name: /Source/, selected: true })).toBeInTheDocument();
+    expect(screen.queryByTestId('status-tiles')).toBeNull();
+  });
+
+  it('each tile opens its section', async () => {
+    const user = userEvent.setup();
+    serve(playbookResource());
+    renderPage();
+    await screen.findByTestId('status-tiles');
+    await user.click(screen.getAllByRole('button', { name: 'Show recent jobs' })[0]);
+    expect(screen.getByRole('tab', { name: /Recent jobs/, selected: true })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Show the templates that use this playbook' }));
+    expect(screen.getByRole('tab', { name: /Used by/, selected: true })).toBeInTheDocument();
+  });
+
+  it('Used by lists a template from a later page, with each kind of next run and no inventory', async () => {
+    schedules = [
+      {
+        id: 'sch-1',
+        type: 'ansible-schedules',
+        attributes: { name: 's', status: 'enabled', 'next-run-at': new Date(Date.now() + 9_000_000).toISOString(), timezone: 'UTC' },
+        relationships: { 'job-template': { data: { id: 'tpl-sched', type: 'ansible-job-templates' } } },
+      },
+    ];
+    templatePages = [
+      [template('tpl-other', 'Other playbook template', {}, 'pb-2'), template('tpl-1', 'Nightly patch', { 'launch-on-webhook': true })],
+      [template('tpl-sched', 'Scheduled patch'), template('tpl-manual', 'Manual patch')],
+    ];
+    serve(playbookResource());
+    renderPage();
+    const table = within(await screen.findByRole('tabpanel'));
+    expect(await table.findByText('Scheduled patch')).toBeInTheDocument();
+    expect(table.queryByText('Other playbook template')).toBeNull();
+    expect(within(table.getByTestId('used-by-tpl-1')).getByText(/On push to/)).toHaveTextContent('On push to stable');
+    expect(await within(table.getByTestId('used-by-tpl-sched')).findByText(/^(Today|Tomorrow), \d\d:\d\d$/)).toBeInTheDocument();
+    expect(within(table.getByTestId('used-by-tpl-sched')).getByText('UTC')).toBeInTheDocument();
+    expect(within(table.getByTestId('used-by-tpl-manual')).getByText('Manual')).toBeInTheDocument();
+    expect(table.queryByText('inv-1')).toBeNull();
+    expect(vi.mocked(ansibleJobTemplatesApi.listByOrganization).mock.calls[0][2]).toEqual({ playbookId: 'pb-1' });
+    expect(screen.getByRole('tab', { name: /Used by/ })).toHaveTextContent('3Used by');
+  });
+
+  it('Used by shows the API run history and its newest run feeds the red icon', async () => {
+    templatePages = [[
+      template('tpl-1', 'Nightly patch', {
+        'recent-runs': [
+          { id: 'job-9', status: 'failed', 'created-at': HOUR_AGO, 'finished-at': HOUR_AGO, 'job-count': 3 },
+          { id: 'job-8', status: 'successful', 'created-at': HOUR_AGO, 'finished-at': HOUR_AGO, 'job-count': 1 },
+        ],
+      }),
+      template('tpl-2', 'Hidden runs', { 'recent-runs': null }),
+    ]];
+    serve(playbookResource());
+    renderPage();
+    const row = within(await screen.findByTestId('used-by-tpl-1'));
+    expect(row.getByRole('img').querySelectorAll('[data-outcome]')).toHaveLength(2);
+    expect(row.getByTitle('Open job job-9')).toHaveAttribute('href', '/app/acme/ansible/jobs/job-9');
+    expect(within(screen.getByTestId('used-by-tpl-2')).queryByRole('img')).toBeNull();
+    expect(screen.getByTestId('recent-jobs-failed-icon')).toBeInTheDocument();
+  });
+});
+
+describe('Recent jobs', () => {
+  it('shows only the statuses with hosts, bars in the status colours, and the filtered Jobs link', async () => {
+    const user = userEvent.setup();
+    jobList = [
+      job('job-1', 'tpl-1', 'successful', { 'hosts-ok': 12, 'hosts-changed': 9 }, 5),
+      job('job-2', 'tpl-1', 'failed', { 'hosts-ok': 38, 'hosts-changed': 36, 'hosts-unreachable': 2, 'hosts-skipped': 2 }, 30),
+      job('job-3', 'tpl-1', 'running', {}, 1),
+    ];
+    serve(playbookResource());
+    renderPage();
+    await user.click(await screen.findByRole('tab', { name: /Recent jobs/ }));
+    const first = within(screen.getByTestId('recent-job-job-1'));
+    expect(first.getAllByTitle(/^\d+ /).map((el) => el.getAttribute('title'))).toEqual(['12 ok', '9 changed']);
+    const second = within(screen.getByTestId('recent-job-job-2'));
+    expect(second.getAllByTitle(/^\d+ /).map((el) => el.getAttribute('title'))).toEqual(['38 ok', '36 changed', '2 unreachable', '2 skipped']);
+    for (const seg of screen.getByTestId('recent-job-job-2').querySelectorAll('[data-status]')) {
+      const status = seg.getAttribute('data-status') as keyof typeof HOST_STATUS_META;
+      expect(seg.className).toContain(HOST_STATUS_META[status].dot.split(' ')[0]);
+    }
+    expect(within(screen.getByTestId('recent-job-job-3')).getByText('Hosts appear when it finishes')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /All jobs for this playbook/ })).toHaveAttribute('href', '/app/acme/ansible/jobs?playbook=pb-1');
+  });
+
+  it('shows the commit each job ran when the API reports it', async () => {
+    const user = userEvent.setup();
+    jobList = [job('job-1', 'tpl-1', 'successful', { 'hosts-ok': 1, 'source-commit': SHA })];
+    serve(playbookResource());
+    renderPage();
+    await user.click(await screen.findByRole('tab', { name: /Recent jobs/ }));
+    expect(screen.getByRole('columnheader', { name: 'Commit' })).toBeInTheDocument();
+    expect(within(screen.getByTestId('recent-job-job-1')).getByText(SHA.slice(0, 7))).toBeInTheDocument();
+  });
+
+  it('gives the duration its own column, not a line under Started', async () => {
+    // Owner, 2026-12-13: "keep a dedicated column for the duration instaed of putting it under started".
+    const user = userEvent.setup();
+    const started = new Date(Date.now() - 10 * 60_000);
+    jobList = [
+      job('job-1', 'tpl-1', 'successful', {
+        'hosts-ok': 1,
+        'started-at': started.toISOString(),
+        'finished-at': new Date(started.getTime() + 95_000).toISOString(),
+      }),
+    ];
+    serve(playbookResource());
+    renderPage();
+    await user.click(await screen.findByRole('tab', { name: /Recent jobs/ }));
+    const headers = screen.getAllByRole('columnheader').map((h) => h.textContent);
+    expect(headers.slice(-2)).toEqual(['Started', 'Duration']);
+    const rowEl = screen.getByTestId('recent-job-job-1');
+    const duration = within(rowEl).getByTestId('recent-job-duration');
+    expect(duration).toHaveTextContent('1m 35s');
+    // The Started cell repeats the duration only for the phone layout, hidden from sm up.
+    const startedCell = duration.previousElementSibling as HTMLElement;
+    expect(within(startedCell).getByText('1m 35s')).toHaveClass('sm:hidden');
+  });
+});
+
+describe('against an API without the additions', () => {
+  it('renders without the subject, the commit column or the run strip', async () => {
+    const user = userEvent.setup();
+    const errors = vi.spyOn(console, 'error');
+    templatePages = [[template('tpl-x', 'Other', {}, 'pb-2')], [template('tpl-1', 'Nightly patch')]];
+    jobList = [job('job-1', 'tpl-1', 'failed')];
+    serve(playbookResource());
+    renderPage();
+    expect(await screen.findByText('Nightly patch')).toBeInTheDocument();
+    expect(within(screen.getByTestId('commit-line')).queryByTitle(/./, { exact: false })).not.toBeNull();
+    expect(screen.queryByText(/^by /)).toBeNull();
+    // No P4: Used by has no run strip, even with jobs of the template loaded.
+    expect(screen.queryByRole('columnheader', { name: 'Last 8 runs' })).toBeNull();
+    expect(within(screen.getByTestId('used-by-tpl-1')).queryByRole('img')).toBeNull();
+    // Last status still comes from the loaded jobs.
+    expect(within(screen.getByTestId('used-by-tpl-1')).getByTitle('Open job job-1')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /Recent jobs/ }));
+    expect(screen.queryByRole('columnheader', { name: 'Commit' })).toBeNull();
+    // No P5: Source reads the file live at the cached commit, not the branch head.
+    await user.click(screen.getByRole('tab', { name: /Source/ }));
+    await waitFor(() => { expect(screen.getByTestId('source-origin')).toHaveTextContent(`at ${SHA.slice(0, 7)}`); });
+    expect(vcsConnectionsApi.getFileContent).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), expect.anything(), SHA);
+    expect(errors).not.toHaveBeenCalled();
+  });
+});
+
+describe('edit dialog', () => {
+  it('opens with the saved playbook configuration', async () => {
+    const user = userEvent.setup();
+    serve(playbookResource());
+    renderPage();
+    await loaded();
+    await user.click(screen.getByRole('button', { name: /^Edit$/ }));
+    const edit = within(screen.getByRole('dialog', { name: 'Edit Playbook' }));
+    expect(edit.getByLabelText('Name')).toHaveValue('Patch Linux fleet');
+    expect(edit.getByLabelText('Description')).toHaveValue('Monthly patching');
+    expect(await edit.findByDisplayValue('playbooks/patching/site.yml')).toBeInTheDocument();
+  });
+
+  it('restores the saved repository after cancelling an Azure project change', async () => {
+    vi.mocked(vcsConnectionsApi.list).mockResolvedValueOnce([{
+      id: 'vcs-1', organization_id: 'acme', provider: 'azure_devops',
+      account_name: 'acme', account_type: 'organization', created_at: '', updated_at: '',
+    }]);
+    vi.mocked(vcsConnectionsApi.listProjects).mockResolvedValueOnce([
+      { id: 'ops', name: 'Operations' }, { id: 'other', name: 'Other project' },
+    ]);
+    const repository = { id: 1, description: '', private: false, default_branch: 'stable', url: '', clone_url: '', ssh_url: '' };
+    vi.mocked(vcsConnectionsApi.listAllRepositories)
+      .mockResolvedValueOnce([{ ...repository, name: 'infra', full_name: 'acme/infra' }])
+      .mockResolvedValueOnce([{ ...repository, id: 2, name: 'other', full_name: 'acme/other' }]);
+    const user = userEvent.setup();
+    serve(playbookResource());
+    renderPage();
+    await loaded();
+    const openEdit = () => user.click(screen.getByRole('button', { name: /^Edit$/ }));
+    await openEdit();
+    const edit = within(screen.getByRole('dialog', { name: 'Edit Playbook' }));
+    expect(await edit.findByText('acme/infra')).toBeInTheDocument();
+    await user.click(await edit.findByRole('combobox', { name: 'Project' }));
+    await user.click(await screen.findByRole('option', { name: 'Other project' }));
+    expect(edit.getByRole('combobox', { name: 'Project' })).toHaveTextContent('Other project');
+
+    await user.click(edit.getByRole('button', { name: 'Cancel' }));
+    await openEdit();
+    const reopened = within(screen.getByRole('dialog', { name: 'Edit Playbook' }));
+    expect(reopened.getByRole('combobox', { name: 'Project' })).toHaveTextContent('All projects');
+    expect(await reopened.findByText('acme/infra')).toBeInTheDocument();
+  });
+});
+
+const PLAYS = `- name: Patch web servers
+  hosts: web
+  become: true
+  serial: 2
+  vars:
+    reboot_after: false
+    patch_window: "02:00"
+  vars_prompt:
+    - name: change_ticket
+      prompt: Change ticket
+  roles:
+    - common
+  tasks:
+    - name: Update
+      ansible.builtin.package: { name: "*", state: latest }
+- name: Check databases
+  hosts: db
+  tasks:
+    - ansible.builtin.ping:
+- name: Report
+  hosts: localhost
+  tasks: []
+`;
+
+/** The snapshot-file route's 404 for a playbook without a published snapshot. */
+function notFound(): Error {
+  return Object.assign(new Error('The playbook has no published snapshot'), { status: 404, errorDocument: true });
+}
+
+describe('Source', () => {
+  it('shows the published snapshot jobs run, without reading the provider', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansiblePlaybooksApi.snapshotFile).mockResolvedValue({
+      meta: { 'snapshot-file': { path: 'playbooks/patching/site.yml', commit: SHA, content: PLAYS, 'size-bytes': PLAYS.length } },
+    });
+    renderPage();
+    await user.click(await screen.findByRole('tab', { name: /Source/ }));
+    expect(await screen.findByTestId('source-origin')).toHaveTextContent(`at ${SHA.slice(0, 7)}, the snapshot jobs run`);
+    expect(screen.getByText('Check databases', { exact: false })).toBeInTheDocument();
+    expect(vcsConnectionsApi.getFileContent).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the branch head when there is no snapshot, and names why when that fails too', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansiblePlaybooksApi.snapshotFile).mockRejectedValue(notFound());
+    const first = renderPage();
+    await user.click(await screen.findByRole('tab', { name: /Source/ }));
+    expect(await screen.findByTestId('source-origin')).toHaveTextContent('at the head of stable');
+    first.unmount();
+
+    vi.mocked(vcsConnectionsApi.getFileContent).mockRejectedValue(new Error('file content retrieval requires a GitHub App installation'));
+    renderPage();
+    await user.click(await screen.findByRole('tab', { name: /Source/ }));
+    expect(await screen.findByTestId('source-unavailable')).toHaveTextContent(
+      'The file is not available here: file content retrieval requires a GitHub App installation.',
+    );
+  });
+
+  it('keeps the Outline off by default and lists the plays when switched on', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansiblePlaybooksApi.snapshotFile).mockResolvedValue({
+      meta: { 'snapshot-file': { path: 'site.yml', commit: SHA, content: PLAYS, 'size-bytes': 1 } },
+    });
+    renderPage();
+    await user.click(await screen.findByRole('tab', { name: /Source/ }));
+    expect(screen.getByRole('button', { name: 'Source' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByRole('list', { name: 'Plays' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Outline' }));
+    const plays = within(await screen.findByRole('list', { name: 'Plays' }));
+    expect(plays.getByText('Patch web servers')).toBeInTheDocument();
+    expect(plays.getByText('Check databases')).toBeInTheDocument();
+    expect(plays.getByText('Report')).toBeInTheDocument();
+    expect(plays.getByText('serial 2')).toBeInTheDocument();
+    expect(plays.getByText('role common')).toBeInTheDocument();
+  });
+});
+
+describe('Variables', () => {
+  it('lists the declared keys and setters, and warns about an unset prompt, opened straight from Used by', async () => {
+    const user = userEvent.setup();
+    templatePages = [[
+      template('tpl-1', 'Nightly patch', { 'extra-vars': { change_ticket: 'CHG-1', reboot_after: true } }),
+      template('tpl-2', 'Weekly patch', { 'extra-vars': { reboot_after: false } }),
+    ]];
+    vi.mocked(ansiblePlaybooksApi.snapshotFile).mockResolvedValue({
+      meta: { 'snapshot-file': { path: 'site.yml', commit: SHA, content: PLAYS, 'size-bytes': 1 } },
+    });
+    renderPage();
+    expect(await screen.findByRole('tab', { name: /Used by/, selected: true })).toBeInTheDocument();
+    expect(await screen.findByTestId('variables-warning-icon')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: /Variables/ })).toHaveTextContent('3');
+    await user.click(screen.getByRole('tab', { name: /Variables/ }));
+    expect(within(screen.getByTestId('variable-reboot_after')).getByText('Nightly patch')).toBeInTheDocument();
+    expect(within(screen.getByTestId('variable-reboot_after')).getByText('Weekly patch')).toBeInTheDocument();
+    expect(within(screen.getByTestId('variable-patch_window')).getByText('default only')).toBeInTheDocument();
+    expect(within(screen.getByTestId('variable-change_ticket')).getByText('required, prompted')).toBeInTheDocument();
+    const warning = screen.getByRole('status');
+    expect(warning).toHaveTextContent('change_ticket has no default and Weekly patch does not set it');
+    expect(within(warning).queryByText('Nightly patch')).toBeNull();
+  });
+
+  it('shows a skeleton while the file loads, and the reason with Retry when it cannot be read', async () => {
+    const user = userEvent.setup();
+    let fail: (err: Error) => void = () => undefined;
+    vi.mocked(ansiblePlaybooksApi.snapshotFile).mockReturnValue(new Promise((_resolve, reject) => { fail = reject; }));
+    vi.mocked(vcsConnectionsApi.getFileContent).mockRejectedValue(new Error('the provider is down'));
+    renderPage();
+    expect(await screen.findByTestId('variables-count-loading')).toBeInTheDocument();
+    expect(screen.queryByTestId('variables-warning-icon')).toBeNull();
+    fail(notFound());
+    await waitFor(() => { expect(screen.queryByTestId('variables-count-loading')).toBeNull(); });
+    expect(screen.getByRole('tab', { name: /Variables/ }).textContent).toBe('Variables');
+    await user.click(screen.getByRole('tab', { name: /Variables/ }));
+    expect(screen.getByText('The variables are not available: the provider is down.')).toBeInTheDocument();
+    vi.mocked(ansiblePlaybooksApi.snapshotFile).mockRejectedValue(notFound());
+    vi.mocked(vcsConnectionsApi.getFileContent).mockResolvedValue({ content: PLAYS, path: 'site.yml', ref: 'stable' });
+    await user.click(screen.getByRole('button', { name: /Retry/ }));
+    expect(await screen.findByTestId('variable-patch_window')).toBeInTheDocument();
+  });
+});
+
+describe('latest failure notice', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    jobList = [
+      job('job-new', 'tpl-1', 'failed', { 'hosts-ok': 3, 'hosts-unreachable': 2, 'source-commit': SHA }, 5),
+      job('job-old', 'tpl-1', 'successful', { 'hosts-ok': 5 }, 60),
+    ];
+  });
+
+  it('sits between the bar and the section in every section while a loaded job failed', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const notice = await screen.findByTestId('latest-failure');
+    expect(notice).toHaveTextContent('2 hosts unreachable');
+    expect(notice).toHaveTextContent(`ran ${SHA.slice(0, 7)}`);
+    expect(within(notice).getByRole('link', { name: 'Open the output of job job-new' })).toHaveAttribute('href', '/app/acme/ansible/jobs/job-new');
+    const tablist = screen.getByRole('tablist');
+    expect(follows(tablist, notice)).toBe(true);
+    expect(follows(notice, screen.getByRole('tabpanel'))).toBe(true);
+    for (const name of [/Recent jobs/, /Source/, /Variables/]) {
+      await user.click(screen.getByRole('tab', { name }));
+      expect(screen.getByTestId('latest-failure')).toBeInTheDocument();
+    }
+  });
+
+  it('stays dismissed on reload for that user and playbook until a newer job fails; the red icon ignores it', async () => {
+    const user = userEvent.setup();
+    const first = renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Dismiss the failure notice for job job-new' }));
+    expect(screen.queryByTestId('latest-failure')).toBeNull();
+    expect(screen.getByTestId('recent-jobs-failed-icon')).toBeInTheDocument();
+    expect(window.localStorage.getItem('playbook-failure-dismissed:user-1:pb-1')).toBe('job-new');
+    first.unmount();
+
+    const second = renderPage();
+    await screen.findByTestId('status-tiles');
+    expect(screen.queryByTestId('latest-failure')).toBeNull();
+    second.unmount();
+
+    jobList = [job('job-newer', 'tpl-1', 'failed', { 'hosts-failed': 1 }, 1), ...jobList];
+    renderPage();
+    expect(await screen.findByTestId('latest-failure')).toHaveTextContent('1 host failed');
+  });
+
+  it('shows and dismisses the notice when the browser refuses storage', async () => {
+    const user = userEvent.setup();
+    const refuse = () => { throw new DOMException('denied', 'SecurityError'); };
+    const get = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(refuse);
+    const set = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(refuse);
+    try {
+      renderPage();
+      await user.click(await screen.findByRole('button', { name: 'Dismiss the failure notice for job job-new' }));
+      expect(screen.queryByTestId('latest-failure')).toBeNull();
+    } finally {
+      get.mockRestore();
+      set.mockRestore();
+    }
+  });
+});
+
+describe('branch state banner', () => {
+  const status = (state: string, ahead: number, behind: number) => ({
+    meta: {
+      'source-status': {
+        branch: 'stable', 'snapshot-commit': SHA, 'head-commit': 'abc9999', 'ahead-by': ahead, 'behind-by': behind,
+        state, 'checked-at': HOUR_AGO,
+      },
+    },
+  });
+
+  it('shows a banner for ahead, rewound and diverged only', async () => {
+    for (const [state, ahead, behind, text] of [
+      ['ahead', 3, 0, 'stable has 3 commits the synced copy does not.'],
+      ['rewound', 0, 2, 'stable history changed since the synced copy. Sync to run its current head.'],
+      ['diverged', 1, 4, 'stable history changed since the synced copy. Sync to run its current head.'],
+      ['current', 0, 0, null],
+      ['unknown', 0, 0, null],
+    ] as const) {
+      vi.mocked(ansiblePlaybooksApi.sourceStatus).mockResolvedValue(status(state, ahead, behind) as never);
+      const view = renderPage();
+      await loaded();
+      await waitFor(() => { expect(ansiblePlaybooksApi.sourceStatus).toHaveBeenCalled(); });
+      if (text) {
+        const banner = await screen.findByTestId('sync-banner');
+        expect(banner).toHaveTextContent(text);
+        expect(within(banner).getByRole('link', { name: /Compare/ })).toHaveAttribute(
+          'href', `https://github.com/acme/infra/compare/${SHA}...abc9999`,
+        );
+      } else {
+        await screen.findByTestId('status-tiles');
+        expect(screen.queryByTestId('sync-banner')).toBeNull();
+      }
+      view.unmount();
+      vi.mocked(ansiblePlaybooksApi.sourceStatus).mockClear();
+    }
+  });
+
+  it('reads the state again when a sync has settled by the first read after it', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansiblePlaybooksApi.sourceStatus).mockResolvedValue(status('ahead', 1, 0) as never);
+    renderPage();
+    await screen.findByTestId('sync-banner');
+    const before = vi.mocked(ansiblePlaybooksApi.sourceStatus).mock.calls.length;
+    vi.mocked(ansiblePlaybooksApi.sync).mockResolvedValue({} as never);
+    vi.mocked(ansiblePlaybooksApi.get).mockResolvedValue({
+      data: playbookResource({ 'last-sync-status': 'successful', 'snapshot-current': true }),
+    });
+    vi.mocked(ansiblePlaybooksApi.sourceStatus).mockResolvedValue(status('current', 0, 0) as never);
+    await user.click(screen.getAllByRole('button', { name: /^Sync now$/ })[0]);
+    await waitFor(() => { expect(vi.mocked(ansiblePlaybooksApi.sourceStatus).mock.calls.length).toBeGreaterThan(before); }, { timeout: 4000 });
+    await waitFor(() => { expect(screen.queryByTestId('sync-banner')).toBeNull(); }, { timeout: 4000 });
+  });
+
+  it('never shows a comparison that was in flight when a sync published a new snapshot', async () => {
+    const user = userEvent.setup();
+    let answerFirst: (v: unknown) => void = () => undefined;
+    vi.mocked(ansiblePlaybooksApi.sourceStatus).mockImplementationOnce(
+      () => new Promise((resolve) => { answerFirst = resolve; }) as never,
+    );
+    renderPage();
+    await screen.findByTestId('commit-line');
+    await waitFor(() => { expect(ansiblePlaybooksApi.sourceStatus).toHaveBeenCalledTimes(1); });
+    vi.mocked(ansiblePlaybooksApi.sync).mockResolvedValue({} as never);
+    const NEW = 'a1b2c3d4e5f60718293a4b5c6d7e8f9012345678';
+    vi.mocked(ansiblePlaybooksApi.get).mockResolvedValue({
+      data: playbookResource({ 'last-sync-status': 'successful', 'cached-commit': NEW, 'snapshot-current': true }),
+    });
+    vi.mocked(ansiblePlaybooksApi.sourceStatus).mockResolvedValue(status('current', 0, 0) as never);
+    await user.click(screen.getAllByRole('button', { name: /^Sync now$/ })[0]);
+    await waitFor(() => { expect(ansiblePlaybooksApi.sourceStatus).toHaveBeenCalledTimes(2); }, { timeout: 4000 });
+    answerFirst(status('ahead', 1, 0));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByTestId('sync-banner')).toBeNull();
+  });
+
+  it('compares again when a failed sync settles while the first comparison is still pending', async () => {
+    const user = userEvent.setup();
+    let answerFirst: (v: unknown) => void = () => undefined;
+    vi.mocked(ansiblePlaybooksApi.sourceStatus).mockImplementationOnce(
+      () => new Promise((resolve) => { answerFirst = resolve; }) as never,
+    );
+    renderPage();
+    await screen.findByTestId('commit-line');
+    await waitFor(() => { expect(ansiblePlaybooksApi.sourceStatus).toHaveBeenCalledTimes(1); });
+    vi.mocked(ansiblePlaybooksApi.sync).mockResolvedValue({} as never);
+    // The sync fails: the snapshot, and so the comparison's key, stay the same.
+    vi.mocked(ansiblePlaybooksApi.get).mockResolvedValue({ data: playbookResource({ 'last-sync-status': 'failed' }) });
+    vi.mocked(ansiblePlaybooksApi.sourceStatus).mockResolvedValue(status('current', 0, 0) as never);
+    await user.click(screen.getAllByRole('button', { name: /^Sync now$/ })[0]);
+    await waitFor(() => { expect(ansiblePlaybooksApi.sourceStatus).toHaveBeenCalledTimes(2); }, { timeout: 4000 });
+    answerFirst(status('ahead', 1, 0));
+    await new Promise((r) => setTimeout(r, 50));
+    // The failed sync has its own banner; the stale comparison's "ahead" never shows.
+    expect(screen.queryByText(/the synced copy does not/)).toBeNull();
+  });
+
+  it('reads the state again when a sync settles', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansiblePlaybooksApi.sourceStatus).mockResolvedValue(status('ahead', 1, 0) as never);
+    renderPage();
+    await screen.findByTestId('sync-banner');
+    const before = vi.mocked(ansiblePlaybooksApi.sourceStatus).mock.calls.length;
+    vi.mocked(ansiblePlaybooksApi.sync).mockResolvedValue({} as never);
+    vi.mocked(ansiblePlaybooksApi.get)
+      .mockResolvedValueOnce({ data: playbookResource({ 'last-sync-status': 'syncing' }) })
+      .mockResolvedValue({ data: playbookResource({ 'snapshot-current': true }) });
+    vi.mocked(ansiblePlaybooksApi.sourceStatus).mockResolvedValue(status('current', 0, 0) as never);
+    await user.click(screen.getAllByRole('button', { name: /^Sync now$/ })[0]);
+    await waitFor(() => { expect(vi.mocked(ansiblePlaybooksApi.sourceStatus).mock.calls.length).toBeGreaterThan(before); }, { timeout: 4000 });
+    await waitFor(() => { expect(screen.queryByTestId('sync-banner')).toBeNull(); }, { timeout: 4000 });
+  });
 });

@@ -67,6 +67,12 @@ export function PageHeader({
 }: PageHeaderProps) {
   const ramp = RAMPS[useRamp()];
   const modern = useControlStyle() === 'modern';
+  // The lab's back control in Modern is 36px with a 10px radius, 44px on phone layouts; Classic
+  // keeps its 40px rounded-xl control.
+  const backControl = cn(
+    'h-11 w-11 shrink-0 text-muted-foreground hover:text-foreground',
+    modern ? 'rounded-[10px] sm:h-9 sm:w-9' : 'rounded-xl sm:h-10 sm:w-10',
+  );
   const showAction = action && listState !== 'empty' && listState !== 'loading';
   const showSkeleton = action && listState === 'loading';
 
@@ -77,7 +83,7 @@ export function PageHeader({
           asChild
           variant="ghost"
           size="icon"
-          className="h-10 w-10 shrink-0 rounded-xl text-muted-foreground hover:text-foreground"
+          className={backControl}
         >
           <Link to={backTo.to} aria-label={backTo.label}>
             <ArrowLeft className="h-5 w-5" />
