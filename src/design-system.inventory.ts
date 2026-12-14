@@ -65,18 +65,13 @@ export const SWEPT_PAGES: string[] = [
 
 /** Page files that are deliberately not on Page and PageHeader, each with its reason. */
 export const EXEMPT_PAGES: Array<{ prefix: string; reason: string }> = [
-  { prefix: 'pages/Blog/', reason: 'the owner-approved public editorial design, separate from application pages' },
-  { prefix: 'pages/Landing.tsx', reason: 'the public landing page; its design is a separate spec (landing-page-upgrade-plan.md)' },
-  { prefix: 'pages/Contact.tsx', reason: 'the public contact page uses the approved marketing heading and brand ramp' },
-  { prefix: 'pages/Privacy.tsx', reason: 'a public page with its own title block, covered by its own criterion' },
-  { prefix: 'pages/Terms.tsx', reason: 'a public page with its own title block, built like the privacy page (landing-page-upgrade-plan.md)' },
+  { prefix: 'pages/NotFound.tsx', reason: 'the answer to an unknown address, outside the application shell; an empty state, no title block' },
   { prefix: 'pages/Login/', reason: 'the login flow; its title block comes from LoginLayout and it uses the brand ramp' },
   { prefix: 'pages/Auth/', reason: 'the sign-in entry and OIDC callback; no application title block' },
   { prefix: 'pages/Auth.tsx', reason: 'the sign-in entry; no application title block' },
   { prefix: 'pages/OAuthAuthorize.tsx', reason: 'the OAuth consent screen; no application title block' },
   { prefix: 'pages/VCS/', reason: 'VCS provider callback screens; no application title block' },
   { prefix: 'pages/Dev/', reason: 'development-only tools (the form control gallery), never routed in a production build' },
-  { prefix: 'pages/Docs/', reason: 'the docs viewer and API reference explorer, out of scope for the sweep' },
   { prefix: 'pages/Ansible/run-viewer/', reason: 'parts of the job run viewer, rendered inside JobDetail' },
   { prefix: 'pages/Dashboard/AttentionList.tsx', reason: 'a dashboard section, rendered inside Dashboard/index' },
   { prefix: 'pages/Dashboard/GettingStarted.tsx', reason: 'a dashboard section, rendered inside Dashboard/index' },

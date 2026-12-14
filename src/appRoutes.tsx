@@ -1,20 +1,12 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
-import { contactPageEnabled } from '@/lib/contactSite';
 import { createRoutesFromElements, Route, Navigate } from 'react-router-dom';
 import { ProtectedRoute } from '@/components/ProtectedRoute';
-import { internalDocs } from '@/components/docs/docsCollection';
 import { deferredPage } from '@/components/routes/deferredPage';
-import { DocsShell } from '@/components/routes/DocsShell';
-import { PublicNotFound } from '@/components/blog/PublicNotFound';
-const Contact = deferredPage(() => import('./pages/Contact'), 'Contact');
 // Development only: the form control gallery (pages/Dev). A production build drops the route.
 const ControlGallery = import.meta.env.DEV ? deferredPage(() => import('./pages/Dev/ControlGallery'), 'ControlGallery') : null;
 const ToastLab = import.meta.env.DEV ? deferredPage(() => import('./pages/Dev/ToastLab'), 'ToastLab') : null;
-const Landing = deferredPage(() => import('./pages/Landing'), 'Landing');
 
-const AnsiblePublic = deferredPage(() => import('./pages/Blog/Ansible'), 'AnsiblePublic');
-const Blog = deferredPage(() => import('./pages/Blog/Index'), 'Blog');
-const BlogArticle = deferredPage(() => import('./pages/Blog/Article'), 'BlogArticle');
+const NotFound = deferredPage(async () => ({ default: (await import('./pages/NotFound')).NotFound }), 'NotFound');
 const ApplicationProviders = deferredPage(() => import('@/components/routes/ApplicationProviders'), 'ApplicationProviders');
 
 const Layout = deferredPage(async () => ({ default: (await import('@/components/layout/Layout')).Layout }), 'Layout');
@@ -41,9 +33,10 @@ const ProfileSettings = deferredPage(() => import('./pages/Settings/Profile'), '
 const NotificationSettings = deferredPage(() => import('./pages/Settings/Notifications'), 'NotificationSettings');
 const SecuritySettings = deferredPage(() => import('./pages/Settings/Security'), 'SecuritySettings');
 const UsersSettings = deferredPage(() => import('./pages/Settings/Users'), 'UsersSettings');
-const DocsIndex = deferredPage(() => import('./pages/Docs/DocsIndex'), 'DocsIndex', { publicDocs: true });
-const DocsViewer = deferredPage(() => import('./pages/Docs/DocsViewer'), 'DocsViewer', { publicDocs: true });
-const ApiReferenceExplorer = deferredPage(() => import('./pages/Docs/ApiReferenceExplorer'), 'ApiReferenceExplorer');
+// The internal docs are development-only: registered in development and loaded lazily, so a production
+// bundle holds neither them nor the vhcopress viewer (#1143).
+const InternalDocsIndex = import.meta.env.DEV ? deferredPage(async () => ({ default: (await import('../dev/InternalDocs')).InternalDocsIndex }), 'InternalDocsIndex') : null;
+const InternalDocsViewer = import.meta.env.DEV ? deferredPage(async () => ({ default: (await import('../dev/InternalDocs')).InternalDocsViewer }), 'InternalDocsViewer') : null;
 const SessionsSettings = deferredPage(() => import('./pages/Settings/Sessions'), 'SessionsSettings');
 const OAuthAuthorize = deferredPage(() => import('./pages/OAuthAuthorize'), 'OAuthAuthorize');
 const ApiKeysSettings = deferredPage(() => import('./pages/Settings/ApiKeys'), 'ApiKeysSettings');
@@ -72,8 +65,6 @@ const StateVersionDetail = deferredPage(() => import('./pages/StateVersionDetail
 const RunRedirect = deferredPage(() => import('./components/RunRedirect'), 'RunRedirect');
 const Auth = deferredPage(() => import('./pages/Auth'), 'Auth');
 const LoginRouter = deferredPage(() => import('./pages/Login/LoginRouter'), 'LoginRouter');
-const Privacy = deferredPage(() => import('./pages/Privacy'), 'Privacy');
-const Terms = deferredPage(() => import('./pages/Terms'), 'Terms');
 const GitHubInstalled = deferredPage(() => import('./pages/VCS/GitHubInstalled'), 'GitHubInstalled');
 const GitHubAuthorized = deferredPage(() => import('./pages/VCS/GitHubAuthorized'), 'GitHubAuthorized');
 const AzureDevOpsCallback = deferredPage(() => import('./pages/VCS/AzureDevOpsCallback'), 'AzureDevOpsCallback');
@@ -92,32 +83,20 @@ const AnsibleWorkflows = deferredPage(() => import('./pages/Ansible/Workflows'),
 
 export const appRoutes = createRoutesFromElements(<>
 
-              <Route path="/ansible" element={<AnsiblePublic />} />
-              <Route path="/blog" element={<Blog />} />
-              <Route path="/compare/:slug" element={<BlogArticle />} />
-              <Route path="/blog/:slug" element={<BlogArticle />} />
               {ControlGallery && <Route path="/dev/controls" element={<ControlGallery />} />}
               {ToastLab && <Route path="/dev/toasts" element={<ToastLab />} />}
-              <Route path="/contact" element={contactPageEnabled() ? <Contact /> : <PublicNotFound />} />
-              <Route path="/landing" element={<Landing />} />
-              <Route path="/privacy" element={<Privacy />} />
-              <Route path="/terms" element={<Terms />} />
               <Route path="/vcs/github/installed" element={<GitHubInstalled />} />
               <Route path="/vcs/github/authorized" element={<GitHubAuthorized />} />
               <Route path="/vcs/azure-devops/callback" element={<AzureDevOpsCallback />} />
             <Route path="/login/*" element={<LoginRouter />} />
             <Route path="/auth/*" element={<Auth />} />
               <Route path="/oauth/authorize" element={<OAuthAuthorize />} />
-              <Route path="/" element={<Landing />} />
-            <Route element={<DocsShell />}>
-              <Route path="/docs" element={<DocsIndex />} />
-              {/* Ahead of /docs/*, which would otherwise resolve "explorer" as a
-                  markdown document and 404. */}
-              <Route path="/docs/api-reference/explorer" element={<ApiReferenceExplorer />} />
-              <Route path="/docs/*" element={<DocsViewer />} />
-              <Route path="/internal-docs" element={<ProtectedRoute><DocsIndex collection={internalDocs} /></ProtectedRoute>} />
-              <Route path="/internal-docs/*" element={<ProtectedRoute><DocsViewer docsBase="/internal-docs" indexFile="/internal-docs-index.json" /></ProtectedRoute>} />
-            </Route>
+              {/* The product's entry: the dashboard, behind sign-in. The public site lives in its own image (#1143). */}
+              <Route path="/" element={<Navigate to="/dashboard" replace />} />
+            {InternalDocsIndex && InternalDocsViewer && <>
+              <Route path="/internal-docs" element={<ProtectedRoute><InternalDocsIndex /></ProtectedRoute>} />
+              <Route path="/internal-docs/*" element={<ProtectedRoute><InternalDocsViewer /></ProtectedRoute>} />
+            </>}
             <Route element={<ApplicationProviders />}>
             <Route
               path="/dashboard"
@@ -934,5 +913,5 @@ export const appRoutes = createRoutesFromElements(<>
               }
             />
             </Route>
-              <Route path="*" element={<PublicNotFound />} />
+              <Route path="*" element={<NotFound />} />
 </>);

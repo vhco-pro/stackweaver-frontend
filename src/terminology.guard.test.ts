@@ -18,6 +18,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
+import { inMonorepo } from './test/monorepo';
 
 const SRC = dirname(fileURLToPath(import.meta.url));
 const GLOSSARY = join(SRC, '../../docs/internal/guidelines/terminology.md');
@@ -171,13 +172,14 @@ function walk(dir: string): string[] {
   return out;
 }
 
-const glossary = loadGlossary(readFileSync(GLOSSARY, 'utf8'));
+// The glossary is internal documentation, which only the monorepo holds.
+const glossary = loadGlossary(inMonorepo ? readFileSync(GLOSSARY, 'utf8') : '');
 
 function scan(file: string, source: string): Finding[] {
   return findRetired(file, file.endsWith('.md') ? markdownProse(source) : visibleStrings(file, source), glossary);
 }
 
-describe('terminology guard', () => {
+describe.runIf(inMonorepo)('terminology guard', () => {
   it('reads every standard name, a retired list and the exceptions from the glossary', () => {
     for (const name of STANDARD_NAMES) expect(glossary.names, `the glossary has no "${name}" row`).toContain(name);
     expect(glossary.retired.length).toBeGreaterThan(5);

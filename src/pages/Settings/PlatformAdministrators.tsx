@@ -2,7 +2,7 @@
 
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link } from 'react-router-dom';
+import { publicDocsUrl } from '@/lib/publicDocs';
 import { BookOpen, Loader2, MoreVertical, Plus, RefreshCw, ShieldCheck, UserMinus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
@@ -73,13 +73,15 @@ function DeploymentSettingsPanel() {
         <h2 id="deployment-settings-heading" className="text-lg font-semibold">Deployment settings</h2>
         <p className="text-sm text-muted-foreground">
           Declared administrators are set in the deployment configuration.{' '}
-          <Link
-            to="/docs/user-guides/administration/platform-administration"
+          <a
+            href={publicDocsUrl('user-guides/administration/platform-administration')}
+            target="_blank"
+            rel="noopener noreferrer"
             className="inline-flex items-center gap-1 text-pink-700 underline underline-offset-2 hover:text-pink-800 dark:text-pink-300 dark:hover:text-pink-200"
           >
             <BookOpen className="h-3.5 w-3.5" />
             Platform administration guide
-          </Link>
+          </a>
         </p>
       </div>
       <dl className="grid gap-1 sm:grid-cols-[14rem_1fr] sm:items-center">
