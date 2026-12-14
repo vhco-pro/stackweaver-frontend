@@ -18,6 +18,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { dangerOutline } from '@/lib/surfaces';
 import { annotationProblem, formatAnnotations, parseAnnotations } from '@/lib/runPlacement';
+import { FieldHint, FieldError } from '@/components/ui/field';
 
 const MECHANISMS: { value: string; label: string; hint: string }[] = [
   { value: 'aws-irsa', label: 'AWS IRSA', hint: 'eks.amazonaws.com/role-arn on the service account' },
@@ -206,7 +207,7 @@ export function AgentPoolIdentityBindings({ poolId }: { poolId: string }) {
             <div className="space-y-2">
               <Label htmlFor="binding-name">Name</Label>
               <Input id="binding-name" value={form.name} onChange={e => { setForm(f => ({ ...f, name: e.target.value })); }} placeholder="deploy-prod" aria-invalid={!!nameProblem} />
-              {nameProblem && <p data-testid="binding-name-error" className="text-xs text-red-600 dark:text-red-400">{nameProblem}</p>}
+              {nameProblem && <FieldError size="sm" data-testid="binding-name-error">{nameProblem}</FieldError>}
             </div>
             <div className="space-y-2">
               <Label htmlFor="binding-mechanism">Mechanism</Label>
@@ -216,11 +217,11 @@ export function AgentPoolIdentityBindings({ poolId }: { poolId: string }) {
                   {MECHANISMS.map(m => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
                 </SelectContent>
               </Select>
-              {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+              {hint && <FieldHint size="sm">{hint}</FieldHint>}
             </div>
             <div className="space-y-2">
               <Label htmlFor="binding-sa">Service account name</Label>
-              <Input id="binding-sa" value={form.serviceAccount} onChange={e => { setForm(f => ({ ...f, serviceAccount: e.target.value })); }} placeholder="sw-deploy" className="font-mono" />
+              <Input id="binding-sa" value={form.serviceAccount} onChange={e => { setForm(f => ({ ...f, serviceAccount: e.target.value })); }} placeholder="sw-deploy" mono />
             </div>
             <div className="space-y-2">
               <Label htmlFor="binding-annotations">Annotations</Label>
@@ -229,11 +230,11 @@ export function AgentPoolIdentityBindings({ poolId }: { poolId: string }) {
                 value={form.annotations}
                 onChange={e => { setForm(f => ({ ...f, annotations: e.target.value })); }}
                 placeholder="eks.amazonaws.com/role-arn=arn:aws:iam::123456789012:role/deploy"
-                className="font-mono text-xs"
+                mono
                 aria-invalid={!!annotationsProblem}
               />
-              <p className="text-xs text-muted-foreground">One key=value per line.</p>
-              {annotationsProblem && <p data-testid="binding-annotations-error" className="text-xs text-red-600 dark:text-red-400">{annotationsProblem}</p>}
+              <FieldHint size="sm">One key=value per line.</FieldHint>
+              {annotationsProblem && <FieldError size="sm" data-testid="binding-annotations-error">{annotationsProblem}</FieldError>}
             </div>
             <div className="space-y-2">
               <Label htmlFor="binding-mode">Service account</Label>
@@ -243,7 +244,7 @@ export function AgentPoolIdentityBindings({ poolId }: { poolId: string }) {
                   {ACCOUNT_MODES.map(m => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">{ACCOUNT_MODES.find(m => m.value === form.mode)?.hint}</p>
+              <FieldHint size="sm">{ACCOUNT_MODES.find(m => m.value === form.mode)?.hint}</FieldHint>
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => { setDialog(null); }}>Cancel</Button>

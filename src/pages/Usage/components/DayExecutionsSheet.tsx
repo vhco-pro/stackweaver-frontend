@@ -13,6 +13,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { ToggleChips } from '@/components/ui/toggle-chips';
 import { formatDay, formatDuration, useChartPalette, type ChartPalette } from '../chartTheme';
 
 /** Which bar the reader clicked: one day, optionally narrowed to one outcome and one platform. */
@@ -136,28 +137,13 @@ function DayExecutionsPanel({
       </SheetHeader>
 
       {chips.length > 0 && (
-        <div className="mt-3 flex flex-wrap gap-1.5" role="group" aria-label="Filter by outcome">
-          {chips.map(chip => (
-            <button
-              key={chip.value}
-              type="button"
-              onClick={() => {
-                setOutcome(chip.value);
-              }}
-              aria-pressed={outcome === chip.value}
-              className={cn(
-                'rounded-full border px-3 py-1 text-xs font-medium transition-colors',
-                'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500',
-                outcome === chip.value
-                  ? 'border-purple-500/60 bg-purple-500/15 text-foreground'
-                  : 'border-white/15 text-muted-foreground hover:text-foreground'
-              )}
-            >
-              {chip.label}
-              <span className="ml-1.5 tabular-nums opacity-60">{chip.count}</span>
-            </button>
-          ))}
-        </div>
+        <ToggleChips
+          className="mt-3"
+          aria-label="Filter by outcome"
+          value={outcome}
+          onValueChange={setOutcome}
+          options={chips}
+        />
       )}
 
       <div className="mt-4 flex-1 overflow-y-auto pr-1">

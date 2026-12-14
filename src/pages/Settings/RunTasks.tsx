@@ -11,6 +11,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Field, FieldHint } from '@/components/ui/field';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -252,32 +253,30 @@ export default function RunTasks() {
               <Input id="rt-desc" value={form.description} onChange={e => { setForm(f => ({ ...f, description: e.target.value })); }} placeholder="Optional" />
             </div>
             {editing && taskPlanData.isSuccess && (
-              <div className="space-y-2">
-                <Label htmlFor="rt-plan-data">Plan data</Label>
+              <Field label="Plan data" htmlFor="rt-plan-data" hint="Each workspace approves full plan access for this endpoint." hintSize="sm">
                 <Select
                   value={editedPlanData ?? taskPlanData.data}
                   onValueChange={(value) => { setEditedPlanData(value as RunTaskPlanData); }}
                 >
-                  <SelectTrigger id="rt-plan-data"><SelectValue placeholder="Choose the data this task needs" /></SelectTrigger>
+                  <SelectTrigger id="rt-plan-data" aria-describedby="rt-plan-data-hint"><SelectValue placeholder="Choose the data this task needs" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="structure">Structure</SelectItem>
                     <SelectItem value="full">Full plan values</SelectItem>
                   </SelectContent>
                 </Select>
-                <p className="text-xs text-muted-foreground">Each workspace approves full plan access for this endpoint.</p>
-              </div>
+              </Field>
             )}
-            <div className="space-y-2">
-              <Label htmlFor="rt-hmac">HMAC key</Label>
+            <Field
+              label="HMAC key"
+              hint="Signs the webhook (X-TFC-Task-Signature) so the service can verify it came from Stackweaver. Write-only."
+              hintSize="sm"
+            >
               <Input
                 id="rt-hmac" type="password" value={form.hmac_key}
                 onChange={e => { setForm(f => ({ ...f, hmac_key: e.target.value })); }}
                 placeholder={editing ? 'Unchanged unless set' : 'Optional signing secret'}
               />
-              <p className="text-xs text-muted-foreground">
-                Signs the webhook (X-TFC-Task-Signature) so the service can verify it came from Stackweaver. Write-only.
-              </p>
-            </div>
+            </Field>
             <div className="flex items-center justify-between">
               <Label htmlFor="rt-enabled">Enabled</Label>
               <Switch id="rt-enabled" checked={form.enabled} onCheckedChange={v => { setForm(f => ({ ...f, enabled: v })); }} />
@@ -287,7 +286,7 @@ export default function RunTasks() {
               <div className="flex items-center justify-between">
                 <div>
                   <Label htmlFor="rt-global">Apply globally</Label>
-                  <p className="text-xs text-muted-foreground">Run on every workspace in the organization, no attachment needed.</p>
+                  <FieldHint size="sm">Run on every workspace in the organization, no attachment needed.</FieldHint>
                 </div>
                 <Switch id="rt-global" checked={form.global_enabled} onCheckedChange={v => { setForm(f => ({ ...f, global_enabled: v })); }} />
               </div>

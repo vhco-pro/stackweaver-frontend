@@ -32,6 +32,7 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { Surface } from '@/components/ui/surface';
 import {
   Table,
   TableBody,
@@ -162,7 +163,7 @@ export default function Webhooks() {
       />
 
       {/* Info Card */}
-      <Card className="border-blue-500/30 bg-blue-500/5">
+      <Surface variant="notice" tone="blue-strong">
         <CardHeader className="pb-3">
           <div className="flex items-center gap-2">
             <Info className="h-5 w-5 text-blue-500" />
@@ -175,7 +176,7 @@ export default function Webhooks() {
             When a push event is received, Stackweaver syncs the affected playbooks and inventories and triggers runs for connected workspaces.
           </p>
         </CardContent>
-      </Card>
+      </Surface>
 
       {/* Webhook Configuration */}
       <Card>

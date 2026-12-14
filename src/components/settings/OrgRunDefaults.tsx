@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { formatBytes, formatSeconds, parseGiB } from '@/lib/runPlacement';
 import { MAX_RUN_TIMEOUT_MINUTES, minutesText, parseTimeoutMinutes } from '@/lib/runTimeout';
+import { FieldHint, FieldError } from '@/components/ui/field';
 
 const GIB = 1024 ** 3;
 
@@ -108,7 +109,7 @@ export function OrgRunDefaults({ orgName, org }: { orgName: string; org: Organiz
               onChange={e => { set({ timeoutMinutes: e.target.value }); }}
               placeholder={deployment ? `Platform default: ${formatSeconds(deployment.run_timeout_default)}` : 'Platform default'}
             />
-            {timeout.error && <p data-testid="org-run-timeout-error" className="text-xs text-red-600 dark:text-red-400">{timeout.error}</p>}
+            {timeout.error && <FieldError size="sm" data-testid="org-run-timeout-error">{timeout.error}</FieldError>}
           </div>
           <div className="space-y-2">
             <Label htmlFor="org-cache-size-limit">Cache size limit (GiB)</Label>
@@ -123,11 +124,11 @@ export function OrgRunDefaults({ orgName, org }: { orgName: string; org: Organiz
               onChange={e => { set({ cacheGiB: e.target.value }); }}
               placeholder={deployment ? `Platform default: ${formatBytes(deployment.cache_size_limit)}` : 'Platform default'}
             />
-            <p className="text-xs text-muted-foreground">
+            <FieldHint size="sm">
               The most the organization's cache of providers, OpenTofu releases and collections may hold. The oldest entries go first.
               {deploymentCache ? ` Above ${formatBytes(deploymentCache)}, only a platform administrator can set it.` : ''}
-            </p>
-            {cache.error && <p data-testid="org-cache-size-limit-error" className="text-xs text-red-600 dark:text-red-400">{cache.error}</p>}
+            </FieldHint>
+            {cache.error && <FieldError size="sm" data-testid="org-cache-size-limit-error">{cache.error}</FieldError>}
           </div>
           <RunImageSelect
             id="org-tofu-run-image"

@@ -3,6 +3,7 @@
 import type { AgentPool } from '@/api/client';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { FieldHint } from '@/components/ui/field';
 
 const HOSTED = '__hosted__';
 
@@ -33,9 +34,9 @@ export function AgentPoolSelect({ id, agentPools, value, onChange }: AgentPoolSe
           ))}
         </SelectContent>
       </Select>
-      <p className="text-xs text-muted-foreground">
+      <FieldHint size="sm">
         Choose an agent pool to run on your own launchers, or leave Hosted capacity to run on the installation&apos;s hosted launchers.
-      </p>
+      </FieldHint>
     </div>
   );
 }

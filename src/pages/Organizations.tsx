@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Surface } from '@/components/ui/surface';
 import { CopyButton } from '@/components/animate-ui/components/buttons/copy';
 import { toast } from 'sonner';
 import { Loader2, Building2, Plus, Trash2 } from 'lucide-react';
@@ -188,57 +189,49 @@ export default function Organizations() {
       {organizations.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 gap-6">
           {organizations.map((org) => (
-            <Link
-              key={org.id}
-              to={`/app/${org.name}/workspaces`}
-              className={cn(
-                'group relative overflow-hidden rounded-2xl',
-                'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-                'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-                'p-6 shadow-lg shadow-blue-500/10',
-                'transition-all duration-300',
-                'hover:shadow-xl hover:shadow-blue-500/20 hover:scale-[1.02]',
-                'hover:border-blue-500/30'
-              )}
-            >
-              <div className="flex items-start justify-between mb-4">
-                <div className="flex items-center space-x-3 flex-1 min-w-0">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500/20 to-indigo-500/20 group-hover:from-blue-500/30 group-hover:to-indigo-500/30 transition-all duration-300 shrink-0">
-                    <Building2 className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+            <Surface key={org.id} variant="panel" glow="blue" interactive="lift-border" className="group relative overflow-hidden p-6" asChild>
+              <Link
+                to={`/app/${org.name}/workspaces`}
+              >
+                <div className="flex items-start justify-between mb-4">
+                  <div className="flex items-center space-x-3 flex-1 min-w-0">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500/20 to-indigo-500/20 group-hover:from-blue-500/30 group-hover:to-indigo-500/30 transition-all duration-300 shrink-0">
+                      <Building2 className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="font-semibold text-lg group-hover:text-primary transition-colors duration-200 truncate">
+                        {org.name}
+                      </h3>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Delete organization ${org.name}`}
+                      className={cn(
+                        dangerGhostIcon,
+                        "h-8 w-8 p-0 opacity-0 group-hover:opacity-100 transition-opacity"
+                      )}
+                      onClick={(e) => handleDeleteClick(e, org)}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <h3 className="font-semibold text-lg group-hover:text-primary transition-colors duration-200 truncate">
-                      {org.name}
-                    </h3>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Delete organization ${org.name}`}
-                    className={cn(
-                      dangerGhostIcon,
-                      "h-8 w-8 p-0 opacity-0 group-hover:opacity-100 transition-opacity"
-                    )}
-                    onClick={(e) => handleDeleteClick(e, org)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
                 </div>
-              </div>
 
-              {org.description && (
-                <p className="text-sm text-muted-foreground line-clamp-2 mb-4">
-                  {org.description}
-                </p>
-              )}
+                {org.description && (
+                  <p className="text-sm text-muted-foreground line-clamp-2 mb-4">
+                    {org.description}
+                  </p>
+                )}
 
-              <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <span>View Details</span>
-                <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-200">
-                  →
-                </span>
-              </div>
-            </Link>
+                <div className="flex items-center justify-between text-xs text-muted-foreground">
+                  <span>View Details</span>
+                  <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+                    →
+                  </span>
+                </div>
+              </Link>
+            </Surface>
           ))}
         </div>
       ) : (
@@ -352,7 +345,7 @@ export default function Organizations() {
                 onChange={(e) => setConfirmName(e.target.value)}
                 placeholder={organizationToDelete?.name}
                 disabled={deleting}
-                className="font-mono"
+                mono
               />
             </div>
           </div>

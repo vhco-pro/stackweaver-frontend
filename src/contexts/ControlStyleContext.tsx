@@ -68,6 +68,14 @@ export function ControlStyleProvider({ children }: { children: ReactNode }) {
   return <ControlStyleContext.Provider value={{ style, setStyle }}>{children}</ControlStyleContext.Provider>;
 }
 
+/**
+ * Renders its children in a fixed control style, whatever the user chose: the dev control
+ * gallery shows both styles side by side with it.
+ */
+export function ControlStyleScope({ style, children }: { style: ControlStyle; children: ReactNode }) {
+  return <ControlStyleContext.Provider value={{ style, setStyle: () => {} }}>{children}</ControlStyleContext.Provider>;
+}
+
 /** The active control style; `modern` outside a provider. */
 // eslint-disable-next-line react-refresh/only-export-components
 export function useControlStyle(): ControlStyle {

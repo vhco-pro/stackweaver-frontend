@@ -18,6 +18,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { cn } from '@/lib/utils';
 import { dangerOutline } from '@/lib/surfaces';
 import { getAnsibleCredentialFromJsonApi } from '@/utils/ansible-jsonapi';
+import { FieldHint } from '@/components/ui/field';
 
 /** How the pool's launcher provides the Secret. */
 type SecretMode = 'create' | 'reference';
@@ -190,11 +191,11 @@ export function AgentPoolPullSecrets({ poolId, orgName }: { poolId: string; orgN
             </div>
             <div className="space-y-2">
               <Label htmlFor="pull-registry">Registry</Label>
-              <Input id="pull-registry" value={form.registry} onChange={e => { setForm(f => ({ ...f, registry: e.target.value })); }} placeholder="ghcr.io" className="font-mono" />
+              <Input id="pull-registry" value={form.registry} onChange={e => { setForm(f => ({ ...f, registry: e.target.value })); }} placeholder="ghcr.io" mono />
             </div>
             <div className="space-y-2">
               <Label htmlFor="pull-secret-name">Secret name</Label>
-              <Input id="pull-secret-name" value={form.secretName} onChange={e => { setForm(f => ({ ...f, secretName: e.target.value })); }} placeholder="sw-pull-ghcr" className="font-mono" />
+              <Input id="pull-secret-name" value={form.secretName} onChange={e => { setForm(f => ({ ...f, secretName: e.target.value })); }} placeholder="sw-pull-ghcr" mono />
             </div>
             <div className="space-y-2">
               <Label htmlFor="pull-mode">Secret</Label>
@@ -204,7 +205,7 @@ export function AgentPoolPullSecrets({ poolId, orgName }: { poolId: string; orgN
                   {SECRET_MODES.map(m => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">{SECRET_MODES.find(m => m.value === form.mode)?.hint}</p>
+              <FieldHint size="sm">{SECRET_MODES.find(m => m.value === form.mode)?.hint}</FieldHint>
             </div>
             {form.mode === 'create' && (
               <div className="space-y-2">
@@ -215,7 +216,7 @@ export function AgentPoolPullSecrets({ poolId, orgName }: { poolId: string; orgN
                     {credentials.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
                   </SelectContent>
                 </Select>
-                <p className="text-xs text-muted-foreground">A container registry credential from Settings &gt; Credentials. Only the pool's launcher reads it; jobs never see it.</p>
+                <FieldHint size="sm">A container registry credential from Settings &gt; Credentials. Only the pool's launcher reads it; jobs never see it.</FieldHint>
               </div>
             )}
             <DialogFooter>

@@ -46,7 +46,9 @@ import { DeploymentSettingsPanel, LauncherDriver, PoolSettingsSummary } from '@/
 import { formatBytes } from '@/lib/runPlacement';
 import { cn } from '@/lib/utils';
 import { poolEditChanges, type PoolEditForm } from './poolEditChanges';
-import { dangerGhostIcon, glassSurface } from '@/lib/surfaces';
+import { dangerGhostIcon } from '@/lib/surfaces';
+import { Surface } from '@/components/ui/surface';
+import { Field } from '@/components/ui/field';
 
 export default function AgentPools() {
   const { orgName } = useParams<{ orgName: string }>();
@@ -355,9 +357,10 @@ export default function AgentPools() {
               const isLoadingRunners = loadingRunners.has(pool.id);
 
               return (
-                <div
+                <Surface
+                  variant="glass"
                   key={pool.id}
-                  className={cn(glassSurface, 'overflow-hidden')}
+                  className="overflow-hidden"
                 >
                   {/* Pool Header */}
                   <div className="p-6">
@@ -550,7 +553,7 @@ export default function AgentPools() {
                       </div>
                     </div>
                   )}
-                </div>
+                </Surface>
               );
             })
           )}
@@ -713,30 +716,24 @@ export default function AgentPools() {
                   <p className="text-xs text-muted-foreground">How this pool's launchers place each job.</p>
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label htmlFor="edit-cpu-limit">CPU limit</Label>
+                  <Field label="CPU limit" hint="Cores (0.5, 2) or millicores (500m), at least 10m." hintSize="sm">
                     <Input id="edit-cpu-limit" value={editForm.cpu_limit} placeholder="e.g. 1500m"
                       onChange={(e) => setEditForm((p) => ({ ...p, cpu_limit: e.target.value }))} />
-                    <p className="text-xs text-muted-foreground">Cores (0.5, 2) or millicores (500m), at least 10m.</p>
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="edit-memory-limit">Memory limit</Label>
+                  </Field>
+                  <Field label="Memory limit" hint="Bytes, or a number with Mi or Gi (512Mi, 2Gi), at least 6Mi." hintSize="sm">
                     <Input id="edit-memory-limit" value={editForm.memory_limit} placeholder="e.g. 2Gi"
                       onChange={(e) => setEditForm((p) => ({ ...p, memory_limit: e.target.value }))} />
-                    <p className="text-xs text-muted-foreground">Bytes, or a number with Mi or Gi (512Mi, 2Gi), at least 6Mi.</p>
-                  </div>
+                  </Field>
                 </div>
                 <div className="flex items-center gap-2">
                   <Switch id="edit-limits-required" checked={editForm.limits_required}
                     onCheckedChange={(v) => setEditForm((p) => ({ ...p, limits_required: v }))} />
                   <Label htmlFor="edit-limits-required">Refuse a job whose limits the launcher cannot enforce</Label>
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="edit-keep-failed">Keep a failed job for (minutes)</Label>
+                <Field label="Keep a failed job for (minutes)" hint="Leaves a failed job's container or pod in place this long, to inspect it." hintSize="sm">
                   <Input id="edit-keep-failed" type="number" min={0} inputMode="numeric" value={editForm.keep_failed_minutes} placeholder="0 removes it at once"
                     onChange={(e) => setEditForm((p) => ({ ...p, keep_failed_minutes: e.target.value }))} />
-                  <p className="text-xs text-muted-foreground">Leaves a failed job's container or pod in place this long, to inspect it.</p>
-                </div>
+                </Field>
                 <div className="flex items-center gap-2">
                   <Switch id="edit-local-readthrough" checked={editForm.local_readthrough}
                     onCheckedChange={(v) => setEditForm((p) => ({ ...p, local_readthrough: v }))} />

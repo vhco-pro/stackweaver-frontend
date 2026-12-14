@@ -6,6 +6,7 @@ import { useParams } from 'react-router-dom';
 import { ansibleCollectionsApi, type AnsibleCollection } from '@/api/ansible';
 import type { JsonApiResource } from '@/utils/jsonapi';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Surface } from '@/components/ui/surface';
 import { Badge } from '@/components/ui/badge';
 import { SearchField } from '@/components/ui/search-field';
 import { Page } from '@/components/layout/Page';
@@ -77,7 +78,7 @@ export default function Collections() {
       {header}
 
       {/* Info Banner */}
-      <Card className="bg-blue-500/5 border-blue-500/20">
+      <Surface variant="notice" tone="blue">
         <CardContent className="p-4">
           <div className="flex items-start gap-3">
             <Info className="h-5 w-5 text-blue-500 mt-0.5" />
@@ -90,7 +91,7 @@ export default function Collections() {
             </div>
           </div>
         </CardContent>
-      </Card>
+      </Surface>
 
       {/* Search */}
       <div className="flex items-center gap-4">
@@ -116,7 +117,7 @@ export default function Collections() {
       {/* Collections Grid */}
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5">
         {filteredCollections.map((collection) => (
-          <Card key={collection.id} className="hover:border-primary/50 transition-colors">
+          <Surface variant="card" interactive="border" key={collection.id}>
             <CardHeader className="pb-2">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
@@ -151,7 +152,7 @@ export default function Collections() {
                 <ExternalLink className="h-3 w-3" />
               </a>
             </CardContent>
-          </Card>
+          </Surface>
         ))}
       </div>
 

@@ -14,6 +14,7 @@ import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } fr
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Field } from '@/components/ui/field';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Textarea } from '@/components/ui/textarea';
@@ -22,7 +23,8 @@ import { runImagesApi, type RunImage, type RunImageKind } from '@/api/runPlaceme
 import { getAnsibleCredentialFromJsonApi } from '@/utils/ansible-jsonapi';
 import { useRunImages } from '@/hooks/useRunPlacement';
 import { cn } from '@/lib/utils';
-import { dangerGhostIcon, glassSurface } from '@/lib/surfaces';
+import { dangerGhostIcon } from '@/lib/surfaces';
+import { Surface } from '@/components/ui/surface';
 
 const KINDS: { value: RunImageKind; label: string; hint: string }[] = [
   { value: 'tofu', label: 'OpenTofu', hint: 'Runs of workspaces that select it' },
@@ -156,14 +158,14 @@ export default function RunImages() {
           {[0, 1, 2].map(i => <Skeleton key={i} className="h-28 rounded-2xl" />)}
         </div>
       ) : isError ? (
-        <div className={cn(glassSurface, 'p-6 flex items-center justify-between gap-3')}>
+        <Surface variant="glass" className="p-6 flex items-center justify-between gap-3">
           <span className="flex items-center gap-2 text-sm text-red-700 dark:text-red-400">
             <AlertCircle className="h-4 w-4" /> Could not load the run images.
           </span>
           <Button variant="outline" size="sm" onClick={() => { void refetch(); }}>
             <RefreshCw className="h-4 w-4 mr-1" /> Retry
           </Button>
-        </div>
+        </Surface>
       ) : images.length === 0 ? (
         <PageEmptyState
           icon={Box}
@@ -174,7 +176,7 @@ export default function RunImages() {
       ) : (
         <ul className="space-y-4" aria-label="Run images">
           {images.map(img => (
-            <li key={img.id} className={cn(glassSurface, 'p-6')} data-testid="run-image-row">
+            <Surface variant="glass" as="li" key={img.id} className="p-6" data-testid="run-image-row">
               <div className="flex items-start justify-between gap-4">
                 <div className="min-w-0 space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
@@ -220,7 +222,7 @@ export default function RunImages() {
                   </Button>
                 </div>
               </div>
-            </li>
+            </Surface>
           ))}
         </ul>
       )}
@@ -246,22 +248,20 @@ export default function RunImages() {
                 placeholder="e.g. tofu-aws-tools"
               />
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="run-image-kind">Engine</Label>
+            <Field label="Engine" htmlFor="run-image-kind" hint={KINDS.find(k => k.value === form.kind)?.hint} hintSize="sm">
               <Select
                 value={form.kind}
                 onValueChange={v => { setForm(f => ({ ...f, kind: v === 'ansible' ? 'ansible' : 'tofu' })); }}
                 disabled={dialog?.mode === 'edit'}
               >
-                <SelectTrigger id="run-image-kind" aria-label="Engine"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="run-image-kind" aria-label="Engine" aria-describedby="run-image-kind-hint"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {KINDS.map(k => (
                     <SelectItem key={k.value} value={k.value}>{k.label}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">{KINDS.find(k => k.value === form.kind)?.hint}</p>
-            </div>
+            </Field>
             <div className="space-y-2">
               <Label htmlFor="run-image-image">Image</Label>
               <Input
@@ -269,7 +269,7 @@ export default function RunImages() {
                 value={form.image}
                 onChange={e => { setForm(f => ({ ...f, image: e.target.value })); }}
                 placeholder="ghcr.io/acme/tofu-aws:1.9"
-                className="font-mono"
+                mono
               />
             </div>
             <div className="space-y-2">
@@ -279,16 +279,20 @@ export default function RunImages() {
                 value={form.digest}
                 onChange={e => { setForm(f => ({ ...f, digest: e.target.value })); }}
                 placeholder="sha256:..."
-                className="font-mono"
+                mono
               />
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="run-image-credential">Registry credential</Label>
+            <Field
+              label="Registry credential"
+              htmlFor="run-image-credential"
+              hint="A container registry credential from Settings > Credentials. Only the launcher uses it to pull; jobs never see it."
+              hintSize="sm"
+            >
               <Select
                 value={form.credentialId || NO_CREDENTIAL}
                 onValueChange={v => { setForm(f => ({ ...f, credentialId: v === NO_CREDENTIAL ? '' : v })); }}
               >
-                <SelectTrigger id="run-image-credential" aria-label="Registry credential"><SelectValue /></SelectTrigger>
+                <SelectTrigger id="run-image-credential" aria-label="Registry credential" aria-describedby="run-image-credential-hint"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value={NO_CREDENTIAL}>None (a public image)</SelectItem>
                   {credentials.map(c => (
@@ -296,10 +300,7 @@ export default function RunImages() {
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">
-                A container registry credential from Settings &gt; Credentials. Only the launcher uses it to pull; jobs never see it.
-              </p>
-            </div>
+            </Field>
             <div className="space-y-2">
               <Label htmlFor="run-image-description">Description</Label>
               <Textarea

@@ -162,7 +162,7 @@ export function VcsRepoBranchPicker({ organizationName, browser }: VcsRepoBranch
                     }}
                     onClick={(e) => e.stopPropagation()}
                     onKeyDown={(e) => e.stopPropagation()}
-                    className="h-8"
+                    size="sm"
                     autoFocus
                   />
                 </div>

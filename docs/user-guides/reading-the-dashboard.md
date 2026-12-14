@@ -111,7 +111,8 @@ for your next visit.
 
 ### Choose the control style
 
-Buttons, search boxes, select fields and menus use the **Modern** style by default. To use
+Buttons, search boxes, form fields, select fields, switches and menus use the **Modern**
+style by default. In light mode, Modern also puts the cards on a soft grey-blue page. To use
 the **Classic** style instead:
 
 1. Open **Settings > Preferences**.

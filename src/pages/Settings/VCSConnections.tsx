@@ -7,6 +7,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { GitBranch, Plus, Trash2, CheckCircle2, ExternalLink, AlertCircle, RefreshCw } from 'lucide-react';
 import { getVcsProviderIcon, getVcsProviderLabel, getVcsManageUrl } from '@/lib/vcs';
 import { Button } from '@/components/ui/button';
+import { Surface } from '@/components/ui/surface';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Page, PageDialogContent } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -14,6 +15,7 @@ import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Field, FieldHint } from '@/components/ui/field';
 import { organizationsApi, vcsConnectionsApi, type Organization, type VCSConnection } from '@/api/client';
 import { usePermissions } from '@/hooks/usePermissions';
 import { Switch } from '@/components/ui/switch';
@@ -184,15 +186,11 @@ export default function VCSConnections() {
         <h2 className="text-xl font-semibold mb-4">Connect a Version Control Provider</h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {/* GitHub */}
-          <div className={cn(
-            'group relative overflow-hidden rounded-xl border-2 p-6',
-            'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-            'backdrop-blur-md border-gray-300 dark:border-white/10',
-            'transition-all duration-300',
-            'hover:border-blue-500/50 hover:shadow-lg hover:shadow-blue-500/10',
-            'cursor-pointer'
-          )}
-          onClick={() => { void handleConnectGitHub(); }}
+          <Surface
+            variant="tile"
+            interactive="glow-border"
+            className="group relative overflow-hidden p-6 cursor-pointer"
+            onClick={() => { void handleConnectGitHub(); }}
           >
             <div className="flex items-start justify-between mb-4">
               <div className="flex items-center gap-3">
@@ -216,18 +214,14 @@ export default function VCSConnections() {
               <Plus className="h-4 w-4 mr-2" />
               {connections.some(c => c.provider === 'github') ? 'Add GitHub account' : 'Connect GitHub'}
             </Button>
-          </div>
+          </Surface>
 
           {/* Azure DevOps */}
-          <div className={cn(
-            'group relative overflow-hidden rounded-xl border-2 p-6',
-            'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-            'backdrop-blur-md border-gray-300 dark:border-white/10',
-            'transition-all duration-300',
-            'hover:border-blue-500/50 hover:shadow-lg hover:shadow-blue-500/10',
-            'cursor-pointer'
-          )}
-          onClick={() => setAdoDialogOpen(true)}
+          <Surface
+            variant="tile"
+            interactive="glow-border"
+            className="group relative overflow-hidden p-6 cursor-pointer"
+            onClick={() => setAdoDialogOpen(true)}
           >
             <div className="flex items-start justify-between mb-4">
               <div className="flex items-center gap-3">
@@ -251,7 +245,7 @@ export default function VCSConnections() {
               <Plus className="h-4 w-4 mr-2" />
               {connections.some(c => c.provider === 'azure_devops') ? 'Add Azure DevOps organization' : 'Connect Azure DevOps'}
             </Button>
-          </div>
+          </Surface>
 
           {/* GitLab (Coming Soon) */}
           <div className={cn(
@@ -377,14 +371,14 @@ export default function VCSConnections() {
         <h2 className="text-xl font-semibold">Organization</h2>
         <div className="mt-4 flex items-start justify-between gap-6">
           <div className="space-y-1">
-            <Label htmlFor="allow-stored-vcs-credentials" className="font-medium">
+            <Label htmlFor="allow-stored-vcs-credentials">
               Allow stored VCS credentials on agent pools
             </Label>
-            <p className="text-sm text-muted-foreground">
+            <FieldHint>
               A stored credential (from a GitHub token, GitLab, Bitbucket or Azure DevOps connection) then reaches
               the agent pools that run this organization&apos;s file syncs. GitHub App connections always give file
               syncs a read-only token for one repository.
-            </p>
+            </FieldHint>
             {!permissionsLoading && !canManageOrganization && (
               <p className="text-sm text-amber-700 dark:text-amber-300">
                 Only members who may manage the organization can change this setting.
@@ -424,8 +418,11 @@ export default function VCSConnections() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
-            <div className="space-y-2">
-              <Label htmlFor="ado-org">Azure DevOps Organization Name</Label>
+            <Field
+              label="Azure DevOps Organization Name"
+              hint={<>The organization name from your Azure DevOps URL: dev.azure.com/<strong>{adoOrg || 'mycompany'}</strong></>}
+              hintSize="sm"
+            >
               <Input
                 id="ado-org"
                 placeholder="e.g. mycompany"
@@ -434,10 +431,7 @@ export default function VCSConnections() {
                 onKeyDown={(e) => { if (e.key === 'Enter') { void handleConnectAzureDevOps(); } }}
                 autoFocus
               />
-              <p className="text-xs text-muted-foreground">
-                The organization name from your Azure DevOps URL: dev.azure.com/<strong>{adoOrg || 'mycompany'}</strong>
-              </p>
-            </div>
+            </Field>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => { setAdoDialogOpen(false); setAdoOrg(''); }}>

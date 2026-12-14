@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Navigate, useParams, useNavigate } from 'react-router-dom';
-import { Package, Search, Plus, Clock, Download, GitBranch, ChevronDown } from 'lucide-react';
+import { Package, Plus, Clock, Download, GitBranch, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Page } from '@/components/layout/Page';
@@ -14,6 +14,9 @@ import { CreateModuleDialog } from '@/components/registry/CreateModuleDialog';
 import { Badge } from '@/components/ui/badge';
 import { Loader2 } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
+import { RadioGroup, RadioOption } from '@/components/ui/radio-group';
+import { SearchField } from '@/components/ui/search-field';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 export default function Registry() {
@@ -133,17 +136,13 @@ export default function Registry() {
 
       {/* Search and Tabs */}
       <div className="flex items-center gap-4">
-        <div className="relative flex-1 max-w-md">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-          <input
-            type="text"
-            placeholder="Filter providers and modules"
-            aria-label="Filter providers and modules"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-10 pr-4 py-2 rounded-lg border border-input bg-background text-sm focus:outline-hidden focus:ring-2 focus:ring-ring focus:ring-offset-2"
-          />
-        </div>
+        <SearchField
+          placeholder="Filter providers and modules"
+          aria-label="Filter providers and modules"
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+          className="flex-1 max-w-md"
+        />
         <div className="hidden sm:flex items-center gap-2 border-b border-border">
           <button className="px-4 py-2 text-sm font-medium border-b-2 border-primary text-primary">
             Modules
@@ -184,54 +183,31 @@ export default function Registry() {
             </h3>
             <div className="space-y-4">
               <div>
-                <h4 className="text-xs font-medium text-muted-foreground mb-2 flex items-center gap-2">
+                <h4 id="registry-publish-type" className="text-xs font-medium text-muted-foreground mb-2 flex items-center gap-2">
                   Publishing Type
                   <ChevronDown className="h-3 w-3" />
                 </h4>
-                <div className="space-y-2">
-                  <label className="flex items-center gap-2 text-sm cursor-pointer">
-                    <input
-                      type="radio"
-                      name="publishType"
-                      value="all"
-                      checked={publishTypeFilter === 'all'}
-                      onChange={(e) => setPublishTypeFilter(e.target.value)}
-                      className="text-primary"
-                    />
-                    <span>All</span>
-                  </label>
-                  <label className="flex items-center gap-2 text-sm cursor-pointer">
-                    <input
-                      type="radio"
-                      name="publishType"
-                      value="tags"
-                      checked={publishTypeFilter === 'tags'}
-                      onChange={(e) => setPublishTypeFilter(e.target.value)}
-                      className="text-primary"
-                    />
-                    <span>Git Tag based</span>
-                  </label>
-                  <label className="flex items-center gap-2 text-sm cursor-pointer">
-                    <input
-                      type="radio"
-                      name="publishType"
-                      value="manual"
-                      checked={publishTypeFilter === 'manual'}
-                      onChange={(e) => setPublishTypeFilter(e.target.value)}
-                      className="text-primary"
-                    />
-                    <span>Manual upload</span>
-                  </label>
-                </div>
+                <RadioGroup
+                  name="publishType"
+                  value={publishTypeFilter}
+                  onValueChange={setPublishTypeFilter}
+                  aria-labelledby="registry-publish-type"
+                  className="space-y-2"
+                >
+                  <RadioOption value="all" label="All" />
+                  <RadioOption value="tags" label="Git Tag based" />
+                  <RadioOption value="manual" label="Manual upload" />
+                </RadioGroup>
               </div>
               <div>
-                <label className="flex items-center gap-2 text-sm cursor-pointer">
+                <div className="flex items-center gap-2">
                   <Checkbox
+                    id="registry-tags-filter"
                     checked={tagsFilter}
                     onCheckedChange={(checked) => setTagsFilter(checked === true)}
                   />
-                  <span>Tags</span>
-                </label>
+                  <Label variant="choice" htmlFor="registry-tags-filter">Tags</Label>
+                </div>
               </div>
             </div>
           </div>

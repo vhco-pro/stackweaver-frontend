@@ -19,11 +19,11 @@ import { GradientButton } from '@/components/ui/gradient-button';
 import { Page, PageDialogContent } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
-import { Input } from '@/components/ui/input';
+import { Input, InputAction } from '@/components/ui/input';
 import { SearchField } from '@/components/ui/search-field';
 import { Badge } from '@/components/ui/badge';
+import { Surface } from '@/components/ui/surface';
 import {
-  Card,
   CardContent,
   CardDescription,
   CardHeader,
@@ -43,6 +43,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
+import { Field } from '@/components/ui/field';
 import { Textarea } from '@/components/ui/textarea';
 import {
   Select,
@@ -326,6 +327,7 @@ export default function Credentials() {
               <Label htmlFor="ssh_private_key">SSH Private Key</Label>
               <Textarea
                 id="ssh_private_key"
+                mono
                 placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
                 rows={5}
                 value={formData.ssh_private_key || ''}
@@ -334,24 +336,21 @@ export default function Credentials() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="ssh_key_passphrase">Key Passphrase (optional)</Label>
-              <div className="relative">
-                <Input
-                  id="ssh_key_passphrase"
-                  type={showKeyPassphrase ? 'text' : 'password'}
-                  placeholder="••••••••"
-                  value={formData.ssh_key_passphrase || ''}
-                  onChange={(e) => setFormData({ ...formData, ssh_key_passphrase: e.target.value })}
-                  className="pr-10"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowKeyPassphrase(!showKeyPassphrase)}
-                  aria-label={showKeyPassphrase ? 'Hide key passphrase' : 'Show key passphrase'}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                >
-                  {showKeyPassphrase ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
+              <Input
+                id="ssh_key_passphrase"
+                type={showKeyPassphrase ? 'text' : 'password'}
+                placeholder="••••••••"
+                value={formData.ssh_key_passphrase || ''}
+                onChange={(e) => setFormData({ ...formData, ssh_key_passphrase: e.target.value })}
+                trailing={
+                  <InputAction
+                    onClick={() => setShowKeyPassphrase(!showKeyPassphrase)}
+                    aria-label={showKeyPassphrase ? 'Hide key passphrase' : 'Show key passphrase'}
+                  >
+                    {showKeyPassphrase ? <EyeOff /> : <Eye />}
+                  </InputAction>
+                }
+              />
             </div>
           </>
         );
@@ -370,24 +369,21 @@ export default function Credentials() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="password">{formData.type === 'registry' ? 'Password or token' : 'Password'}</Label>
-              <div className="relative">
-                <Input
-                  id="password"
-                  type={showPassword ? 'text' : 'password'}
-                  placeholder="••••••••"
-                  value={formData.password || ''}
-                  onChange={(e) => setFormData({ ...formData, password: e.target.value })}
-                  className="pr-10"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
+              <Input
+                id="password"
+                type={showPassword ? 'text' : 'password'}
+                placeholder="••••••••"
+                value={formData.password || ''}
+                onChange={(e) => setFormData({ ...formData, password: e.target.value })}
+                trailing={
+                  <InputAction
+                    onClick={() => setShowPassword(!showPassword)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  >
+                    {showPassword ? <EyeOff /> : <Eye />}
+                  </InputAction>
+                }
+              />
             </div>
           </>
         );
@@ -395,24 +391,21 @@ export default function Credentials() {
         return (
           <div className="space-y-2">
             <Label htmlFor="vault_password">Vault Password</Label>
-            <div className="relative">
-              <Input
-                id="vault_password"
-                type={showVaultPassword ? 'text' : 'password'}
-                placeholder="••••••••"
-                value={formData.vault_password || ''}
-                onChange={(e) => setFormData({ ...formData, vault_password: e.target.value })}
-                className="pr-10"
-              />
-              <button
-                type="button"
-                onClick={() => setShowVaultPassword(!showVaultPassword)}
-                aria-label={showVaultPassword ? 'Hide vault password' : 'Show vault password'}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-              >
-                {showVaultPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-              </button>
-            </div>
+            <Input
+              id="vault_password"
+              type={showVaultPassword ? 'text' : 'password'}
+              placeholder="••••••••"
+              value={formData.vault_password || ''}
+              onChange={(e) => setFormData({ ...formData, vault_password: e.target.value })}
+              trailing={
+                <InputAction
+                  onClick={() => setShowVaultPassword(!showVaultPassword)}
+                  aria-label={showVaultPassword ? 'Hide vault password' : 'Show vault password'}
+                >
+                  {showVaultPassword ? <EyeOff /> : <Eye />}
+                </InputAction>
+              }
+            />
           </div>
         );
       case 'aws':
@@ -429,24 +422,21 @@ export default function Credentials() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="aws_secret_access_key">Secret Access Key</Label>
-              <div className="relative">
-                <Input
-                  id="aws_secret_access_key"
-                  type={showSecretKey ? 'text' : 'password'}
-                  placeholder="••••••••"
-                  value={formData.aws_secret_access_key || ''}
-                  onChange={(e) => setFormData({ ...formData, aws_secret_access_key: e.target.value })}
-                  className="pr-10"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowSecretKey(!showSecretKey)}
-                  aria-label={showSecretKey ? 'Hide secret access key' : 'Show secret access key'}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                >
-                  {showSecretKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
+              <Input
+                id="aws_secret_access_key"
+                type={showSecretKey ? 'text' : 'password'}
+                placeholder="••••••••"
+                value={formData.aws_secret_access_key || ''}
+                onChange={(e) => setFormData({ ...formData, aws_secret_access_key: e.target.value })}
+                trailing={
+                  <InputAction
+                    onClick={() => setShowSecretKey(!showSecretKey)}
+                    aria-label={showSecretKey ? 'Hide secret access key' : 'Show secret access key'}
+                  >
+                    {showSecretKey ? <EyeOff /> : <Eye />}
+                  </InputAction>
+                }
+              />
             </div>
           </>
         );
@@ -482,24 +472,21 @@ export default function Credentials() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="azure_client_secret">Client Secret</Label>
-              <div className="relative">
-                <Input
-                  id="azure_client_secret"
-                  type={showSecretKey ? 'text' : 'password'}
-                  placeholder="••••••••"
-                  value={formData.azure_client_secret || ''}
-                  onChange={(e) => setFormData({ ...formData, azure_client_secret: e.target.value })}
-                  className="pr-10"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowSecretKey(!showSecretKey)}
-                  aria-label={showSecretKey ? 'Hide client secret' : 'Show client secret'}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                >
-                  {showSecretKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
+              <Input
+                id="azure_client_secret"
+                type={showSecretKey ? 'text' : 'password'}
+                placeholder="••••••••"
+                value={formData.azure_client_secret || ''}
+                onChange={(e) => setFormData({ ...formData, azure_client_secret: e.target.value })}
+                trailing={
+                  <InputAction
+                    onClick={() => setShowSecretKey(!showSecretKey)}
+                    aria-label={showSecretKey ? 'Hide client secret' : 'Show client secret'}
+                  >
+                    {showSecretKey ? <EyeOff /> : <Eye />}
+                  </InputAction>
+                }
+              />
             </div>
           </>
         );
@@ -519,6 +506,7 @@ export default function Credentials() {
               <Label htmlFor="gcp_service_account">Service Account JSON</Label>
               <Textarea
                 id="gcp_service_account"
+                mono
                 placeholder='{"type": "svc_account", "project_id": "...", ...}'
                 rows={5}
                 value={formData.gcp_service_account || ''}
@@ -550,24 +538,21 @@ export default function Credentials() {
             </div>
             <div className="space-y-2">
               <Label htmlFor="vmware_password">Password</Label>
-              <div className="relative">
-                <Input
-                  id="vmware_password"
-                  type={showPassword ? 'text' : 'password'}
-                  placeholder="••••••••"
-                  value={formData.vmware_password || ''}
-                  onChange={(e) => setFormData({ ...formData, vmware_password: e.target.value })}
-                  className="pr-10"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
+              <Input
+                id="vmware_password"
+                type={showPassword ? 'text' : 'password'}
+                placeholder="••••••••"
+                value={formData.vmware_password || ''}
+                onChange={(e) => setFormData({ ...formData, vmware_password: e.target.value })}
+                trailing={
+                  <InputAction
+                    onClick={() => setShowPassword(!showPassword)}
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  >
+                    {showPassword ? <EyeOff /> : <Eye />}
+                  </InputAction>
+                }
+              />
             </div>
           </>
         );
@@ -647,15 +632,14 @@ export default function Credentials() {
                 onChange={(e) => setFormData({ ...formData, description: e.target.value })}
               />
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="type">Type</Label>
+            <Field label="Type" htmlFor="type" hint={CREDENTIAL_TYPES.find((t) => t.value === formData.type)?.description} hintSize="sm">
               <Select
                 value={formData.type}
                 onValueChange={(value: CredentialType) =>
                   setFormData({ ...formData, type: value })
                 }
               >
-                <SelectTrigger>
+                <SelectTrigger id="type" aria-describedby="type-hint">
                   <SelectValue placeholder="Select type" />
                 </SelectTrigger>
                 <SelectContent>
@@ -669,10 +653,7 @@ export default function Credentials() {
                   ))}
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">
-                {CREDENTIAL_TYPES.find((t) => t.value === formData.type)?.description}
-              </p>
-            </div>
+            </Field>
             {renderCredentialFields()}
           </div>
           <DialogFooter>
@@ -742,9 +723,11 @@ export default function Credentials() {
         <>
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5">
           {paginatedCredentials.map((credential) => (
-            <Card
+            <Surface
+              variant="card"
+              interactive="shadow"
               key={credential.id}
-              className="hover:shadow-md transition-shadow group"
+              className="group"
             >
               <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-2">
                 <div className="space-y-1 flex-1">
@@ -804,7 +787,7 @@ export default function Credentials() {
                   )}
                 </div>
               </CardContent>
-            </Card>
+            </Surface>
           ))}
         </div>
         <Pager page={currentCredPage} totalPages={credTotalPages} onPageChange={setCredPage} />

@@ -20,12 +20,12 @@ import { Input } from '@/components/ui/input';
 import { SearchField } from '@/components/ui/search-field';
 import { Badge } from '@/components/ui/badge';
 import {
-  Card,
   CardContent,
   CardDescription,
   CardHeader,
   CardTitle,
 } from '@/components/ui/card';
+import { Surface } from '@/components/ui/surface';
 import {
   Dialog,
   DialogContent,
@@ -41,6 +41,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Textarea } from '@/components/ui/textarea';
 import {
   Select,
@@ -73,6 +74,7 @@ import { detectDynamicInventoryPlugin } from '@/utils/dynamic-inventory';
 import { ListSortControl, ListFilterSelect, type ListControlOption } from '@/components/ansible/ListControls';
 import { SyncStatusIndicator } from '@/components/ansible/SyncStatusIndicator';
 import { normalizeSyncState, syncStateRank, type SyncState } from './syncStatus';
+import { Field, FieldHint } from '@/components/ui/field';
 
 type InvSortKey = 'name' | 'created_at' | 'type' | 'last_sync_at' | 'last_sync_status' | 'last_sync_hosts_discovered';
 type StatusFilter = 'all' | 'failed' | 'syncing' | 'synced';
@@ -609,9 +611,9 @@ export default function Inventories() {
                 }}
               />
               {!nameTouched && formData.vcs_repository && formData.type === 'vcs' && (
-                <p className="text-xs text-muted-foreground">
+                <FieldHint size="sm">
                   Auto-generated from repository, branch, and inventory file path
-                </p>
+                </FieldHint>
               )}
             </div>
             <div className="space-y-2">
@@ -627,9 +629,9 @@ export default function Inventories() {
                 rows={2}
               />
               {!descriptionTouched && formData.vcs_repository && formData.type === 'vcs' && (
-                <p className="text-xs text-muted-foreground">
+                <FieldHint size="sm">
                   Auto-generated from repository, branch, and inventory file path
-                </p>
+                </FieldHint>
               )}
             </div>
             <div className="space-y-2">
@@ -719,14 +721,12 @@ export default function Inventories() {
                       const idx = formData.input_inventory_ids.indexOf(inv.id);
                       return (
                         <label key={inv.id} className="flex items-center gap-2 px-3 py-2 text-sm cursor-pointer hover:bg-muted/50">
-                          <input
-                            type="checkbox"
-                            className="rounded-sm border-gray-300"
+                          <Checkbox classicLook="native"
                             checked={idx >= 0}
-                            onChange={(e) => {
+                            onCheckedChange={(v) => {
                               setFormData({
                                 ...formData,
-                                input_inventory_ids: e.target.checked
+                                input_inventory_ids: v === true
                                   ? [...formData.input_inventory_ids, inv.id]
                                   : formData.input_inventory_ids.filter((id) => id !== inv.id),
                               });
@@ -741,15 +741,16 @@ export default function Inventories() {
                       <p className="px-3 py-2 text-sm text-muted-foreground">No inventories available to combine.</p>
                     )}
                   </div>
-                  <p className="text-xs text-muted-foreground">
+                  <FieldHint size="sm">
                     Hosts and groups of the inputs are merged in order; the rules below derive extra groups and variables.
-                  </p>
+                  </FieldHint>
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="source-vars">Constructed rules (YAML, optional)</Label>
                   <Textarea
                     id="source-vars"
-                    className="font-mono text-xs min-h-32"
+                    mono="sm"
+                    className="min-h-32"
                     placeholder={"# keyed_groups: a group per value of a host var\n"
                       + "keyed_groups:\n"
                       + "  - key: ansible_distribution | default('unknown')\n"
@@ -764,18 +765,14 @@ export default function Inventories() {
                     onChange={(e) => { setFormData({ ...formData, source_vars: e.target.value }); }}
                   />
                 </div>
-                <div className="space-y-2">
-                  <Label htmlFor="constructed-limit">Limit (optional)</Label>
+                <Field label="Limit (optional)" hint="Only hosts matching this pattern are kept in the constructed inventory." hintSize="sm">
                   <Input
                     id="constructed-limit"
                     placeholder="webservers"
                     value={formData.constructed_limit}
                     onChange={(e) => { setFormData({ ...formData, constructed_limit: e.target.value }); }}
                   />
-                  <p className="text-xs text-muted-foreground">
-                    Only hosts matching this pattern are kept in the constructed inventory.
-                  </p>
-                </div>
+                </Field>
               </>
             )}
 
@@ -909,7 +906,7 @@ export default function Inventories() {
                               }}
                               onClick={(e) => e.stopPropagation()}
                               onKeyDown={(e) => e.stopPropagation()}
-                              className="h-8"
+                              size="sm"
                               autoFocus
                             />
                           </div>
@@ -1006,7 +1003,7 @@ export default function Inventories() {
                               }}
                               onClick={(e) => e.stopPropagation()}
                               onKeyDown={(e) => e.stopPropagation()}
-                              className="h-8"
+                              size="sm"
                               autoFocus
                             />
                           </div>
@@ -1038,11 +1035,11 @@ export default function Inventories() {
                         placeholder="inventory.ini or inventories/production.yml"
                       />
                     )}
-                    <p className="text-xs text-muted-foreground">
+                    <FieldHint size="sm">
                       {inventoryFiles.length > 0 
                         ? `Select an inventory file from the repository (${inventoryFiles.length} found)`
                         : 'Path to the inventory file within the repository (e.g., inventory.ini, inventories/production.yml)'}
-                    </p>
+                    </FieldHint>
                   </div>
                 )}
               </>
@@ -1115,9 +1112,11 @@ export default function Inventories() {
       ) : (
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5">
           {paginatedInventories.map((inventory) => (
-            <Card
+            <Surface
+              variant="card"
+              interactive="border"
               key={inventory.id}
-              className="hover:border-primary/50 transition-colors cursor-pointer group flex flex-col"
+              className="cursor-pointer group flex flex-col"
             >
               <CardHeader className="flex flex-row items-start justify-between space-y-0 pb-2 flex-1">
                 <div className="space-y-1 flex-1">
@@ -1205,7 +1204,7 @@ export default function Inventories() {
                   </div>
                 </div>
               </CardContent>
-            </Card>
+            </Surface>
           ))}
         </div>
       )}

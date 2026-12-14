@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { FieldHint } from '@/components/ui/field';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Switch } from '@/components/ui/switch';
@@ -415,14 +416,15 @@ export function ImportEnvDialog({
                 onChange={(e) => { applySource(e.target.value); }}
                 placeholder={'DATABASE_URL=postgres://localhost/app\nAWS_REGION=eu-west-1'}
                 rows={rows.length === 0 ? 5 : 3}
-                className="font-mono text-sm"
+                mono
                 spellCheck={false}
+                aria-describedby="env-source-hint"
               />
-              <p className="text-xs text-muted-foreground">
+              <FieldHint size="sm" id="env-source-hint">
                 Comments, <span className="font-mono">export</span> prefixes, quoted and multiline
                 values are understood. References like <span className="font-mono">{'${OTHER}'}</span>{' '}
                 are stored as written, not expanded. Editing this rebuilds the list below.
-              </p>
+              </FieldHint>
             </div>
 
             {(issues.length > 0 || duplicateKeys.length > 0 || truncated) && (
@@ -485,10 +487,10 @@ export function ImportEnvDialog({
                         </Select>
                       ) : null}
                       {allowOverwrite && conflictPolicy === 'overwrite' && (
-                        <p className="text-xs text-muted-foreground">
+                        <FieldHint size="sm">
                           Replacing updates the value and its sensitive flag. The category of an
                           existing variable stays as it is.
-                        </p>
+                        </FieldHint>
                       )}
                       {!allowOverwrite && (
                         <p id="env-conflicts" className="text-sm text-muted-foreground">
@@ -504,7 +506,7 @@ export function ImportEnvDialog({
                   <div className="flex items-center gap-4">
                     <div className="flex items-center gap-2">
                       <Switch id="env-show-values" checked={showValues} onCheckedChange={setShowValues} />
-                      <Label htmlFor="env-show-values" className="text-xs font-normal cursor-pointer">
+                      <Label variant="choice" size="sm" htmlFor="env-show-values">
                         Show values
                       </Label>
                     </div>
@@ -561,7 +563,8 @@ export function ImportEnvDialog({
                               <Input
                                 value={row.key}
                                 onChange={(e) => { updateRow(row.id, { key: e.target.value }); }}
-                                className="h-8 font-mono text-xs"
+                                size="sm"
+                                mono
                                 aria-label="Variable key"
                               />
                               {platformKeys.has(row.key.trim()) && (
@@ -589,7 +592,8 @@ export function ImportEnvDialog({
                                   type={row.sensitive && !showValues ? 'password' : 'text'}
                                   value={row.value}
                                   onChange={(e) => { updateRow(row.id, { value: e.target.value }); }}
-                                  className="h-8 font-mono text-xs"
+                                  size="sm"
+                                mono
                                   aria-label="Variable value"
                                 />
                               )}
@@ -620,11 +624,11 @@ export function ImportEnvDialog({
                     </TableBody>
                   </Table>
                 </div>
-                <p className="text-xs text-muted-foreground">
+                <FieldHint size="sm">
                   Values are masked while “sensitive” is ticked. Keys that look like secrets are
                   ticked automatically - check them before importing, the guess is not a guarantee.
                   Multiline values are imported as they are and can only be edited in the source above.
-                </p>
+                </FieldHint>
               </div>
             )}
           </div>

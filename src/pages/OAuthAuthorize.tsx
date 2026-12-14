@@ -8,6 +8,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { fetchSession } from '@/lib/zitadel';
 import { apiClient } from '@/api/client';
 import { Button } from '@/components/ui/button';
+import { Surface } from '@/components/ui/surface';
 
 // OAuthAuthorize is the SPA authorization page for the Terraform CLI login.v1
 // flow (advertised as `authz: "/oauth/authorize"` in /.well-known/terraform.json).
@@ -187,7 +188,7 @@ export default function OAuthAuthorize() {
     const { email, request } = phase;
     return (
       <div className="min-h-screen flex items-center justify-center bg-background p-4">
-        <div className="max-w-md w-full space-y-6 rounded-2xl border border-border bg-card p-8 shadow-lg">
+        <Surface variant="sheet" className="max-w-md w-full space-y-6 p-8">
           <div className="flex flex-col items-center gap-3 text-center">
             <SquareTerminal className="h-10 w-10 text-primary" aria-hidden="true" />
             <h1 className="text-2xl font-semibold">Authorize Terraform CLI</h1>
@@ -210,7 +211,7 @@ export default function OAuthAuthorize() {
               Authorize
             </Button>
           </div>
-        </div>
+        </Surface>
       </div>
     );
   }

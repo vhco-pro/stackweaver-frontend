@@ -21,6 +21,7 @@ import {
 } from '@/utils/ansible-jsonapi';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
+import { Surface } from '@/components/ui/surface';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { CreateWorkspaceDialog } from '@/components/workspace/CreateWorkspaceDialog';
@@ -28,7 +29,6 @@ import { EditProjectDialog } from '@/components/project/EditProjectDialog';
 import { ProjectTags } from '@/components/project/ProjectTags';
 import { WorkspaceNotifications } from '@/components/workspace/WorkspaceNotifications';
 import { Plus, FolderKanban, Building2, Loader2, Server, FileCode, Layers, Workflow, Key, ChevronRight, ChevronDown, Settings2 } from 'lucide-react';
-import { cn } from '@/lib/utils';
 
 export default function ProjectDetail() {
   const params = useParams<{ orgName: string; projectName: string }>();
@@ -103,7 +103,7 @@ export default function ProjectDetail() {
   if (!project) {
     return (
       <div className="flex min-h-[400px] items-center justify-center">
-        <div className="text-center space-y-4 p-12 rounded-2xl bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent backdrop-blur-md border border-gray-300/80 dark:border-white/10">
+        <Surface variant="panel" glow="none" className="text-center space-y-4 p-12">
           <h3 className="text-2xl font-semibold mb-2">Project not found</h3>
           <p className="text-muted-foreground mb-6">
             The project you're looking for doesn't exist or you don't have access to it.
@@ -111,7 +111,7 @@ export default function ProjectDetail() {
           <Link to="/projects">
             <Button variant="outline">Back to Projects</Button>
           </Link>
-        </div>
+        </Surface>
       </div>
     );
   }
@@ -231,35 +231,27 @@ export default function ProjectDetail() {
             {expandedSections.workspaces && (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 gap-4">
                 {workspaces.map((workspace) => (
-                  <Link
-                    key={workspace.id}
-                    to={`/app/${orgName}/workspaces/${workspace.name}`}
-                    className={cn(
-                      'group relative overflow-hidden rounded-2xl',
-                      'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-                      'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-                      'p-6 shadow-lg shadow-blue-500/10',
-                      'transition-all duration-300',
-                      'hover:shadow-xl hover:shadow-blue-500/20 hover:scale-[1.02]',
-                      'hover:border-blue-500/30'
-                    )}
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500/20 to-indigo-500/20 group-hover:from-blue-500/30 group-hover:to-indigo-500/30 transition-all duration-300 shrink-0">
-                        <FolderKanban className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+                  <Surface key={workspace.id} variant="panel" glow="blue" interactive="lift-border" className="group relative overflow-hidden p-6" asChild>
+                    <Link
+                      to={`/app/${orgName}/workspaces/${workspace.name}`}
+                    >
+                      <div className="flex items-start gap-3">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500/20 to-indigo-500/20 group-hover:from-blue-500/30 group-hover:to-indigo-500/30 transition-all duration-300 shrink-0">
+                          <FolderKanban className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <h3 className="font-semibold text-base mb-1 group-hover:text-primary transition-colors truncate">
+                            {workspace.name}
+                          </h3>
+                          {workspace.description && (
+                            <p className="text-sm text-muted-foreground line-clamp-2">
+                              {workspace.description}
+                            </p>
+                          )}
+                        </div>
                       </div>
-                      <div className="flex-1 min-w-0">
-                        <h3 className="font-semibold text-base mb-1 group-hover:text-primary transition-colors truncate">
-                          {workspace.name}
-                        </h3>
-                        {workspace.description && (
-                          <p className="text-sm text-muted-foreground line-clamp-2">
-                            {workspace.description}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  </Link>
+                    </Link>
+                  </Surface>
                 ))}
               </div>
             )}
@@ -286,35 +278,27 @@ export default function ProjectDetail() {
             {expandedSections.inventories && (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 gap-4">
                 {inventories.map((inventory) => (
-                  <Link
-                    key={inventory.id}
-                    to={`/app/${orgName}/ansible/inventories/${inventory.id}`}
-                    className={cn(
-                      'group relative overflow-hidden rounded-2xl',
-                      'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-                      'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-                      'p-6 shadow-lg shadow-green-500/10',
-                      'transition-all duration-300',
-                      'hover:shadow-xl hover:shadow-green-500/20 hover:scale-[1.02]',
-                      'hover:border-green-500/30'
-                    )}
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-green-500/20 to-emerald-500/20 group-hover:from-green-500/30 group-hover:to-emerald-500/30 transition-all duration-300 shrink-0">
-                        <Server className="h-5 w-5 text-green-600 dark:text-green-400" />
+                  <Surface key={inventory.id} variant="panel" glow="green" interactive="lift-border" className="group relative overflow-hidden p-6" asChild>
+                    <Link
+                      to={`/app/${orgName}/ansible/inventories/${inventory.id}`}
+                    >
+                      <div className="flex items-start gap-3">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-green-500/20 to-emerald-500/20 group-hover:from-green-500/30 group-hover:to-emerald-500/30 transition-all duration-300 shrink-0">
+                          <Server className="h-5 w-5 text-green-600 dark:text-green-400" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <h3 className="font-semibold text-base mb-1 group-hover:text-primary transition-colors truncate">
+                            {inventory.name}
+                          </h3>
+                          {inventory.description && (
+                            <p className="text-sm text-muted-foreground line-clamp-2">
+                              {inventory.description}
+                            </p>
+                          )}
+                        </div>
                       </div>
-                      <div className="flex-1 min-w-0">
-                        <h3 className="font-semibold text-base mb-1 group-hover:text-primary transition-colors truncate">
-                          {inventory.name}
-                        </h3>
-                        {inventory.description && (
-                          <p className="text-sm text-muted-foreground line-clamp-2">
-                            {inventory.description}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  </Link>
+                    </Link>
+                  </Surface>
                 ))}
               </div>
             )}
@@ -341,35 +325,27 @@ export default function ProjectDetail() {
             {expandedSections.playbooks && (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 gap-4">
                 {playbooks.map((playbook) => (
-                  <Link
-                    key={playbook.id}
-                    to={`/app/${orgName}/ansible/playbooks/${playbook.id}`}
-                    className={cn(
-                      'group relative overflow-hidden rounded-2xl',
-                      'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-                      'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-                      'p-6 shadow-lg shadow-purple-500/10',
-                      'transition-all duration-300',
-                      'hover:shadow-xl hover:shadow-purple-500/20 hover:scale-[1.02]',
-                      'hover:border-purple-500/30'
-                    )}
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-purple-500/20 to-pink-500/20 group-hover:from-purple-500/30 group-hover:to-pink-500/30 transition-all duration-300 shrink-0">
-                        <FileCode className="h-5 w-5 text-purple-600 dark:text-purple-400" />
+                  <Surface key={playbook.id} variant="panel" glow="purple" interactive="lift-border" className="group relative overflow-hidden p-6" asChild>
+                    <Link
+                      to={`/app/${orgName}/ansible/playbooks/${playbook.id}`}
+                    >
+                      <div className="flex items-start gap-3">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-purple-500/20 to-pink-500/20 group-hover:from-purple-500/30 group-hover:to-pink-500/30 transition-all duration-300 shrink-0">
+                          <FileCode className="h-5 w-5 text-purple-600 dark:text-purple-400" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <h3 className="font-semibold text-base mb-1 group-hover:text-primary transition-colors truncate">
+                            {playbook.name}
+                          </h3>
+                          {playbook.description && (
+                            <p className="text-sm text-muted-foreground line-clamp-2">
+                              {playbook.description}
+                            </p>
+                          )}
+                        </div>
                       </div>
-                      <div className="flex-1 min-w-0">
-                        <h3 className="font-semibold text-base mb-1 group-hover:text-primary transition-colors truncate">
-                          {playbook.name}
-                        </h3>
-                        {playbook.description && (
-                          <p className="text-sm text-muted-foreground line-clamp-2">
-                            {playbook.description}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  </Link>
+                    </Link>
+                  </Surface>
                 ))}
               </div>
             )}
@@ -396,35 +372,27 @@ export default function ProjectDetail() {
             {expandedSections.jobTemplates && (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 gap-4">
                 {jobTemplates.map((template) => (
-                  <Link
-                    key={template.id}
-                    to={`/app/${orgName}/ansible/job-templates/${template.id}`}
-                    className={cn(
-                      'group relative overflow-hidden rounded-2xl',
-                      'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-                      'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-                      'p-6 shadow-lg shadow-orange-500/10',
-                      'transition-all duration-300',
-                      'hover:shadow-xl hover:shadow-orange-500/20 hover:scale-[1.02]',
-                      'hover:border-orange-500/30'
-                    )}
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-orange-500/20 to-amber-500/20 group-hover:from-orange-500/30 group-hover:to-amber-500/30 transition-all duration-300 shrink-0">
-                        <Layers className="h-5 w-5 text-orange-600 dark:text-orange-400" />
+                  <Surface key={template.id} variant="panel" glow="orange" interactive="lift-border" className="group relative overflow-hidden p-6" asChild>
+                    <Link
+                      to={`/app/${orgName}/ansible/job-templates/${template.id}`}
+                    >
+                      <div className="flex items-start gap-3">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-orange-500/20 to-amber-500/20 group-hover:from-orange-500/30 group-hover:to-amber-500/30 transition-all duration-300 shrink-0">
+                          <Layers className="h-5 w-5 text-orange-600 dark:text-orange-400" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <h3 className="font-semibold text-base mb-1 group-hover:text-primary transition-colors truncate">
+                            {template.name}
+                          </h3>
+                          {template.description && (
+                            <p className="text-sm text-muted-foreground line-clamp-2">
+                              {template.description}
+                            </p>
+                          )}
+                        </div>
                       </div>
-                      <div className="flex-1 min-w-0">
-                        <h3 className="font-semibold text-base mb-1 group-hover:text-primary transition-colors truncate">
-                          {template.name}
-                        </h3>
-                        {template.description && (
-                          <p className="text-sm text-muted-foreground line-clamp-2">
-                            {template.description}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  </Link>
+                    </Link>
+                  </Surface>
                 ))}
               </div>
             )}
@@ -451,35 +419,27 @@ export default function ProjectDetail() {
             {expandedSections.workflows && (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 gap-4">
                 {workflows.map((workflow) => (
-                  <Link
-                    key={workflow.id}
-                    to={`/app/${orgName}/ansible/workflows/${workflow.id}`}
-                    className={cn(
-                      'group relative overflow-hidden rounded-2xl',
-                      'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-                      'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-                      'p-6 shadow-lg shadow-indigo-500/10',
-                      'transition-all duration-300',
-                      'hover:shadow-xl hover:shadow-indigo-500/20 hover:scale-[1.02]',
-                      'hover:border-indigo-500/30'
-                    )}
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500/20 to-violet-500/20 group-hover:from-indigo-500/30 group-hover:to-violet-500/30 transition-all duration-300 shrink-0">
-                        <Workflow className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
+                  <Surface key={workflow.id} variant="panel" glow="indigo" interactive="lift-border" className="group relative overflow-hidden p-6" asChild>
+                    <Link
+                      to={`/app/${orgName}/ansible/workflows/${workflow.id}`}
+                    >
+                      <div className="flex items-start gap-3">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-500/20 to-violet-500/20 group-hover:from-indigo-500/30 group-hover:to-violet-500/30 transition-all duration-300 shrink-0">
+                          <Workflow className="h-5 w-5 text-indigo-600 dark:text-indigo-400" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <h3 className="font-semibold text-base mb-1 group-hover:text-primary transition-colors truncate">
+                            {workflow.name}
+                          </h3>
+                          {workflow.description && (
+                            <p className="text-sm text-muted-foreground line-clamp-2">
+                              {workflow.description}
+                            </p>
+                          )}
+                        </div>
                       </div>
-                      <div className="flex-1 min-w-0">
-                        <h3 className="font-semibold text-base mb-1 group-hover:text-primary transition-colors truncate">
-                          {workflow.name}
-                        </h3>
-                        {workflow.description && (
-                          <p className="text-sm text-muted-foreground line-clamp-2">
-                            {workflow.description}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  </Link>
+                    </Link>
+                  </Surface>
                 ))}
               </div>
             )}
@@ -506,35 +466,27 @@ export default function ProjectDetail() {
             {expandedSections.credentials && (
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 gap-4">
                 {credentials.map((credential) => (
-                  <Link
-                    key={credential.id}
-                    to={`/app/${orgName}/ansible/credentials/${credential.id}`}
-                    className={cn(
-                      'group relative overflow-hidden rounded-2xl',
-                      'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-                      'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-                      'p-6 shadow-lg shadow-yellow-500/10',
-                      'transition-all duration-300',
-                      'hover:shadow-xl hover:shadow-yellow-500/20 hover:scale-[1.02]',
-                      'hover:border-yellow-500/30'
-                    )}
-                  >
-                    <div className="flex items-start gap-3">
-                      <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-yellow-500/20 to-amber-500/20 group-hover:from-yellow-500/30 group-hover:to-amber-500/30 transition-all duration-300 shrink-0">
-                        <Key className="h-5 w-5 text-yellow-600 dark:text-yellow-400" />
+                  <Surface key={credential.id} variant="panel" glow="yellow" interactive="lift-border" className="group relative overflow-hidden p-6" asChild>
+                    <Link
+                      to={`/app/${orgName}/ansible/credentials/${credential.id}`}
+                    >
+                      <div className="flex items-start gap-3">
+                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-yellow-500/20 to-amber-500/20 group-hover:from-yellow-500/30 group-hover:to-amber-500/30 transition-all duration-300 shrink-0">
+                          <Key className="h-5 w-5 text-yellow-600 dark:text-yellow-400" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <h3 className="font-semibold text-base mb-1 group-hover:text-primary transition-colors truncate">
+                            {credential.name}
+                          </h3>
+                          {credential.description && (
+                            <p className="text-sm text-muted-foreground line-clamp-2">
+                              {credential.description}
+                            </p>
+                          )}
+                        </div>
                       </div>
-                      <div className="flex-1 min-w-0">
-                        <h3 className="font-semibold text-base mb-1 group-hover:text-primary transition-colors truncate">
-                          {credential.name}
-                        </h3>
-                        {credential.description && (
-                          <p className="text-sm text-muted-foreground line-clamp-2">
-                            {credential.description}
-                          </p>
-                        )}
-                      </div>
-                    </div>
-                  </Link>
+                    </Link>
+                  </Surface>
                 ))}
               </div>
             )}

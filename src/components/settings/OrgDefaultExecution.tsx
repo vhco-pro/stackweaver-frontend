@@ -6,10 +6,10 @@ import { organizationsApi, type AgentPool } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Label } from '@/components/ui/label';
+import { FieldHint } from '@/components/ui/field';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Cpu, Loader2 } from 'lucide-react';
-import { cn } from '@/lib/utils';
-import { glassSurface } from '@/lib/surfaces';
+import { Surface } from '@/components/ui/surface';
 import { toast } from 'sonner';
 
 type Mode = 'remote' | 'agent' | 'local';
@@ -61,7 +61,7 @@ export function OrgDefaultExecution({ orgName, pools }: { orgName: string; pools
   const changed = dirty !== null && (dirty.mode !== saved.mode || dirty.poolId !== saved.poolId);
 
   return (
-    <div className={cn(glassSurface, 'p-6 space-y-4')}>
+    <Surface variant="glass" className="p-6 space-y-4">
       <div className="flex items-center gap-2">
         <Cpu className="h-5 w-5 text-teal-500" />
         <div>
@@ -95,7 +95,7 @@ export function OrgDefaultExecution({ orgName, pools }: { orgName: string; pools
                   {MODES.map(m => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
                 </SelectContent>
               </Select>
-              <p className="text-xs text-muted-foreground">{MODES.find(m => m.value === current.mode)?.hint}</p>
+              <FieldHint size="sm">{MODES.find(m => m.value === current.mode)?.hint}</FieldHint>
             </div>
 
             {current.mode === 'agent' && (
@@ -111,7 +111,7 @@ export function OrgDefaultExecution({ orgName, pools }: { orgName: string; pools
                   </SelectContent>
                 </Select>
                 {pools.length === 0 && (
-                  <p className="text-xs text-muted-foreground">Create an agent pool below first.</p>
+                  <FieldHint size="sm">Create an agent pool below first.</FieldHint>
                 )}
               </div>
             )}
@@ -134,6 +134,6 @@ export function OrgDefaultExecution({ orgName, pools }: { orgName: string; pools
           </div>
         </>
       )}
-    </div>
+    </Surface>
   );
 }

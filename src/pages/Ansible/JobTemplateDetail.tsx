@@ -58,6 +58,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Label } from '@/components/ui/label';
+import { Field, FieldError, FieldHint } from '@/components/ui/field';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -1266,7 +1267,7 @@ export default function JobTemplateDetail() {
                 checked={variableForm.sensitive}
                 onCheckedChange={(checked) => setVariableForm({ ...variableForm, sensitive: checked as boolean })}
               />
-              <Label htmlFor="var-sensitive" className="text-sm font-normal cursor-pointer">
+              <Label variant="choice" htmlFor="var-sensitive">
                 Sensitive - Variable value will be hidden in the UI
               </Label>
             </div>
@@ -1440,8 +1441,8 @@ export default function JobTemplateDetail() {
                   onChange={(e) => setEditForm({ ...editForm, timeout_minutes: e.target.value })}
                   placeholder="Inherit"
                 />
-                <p className="text-xs text-muted-foreground">Empty or 0 uses the project's, then the organization's, then the platform default. A job exceeding it is stopped.</p>
-                {editTimeout.error && <p data-testid="template-timeout-error" className="text-xs text-red-600 dark:text-red-400">{editTimeout.error}</p>}
+                <FieldHint size="sm">Empty or 0 uses the project's, then the organization's, then the platform default. A job exceeding it is stopped.</FieldHint>
+                {editTimeout.error && <FieldError size="sm" data-testid="template-timeout-error">{editTimeout.error}</FieldError>}
                 {!editTimeout.error && !editTimeout.seconds && (
                   <InheritedHint
                     setting={effective?.run_timeout}
@@ -1451,8 +1452,11 @@ export default function JobTemplateDetail() {
                   />
                 )}
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="job_slice_count">Job slices</Label>
+              <Field
+                label="Job slices"
+                hint={<>&gt;1 splits a launch into N jobs over an even partition of the inventory. Not for playbooks that orchestrate across hosts.</>}
+                hintSize="sm"
+              >
                 <Input
                   id="job_slice_count"
                   type="number"
@@ -1461,13 +1465,8 @@ export default function JobTemplateDetail() {
                   value={editForm.job_slice_count}
                   onChange={(e) => setEditForm({ ...editForm, job_slice_count: parseInt(e.target.value) || 1 })}
                 />
-                <p className="text-xs text-muted-foreground">
-                  &gt;1 splits a launch into N jobs over an even partition of the inventory.
-                  Not for playbooks that orchestrate across hosts.
-                </p>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="retention_days">Job retention (days)</Label>
+              </Field>
+              <Field label="Job retention (days)" hint="Empty = inherit org. 0 = keep forever." hintSize="sm">
                 <Input
                   id="retention_days"
                   type="number"
@@ -1476,14 +1475,13 @@ export default function JobTemplateDetail() {
                   value={editForm.retention_days}
                   onChange={(e) => setEditForm({ ...editForm, retention_days: e.target.value })}
                 />
-                <p className="text-xs text-muted-foreground">Empty = inherit org. 0 = keep forever.</p>
-              </div>
+              </Field>
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="flex items-center justify-between rounded-md border p-3">
                 <div>
                   <Label htmlFor="template_enabled">Enabled</Label>
-                  <p className="text-xs text-muted-foreground">Disabled templates reject every launch.</p>
+                  <FieldHint size="sm">Disabled templates reject every launch.</FieldHint>
                 </div>
                 <Switch
                   id="template_enabled"
@@ -1494,7 +1492,7 @@ export default function JobTemplateDetail() {
               <div className="flex items-center justify-between rounded-md border p-3">
                 <div>
                   <Label htmlFor="allow_simultaneous">Concurrent jobs</Label>
-                  <p className="text-xs text-muted-foreground">Off: new launches wait for the active run.</p>
+                  <FieldHint size="sm">Off: new launches wait for the active run.</FieldHint>
                 </div>
                 <Switch
                   id="allow_simultaneous"
@@ -1506,9 +1504,9 @@ export default function JobTemplateDetail() {
             <div className="flex items-center justify-between rounded-md border p-3">
               <div className="min-w-0">
                 <Label htmlFor="allow_callbacks">Provisioning callbacks</Label>
-                <p className="text-xs text-muted-foreground">
+                <FieldHint size="sm">
                   Hosts can request their own configuration via the callback endpoint.
-                </p>
+                </FieldHint>
                 {template.allow_callbacks && template.host_config_key && (
                   <p className="text-xs font-mono mt-1 break-all text-muted-foreground">key: {template.host_config_key}</p>
                 )}
@@ -1522,9 +1520,9 @@ export default function JobTemplateDetail() {
             <div className="flex items-center justify-between rounded-md border p-3">
               <div className="min-w-0">
                 <Label htmlFor="launch_on_webhook">Launch on push (webhook)</Label>
-                <p className="text-xs text-muted-foreground">
+                <FieldHint size="sm">
                   Auto-launch this template when its playbook's repository receives a push. Pair with the playbook's "fresh" source mode to always run the pushed commit.
-                </p>
+                </FieldHint>
               </div>
               <Switch
                 id="launch_on_webhook"
@@ -1673,7 +1671,7 @@ export default function JobTemplateDetail() {
                 onChange={(e) => setLaunchOverrides({ ...launchOverrides, extra_vars: e.target.value })}
                 placeholder='{"key": "value"}'
                 rows={4}
-                className="font-mono text-sm"
+                mono
               />
             </div>
           </div>

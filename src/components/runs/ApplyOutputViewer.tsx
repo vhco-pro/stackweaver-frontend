@@ -14,11 +14,11 @@ import {
   ChevronRight,
   ChevronDown,
   XCircle,
-  Search,
   RotateCw,
   Copy
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SearchField } from '@/components/ui/search-field';
 import { toast } from 'sonner';
 import { JsonViewer } from './JsonViewer';
 import { TerminalOutput } from './TerminalOutput';
@@ -1220,19 +1220,16 @@ export function ApplyOutputViewer({ logs, showJsonViewer = true, planOutput, isA
 
           {/* Filters */}
           <div className="flex flex-wrap items-center gap-3">
-            <div className="relative flex-1 min-w-[200px]">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <input
-                type="text"
-                id="apply-address-filter"
-                name="apply-address-filter"
-                placeholder="Filter resources by address..."
-                aria-label="Filter resources by address"
-                value={addressFilter}
-                onChange={(e) => setAddressFilter(e.target.value)}
-                className="w-full pl-9 pr-3 py-2 text-sm border rounded-md bg-background focus:outline-hidden focus:ring-2 focus:ring-primary"
-              />
-            </div>
+            <SearchField
+              id="apply-address-filter"
+              name="apply-address-filter"
+              placeholder="Filter resources by address..."
+              aria-label="Filter resources by address"
+              value={addressFilter}
+              onChange={(e) => setAddressFilter(e.target.value)}
+              classicInset="pl-9"
+              className="flex-1 min-w-[200px]"
+            />
             <ActionFilterSelect id="apply-action-filter" value={actionFilter} onChange={setActionFilter} />
           </div>
 

@@ -180,7 +180,73 @@ type Rule =
   | 'dialogPrimary'
   | 'solidRedOnPage'
   | 'deleteTrigger'
-  | 'rowRing';
+  | 'rowRing'
+  | 'rawControl'
+  | 'controlOverride'
+  | 'handRolledChoice'
+  | 'handRolledSurface';
+
+// Form controls. Every text box, dropdown, choice and toggle is a components/ui primitive, and
+// its look lives only there (lib/controlStyles.ts, both control styles), so no page restyles a
+// control or hand-rolls one (docs/internal/analysis/form-control-inventory.md).
+const RAW_CONTROL_ALLOWED = [
+  // The public contact form keeps the marketing site's own form recipe.
+  'pages/Contact.tsx',
+  // The control gallery's lab column is the lab's own markup, rendered by the lab's CSS.
+  'pages/Dev/ControlGallery.tsx',
+];
+const CONTROL_PRIMITIVES = [
+  'Input', 'TimeInput', 'DateInput', 'DateTimeInput', 'Textarea', 'SelectTrigger', 'Combobox', 'SearchField', 'Checkbox', 'Switch',
+  'Label', 'Field', 'FilterChip', 'PickerBox', 'RadioGroup', 'RadioOption', 'SegmentedControl', 'ToggleChips',
+];
+// Classes a call site may still give a control: where it sits and how wide it is. Anything else
+// (height, padding, border, radius, fill, type, focus, shadow) is the primitive's.
+const LAYOUT_CLASS =
+  /^(?:(?:sm|md|lg|xl|2xl|max-sm|max-md):)*-?(?:w|min-w|max-w|min-h|flex|grow|shrink|basis|self|justify-self|place-self|col|row|grid-cols|grid-rows|order|m|mx|my|mt|mb|ml|mr|ms|me|top|left|right|bottom|inset|z|space-y|space-x|gap)(?:-[\w.[\]/%-]+)?$|^(?:(?:sm|md|lg|xl|max-sm):)*(?:flex|grid|hidden|block|inline-block|inline-flex|contents|sr-only|relative|absolute|truncate|cursor-pointer|cursor-not-allowed)$/;
+// A hidden native file picker opened by a button is the platform's own pattern.
+const HIDDEN_FILE_PICKER = /(?<![\w-])type="file"[\s\S]*className="(?:hidden|sr-only)"|className="(?:hidden|sr-only)"[\s\S]*(?<![\w-])type="file"/;
+
+/** The class names written in a className attribute: every string literal inside it. */
+function classTokens(attrs: string): string[] {
+  const m = /className=(\{|")/.exec(attrs);
+  if (!m) return [];
+  let i = m.index + 'className='.length;
+  let value: string;
+  if (attrs[i] === '"') {
+    value = attrs.slice(i + 1, attrs.indexOf('"', i + 1));
+  } else {
+    let depth = 0;
+    const start = i;
+    for (; i < attrs.length; i++) {
+      if (attrs[i] === '{') depth++;
+      else if (attrs[i] === '}' && --depth === 0) break;
+    }
+    value = [...attrs.slice(start, i).matchAll(/'([^']*)'|"([^"]*)"|`([^`]*)`/g)].map((x) => x[1] ?? x[2] ?? x[3]).join(' ');
+  }
+  return value.split(/\s+/).filter((t) => t && !t.includes('${'));
+}
+
+// Cards and panels. Every surface is the Surface component (components/ui/surface.tsx) or Card;
+// its look comes from the surface tokens in lib/surfaces.ts. A call site adds layout, padding,
+// overflow and its children's dividers, never the fill, border, radius or shadow.
+const SURFACE_ALLOWED = [
+  // The public contact form keeps the marketing site's own glass recipe.
+  'pages/Contact.tsx',
+  // Frozen public sources (#1143, scripts/frozen-public-sources.json): these pages moved to the
+  // site repository and must stay byte-identical here until they are deleted.
+  'pages/Privacy.tsx',
+  'pages/Terms.tsx',
+];
+const SURFACE_RECIPE = [
+  /from-white\/(?:90|80)\s+via-white/, // the glass gradient
+  /\bglass(?:Surface|DashedEmpty)\b/, // the glass tokens, read only through Surface
+  /\brounded-(?:xl|2xl)\b[^'"`]*\bborder\b[^'"`]*\bbg-(?:card|background)\b/, // a hand-drawn card
+];
+const SURFACE_CLASS =
+  /^(?:(?:sm|md|lg|xl|2xl|max-sm|max-md|group-hover|hover|dark|focus|focus-visible):)*-?(?:w|min-w|max-w|h|min-h|max-h|flex|grow|shrink|basis|self|justify|items|content|place|col|row|grid|grid-cols|grid-rows|order|m|mx|my|mt|mb|ml|mr|ms|me|p|px|py|pt|pb|pl|pr|ps|pe|top|left|right|bottom|inset|z|space-y|space-x|gap|divide-y|divide-x|divide|overflow|overflow-x|overflow-y|text|font|leading|tracking|scroll-mt|aspect|outline|ring)(?:-[\w.[\]/%(),+-]+)?$|^(?:(?:sm|md|lg|xl|max-sm):)*(?:flex|grid|block|inline-block|inline-flex|hidden|contents|relative|absolute|sticky|group|cursor-pointer|truncate|isolate)$/;
+
+/** Code without comments, so a comment that names an element is not one. */
+const withoutComments = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
 
 const RULES: Record<Rule, (file: string, src: string) => boolean> = {
   // AC1: the hand-rolled gradient wrapper the first sweep spread.
@@ -245,6 +311,54 @@ const RULES: Record<Rule, (file: string, src: string) => boolean> = {
         /<Trash\d?\b/.test(b.body) &&
         !within(b.start, dialogs) &&
         !/dangerOutline|dangerGhostIcon/.test(b.attrs)
+    );
+  },
+
+  // A form control is a components/ui primitive: no raw <input>, <select> or <textarea>.
+  rawControl: (file, src) => {
+    if (RAW_CONTROL_ALLOWED.includes(file)) return false;
+    const code = withoutComments(src);
+    return (
+      elements(code, 'select').length > 0 ||
+      elements(code, 'textarea').length > 0 ||
+      elements(code, 'input').some((i) => !HIDDEN_FILE_PICKER.test(i.attrs)) ||
+      // A date, date-time or time field is DateInput, DateTimeInput or TimeInput, which follow the
+      // user's formats; the browser's own field ignores them.
+      elements(code, 'Input').some((i) => /(?<![\w-])type="(?:date|datetime-local|time)"/.test(i.attrs))
+    );
+  },
+
+  // A call site places and sizes a control; it never restyles one.
+  controlOverride: (file, src) => {
+    if (RAW_CONTROL_ALLOWED.includes(file)) return false;
+    const code = withoutComments(src);
+    return CONTROL_PRIMITIVES.some((name) =>
+      elements(code, name).some((el) => classTokens(el.attrs).some((t) => !LAYOUT_CLASS.test(t)))
+    );
+  },
+
+  // A switch, radio group, segmented control or set of toggle chips is its primitive (Switch,
+  // RadioGroup, SegmentedControl, ToggleChips): no role="switch" or role="radiogroup" of a page's
+  // own, and no list of pressed buttons. A single toggle button may still carry aria-pressed.
+  handRolledChoice: (file, src) => {
+    if (RAW_CONTROL_ALLOWED.includes(file)) return false;
+    const code = withoutComments(src);
+    return (
+      /role="(?:switch|radiogroup|radio)"/.test(code) ||
+      elements(code, 'button').some((b) => /(?<![\w-])aria-pressed=/.test(b.attrs) && /(?<![\w-])key=/.test(b.attrs))
+    );
+  },
+
+  // A card or panel is Surface (or Card): no hand-drawn card recipe, and a surface's className
+  // places and pads it but never restyles it.
+  handRolledSurface: (file, src) => {
+    if (SURFACE_ALLOWED.includes(file)) return false;
+    const code = withoutComments(src).replace(/^import .*$/gm, '');
+    return (
+      SURFACE_RECIPE.some((r) => r.test(code)) ||
+      ['Surface', 'Card'].some((name) =>
+        elements(code, name).some((el) => classTokens(el.attrs).some((t) => !SURFACE_CLASS.test(t)))
+      )
     );
   },
 

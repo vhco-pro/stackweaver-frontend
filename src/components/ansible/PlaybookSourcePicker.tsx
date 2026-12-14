@@ -5,6 +5,7 @@ import { type AnsiblePlaybook } from '@/api/ansible';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { SegmentedControl } from '@/components/ui/segmented-control';
 import {
   Select,
   SelectContent,
@@ -13,7 +14,6 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Loader2 } from 'lucide-react';
-import { cn } from '@/lib/utils';
 import { VcsRepoBranchPicker } from '@/components/vcs/VcsRepoBranchPicker';
 import { registeredPlaybookLabel, type PlaybookSelection } from './playbook-selection';
 import { useVcsRepoBrowser } from './useVcsRepoBrowser';
@@ -79,30 +79,20 @@ export function PlaybookSourcePicker({ organizationName, playbooks, value, onCha
     }
   };
 
-  const modeButton = (m: 'registered' | 'browse', label: string) => (
-    <button
-      type="button"
-      onClick={() => { setMode(m); }}
-      className={cn(
-        'px-2.5 py-1 text-xs rounded-md border transition-colors',
-        mode === m
-          ? 'bg-primary text-primary-foreground border-primary'
-          : 'bg-transparent text-muted-foreground border-border hover:text-foreground'
-      )}
-    >
-      {label}
-    </button>
-  );
-
   return (
     <div className="space-y-4">
       <div className="space-y-2">
         <div className="flex items-center justify-between">
           <Label>Playbook *</Label>
-          <div className="flex gap-1">
-            {modeButton('registered', 'Registered')}
-            {modeButton('browse', 'From repository')}
-          </div>
+          <SegmentedControl
+            aria-label="Playbook source"
+            value={mode}
+            onValueChange={setMode}
+            options={[
+              { value: 'registered', label: 'Registered' },
+              { value: 'browse', label: 'From repository' },
+            ]}
+          />
         </div>
 
         {mode === 'registered' && (
@@ -163,7 +153,7 @@ export function PlaybookSourcePicker({ organizationName, playbooks, value, onCha
                         }}
                         onClick={(e) => e.stopPropagation()}
                         onKeyDown={(e) => e.stopPropagation()}
-                        className="h-8"
+                        size="sm"
                         autoFocus
                       />
                     </div>

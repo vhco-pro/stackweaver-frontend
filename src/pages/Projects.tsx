@@ -6,12 +6,13 @@ import { useParams, useNavigate, Link } from 'react-router-dom';
 import { projectsApi, type Project } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
+import { Surface } from '@/components/ui/surface';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { FolderKanban, Loader2, Plus, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { dangerGhostIcon, glassSurface } from '@/lib/surfaces';
+import { dangerGhostIcon } from '@/lib/surfaces';
 import {
   Dialog,
   DialogContent,
@@ -265,55 +266,49 @@ export default function Projects() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 gap-6">
           {projects.map((project) => (
-            <Link
-              key={project.id}
-              to={`/app/${orgName}/projects/${project.name}`}
-              className={cn(
-                glassSurface,
-                'group relative flex flex-col overflow-hidden p-6',
-                'transition-all duration-300',
-                'hover:shadow-xl hover:shadow-purple-500/20 hover:scale-[1.02]',
-                'hover:border-purple-500/30'
-              )}
-            >
-              <div className="flex items-start justify-between mb-4">
-                <div className="flex items-center space-x-3 flex-1 min-w-0">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-purple-500/20 to-pink-500/20 group-hover:from-purple-500/30 group-hover:to-pink-500/30 transition-all duration-300 shrink-0">
-                    <FolderKanban className="h-5 w-5 text-purple-600 dark:text-purple-400" />
+            <Surface key={project.id} variant="glass" glow="purple" interactive="lift-border" className="group relative flex flex-col overflow-hidden p-6" asChild>
+              <Link
+                to={`/app/${orgName}/projects/${project.name}`}
+              >
+                <div className="flex items-start justify-between mb-4">
+                  <div className="flex items-center space-x-3 flex-1 min-w-0">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-purple-500/20 to-pink-500/20 group-hover:from-purple-500/30 group-hover:to-pink-500/30 transition-all duration-300 shrink-0">
+                      <FolderKanban className="h-5 w-5 text-purple-600 dark:text-purple-400" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="font-semibold text-lg group-hover:text-primary transition-colors duration-200 truncate">
+                        {project.name}
+                      </h3>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label={`Delete project ${project.name}`}
+                      className={cn(
+                        dangerGhostIcon,
+                        "h-8 w-8 p-0 opacity-0 group-hover:opacity-100 transition-opacity"
+                      )}
+                      onClick={(e) => handleDeleteClick(e, project)}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <h3 className="font-semibold text-lg group-hover:text-primary transition-colors duration-200 truncate">
-                      {project.name}
-                    </h3>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    aria-label={`Delete project ${project.name}`}
-                    className={cn(
-                      dangerGhostIcon,
-                      "h-8 w-8 p-0 opacity-0 group-hover:opacity-100 transition-opacity"
-                    )}
-                    onClick={(e) => handleDeleteClick(e, project)}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
                 </div>
-              </div>
 
-              {project.description && (
-                <p className="text-sm text-muted-foreground line-clamp-2 mb-4">
-                  {project.description}
-                </p>
-              )}
+                {project.description && (
+                  <p className="text-sm text-muted-foreground line-clamp-2 mb-4">
+                    {project.description}
+                  </p>
+                )}
 
-              <div className="mt-auto flex items-center justify-between text-xs text-muted-foreground">
-                <span>View Details</span>
-                <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-200">
-                  →
-                </span>
-              </div>
-            </Link>
+                <div className="mt-auto flex items-center justify-between text-xs text-muted-foreground">
+                  <span>View Details</span>
+                  <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+                    →
+                  </span>
+                </div>
+              </Link>
+            </Surface>
           ))}
         </div>
       )}

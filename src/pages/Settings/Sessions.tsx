@@ -8,7 +8,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
-import { cn } from '@/lib/utils';
+import { Surface } from '@/components/ui/surface';
 import { dangerOutline } from '@/lib/surfaces';
 import { settingsApi, type Session } from '@/api/client';
 import { useAuth } from '@/contexts/AuthContext';
@@ -107,16 +107,7 @@ export default function SessionsSettings() {
             <PageEmptyState icon={Monitor} title="No active sessions found" />
           ) : (
             sessions.map((session) => (
-              <div
-                key={session.id}
-                className={cn(
-                  'rounded-2xl',
-                  'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-                  'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-                  'p-6 shadow-lg shadow-blue-500/10',
-                  session.is_current && 'ring-2 ring-blue-500/50'
-                )}
-              >
+              <Surface key={session.id} variant="panel" glow="blue" highlight={session.is_current ? 'blue' : undefined} className="p-6">
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex-1">
                     <div className="flex items-center gap-3 mb-2">
@@ -173,25 +164,20 @@ export default function SessionsSettings() {
                     )}
                   </Button>
                 </div>
-              </div>
+              </Surface>
             ))
           )}
         </div>
       )}
 
-      <div className={cn(
-        'rounded-2xl',
-        'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-        'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-        'p-6 shadow-lg shadow-blue-500/10'
-      )}>
+      <Surface variant="panel" glow="blue" className="p-6">
         <h3 className="font-semibold mb-2">About Active Sessions</h3>
         <p className="text-sm text-muted-foreground">
           Active sessions are devices and browsers where you're currently logged in. 
           You can revoke any session to log out from that device. If you revoke your current session, 
           you'll be logged out immediately.
         </p>
-      </div>
+      </Surface>
 
       <ConfirmDialog
         open={pendingRevoke !== null}

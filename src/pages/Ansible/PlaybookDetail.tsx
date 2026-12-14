@@ -88,6 +88,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { toast } from 'sonner';
+import { FieldHint } from '@/components/ui/field';
 
 // Helper functions for job display
 function formatRelativeTime(dateString: string): string {
@@ -1193,7 +1194,7 @@ export default function PlaybookDetail() {
                           }}
                           onClick={(e) => e.stopPropagation()}
                           onKeyDown={(e) => e.stopPropagation()}
-                          className="h-8"
+                          size="sm"
                           autoFocus
                         />
                       </div>
@@ -1290,7 +1291,7 @@ export default function PlaybookDetail() {
                           }}
                           onClick={(e) => e.stopPropagation()}
                           onKeyDown={(e) => e.stopPropagation()}
-                          className="h-8"
+                          size="sm"
                           autoFocus
                         />
                       </div>
@@ -1323,9 +1324,9 @@ export default function PlaybookDetail() {
                   />
                 )}
                 {playbookFiles.length > 0 && (
-                  <p className="text-xs text-muted-foreground">
+                  <FieldHint size="sm">
                     Select a playbook file from the repository ({playbookFiles.length} found)
-                  </p>
+                  </FieldHint>
                 )}
               </div>
             )}

@@ -343,7 +343,7 @@ export function CreateModuleDialog({
                               }}
                               onClick={(e) => e.stopPropagation()}
                               onKeyDown={(e) => e.stopPropagation()}
-                              className="h-8"
+                              size="sm"
                               autoFocus
                             />
                           </div>
@@ -387,7 +387,7 @@ export function CreateModuleDialog({
                     checked={autoPublishTags}
                     onCheckedChange={(checked) => setAutoPublishTags(checked === true)}
                   />
-                  <Label htmlFor="autoPublish" className="text-sm font-normal cursor-pointer">
+                  <Label variant="choice" htmlFor="autoPublish">
                     Automatically publish versions when Git tags are pushed
                   </Label>
                 </div>

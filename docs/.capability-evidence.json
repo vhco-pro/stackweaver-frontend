@@ -249,7 +249,7 @@
         },
         {
           "path": "frontend/src/pages/Ansible/Workflows.tsx",
-          "sha256": "ada240e11eec19282483b81c62f4744103d5d4ef14874db8889fbbcd93291ac0"
+          "sha256": "b999cb8a8e0c0ddd72e4564ffdaae6f8e0812f9411db9b56ed00b81373986083"
         }
       ]
     },
@@ -312,7 +312,7 @@
     {
       "id": "dashboard",
       "guide": "user-guides/reading-the-dashboard.md",
-      "guideHash": "38a1e71dcbbeac2e204fb5eb9ea0f9b5b799e841612a6894900bc2de5565735f",
+      "guideHash": "a658a61785995ebed82a444b84bd045ffe392a7c28bf8e4904afd84638a0fc99",
       "metadataHash": "ae940e4240d2a662718826712a9527a51eb93d27d2c40393f585964eaed43f12",
       "evidence": [
         {
@@ -329,7 +329,7 @@
         },
         {
           "path": "frontend/src/pages/Dashboard/Organizations.tsx",
-          "sha256": "e80cc62c302251e04bf1561aa23db5b035bbe65bb020230e6be070e1e93e8ad4"
+          "sha256": "5fe9374c30d34dad6e283766376cade727287b43f70d712bbdb8e7cae6e054d9"
         },
         {
           "path": "frontend/src/pages/Dashboard/attention.test.ts",
@@ -389,7 +389,7 @@
         },
         {
           "path": "frontend/src/pages/Settings/Organization.tsx",
-          "sha256": "61b28e8d7a3d4c5251d9b28297c4e5746ab7cbe4aad448acb9fb6b1983749221"
+          "sha256": "acb9550ec7f3771796647f6e297f0903965f7dcada6355c9e125791c5e41ea02"
         }
       ]
     },
@@ -513,7 +513,7 @@
         },
         {
           "path": "frontend/src/pages/WorkspaceDetail.tsx",
-          "sha256": "fc3ac652b6559ce39639c3805df177c263b47b9460e879a55dd2f6b15e75540e"
+          "sha256": "a81b46f14bda58f71243600931f863d950a627a82deb34e1f2ad40d1cdbc5e93"
         }
       ]
     },
@@ -641,7 +641,7 @@
         },
         {
           "path": "frontend/src/pages/WorkspaceDetail.tsx",
-          "sha256": "fc3ac652b6559ce39639c3805df177c263b47b9460e879a55dd2f6b15e75540e"
+          "sha256": "a81b46f14bda58f71243600931f863d950a627a82deb34e1f2ad40d1cdbc5e93"
         }
       ]
     },

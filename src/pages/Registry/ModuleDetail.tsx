@@ -11,6 +11,7 @@ import { registryApi, type ModuleVersion } from '@/api/client';
 import { toast } from 'sonner';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Field } from '@/components/ui/field';
 import {
   Dialog,
   DialogContent,
@@ -461,7 +462,7 @@ export default function ModuleDetail() {
                           if (version) setSelectedVersion(version);
                         }}
                       >
-                        <SelectTrigger className="w-[140px] h-11 lg:h-8">
+                        <SelectTrigger className="w-[140px]">
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -1075,8 +1076,7 @@ export default function ModuleDetail() {
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={(e) => { void handleUpload(e); }} className="space-y-4">
-            <div>
-              <Label htmlFor="version">Version *</Label>
+            <Field label="Version" required hint="Must be in semantic version format (MAJOR.MINOR.PATCH)" hintSize="sm">
               <Input
                 id="version"
                 value={version}
@@ -1084,10 +1084,7 @@ export default function ModuleDetail() {
                 placeholder="e.g., 1.0.0"
                 required
               />
-              <p className="text-xs text-muted-foreground mt-1">
-                Must be in semantic version format (MAJOR.MINOR.PATCH)
-              </p>
-            </div>
+            </Field>
             <div>
               <Label htmlFor="file">Tarball File *</Label>
               <Input

@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Field, FieldHint } from '@/components/ui/field';
 import { Badge } from '@/components/ui/badge';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -182,17 +183,13 @@ export function PlaybookImportWizard({ open, onOpenChange, organizationName, pla
             {browser.branch && (
               <>
                 <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-2">
-                    <Label>Directory Filter</Label>
+                  <Field label="Directory Filter" hint="Optionally narrow the list to one directory." hintSize="sm">
                     <Input
                       placeholder="e.g. playbooks"
                       value={scopePath}
                       onChange={(e) => { setScopePath(e.target.value); }}
                     />
-                    <p className="text-xs text-muted-foreground">
-                      Optionally narrow the list to one directory.
-                    </p>
-                  </div>
+                  </Field>
                   <div className="space-y-2">
                     <Label>Source Mode</Label>
                     <Select value={sourceMode} onValueChange={setSourceMode}>
@@ -250,11 +247,11 @@ export function PlaybookImportWizard({ open, onOpenChange, organizationName, pla
                       )}
                     </div>
                   )}
-                  <p className="text-xs text-muted-foreground">
+                  <FieldHint size="sm">
                     {files.length > 0
                       ? `Select the playbook files to register (${importable.length} of ${files.length} not yet registered)`
                       : ''}
-                  </p>
+                  </FieldHint>
                 </div>
               </>
             )}

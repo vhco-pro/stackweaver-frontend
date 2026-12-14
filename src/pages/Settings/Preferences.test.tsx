@@ -83,8 +83,8 @@ describe('Preferences control style', () => {
   it('offers Modern, the default, and Classic', () => {
     renderPage();
     expect(screen.getByRole('radiogroup', { name: 'Control style' })).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: /Modern \(default\)/ })).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByRole('radio', { name: /Classic/ })).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByRole('radio', { name: /Modern \(default\)/ })).toBeChecked();
+    expect(screen.getByRole('radio', { name: /Classic/ })).not.toBeChecked();
     expect(screen.getByLabelText('active control style')).toHaveTextContent('modern');
   });
 
@@ -93,7 +93,7 @@ describe('Preferences control style', () => {
     renderPage();
 
     await user.click(screen.getByRole('radio', { name: /Classic/ }));
-    expect(screen.getByRole('radio', { name: /Classic/ })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByRole('radio', { name: /Classic/ })).toBeChecked();
     expect(screen.getByLabelText('active control style')).toHaveTextContent('classic');
     expect(localStorage.getItem(CONTROL_STYLE_STORAGE_KEY)).toBe('classic');
     expect(document.documentElement.dataset.controlStyle).toBe('classic');

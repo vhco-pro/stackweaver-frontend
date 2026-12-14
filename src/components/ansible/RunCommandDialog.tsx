@@ -16,6 +16,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Field } from '@/components/ui/field';
 import {
   Select,
   SelectContent,
@@ -142,18 +143,14 @@ export function RunCommandDialog({ open, onOpenChange, inventoryId, orgName, pro
               />
             </div>
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="adhoc-args">Arguments</Label>
+          <Field label="Arguments" hint="Free-form for command/shell; key=value pairs for other modules." hintSize="sm">
             <Input
               id="adhoc-args"
               placeholder={form.module === 'shell' || form.module === 'command' ? 'uptime' : 'key=value key2=value2'}
               value={form.module_args}
               onChange={(e) => { setForm({ ...form, module_args: e.target.value }); }}
             />
-            <p className="text-xs text-muted-foreground">
-              Free-form for command/shell; key=value pairs for other modules.
-            </p>
-          </div>
+          </Field>
           <div className="space-y-2">
             <Label htmlFor="adhoc-credential">Machine credential</Label>
             <Select value={form.credential_id || 'none'} onValueChange={(v) => { setForm({ ...form, credential_id: v === 'none' ? '' : v }); }}>
@@ -208,7 +205,7 @@ export function RunCommandDialog({ open, onOpenChange, inventoryId, orgName, pro
             </div>
           </div>
           <div className="flex items-center justify-between rounded-md border px-3 py-2">
-            <Label htmlFor="adhoc-become" className="text-sm cursor-pointer">Privilege escalation (become)</Label>
+            <Label variant="choice" htmlFor="adhoc-become">Privilege escalation (become)</Label>
             <Switch
               id="adhoc-become"
               checked={form.become_enabled}

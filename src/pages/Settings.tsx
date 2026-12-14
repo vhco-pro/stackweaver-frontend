@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Box, User, Bell, Shield, Key, Globe, ArrowRight, GitBranch, Layers, Monitor, KeyRound, KeySquare, Webhook, Users, Cpu, Server, FileText, Tag, Cloud, ClipboardList, Zap, Building2, ShieldCheck, Settings as SettingsIcon, type LucideIcon } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { Surface } from '@/components/ui/surface';
 import { usePermissions } from '@/hooks/usePermissions';
 import { usePlatformAdmin } from '@/hooks/usePlatformAdmin';
 import { cn } from '@/lib/utils';
@@ -215,38 +216,29 @@ function SettingsCardGrid({ sections }: { sections: SettingsSection[] }) {
       {sections.map((section: SettingsSection) => {
         const Icon = section.icon;
         return (
-          <Link
-            key={section.title}
-            to={section.path}
-            className={cn(
-              'group relative overflow-hidden rounded-2xl text-left',
-              'bg-gradient-to-br from-white/90 via-white/75 to-white/60 dark:from-black/10 dark:via-black/5 dark:to-transparent',
-              'backdrop-blur-md border border-gray-300/80 dark:border-white/10',
-              'p-6 shadow-lg shadow-purple-500/10',
-              'transition-all duration-300',
-              'hover:shadow-xl hover:shadow-purple-500/20 hover:scale-[1.02]',
-              'hover:border-purple-500/30',
-              'focus:outline-hidden focus:ring-2 focus:ring-purple-500/50'
-            )}
-          >
-            <div className={cn(
-              'flex h-12 w-12 items-center justify-center rounded-xl mb-4',
-              `bg-gradient-to-br ${section.gradient}`,
-              'shadow-lg group-hover:scale-110 transition-transform duration-300'
-            )}>
-              <Icon className="h-6 w-6 text-white" />
-            </div>
-            <h3 className="text-lg font-semibold mb-2 group-hover:text-primary transition-colors duration-200">
-              {section.title}
-            </h3>
-            <p className="text-sm text-muted-foreground">
-              {section.description}
-            </p>
-            <div className="mt-4 flex items-center text-xs text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity duration-200">
-              <span>Configure</span>
-              <ArrowRight className="ml-2 h-3 w-3" />
-            </div>
-          </Link>
+          <Surface key={section.title} variant="panel" glow="purple" interactive="lift-border" className="group relative overflow-hidden text-left p-6 focus:outline-hidden focus:ring-2 focus:ring-purple-500/50" asChild>
+            <Link
+              to={section.path}
+            >
+              <div className={cn(
+                'flex h-12 w-12 items-center justify-center rounded-xl mb-4',
+                `bg-gradient-to-br ${section.gradient}`,
+                'shadow-lg group-hover:scale-110 transition-transform duration-300'
+              )}>
+                <Icon className="h-6 w-6 text-white" />
+              </div>
+              <h3 className="text-lg font-semibold mb-2 group-hover:text-primary transition-colors duration-200">
+                {section.title}
+              </h3>
+              <p className="text-sm text-muted-foreground">
+                {section.description}
+              </p>
+              <div className="mt-4 flex items-center text-xs text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+                <span>Configure</span>
+                <ArrowRight className="ml-2 h-3 w-3" />
+              </div>
+            </Link>
+          </Surface>
         );
       })}
     </div>

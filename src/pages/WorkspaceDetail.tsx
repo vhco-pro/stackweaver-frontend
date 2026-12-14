@@ -41,7 +41,9 @@ import { Badge } from '@/components/ui/badge';
 import { StatusBadge } from '@/components/runs/StatusBadge';
 import { computeDisplayStatus } from '@/utils/runStatus';
 import { Input } from '@/components/ui/input';
+import { SearchField } from '@/components/ui/search-field';
 import { Label } from '@/components/ui/label';
+import { Field } from '@/components/ui/field';
 import {
   ArrowLeft,
   BookOpen,
@@ -57,7 +59,6 @@ import {
   Tag,
   Copy,
   Edit,
-  Search,
   PlayCircle,
   Pause,
   ChevronRight,
@@ -1664,8 +1665,10 @@ export default function WorkspaceDetail() {
                 </DialogDescription>
               </DialogHeader>
               <div className="space-y-4 py-4">
-                <div className="space-y-2">
-                  <Label htmlFor="timeout-hours">Timeout (hours)</Label>
+                <Field
+                  label="Timeout (hours)"
+                  hint={<>Current: {formatTimeout(timeoutValue)} ({timeoutValue} seconds)</>}
+                >
                   <Input
                     id="timeout-hours"
                     type="number"
@@ -1681,10 +1684,7 @@ export default function WorkspaceDetail() {
                     }}
                     placeholder="2"
                   />
-                  <div className="text-sm text-muted-foreground">
-                    Current: {formatTimeout(timeoutValue)} ({timeoutValue} seconds)
-                  </div>
-                </div>
+                </Field>
                 <div className="text-sm text-muted-foreground bg-muted/50 p-3 rounded-md">
                   <strong>Note:</strong> This is a StackWeaver-specific feature. TFE-compatible clients will ignore this setting.
                 </div>
@@ -1778,16 +1778,13 @@ export default function WorkspaceDetail() {
                 active={statusFilter === 'success'} onClick={() => { setStatusFilter('success'); }} />
             </StatusFilterChips>
             <div className="flex shrink-0 items-center gap-2">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input
-                  placeholder="Search runs..."
-                  aria-label="Search runs"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="pl-10 w-[200px]"
-                />
-              </div>
+              <SearchField
+                placeholder="Search runs..."
+                aria-label="Search runs"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-[200px]"
+              />
               <Select value={statusFilter} onValueChange={setStatusFilter}>
                 <SelectTrigger className="w-[150px]">
                   <SelectValue placeholder="Status" />
@@ -2280,7 +2277,7 @@ export default function WorkspaceDetail() {
                 onCheckedChange={(checked) => setVariableForm({ ...variableForm, hcl: checked as boolean })}
                 disabled={variableForm.category === 'env'} // HCL only applies to terraform variables
               />
-              <Label htmlFor="var-hcl" className="text-sm font-normal cursor-pointer">
+              <Label variant="choice" htmlFor="var-hcl">
                 HCL - Evaluate value as HCL code (OpenTofu variables only)
               </Label>
             </div>
@@ -2290,7 +2287,7 @@ export default function WorkspaceDetail() {
                 checked={variableForm.sensitive}
                 onCheckedChange={(checked) => setVariableForm({ ...variableForm, sensitive: checked as boolean })}
               />
-              <Label htmlFor="var-sensitive" className="text-sm font-normal cursor-pointer">
+              <Label variant="choice" htmlFor="var-sensitive">
                 Sensitive - Variable value will be hidden in the UI
               </Label>
             </div>

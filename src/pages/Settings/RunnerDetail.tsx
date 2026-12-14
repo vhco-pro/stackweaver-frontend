@@ -12,6 +12,7 @@ import { Badge } from '@/components/ui/badge';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Field } from '@/components/ui/field';
 import { Textarea } from '@/components/ui/textarea';
 import {
   Dialog,
@@ -513,18 +514,14 @@ export default function RunnerDetail() {
                 placeholder="Launcher description..."
               />
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="labels">Labels</Label>
+            <Field label="Labels" hint="Comma-separated list of labels" hintSize="sm">
               <Input
                 id="labels"
                 value={editForm.labels}
                 onChange={(e) => setEditForm({ ...editForm, labels: e.target.value })}
                 placeholder="gpu, high-memory, production"
               />
-              <p className="text-xs text-muted-foreground">
-                Comma-separated list of labels
-              </p>
-            </div>
+            </Field>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={closeEditDialog}>

@@ -12,6 +12,7 @@ import { registryApi, type ProviderVersion } from '@/api/client';
 import { toast } from 'sonner';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { Field } from '@/components/ui/field';
 import {
   Select,
   SelectContent,
@@ -129,8 +130,7 @@ export default function ProviderPublish() {
         <h2 className="text-xl font-semibold">Publish Provider Binary</h2>
         <form onSubmit={(e) => { void handleUpload(e); }} className="space-y-4">
           <div className="grid grid-cols-3 gap-4">
-            <div>
-              <Label htmlFor="version">Version *</Label>
+            <Field label="Version *" hint="Semantic version (MAJOR.MINOR.PATCH)" hintSize="sm">
               <Input
                 id="version"
                 value={version}
@@ -138,10 +138,7 @@ export default function ProviderPublish() {
                 placeholder="e.g., 1.0.0"
                 required
               />
-              <p className="text-xs text-muted-foreground mt-1">
-                Semantic version (MAJOR.MINOR.PATCH)
-              </p>
-            </div>
+            </Field>
             <div>
               <Label htmlFor="os">Operating System *</Label>
               <Select value={os} onValueChange={setOs} required>
@@ -169,8 +166,7 @@ export default function ProviderPublish() {
               </Select>
             </div>
           </div>
-          <div>
-            <Label htmlFor="file">Provider Binary (ZIP) *</Label>
+          <Field label="Provider Binary (ZIP) *" hint="Upload the provider binary as a ZIP file" hintSize="sm">
             <Input
               id="file"
               type="file"
@@ -178,10 +174,7 @@ export default function ProviderPublish() {
               onChange={(e) => setFile(e.target.files?.[0] || null)}
               required
             />
-            <p className="text-xs text-muted-foreground mt-1">
-              Upload the provider binary as a ZIP file
-            </p>
-          </div>
+          </Field>
           <GradientButton ramp="app" className="w-auto" type="submit" disabled={uploading || !version || !os || !arch || !file}>
             {uploading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             <Upload className="h-4 w-4 mr-2" />

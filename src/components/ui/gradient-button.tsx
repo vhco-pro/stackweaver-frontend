@@ -3,6 +3,7 @@
 import { forwardRef } from 'react';
 import { Button, type ButtonProps } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { useControlStyle } from '@/contexts/ControlStyleContext';
 
 export type GradientButtonProps = Omit<ButtonProps, 'variant'> & {
   /**
@@ -32,12 +33,15 @@ export type GradientButtonProps = Omit<ButtonProps, 'variant'> & {
  */
 export const GradientButton = forwardRef<HTMLButtonElement, GradientButtonProps>(
   ({ className, wrapperClassName, ramp = 'brand', emphasis = 'primary', children, ...props }, ref) => {
+    const modern = useControlStyle() === 'modern';
     return (
       <Button
         ref={ref}
         variant="ghost"
         className={cn(
           'gradient-ring-btn w-full whitespace-nowrap',
+          // A 44px touch target on phone layouts, like the modern outline button.
+          modern && 'max-sm:h-11',
           ramp === 'brand' && 'gradient-ring-brand',
           emphasis === 'secondary' && 'gradient-ring-secondary',
           wrapperClassName,

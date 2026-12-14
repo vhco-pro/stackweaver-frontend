@@ -13,7 +13,8 @@ import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { PlatformNotFound } from '@/components/platform/PlatformNotFound';
 import { isNotFound, retryUnlessNotFound } from '@/components/platform/notFound';
 import { adminOrganizationsApi, organizationsApi } from '@/api/client';
-import { glassDivider, glassSurface } from '@/lib/surfaces';
+import { glassDivider } from '@/lib/surfaces';
+import { Surface } from '@/components/ui/surface';
 import { cn } from '@/lib/utils';
 
 const PAGE_SIZE = 20;
@@ -84,7 +85,7 @@ export default function PlatformOrganizations() {
       />
 
       {loading ? (
-        <div className={cn(glassSurface, 'p-2')} data-testid="organizations-skeleton">
+        <Surface variant="glass" className="p-2" data-testid="organizations-skeleton">
           {[0, 1, 2].map((i) => (
             <div key={i} className="flex items-center gap-6 p-4">
               <Skeleton className="h-4 w-40" />
@@ -93,9 +94,9 @@ export default function PlatformOrganizations() {
               <Skeleton className="h-4 w-12" />
             </div>
           ))}
-        </div>
+        </Surface>
       ) : loadFailed ? (
-        <div className={cn(glassSurface, 'flex flex-col items-center gap-4 p-8 text-center')}>
+        <Surface variant="glass" className="flex flex-col items-center gap-4 p-8 text-center">
           <p className="text-sm text-muted-foreground">
             {error instanceof Error ? error.message : 'Failed to load the organizations.'}
           </p>
@@ -103,7 +104,7 @@ export default function PlatformOrganizations() {
             <RefreshCw className="h-4 w-4 mr-2" />
             Retry
           </Button>
-        </div>
+        </Surface>
       ) : organizations.length === 0 ? (
         filtered ? (
           <PageEmptyState
@@ -122,7 +123,7 @@ export default function PlatformOrganizations() {
         )
       ) : (
         <>
-          <div className={cn(glassSurface, 'overflow-x-auto')}>
+          <Surface variant="glass" className="overflow-x-auto">
             <table className="w-full">
               <thead>
                 <tr className={cn('border-b text-left text-sm text-muted-foreground', glassDivider)}>
@@ -166,7 +167,7 @@ export default function PlatformOrganizations() {
                 })}
               </tbody>
             </table>
-          </div>
+          </Surface>
 
           {totalPages > 1 && (
             <div className="flex items-center justify-between text-sm text-muted-foreground">

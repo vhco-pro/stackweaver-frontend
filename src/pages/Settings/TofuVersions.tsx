@@ -10,6 +10,7 @@ import { Page, PageDialogContent } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Input } from '@/components/ui/input';
+import { Field } from '@/components/ui/field';
 import { SearchField } from '@/components/ui/search-field';
 import { adminTerraformVersionsApi, type TerraformVersionResource } from '@/api/client';
 import { PlatformNotFound } from '@/components/platform/PlatformNotFound';
@@ -238,7 +239,6 @@ export default function TofuVersions() {
                                     checked={v.attributes.enabled}
                                     disabled
                                     aria-label={`OpenTofu ${v.attributes.version} is the installation default`}
-                                    className="data-[state=checked]:bg-green-500"
                                   />
                                 </span>
                               </TooltipTrigger>
@@ -252,7 +252,6 @@ export default function TofuVersions() {
                             checked={v.attributes.enabled}
                             onCheckedChange={() => { void handleToggleEnabled(v); }}
                             aria-label={v.attributes.enabled ? 'Disable version' : 'Enable version'}
-                            className="data-[state=checked]:bg-green-500"
                           />
                         )}
                         {v.attributes.deprecated && (
@@ -327,27 +326,22 @@ export default function TofuVersions() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
-            <div>
-              <label htmlFor="tf-new-version" className="text-sm font-medium">Version</label>
+            <Field label="Version">
               <Input
                 id="tf-new-version"
                 placeholder="e.g. 1.14.0"
                 value={newVersion}
                 onChange={(e) => { setNewVersion(e.target.value); }}
               />
-            </div>
-            <div>
-              <label htmlFor="tf-new-url" className="text-sm font-medium">Download URL (optional)</label>
+            </Field>
+            <Field label="Download URL (optional)" hint="Leave empty to use the official HashiCorp release URL." hintSize="sm">
               <Input
                 id="tf-new-url"
                 placeholder="Auto-generated from the OpenTofu release source"
                 value={newURL}
                 onChange={(e) => { setNewURL(e.target.value); }}
               />
-              <p className="mt-1 text-xs text-muted-foreground">
-                Leave empty to use the official HashiCorp release URL.
-              </p>
-            </div>
+            </Field>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => { setAddDialogOpen(false); }} disabled={adding}>
