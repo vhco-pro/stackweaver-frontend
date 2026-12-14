@@ -116,9 +116,9 @@ once a capture succeeds.
 
 ![Create Playbook form with a repository, main branch, bootstrap playbook path and cached source selected.](../images/playbooks-register.png "Example registration ready to submit. The Name can be changed before creating the playbook.")
 
-To prepare a cached revision before launching, open the playbook and select **Sync from VCS**.
-Wait for a successful sync and check the recorded commit. For an end-to-end launch, continue
-with [your first Ansible job](../../get-started/your-first-ansible-job.md).
+To prepare a cached revision before launching, open the playbook and select **Sync now**.
+Wait for a successful sync, then check the commit on the playbook's source card. For an
+end-to-end launch, continue with [your first Ansible job](../../get-started/your-first-ansible-job.md).
 
 <a id="importing-many-playbooks-at-once" style="scroll-margin-top: 7rem"></a>
 
@@ -149,6 +149,39 @@ In a job template's playbook field, choose **Registered** for an existing playbo
 Saving the template reuses an existing registration or creates one if needed. New registrations
 through this path default to cached mode. Canceling the form does not register the selected file.
 
+<a id="reading-a-playbook" style="scroll-margin-top: 7rem"></a>
+
+## Read a playbook's page
+
+Open a playbook from the **Playbooks** page. Its page answers four questions in order: where
+the file comes from, which commit jobs run, how its jobs have gone and what uses it.
+
+![Playbook page with a source card, three status tiles, a section bar and the job templates that use the playbook.](../images/playbooks-detail.png "Example playbook. The source card shows the commit jobs run; the tiles and sections show how its jobs went.")
+
+| Part | What it shows |
+|---|---|
+| Source card | The repository and file path, the branch, the sync state (**Synced**, **Syncing** or **Sync failed**) and the snapshot (**Cached** with its size, or **Fresh at launch**). Below them, the commit jobs run, with its message and author. The repository, file, branch and commit each open on GitHub or Azure DevOps. |
+| Tiles | The running or last job, the pattern of recent results, and the next scheduled run. Select a tile to open its section. |
+| **Used by** | Every job template that runs the playbook, with its last eight runs, its last status, its next run (a schedule, **On push to** a branch, or **Manual**) and **Launch**. |
+| **Recent jobs** | The ten newest jobs with their status, host results, the commit each ran, start time and duration. **All jobs for this playbook** opens the Jobs list filtered to it. |
+| **Source** | The playbook file from the snapshot jobs run, with line numbers. Switch to **Outline** for a summary of its plays. Without a snapshot it shows the branch head. |
+| **Variables** | The variables the file declares, their defaults and the templates that set each one. A warning names any template that does not set a required, prompted variable. |
+
+When a recent job failed, a notice between the section bar and the section names it, with
+**Open output**. Dismiss it to hide it in this browser until a newer job fails.
+
+A banner appears above the source card when the source needs attention:
+
+| Banner | What it means |
+|---|---|
+| Syncing | A sync is running. Jobs keep the current snapshot until it finishes. |
+| The last sync failed | Jobs still run the previous snapshot, or capture the branch at launch if there is none. Read the error, then select **Retry sync**. |
+| The branch has commits the synced copy does not | The branch moved on since the last sync. Select **Sync now** to run its head, or **Compare** to see the commits. |
+| History changed since the synced copy | The branch was rewound or rewritten. Select **Sync now** to run its current head. |
+
+The Jobs list keeps the playbook filter as a **Playbook** chip. Remove the chip to see every
+job again.
+
 <a id="finding-playbooks-on-the-overview-page" style="scroll-margin-top: 7rem"></a>
 
 ## Find a playbook or recover a failed sync
@@ -161,7 +194,7 @@ whole list, not just the current page. Use **Clear filters** to reset the view.
 |---|---|
 | **Syncing** | Wait for the result before expecting a new cached revision. |
 | **Synced** | Check the commit and sync time when a specific revision matters. |
-| **Sync failed** | Read the error from the status indicator or detail page. Check repository access, branch and path, then use **Retry sync** or **Sync from VCS**. |
+| **Sync failed** | Read the error from the status indicator or the playbook's banner. Check repository access, branch and path, then use **Retry sync** on the banner or **Sync now**. |
 
 Playbook snapshots are limited to 32 MiB compressed. If a snapshot exceeds the limit,
 reduce the repository content captured and sync it again before starting a new run.
@@ -299,8 +332,10 @@ curl --fail --silent --show-error --request POST \
 
 `202 Accepted` means the sync was queued. Read `GET /api/v2/ansible/playbooks/{id}` until
 `data.attributes.last-sync-status` reports its result, then check `cached-commit` for cached
-execution. To update the source mode, send `PATCH /api/v2/ansible/playbooks/{id}` with
-this body:
+execution. The same response reports `cached-commit-subject` and `cached-commit-author` for
+that commit, and `snapshot-current`, which is `true` when the snapshot was captured from the
+playbook's current repository, branch and path. To update the source mode, send
+`PATCH /api/v2/ansible/playbooks/{id}` with this body:
 
 ```json
 {
@@ -312,6 +347,46 @@ this body:
 ```
 
 The current playbook edit dialog has no source-mode selector.
+
+### Compare the branch and read the synced file
+
+Compare the branch head with the snapshot jobs run:
+
+```bash
+curl --fail --silent --show-error \
+  --header "Authorization: Bearer $STACKWEAVER_TOKEN" \
+  "$STACKWEAVER_API_URL/api/v2/ansible/playbooks/$PLAYBOOK_ID/source-status"
+```
+
+The answer is in `meta.source-status`: `state`, `branch`, `snapshot-commit`, `head-commit`,
+`ahead-by`, `behind-by` and `checked-at`, with a `reason` when the state is `unknown`.
+
+| `state` | Meaning |
+|---|---|
+| `current` | The branch head is the snapshot's commit. |
+| `ahead` | The branch has `ahead-by` commits the snapshot does not. |
+| `rewound` | The snapshot has `behind-by` commits the branch head does not, for example after the branch was reset. |
+| `diverged` | The branch has commits the snapshot does not, and the snapshot has commits the branch does not. |
+| `unknown` | The provider could not be asked or did not answer; `reason` says why. |
+| `not-applicable` | The playbook has no repository or no published snapshot, or uses fresh mode. |
+
+Read the playbook file as jobs run it:
+
+```bash
+curl --fail --silent --show-error \
+  --header "Authorization: Bearer $STACKWEAVER_TOKEN" \
+  "$STACKWEAVER_API_URL/api/v2/ansible/playbooks/$PLAYBOOK_ID/snapshot-file"
+```
+
+The file is in `meta.snapshot-file` with its `path`, `commit`, `content` and `size-bytes`.
+This reads the stored snapshot, so it works while the VCS provider is unreachable. The route
+answers `404 Not Found` when the playbook has no published snapshot, and
+`422 Unprocessable Entity` for a file over 1 MiB.
+
+To list the job templates that use a playbook, add `filter[playbook-id]=$PLAYBOOK_ID` to
+`GET /api/v2/organizations/{organization}/ansible/job-templates`. Each job template reports
+`recent-runs`, its eight newest runs with a sliced launch counted once, or `null` when you may
+read the template but not its jobs. Each job reports `source-commit`, the commit it ran.
 
 ### Import several files through the API
 

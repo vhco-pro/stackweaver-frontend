@@ -107,8 +107,8 @@ snapshot/fresh distinction.
 
 ## Request another sync and check it
 
-Open the playbook and choose **Sync from VCS** or **Retry sync**, depending on its current
-status. Through the API, set your API origin, token and playbook ID, then queue a sync:
+Open the playbook and select **Sync now**, or **Retry sync** on its banner after a failed
+sync. Through the API, set your API origin, token and playbook ID, then queue a sync:
 
 ```bash
 curl --fail-with-body --request POST \
