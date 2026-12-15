@@ -54,6 +54,8 @@ export interface JsonApiResponse<T extends JsonApiResource | JsonApiResource[] =
     };
     /** The schedule-type values the schedule list's API accepts (#1112). */
     'schedule-types'?: string[];
+    /** The optional schedule create attributes the API accepts, such as status (#1324). */
+    'schedule-create-attributes'?: string[];
   };
   included?: JsonApiResource[];
   links?: Record<string, string>;

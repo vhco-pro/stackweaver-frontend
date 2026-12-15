@@ -33,7 +33,9 @@ import { SearchField } from '@/components/ui/search-field';
 import { Badge } from '@/components/ui/badge';
 import { RAMPS } from '@/lib/ramps';
 import { cn } from '@/lib/utils';
-import { Field } from '@/components/ui/field';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { Field, FieldHint } from '@/components/ui/field';
 import { Combobox } from '@/components/ui/combobox';
 import { Textarea } from '@/components/ui/textarea';
 import {
@@ -113,6 +115,9 @@ const SCHEDULE_TYPE_LABELS: Record<ScheduleType, string> = {
 };
 
 // What an Inventory sync schedule's form says about eligibility and what each sync does (#1112).
+// Shown in front of the notice when no inventory reads as sync-schedulable (#1333).
+const NO_SCHEDULABLE_INVENTORY = 'No inventory has synced successfully yet; sync one first.';
+
 const INVENTORY_SYNC_NOTICE =
   'Only an inventory whose file has synced successfully once can be synced on a schedule. ' +
   'Each sync applies the file: hosts and groups it no longer lists are removed with their hand-set values, ' +
@@ -191,10 +196,15 @@ export default function Schedules() {
       // The schedule list's meta names the types the API accepts; an API without the meta offers
       // the types it always had, so Inventory sync appears only where the API serves it (#1112).
       let acceptedTypes: string[] | undefined;
+      let createAttributes: string[] | undefined;
       const [schedulesRes, templatesRes, workflowsRes, inventoriesRes] = await Promise.all([
         fetchAllPages(
           (page, pageSize) => ansibleSchedulesApi.list(selectedOrg, { page, pageSize }),
-          (meta) => { acceptedTypes ??= meta?.['schedule-types']; },
+          (meta) => {
+            acceptedTypes ??= meta?.['schedule-types'];
+            // An API that accepts status on create lists it here; an older one ignores it (#1324).
+            createAttributes ??= meta?.['schedule-create-attributes'];
+          },
         ),
         fetchAllPages((page, pageSize) => ansibleJobTemplatesApi.listByOrganization(selectedOrg, { page, pageSize })),
         ansibleWorkflowsApi.list(selectedOrg, { page: 1, pageSize: 100 }),
@@ -206,6 +216,7 @@ export default function Schedules() {
         workflows: (workflowsRes.data || []).map((w) => ({ id: w.id, name: (w.attributes?.name as string) || '' })),
         vcsInventories: inventoriesRes.items.map(getAnsibleInventoryFromJsonApi).filter((inv) => inv.type === 'vcs'),
         offersInventorySync: acceptedTypes?.includes('inventory_sync') ?? false,
+        offersCreateStatus: createAttributes?.includes('status') ?? false,
       };
     },
     enabled: !!selectedOrg,
@@ -216,6 +227,10 @@ export default function Schedules() {
   const workflows = queryData?.workflows ?? [];
   const vcsInventories = queryData?.vcsInventories ?? [];
   const offersInventorySync = queryData?.offersInventorySync ?? false;
+  const offersCreateStatus = queryData?.offersCreateStatus ?? false;
+  // An API that reports sync-schedulable narrows the picker to the inventories a schedule may
+  // target; against one without it every VCS inventory is offered, as before (#1333).
+  const schedulableInventories = vcsInventories.filter((inv) => inv.sync_schedulable ?? true);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<ScheduleStatus | 'all'>('all');
@@ -538,13 +553,18 @@ export default function Schedules() {
             )}
 
             {scheduleForm.type === 'inventory_sync' && (
-              <Field label="Inventory" required hint={INVENTORY_SYNC_NOTICE} hintSize="sm">
+              <Field
+                label="Inventory"
+                required
+                hint={schedulableInventories.length === 0 ? `${NO_SCHEDULABLE_INVENTORY} ${INVENTORY_SYNC_NOTICE}` : INVENTORY_SYNC_NOTICE}
+                hintSize="sm"
+              >
                 <Combobox
                   id="schedule-inventory"
                   icon={<Search />}
                   placeholder="Select VCS inventory"
                   searchPlaceholder="Search inventories"
-                  options={vcsInventories.map((inv) => ({ value: inv.id, label: inv.name }))}
+                  options={schedulableInventories.map((inv) => ({ value: inv.id, label: inv.name }))}
                   value={scheduleForm.inventory_id}
                   onValueChange={(value) => setScheduleForm({ ...scheduleForm, inventory_id: value })}
                 />
@@ -589,6 +609,22 @@ export default function Schedules() {
             <Field label="Timezone" htmlFor="schedule-timezone">
               <TimezoneSelect value={scheduleForm.timezone || 'UTC'} onChange={setTimezone} />
             </Field>
+
+            {offersCreateStatus && (
+              <div className="flex items-center justify-between rounded-md border p-3">
+                <div>
+                  <Label htmlFor="schedule-start-enabled">Start enabled</Label>
+                  <FieldHint size="sm">Off creates the schedule disabled: it does not run until you enable it.</FieldHint>
+                </div>
+                <Switch
+                  id="schedule-start-enabled"
+                  checked={scheduleForm.status !== 'disabled'}
+                  onCheckedChange={(checked) =>
+                    setScheduleForm({ ...scheduleForm, status: checked ? undefined : 'disabled' })
+                  }
+                />
+              </div>
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateDialogOpen(false)}>
