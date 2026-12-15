@@ -195,6 +195,7 @@ export function getAnsibleInventoryFromJsonApi(resource: JsonApiResource): Ansib
     last_sync_error: getAttribute<string>(resource, 'last-sync-error'),
     last_sync_hosts_discovered: getAttribute<number>(resource, 'last-sync-hosts-discovered'),
     last_sync_log: getAttribute<string>(resource, 'last-sync-log'),
+    sync_schedulable: getAttribute<boolean>(resource, 'sync-schedulable'),
     source_vars: getAttribute<string>(resource, 'source-vars'),
     constructed_limit: getAttribute<string>(resource, 'constructed-limit'),
     constructed_cache_timeout: getAttribute<number>(resource, 'constructed-cache-timeout', 0) || 0,

@@ -51,6 +51,8 @@ export interface AnsibleInventory {
   last_sync_error?: string;
   last_sync_hosts_discovered?: number;
   last_sync_log?: string;
+  /** Whether an inventory_sync schedule may target the inventory; undefined from an API without it (#1333). */
+  sync_schedulable?: boolean;
   // Constructed inventory fields
   source_vars?: string;
   constructed_limit?: string;
@@ -1402,6 +1404,8 @@ export interface CreateScheduleInput {
   start_date_time?: string;
   end_date_time?: string;
   config?: Record<string, unknown>;
+  /** Sent only when set: an API that does not list status in schedule-create-attributes ignores it (#1324). */
+  status?: 'enabled' | 'disabled';
 }
 
 // UpdateScheduleInput is what a schedule PATCH can change; an omitted field is
@@ -1603,6 +1607,7 @@ export const ansibleSchedulesApi = {
             'start-date-time': data.start_date_time || null,
             'end-date-time': data.end_date_time || null,
             config: data.config || {},
+            ...(data.status ? { status: data.status } : {}),
           },
         },
       }

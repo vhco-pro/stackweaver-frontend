@@ -300,3 +300,99 @@ describe('Schedules last run status', () => {
     expect(screen.queryByText('Launch refused')).not.toBeInTheDocument();
   });
 });
+
+// #1324: a schedule can be created disabled, offered when the API lists status in the schedule
+// list's schedule-create-attributes. #1333: the inventory picker offers only inventories whose read
+// says sync-schedulable, and every VCS inventory against an API without that attribute.
+describe('Schedules create status and schedulable inventories', () => {
+  const withCreateStatus = (data: JsonApiResource[]) => ({
+    data, meta: { 'schedule-types': allTypes, 'schedule-create-attributes': ['status'] },
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(ansibleJobTemplatesApi.listByOrganization).mockResolvedValue({ data: [template] });
+    vi.mocked(ansibleWorkflowsApi.list).mockResolvedValue({ data: [] });
+    vi.mocked(ansibleInventoriesApi.list).mockResolvedValue({ data: inventories });
+    vi.mocked(ansibleSchedulesApi.create).mockResolvedValue({ data: { id: 'new', type: 'schedules', attributes: {} } });
+  });
+
+  async function createTemplateSchedule(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
+    await user.type(within(dialog).getByLabelText('Name *'), 'staged');
+    await user.click(screen.getByRole('combobox', { name: 'Job Template' }));
+    await user.click(await screen.findByRole('option', { name: 'deploy' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create Schedule' }));
+    await waitFor(() => {
+      expect(ansibleSchedulesApi.create).toHaveBeenCalledTimes(1);
+    });
+    return vi.mocked(ansibleSchedulesApi.create).mock.calls[0][1];
+  }
+
+  it('offers Start enabled, on by default, and sends no status while it stays on', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue(withCreateStatus([]));
+    renderPage();
+    const dialog = await openCreate(user);
+    const toggle = within(dialog).getByRole('switch', { name: 'Start enabled' });
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    const input = await createTemplateSchedule(user, dialog);
+    expect(input.status).toBeUndefined();
+  });
+
+  it('creates the schedule disabled when Start enabled is off', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue(withCreateStatus([]));
+    renderPage();
+    const dialog = await openCreate(user);
+    await user.click(within(dialog).getByRole('switch', { name: 'Start enabled' }));
+    const input = await createTemplateSchedule(user, dialog);
+    expect(input.status).toBe('disabled');
+  });
+
+  it('leaves Start enabled out against an API that does not list status', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue(withTypes([]));
+    renderPage();
+    const dialog = await openCreate(user);
+    expect(within(dialog).queryByRole('switch', { name: 'Start enabled' })).not.toBeInTheDocument();
+    const input = await createTemplateSchedule(user, dialog);
+    expect(input.status).toBeUndefined();
+  });
+
+  it('offers only schedulable inventories', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue(withCreateStatus([]));
+    vi.mocked(ansibleInventoriesApi.list).mockResolvedValue({ data: [
+      { id: 'inv-ready', type: 'inventories', attributes: { name: 'synced', 'inventory-type': 'vcs', 'sync-schedulable': true } },
+      { id: 'inv-new', type: 'inventories', attributes: { name: 'never-synced', 'inventory-type': 'vcs', 'sync-schedulable': false } },
+    ] });
+    renderPage();
+    await openCreate(user);
+    await chooseType(user, 'Inventory sync');
+    await user.click(screen.getByRole('combobox', { name: 'Inventory' }));
+    expect(await screen.findByRole('option', { name: 'synced' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'never-synced' })).not.toBeInTheDocument();
+  });
+
+  it('says why when no inventory is schedulable', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue(withCreateStatus([]));
+    vi.mocked(ansibleInventoriesApi.list).mockResolvedValue({ data: [
+      { id: 'inv-new', type: 'inventories', attributes: { name: 'never-synced', 'inventory-type': 'vcs', 'sync-schedulable': false } },
+    ] });
+    renderPage();
+    const dialog = await openCreate(user);
+    await chooseType(user, 'Inventory sync');
+    expect(within(dialog).getByText(/^No inventory has synced successfully yet; sync one first\./)).toBeInTheDocument();
+  });
+
+  it('lists every VCS inventory against an API without sync-schedulable', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue(withTypes([]));
+    renderPage();
+    await openCreate(user);
+    await chooseType(user, 'Inventory sync');
+    await user.click(screen.getByRole('combobox', { name: 'Inventory' }));
+    expect(await screen.findByRole('option', { name: 'azure-prod' })).toBeInTheDocument();
+  });
+});
