@@ -10,7 +10,6 @@ import {
   variablesApi,
   variableSetsApi,
   vcsConnectionsApi,
-  type Workspace,
   type Run,
   type RunIntent,
   type StateVersion,
@@ -22,10 +21,8 @@ import { calculateRunDuration, isRunActive, runMatchesStatusFilter } from './Wor
 import { useNow } from '@/hooks/useNow';
 // READMEs are untrusted: vhcopress renders them without raw HTML (no trustedHtml).
 import { MarkdownRenderer } from 'vhcopress/renderer';
-import { OutputViewer } from '@/components/runs/OutputViewer';
-import { ProtectedPlanViewer } from '@/components/runs/ProtectedPlanViewer';
+import { RunCard } from '@/components/runs/RunCard';
 import { RunSourceDisplay } from '@/components/runs/RunSourceDisplay';
-import { ErrorDisplay } from '@/components/runs/ErrorDisplay';
 import { EditWorkspaceDialog } from '@/components/workspace/EditWorkspaceDialog';
 import { CreateRunDialog } from '@/components/workspace/CreateRunDialog';
 import { WorkspaceTags } from '@/components/workspace/WorkspaceTags';
@@ -120,93 +117,6 @@ type TabType = (typeof TABS)[number];
 
 function isTabType(value: string | null): value is TabType {
   return value !== null && (TABS as readonly string[]).includes(value);
-}
-
-interface RunCardProps {
-  run: Run;
-  formatTimeAgo: (date: Date) => string;
-  getRunStatusBadge: (run: Run) => React.ReactNode;
-  orgName: string;
-  workspaceName: string;
-  workspace?: Workspace | null;
-}
-
-function RunCard({ run, formatTimeAgo, getRunStatusBadge, orgName, workspaceName, workspace }: RunCardProps) {
-  const [expanded, setExpanded] = useState(false);
-  const { data: plan } = useQuery({
-    queryKey: ['workspace-run-plan', run.id],
-    queryFn: () => runsApi.getPlanDocument(run.id),
-    enabled: expanded && !!run.plan_output,
-    gcTime: 0,
-  });
-
-  return (
-    <div className="border rounded-lg overflow-hidden hover:bg-muted/30 transition-colors">
-      <Link
-        to={`/app/${orgName}/workspaces/${workspaceName}/runs/${run.id}`}
-        className="block p-4"
-      >
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="h-8 w-8 rounded-full bg-gradient-to-br from-purple-500/20 via-indigo-500/20 to-purple-500/20 border border-purple-500/30 flex items-center justify-center">
-              <PlayCircle className="h-4 w-4 text-purple-600 dark:text-purple-400" />
-            </div>
-            <div>
-              <div className="font-semibold">
-                {run.operation === 'plan-and-apply' ? 'Plan and Apply' :
-                 run.operation === 'plan-only' ? 'Plan Only' :
-                 run.operation === 'destroy' ? 'Destroy' :
-                 run.operation}
-              </div>
-              <div className="text-sm text-muted-foreground space-y-1 mt-1">
-                <RunSourceDisplay run={run} workspace={workspace || undefined} />
-                <div className="font-mono text-xs">#{run.id}</div>
-              </div>
-            </div>
-          </div>
-          <div className="flex flex-col items-end gap-2">
-            {getRunStatusBadge(run)}
-            <span className="text-xs text-muted-foreground">{formatTimeAgo(new Date(run.created_at))}</span>
-          </div>
-        </div>
-      </Link>
-      {run.plan_output && (
-        <div className="border-t">
-          <button
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              setExpanded(!expanded);
-            }}
-            className="w-full px-4 py-2 text-sm text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors flex items-center justify-between"
-          >
-            <span>Plan Output</span>
-            {expanded ? (
-              <ChevronRight className="h-4 w-4 rotate-90" />
-            ) : (
-              <ChevronRight className="h-4 w-4" />
-            )}
-          </button>
-          {expanded && (
-            <div className="px-4 pb-4">
-              {plan?.protectedPlan ? (
-                <ProtectedPlanViewer runId={run.id} summary={plan.output} canReadValues={plan.canReadValues} />
-              ) : <OutputViewer
-                data={run.plan_output} 
-                showJsonViewer={false}
-                title="OpenTofu Plan"
-              />}
-            </div>
-          )}
-        </div>
-      )}
-      {run.error_message && (
-        <div className="border-t">
-          <ErrorDisplay logs={run.error_message} title="Error" className="border-0 rounded-none bg-transparent" />
-        </div>
-      )}
-    </div>
-  );
 }
 
 // cleanStateProvider shortens a Terraform provider reference for display, e.g.
