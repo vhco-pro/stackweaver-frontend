@@ -359,12 +359,23 @@ describe('Recent jobs', () => {
 
   it('shows the commit each job ran when the API reports it', async () => {
     const user = userEvent.setup();
-    jobList = [job('job-1', 'tpl-1', 'successful', { 'hosts-ok': 1, 'source-commit': SHA })];
+    // job-1 ran from the repository the playbook has now; job-2 from one the playbook has since left;
+    // job-3 from before jobs recorded their repository.
+    jobList = [
+      job('job-1', 'tpl-1', 'successful', { 'hosts-ok': 1, 'source-commit': SHA, 'source-vcs-provider': 'github', 'source-repository': 'acme/infra' }),
+      job('job-2', 'tpl-1', 'successful', { 'hosts-ok': 1, 'source-commit': SHA, 'source-vcs-provider': 'github', 'source-repository': 'acme/old-infra' }, 20),
+      job('job-3', 'tpl-1', 'successful', { 'hosts-ok': 1, 'source-commit': SHA }, 30),
+    ];
     serve(playbookResource());
     renderPage();
     await user.click(await screen.findByRole('tab', { name: /Recent jobs/ }));
     expect(screen.getByRole('columnheader', { name: 'Commit' })).toBeInTheDocument();
-    expect(within(screen.getByTestId('recent-job-job-1')).getByText(SHA.slice(0, 7))).toBeInTheDocument();
+    // The commit links to its provider (owner direction 2026-12-14), in the repository the job ran.
+    const link = (id: string) => within(screen.getByTestId(`recent-job-${id}`)).queryByRole('link', { name: SHA.slice(0, 7) });
+    expect(link('job-1')).toHaveAttribute('href', `https://github.com/acme/infra/commit/${SHA}`);
+    expect(link('job-2')).toHaveAttribute('href', `https://github.com/acme/old-infra/commit/${SHA}`);
+    expect(link('job-3')).toBeNull();
+    expect(within(screen.getByTestId('recent-job-job-3')).getByText(SHA.slice(0, 7))).toBeInTheDocument();
   });
 
   it('gives the duration its own column, not a line under Started', async () => {

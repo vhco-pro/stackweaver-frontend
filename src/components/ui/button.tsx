@@ -24,10 +24,11 @@ const buttonVariants = cva(
         link: "text-primary underline-offset-4 hover:underline",
       },
       size: {
-        default: "h-10 px-4 py-2",
-        sm: "h-9 rounded-md px-3",
+        // Each size is a 44px touch target on a phone in both styles; desktop sizes are unchanged.
+        default: "h-10 px-4 py-2 max-sm:h-11",
+        sm: "h-9 rounded-md px-3 max-sm:h-11",
         lg: "h-11 rounded-md px-8",
-        icon: "h-10 w-10",
+        icon: "h-10 w-10 max-sm:h-11 max-sm:w-11",
       },
       // The user's control style (Settings, Preferences). Only the outline variant differs.
       look: {

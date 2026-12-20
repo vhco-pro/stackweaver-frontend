@@ -123,4 +123,33 @@ describe('PageHeader', () => {
     renderInPage(<PageHeader icon={Server} title="Launchers" listState="loading" />);
     expect(screen.queryByTestId('page-header-action-skeleton')).toBeNull();
   });
+
+  it('puts the primary action first when a record page asks for it, as the detail labs draw it', () => {
+    renderInPage(
+      <PageHeader
+        title="Patch"
+        actionPlacement="start"
+        actions={<button type="button">Edit</button>}
+        action={<button type="button">Launch</button>}
+      />,
+    );
+    const names = screen.getAllByRole('button').map((b) => b.textContent);
+    expect(names).toEqual(['Launch', 'Edit']);
+  });
+
+  it('keeps the primary action last by default', () => {
+    renderInPage(<PageHeader title="List" actions={<button type="button">Import</button>} action={<button type="button">New</button>} />);
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Import', 'New']);
+  });
+
+  it('stretches a first-placed primary action across the phone row, beside the other actions', () => {
+    renderInPage(
+      <PageHeader title="Patch" actionPlacement="start" actions={<button type="button">Edit</button>} action={<button type="button">Launch</button>} />,
+    );
+    const launch = screen.getByRole('button', { name: 'Launch' });
+    const slot = launch.parentElement!;
+    expect(slot).toHaveAttribute('data-page-header-primary');
+    expect(slot.className).toContain('max-sm:flex-1');
+    expect(slot.parentElement!.className).toContain('max-sm:w-full');
+  });
 });

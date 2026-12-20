@@ -86,7 +86,8 @@ export const searchField = {
     accentFocusWithin,
   ].join(' '),
   modernInput:
-    'h-full w-full min-w-0 border-0 bg-transparent p-0 text-[14.5px] text-foreground placeholder:text-muted-foreground outline-none',
+    // On a phone the input itself is 44 px tall, centred over the shell's 1 px borders.
+    'h-full max-sm:h-11 w-full min-w-0 border-0 bg-transparent p-0 text-[14.5px] text-foreground placeholder:text-muted-foreground outline-none',
 } as const;
 
 /**
@@ -101,7 +102,8 @@ export const modernMenuSurface = [
 
 /** A menu item: 13.5px, 8px radius, a subtle hover and active fill. */
 export const modernMenuItem = [
-  'rounded-lg py-2 text-[14.5px] transition-colors duration-150 ease-out',
+  // On a phone each entry is a 44 px touch target.
+  'rounded-lg py-2 max-sm:min-h-11 text-[14.5px] transition-colors duration-150 ease-out',
   // No focus text colour of its own: a red (delete) entry's `focus:text-destructive` must win
   // in both themes, and a dark-only text class would survive cn() beside it.
   'focus:bg-slate-900/5 dark:focus:bg-white/8',
@@ -222,16 +224,17 @@ export const fieldRecipes = {
     ].join(' '),
   },
   classic: {
-    input: 'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive',
-    inputSm: 'h-8 text-xs',
+    // Each Classic control is a 44px touch target on a phone; desktop sizes are unchanged.
+    input: 'flex h-10 max-sm:h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive',
+    inputSm: 'h-8 max-sm:h-11 text-xs',
     inputCode: 'text-center text-2xl tracking-widest',
     pickerBox: 'h-auto min-h-10 cursor-pointer border-dashed text-muted-foreground hover:bg-accent hover:text-accent-foreground',
     adorned: 'relative flex w-full items-center',
-    adornedInput: 'flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50',
+    adornedInput: 'flex h-10 max-sm:h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50',
     textarea: 'flex min-h-[80px] w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive',
     mono: 'font-mono',
     monoSm: 'font-mono text-xs',
-    selectTrigger: 'flex h-10 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1 aria-invalid:border-destructive',
+    selectTrigger: 'flex h-10 max-sm:h-11 w-full items-center justify-between rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background placeholder:text-muted-foreground focus:outline-hidden focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 [&>span]:line-clamp-1 aria-invalid:border-destructive',
     chevron: 'h-4 w-4 opacity-50',
     field: 'min-w-0 space-y-2',
     fieldSm: 'min-w-0 space-y-1',
@@ -244,9 +247,9 @@ export const fieldRecipes = {
     choiceLabel: 'text-sm font-normal leading-none',
     choiceLabelSm: 'text-xs font-normal leading-none',
     segmented: 'inline-flex max-w-full flex-wrap rounded-xl border border-white/20 bg-white/5 p-1 dark:border-white/10',
-    segment: 'min-h-[32px] rounded-lg px-3 text-xs font-semibold transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 text-muted-foreground hover:text-foreground aria-pressed:bg-gradient-to-r aria-pressed:from-purple-500 aria-pressed:to-indigo-500 aria-pressed:text-white aria-pressed:shadow-sm disabled:cursor-not-allowed disabled:opacity-50',
+    segment: 'min-h-[32px] max-sm:min-h-11 rounded-lg px-3 text-xs font-semibold transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 text-muted-foreground hover:text-foreground aria-pressed:bg-gradient-to-r aria-pressed:from-purple-500 aria-pressed:to-indigo-500 aria-pressed:text-white aria-pressed:shadow-sm disabled:cursor-not-allowed disabled:opacity-50',
     chips: 'flex flex-wrap gap-1.5',
-    chip: 'rounded-full border px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 border-white/15 text-muted-foreground hover:text-foreground aria-pressed:border-purple-500/60 aria-pressed:bg-purple-500/15 aria-pressed:text-foreground disabled:cursor-not-allowed disabled:opacity-50',
+    chip: 'rounded-full border px-3 py-1 max-sm:min-h-11 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 border-white/15 text-muted-foreground hover:text-foreground aria-pressed:border-purple-500/60 aria-pressed:bg-purple-500/15 aria-pressed:text-foreground disabled:cursor-not-allowed disabled:opacity-50',
     checkbox: 'peer h-4 w-4 shrink-0 rounded-xs border border-primary ring-offset-background focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground',
     checkIcon: 'h-4 w-4',
     radio: 'mt-1 h-4 w-4 shrink-0 cursor-pointer accent-primary disabled:cursor-not-allowed disabled:opacity-50',

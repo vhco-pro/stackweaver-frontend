@@ -82,3 +82,18 @@ describe('SectionSelectorBar', () => {
     expect(screen.queryByRole('button', { name: 'Add A' })).toBeNull();
   });
 });
+
+describe('focus ring', () => {
+  // Radix focuses a tab on mousedown, which browsers treat as :focus-visible, so a mouse
+  // selection showed the keyboard ring. The trigger hides it after a pointer press and shows it
+  // again on the next key press.
+  it('hides the keyboard focus ring after a pointer press and restores it on a key press', () => {
+    render(<Harness />);
+    const beta = screen.getByRole('tab', { name: /Beta/ });
+    fireEvent.pointerDown(beta);
+    expect(beta).toHaveAttribute('data-pointer-focus');
+    expect(beta.className).toContain('data-[pointer-focus]:focus-visible:ring-0');
+    fireEvent.keyDown(beta, { key: 'ArrowRight' });
+    expect(beta).not.toHaveAttribute('data-pointer-focus');
+  });
+});

@@ -4,17 +4,18 @@
 // on that playbook's jobs, and a chip shows the filter and clears it.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ansibleJobsApi, ansiblePlaybooksApi } from '@/api/ansible';
+import { ansibleJobTemplatesApi, ansibleJobsApi, ansiblePlaybooksApi } from '@/api/ansible';
 import type { JsonApiResource } from '@/utils/jsonapi';
 import Jobs from './Jobs';
 
 vi.mock('@/api/ansible', () => ({
   ansibleJobsApi: { listByOrganization: vi.fn(), cancel: vi.fn(), relaunch: vi.fn(), delete: vi.fn() },
-  ansiblePlaybooksApi: { get: vi.fn() },
+  ansiblePlaybooksApi: { get: vi.fn(), listByOrganization: vi.fn() },
+  ansibleJobTemplatesApi: { get: vi.fn() },
 }));
 
 vi.mock('@/contexts/OrganizationContext', () => ({
@@ -27,14 +28,24 @@ vi.mock('@/hooks/usePermissions', () => ({
 
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-const job = (id: string, name: string, playbookId: string, status = 'successful'): JsonApiResource => ({
+const job = (id: string, name: string, playbookId: string, status = 'successful', templateId = 'tpl-1'): JsonApiResource => ({
   id,
   type: 'ansible-jobs',
   attributes: { name, status, 'playbook-name': `${playbookId}.yml`, 'created-at': new Date().toISOString() },
-  relationships: { playbook: { data: { id: playbookId, type: 'ansible-playbooks' } } },
+  relationships: {
+    playbook: { data: { id: playbookId, type: 'ansible-playbooks' } },
+    template: { data: { id: templateId, type: 'ansible-job-templates' } },
+  },
 });
 
-const allJobs = [job('job-1', 'Deploy web', 'pb-1'), job('job-2', 'Patch db', 'pb-2', 'failed')];
+const allJobs = [
+  job('job-1', 'Deploy web', 'pb-1'),
+  job('job-2', 'Patch db', 'pb-2', 'failed'),
+  job('job-3', 'Patch web', 'pb-1', 'failed', 'tpl-2'),
+];
+
+type Filter = { playbookId?: string; jobTemplateId?: string } | undefined;
+const relId = (j: JsonApiResource, rel: string) => (j.relationships?.[rel]?.data as { id: string } | undefined)?.id;
 
 function Location() {
   const location = useLocation();
@@ -65,11 +76,18 @@ function renderAt(url: string) {
 beforeEach(() => {
   vi.mocked(ansibleJobsApi.listByOrganization).mockReset();
   vi.mocked(ansibleJobsApi.listByOrganization).mockImplementation(
-    (_org: string, _params?: unknown, filter?: { playbookId?: string }) =>
+    (_org: string, _params?: unknown, filter?: Filter) =>
       Promise.resolve({
-        data: allJobs.filter((j) => !filter?.playbookId || (j.relationships?.playbook?.data as { id: string } | undefined)?.id === filter.playbookId),
+        data: allJobs.filter(
+          (j) =>
+            (!filter?.playbookId || relId(j, 'playbook') === filter.playbookId) &&
+            (!filter?.jobTemplateId || relId(j, 'template') === filter.jobTemplateId),
+        ),
       }),
   );
+  vi.mocked(ansibleJobTemplatesApi.get).mockResolvedValue({
+    data: { id: 'tpl-2', type: 'ansible-job-templates', attributes: { name: 'patch-web-tier' } },
+  });
   vi.mocked(ansiblePlaybooksApi.get).mockResolvedValue({
     data: { id: 'pb-1', type: 'ansible-playbooks', attributes: { name: 'site.yml' } },
   });
@@ -106,5 +124,67 @@ describe('Jobs playbook filter', () => {
     expect(screen.queryByText(/^Playbook:/)).toBeNull();
     expect(vi.mocked(ansibleJobsApi.listByOrganization).mock.calls[0][2]).toBeUndefined();
     expect(ansiblePlaybooksApi.get).not.toHaveBeenCalled();
+  });
+});
+
+describe('Jobs template filter and shared rows (#1312)', () => {
+  it('sends both URL filters with the status filter and shows both chips', async () => {
+    renderAt('/app/acme/ansible/jobs?template=tpl-2&playbook=pb-1&status=failed');
+    expect(await screen.findByText('Template: patch-web-tier')).toBeTruthy();
+    expect(await screen.findByText('Playbook: site.yml')).toBeTruthy();
+    expect(vi.mocked(ansibleJobsApi.listByOrganization).mock.calls[0][2]).toEqual({ playbookId: 'pb-1', jobTemplateId: 'tpl-2' });
+    expect(await screen.findByTestId('recent-job-job-3')).toBeTruthy();
+    expect(screen.queryByTestId('recent-job-job-1')).toBeNull();
+  });
+
+  it('removing the template chip keeps the playbook chip and the status', async () => {
+    const user = userEvent.setup();
+    renderAt('/app/acme/ansible/jobs?template=tpl-2&playbook=pb-1&status=failed');
+    await screen.findByText('Template: patch-web-tier');
+    await user.click(screen.getByRole('button', { name: 'Remove template filter' }));
+    await waitFor(() => { expect(screen.queryByText('Template: patch-web-tier')).toBeNull(); });
+    expect(screen.getByText('Playbook: site.yml')).toBeTruthy();
+    expect(screen.getByTestId('location').textContent).toBe('/app/acme/ansible/jobs?playbook=pb-1&status=failed');
+    expect(vi.mocked(ansibleJobsApi.listByOrganization).mock.calls.at(-1)?.[2]).toEqual({ playbookId: 'pb-1' });
+  });
+
+  it('removing the playbook chip keeps the template chip and the status', async () => {
+    const user = userEvent.setup();
+    renderAt('/app/acme/ansible/jobs?template=tpl-2&playbook=pb-1&status=failed');
+    await screen.findByText('Playbook: site.yml');
+    await user.click(screen.getByRole('button', { name: 'Remove playbook filter' }));
+    await waitFor(() => { expect(screen.queryByText('Playbook: site.yml')).toBeNull(); });
+    expect(screen.getByText('Template: patch-web-tier')).toBeTruthy();
+    expect(screen.getByTestId('location').textContent).toBe('/app/acme/ansible/jobs?template=tpl-2&status=failed');
+    expect(vi.mocked(ansibleJobsApi.listByOrganization).mock.calls.at(-1)?.[2]).toEqual({ jobTemplateId: 'tpl-2' });
+  });
+
+  it('renders rows through the shared Recent jobs rows, with Duration in its own column and actions on every row', async () => {
+    renderAt('/app/acme/ansible/jobs');
+    const row = await screen.findByTestId('recent-job-job-1');
+    const headers = screen.getAllByRole('columnheader').map((h) => h.textContent);
+    expect(headers.slice(0, 3)).toEqual(['Job', 'Status', 'Hosts']);
+    expect(headers).toContain('Duration');
+    expect(within(row).getByRole('link', { name: 'Deploy web' })).toBeTruthy();
+    expect(within(row).getByText(/job-1/)).toBeTruthy();
+    expect(within(row).getByText(/pb-1\.yml/)).toBeTruthy();
+    const actions = within(row).getByRole('button', { name: /actions/i });
+    // Reachable without hover, so a touch device can open it.
+    expect(actions.className).not.toMatch(/opacity-0/);
+  });
+
+  it('links each commit to the repository its job recorded, and leaves it plain without one', async () => {
+    const sha = '9c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d';
+    const withAttrs = (r: ReturnType<typeof job>, attrs: Record<string, unknown>) => ({ ...r, attributes: { ...r.attributes, ...attrs } });
+    vi.mocked(ansibleJobsApi.listByOrganization).mockResolvedValue({
+      data: [
+        withAttrs(job('job-1', 'Deploy web', 'pb-1'), { 'source-commit': sha, 'source-vcs-provider': 'gitlab', 'source-repository': 'acme/infra' }),
+        withAttrs(job('job-2', 'Patch db', 'pb-2'), { 'source-commit': sha }),
+      ],
+    });
+    renderAt('/app/acme/ansible/jobs');
+    const linked = await screen.findByTestId('recent-job-job-1');
+    expect(await within(linked).findByRole('link', { name: sha.slice(0, 7) })).toHaveAttribute('href', `https://gitlab.com/acme/infra/-/commit/${sha}`);
+    expect(within(screen.getByTestId('recent-job-job-2')).getByText(sha.slice(0, 7)).closest('a')).toBeNull();
   });
 });

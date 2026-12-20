@@ -43,8 +43,14 @@ interface PageHeaderProps {
   stats?: ReactNode;
   /** The page's one primary action. Omit it for a user who may not create. */
   action?: ReactNode;
-  /** Other header actions, rendered before the primary one and always shown. */
+  /** Other header actions, rendered beside the primary one and always shown. */
   actions?: ReactNode;
+  /**
+   * Where the primary action sits among the actions: last (the default, list pages), or first,
+   * as the record pages of the detail labs draw it (Launch, then Edit, then delete), where on a
+   * phone it also fills the row beside the other actions.
+   */
+  actionPlacement?: 'start' | 'end';
   listState?: PageListState;
   className?: string;
 }
@@ -62,6 +68,7 @@ export function PageHeader({
   stats,
   action,
   actions,
+  actionPlacement = 'end',
   listState = 'ready',
   className,
 }: PageHeaderProps) {
@@ -109,10 +116,22 @@ export function PageHeader({
           {stats && <div className="mt-2 flex flex-wrap gap-4 text-sm">{stats}</div>}
         </div>
         {(actions || showAction || showSkeleton) && (
-          <div data-page-header-actions className="flex shrink-0 flex-wrap items-center gap-2">
-            {actions}
-            {showAction && action}
+          <div
+            data-page-header-actions
+            className={cn('flex shrink-0 flex-wrap items-center gap-2', actionPlacement === 'start' && 'max-sm:w-full')}
+          >
+            {actionPlacement === 'end' && actions}
+            {showAction &&
+              (actionPlacement === 'start' ? (
+                // A record page's primary action fills the phone row beside the others, as the labs draw it.
+                <div data-page-header-primary className="flex max-sm:flex-1 max-sm:[&>*]:w-full">
+                  {action}
+                </div>
+              ) : (
+                action
+              ))}
             {showSkeleton && <Skeleton data-testid="page-header-action-skeleton" className="h-10 w-36 rounded-xl" />}
+            {actionPlacement === 'start' && actions}
           </div>
         )}
       </div>
