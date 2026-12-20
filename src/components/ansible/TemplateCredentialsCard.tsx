@@ -1,7 +1,8 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
+import { templateCredentialsKey, useTemplateCredentials } from './templateQueries';
 import { ansibleJobTemplatesApi, type AnsibleCredential } from '@/api/ansible';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -22,14 +23,6 @@ import {
 import { Key, Loader2, Plus, X } from 'lucide-react';
 import { toast } from '@/lib/toast';
 
-interface AttachedCredential {
-  id: string;
-  name: string;
-  credential_type: string;
-  vault_id?: string;
-  username?: string;
-}
-
 interface TemplateCredentialsCardProps {
   templateId: string;
   canManage: boolean;
@@ -47,21 +40,8 @@ export function TemplateCredentialsCard({ templateId, canManage, orgCredentials 
   const [selectedCredential, setSelectedCredential] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const queryKey = ['templateCredentials', templateId];
-  const { data: attached = [], isLoading } = useQuery({
-    queryKey,
-    queryFn: async () => {
-      const res = await ansibleJobTemplatesApi.listCredentials(templateId);
-      return (res.data || []).map((r): AttachedCredential => ({
-        id: r.id,
-        name: (r.attributes?.name as string) || '',
-        credential_type: (r.attributes?.['credential-type'] as string) || '',
-        vault_id: r.attributes?.['vault-id'] as string | undefined,
-        username: r.attributes?.username as string | undefined,
-      }));
-    },
-    enabled: !!templateId,
-  });
+  const queryKey = templateCredentialsKey(templateId);
+  const { data: attached = [], isLoading } = useTemplateCredentials(templateId);
 
   const attachable = orgCredentials.filter((c) => !attached.some((a) => a.id === c.id));
 

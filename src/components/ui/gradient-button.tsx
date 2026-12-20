@@ -40,8 +40,8 @@ export const GradientButton = forwardRef<HTMLButtonElement, GradientButtonProps>
         variant="ghost"
         className={cn(
           'gradient-ring-btn w-full whitespace-nowrap',
-          // A 44px touch target on phone layouts, like the modern outline button.
-          modern && 'max-sm:h-11',
+          // A 44px touch target on phone layouts in both styles.
+          'max-sm:h-11',
           // The lab's small ring button (.btn.sm.ring) in Modern: 32px, a 10px inset and radius,
           // 14px type (the lab's 13px plus the scale's 1px). Classic keeps the small button.
           modern && size === 'sm' && 'h-8 gap-[7px] px-[10px] py-0 text-[14px] font-[550] [--sw-ring-radius:10px]',

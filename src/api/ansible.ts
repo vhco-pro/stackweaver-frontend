@@ -185,6 +185,33 @@ export interface PlaybookSnapshotFile {
   'size-bytes': number;
 }
 
+/** Where an entry of a job template's effective-variables preview comes from. */
+export type EffectiveVariableSource = 'platform' | 'variable-set' | 'template-variable' | 'template-extra-vars';
+
+/** One (name, source) entry of the merge a launch without overrides runs. */
+export interface EffectiveVariableEntry {
+  name: string;
+  source: EffectiveVariableSource;
+  'source-id': string | null;
+  'source-name': string | null;
+  priority: boolean;
+  sensitive: boolean;
+  /** Null for a sensitive entry: secrets never leave the server. */
+  value: unknown;
+  wins: boolean;
+  'overridden-by': { source: EffectiveVariableSource; 'source-name': string | null } | null;
+}
+
+/** What a launch of a job template without overrides passes to Ansible, entry by entry. */
+export interface EffectiveVariablesPreview {
+  /** False when a source could not be read; reason names it. */
+  complete: boolean;
+  reason: string | null;
+  /** True when variable sets the caller may not read were left out, with every name they define. */
+  withheld: boolean;
+  entries: EffectiveVariableEntry[];
+}
+
 export interface AnsibleJobTemplate {
   id: string;
   project_id: string;
@@ -204,6 +231,8 @@ export interface AnsibleJobTemplate {
   become: boolean;
   become_user?: string;
   enabled: boolean;
+  /** Whether jobs run with --diff; undefined when the API does not report it. */
+  diff_mode?: boolean;
   timeout_seconds: number;
   /** The template's run image and identity binding (#933, D6, D8); null inherits. */
   run_image_id: string | null;
@@ -231,6 +260,8 @@ export interface AnsibleTemplateRun {
   created_at: string;
   finished_at?: string;
   job_count: number;
+  /** For a failed run, its newest failed job (the failed slice of a sliced launch). */
+  failed_job_id?: string;
 }
 
 export interface CreateJobTemplateInput {
@@ -313,6 +344,13 @@ export interface AnsibleJob {
    * when the API does not report it.
    */
   source_commit?: string;
+  /**
+   * The provider, repository and connection account the source commit came from, recorded with it;
+   * empty when it is, undefined when the API does not report them.
+   */
+  source_vcs_provider?: string;
+  source_repository?: string;
+  source_vcs_account?: string;
   /** Set when this job is one slice of a sliced launch; ties the siblings together. */
   slice_group_id?: string;
   slice_number?: number;
@@ -1019,6 +1057,15 @@ export const ansibleJobTemplatesApi = {
   delete: (id: string) =>
     apiClient.delete(`/ansible/job-templates/${id}`),
 
+  /**
+   * What a launch without overrides passes to Ansible, as JSON:API meta. 404 from an API without
+   * the route.
+   */
+  effectiveVariables: (id: string) =>
+    apiClient.get<{ meta?: { 'effective-variables'?: EffectiveVariablesPreview } }>(
+      `/ansible/job-templates/${id}/effective-variables`
+    ),
+
   // Template Variables API
   listVariables: (templateId: string) =>
     apiClient.get<{ data: Array<{ id: string; type: string; attributes: { key: string; value: string; description?: string; category?: string; hcl?: boolean; sensitive: boolean } }> }>(`/ansible/job-templates/${templateId}/vars`).then(res => {
@@ -1157,9 +1204,12 @@ export const ansibleJobTemplatesApi = {
 
 // Job API
 export const ansibleJobsApi = {
-  listByProject: (projectId: string, params?: PageParams) =>
+  /** A project's jobs, newest first, optionally narrowed to one job template. */
+  listByProject: (projectId: string, params?: PageParams, filter?: { jobTemplateId?: string }) =>
     apiClient.get<JsonApiListResponse<JsonApiResource>>(
-      `/projects/${projectId}/ansible/jobs${pageQuery(params)}`
+      `/projects/${projectId}/ansible/jobs${pageQuery(params, {
+        ...(filter?.jobTemplateId && { 'filter[job-template-id]': filter.jobTemplateId }),
+      })}`
     ),
 
   /**
@@ -1581,9 +1631,15 @@ function scheduleTarget(data: CreateScheduleInput): Record<string, string | null
 
 // Schedule API
 export const ansibleSchedulesApi = {
-  list: (organizationName: string, params?: PageParams) =>
+  /**
+   * An organization's schedules, optionally narrowed to one job template's. An API without the
+   * filter ignores it, so a caller that needs one template's schedules also filters the rows.
+   */
+  list: (organizationName: string, params?: PageParams, filter?: { jobTemplateId?: string }) =>
     apiClient.get<JsonApiListResponse<JsonApiResource>>(
-      `/organizations/${organizationName}/ansible/schedules${pageQuery(params)}`
+      `/organizations/${organizationName}/ansible/schedules${pageQuery(params, {
+        ...(filter?.jobTemplateId && { 'filter[job-template-id]': filter.jobTemplateId }),
+      })}`
     ),
 
   get: (id: string) =>

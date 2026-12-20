@@ -7,6 +7,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState, type ReactNode } from 'react';
+import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Combobox } from '@/components/ui/combobox';
 import { Field } from '@/components/ui/field';
@@ -26,6 +27,26 @@ const classes = (el: Element) => el.className.split(/\s+/);
 describe('form primitives', () => {
   beforeEach(() => {
     localStorage.clear();
+  });
+
+  describe('Button', () => {
+    it('makes an icon button a 44 px target on a phone in both styles, keeping its desktop size', () => {
+      for (const style of ['modern', 'classic'] as const) {
+        for (const variant of ['ghost', 'outline', 'default'] as const) {
+          localStorage.clear();
+          const { unmount } = withStyle(style, <Button variant={variant} size="icon" aria-label="Edit region">E</Button>);
+          const got = classes(screen.getByRole('button', { name: 'Edit region' }));
+          expect(got, `${style} ${variant}`).toEqual(expect.arrayContaining(['max-sm:h-11', 'max-sm:w-11']));
+          unmount();
+        }
+      }
+      // Classic keeps its desktop size exactly: 40 px, its radius untouched.
+      localStorage.clear();
+      withStyle('classic', <Button variant="ghost" size="icon" aria-label="Edit region">E</Button>);
+      const classic = classes(screen.getByRole('button', { name: 'Edit region' }));
+      expect(classic).toEqual(expect.arrayContaining(['h-10', 'w-10', 'rounded-md']));
+      expect(classic).not.toContain('rounded-[10px]');
+    });
   });
 
   describe('Field', () => {

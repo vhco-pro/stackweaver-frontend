@@ -4,12 +4,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate, Link, useSearchParams } from 'react-router-dom';
+import { textScale } from '@/lib/controlStyles';
 import { 
   ansibleJobTemplatesApi,
   ansibleJobsApi,
   ansiblePlaybooksApi,
   ansibleInventoriesApi,
   ansibleCredentialsApi,
+  ansibleHostsApi,
+  ansibleSchedulesApi,
+  type AnsibleSchedule,
   type AnsibleJobTemplate,
   type AnsibleJob,
   type AnsiblePlaybook,
@@ -28,7 +32,34 @@ import {
   getAnsiblePlaybookFromJsonApi,
   getAnsibleInventoryFromJsonApi,
   getAnsibleCredentialFromJsonApi,
+  getAnsibleScheduleFromJsonApi,
 } from '@/utils/ansible-jsonapi';
+import { useAuth } from '@/contexts/AuthContext';
+import { RecentJobsTable } from '@/components/ansible/RecentJobsTable';
+import { useTemplateAccess, useTemplateCredentials, useTemplateNotifications } from '@/components/ansible/templateQueries';
+import { IdentityCard } from '@/components/ansible/job-template-detail/IdentityCard';
+import { TemplateBanner } from '@/components/ansible/job-template-detail/TemplateBanner';
+import { TemplateTiles } from '@/components/ansible/job-template-detail/TemplateTiles';
+import { SchedulesSection, SettingsSection } from '@/components/ansible/job-template-detail/sections';
+import { VariablesSection } from '@/components/ansible/job-template-detail/VariablesSection';
+import { effectiveVariablesKey } from '@/components/ansible/job-template-detail/queries';
+import {
+  formatTimeout,
+  inheritedFrom,
+  verbosityText,
+  launchRuns,
+  newestJobs,
+  newestRunFailed,
+  nextRun,
+  templateBanner,
+  templateRuns,
+} from '@/components/ansible/job-template-detail/model';
+import { LatestFailureNotice } from '@/components/ansible/playbook-detail/LatestFailureNotice';
+import { useFailureDismissal } from '@/components/ansible/playbook-detail/failureDismissal';
+import { formatDate, latestFailedJob, outcomeOf } from '@/components/ansible/playbook-detail/model';
+import { foot } from '@/components/ansible/playbook-detail/tableStyle';
+import { SectionSelectorBar, SectionSelectorTrigger } from '@/components/layout/SectionSelectorBar';
+import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { fetchAllPages } from '@/lib/pagination';
 import { usePermissions } from '@/hooks/usePermissions';
 import { TemplateCredentialsCard } from '@/components/ansible/TemplateCredentialsCard';
@@ -42,12 +73,8 @@ import { GradientButton } from '@/components/ui/gradient-button';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
 import {
   Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
 } from '@/components/ui/card';
 import {
   Dialog,
@@ -68,122 +95,37 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { Checkbox } from '@/components/ui/checkbox';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import {
   ArrowLeft,
   Layers,
   Loader2,
-  Clock,
   Edit,
   Trash2,
   Play,
-  CheckCircle,
-  AlertCircle,
-  AlertTriangle,
-  FileText,
-  Database,
-  Settings,
-  Zap,
-  Ban,
-  Info,
-  ChevronDown,
   Plus,
+  ArrowRight,
+  Bell,
+  Braces,
+  CalendarClock,
+  CircleX,
+  SlidersHorizontal,
+  Users,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
-import { dangerGhostIcon, dangerOutline } from '@/lib/surfaces';
-import { HostStatusRow } from '@/components/ansible/HostStatus';
-import { hostStatusTally } from '@/components/ansible/hostStatus';
+import { dangerGhostIcon } from '@/lib/surfaces';
 import { effectiveSettingsApi } from '@/api/runPlacement';
 import { IdentityBindingSelect, InheritedHint, RunImageSelect } from '@/components/settings/RunPlacementFields';
 import { useIdentityBindingOptions, useRunImages } from '@/hooks/useRunPlacement';
 import { bindingLabel, formatSeconds, runImageLabel } from '@/lib/runPlacement';
 import { MAX_RUN_TIMEOUT_MINUTES, minutesText, parseTimeoutMinutes } from '@/lib/runTimeout';
-import { CodeBlock } from '@/components/code/CodeBlock';
 
-// Helper functions for job display
-function formatRelativeTime(dateString: string): string {
-  const date = new Date(dateString);
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffSecs = Math.floor(diffMs / 1000);
-  const diffMins = Math.floor(diffSecs / 60);
-  const diffHours = Math.floor(diffMins / 60);
-  const diffDays = Math.floor(diffHours / 24);
 
-  if (diffSecs < 60) return 'just now';
-  if (diffMins < 60) return `${diffMins} minute${diffMins > 1 ? 's' : ''} ago`;
-  if (diffHours < 24) return `${diffHours} hour${diffHours > 1 ? 's' : ''} ago`;
-  if (diffDays < 30) return `${diffDays} day${diffDays > 1 ? 's' : ''} ago`;
-  return date.toLocaleDateString();
-}
 
-function formatDuration(startedAt?: string, finishedAt?: string) {
-  if (!startedAt) return '-';
-  const start = new Date(startedAt);
-  const end = finishedAt ? new Date(finishedAt) : new Date();
-  const durationMs = end.getTime() - start.getTime();
-  const seconds = Math.floor(durationMs / 1000);
-  const minutes = Math.floor(seconds / 60);
-  const hours = Math.floor(minutes / 60);
 
-  if (hours > 0) {
-    return `${hours}h ${minutes % 60}m`;
-  } else if (minutes > 0) {
-    return `${minutes}m ${seconds % 60}s`;
-  } else {
-    return `${seconds}s`;
-  }
-}
 
-function getStatusIcon(status: string) {
-  switch (status) {
-    case 'pending':
-      return <Clock className="h-4 w-4 text-yellow-600 dark:text-yellow-400" />;
-    case 'running':
-      return <Loader2 className="h-4 w-4 animate-spin text-blue-600 dark:text-blue-400" />;
-    case 'successful':
-      return <CheckCircle className="h-4 w-4 text-green-600 dark:text-green-400" />;
-    case 'failed':
-    case 'error':
-      return <AlertCircle className="h-4 w-4 text-red-600 dark:text-red-400" />;
-    case 'canceled':
-      return <Ban className="h-4 w-4 text-gray-600 dark:text-gray-400" />;
-    default:
-      return <Clock className="h-4 w-4 text-yellow-600 dark:text-yellow-400" />;
-  }
-}
-
-function getStatusColor(status: string) {
-  switch (status) {
-    case 'pending':
-      return 'bg-yellow-500/10 text-yellow-600 border-yellow-500/20';
-    case 'running':
-      return 'bg-blue-500/10 text-blue-600 border-blue-500/20';
-    case 'successful':
-      return 'bg-green-500/10 text-green-600 border-green-500/20';
-    case 'failed':
-    case 'error':
-      return 'bg-red-500/10 text-red-600 border-red-500/20';
-    case 'canceled':
-      return 'bg-gray-500/10 text-gray-600 border-gray-500/20';
-    default:
-      return 'bg-gray-500/10 text-gray-600 border-gray-500/20';
-  }
-}
-
-function hasWarnings(job: AnsibleJob): boolean {
-  return job.has_warnings || false;
-}
 
 // Type for template variables returned by the API
 interface TemplateVariable {
@@ -205,12 +147,18 @@ interface TemplateDetailData {
   template: AnsibleJobTemplate;
   playbook: AnsiblePlaybook | null;
   inventory: AnsibleInventory | null;
-  recentJobs: AnsibleJob[];
+  /** The ten newest jobs; null when the caller may not read them or the read was refused. */
+  recentJobs: AnsibleJob[] | null;
+  /** The newest failed run's failed job, which may be older than the ten newest jobs. */
+  failedJob: AnsibleJob | null;
   credentials: AnsibleCredential[];
   inventories: AnsibleInventory[];
   variableSets: VariableSet[];
   templateVariables: TemplateVariable[];
 }
+
+/** The page's sections, in the section bar's order. */
+type TemplateSection = 'jobs' | 'settings' | 'variables' | 'schedules' | 'notifications' | 'access';
 
 export default function JobTemplateDetail() {
   const { orgName, templateId } = useParams<{ orgName: string; templateId: string }>();
@@ -222,9 +170,9 @@ export default function JobTemplateDetail() {
   // that entry, or a client-side return to the list inside the stale window shows the old state.
   const listQueryKey = ['jobTemplates', orgName];
 
-  const [activeTab, setActiveTab] = useState('overview');
+  const [section, setSection] = useState<TemplateSection>('jobs');
+  const [attachOpen, setAttachOpen] = useState(false);
   const { canManageJobTemplates } = usePermissions(orgName || '');
-  const [platformVariablesSectionOpen, setPlatformVariablesSectionOpen] = useState(false);
 
   // Edit state
   const [editDialogOpen, setEditDialogOpen] = useState(false);
@@ -257,7 +205,7 @@ export default function JobTemplateDetail() {
   const { data: effective } = useQuery({
     queryKey: ['effectiveSettings', 'job-template', templateId],
     queryFn: () => effectiveSettingsApi.get('job-template', templateId!),
-    enabled: !!templateId && editDialogOpen,
+    enabled: !!templateId,
   });
   const { data: runImages } = useRunImages(orgName || '');
   const { data: bindingOptions } = useIdentityBindingOptions(orgName || '');
@@ -321,10 +269,32 @@ export default function JobTemplateDetail() {
         }
       }
 
-      // The API narrows to this template, so its recent jobs come from every page of the
-      // organization's jobs, not only the first.
-      const jobsRes = await ansibleJobsApi.listByOrganization(orgName!, { page: 1, pageSize: 10 }, { jobTemplateId: templateId });
-      const relatedJobs = (jobsRes.data || []).map(getAnsibleJobFromJsonApi);
+      // The template's jobs come from its project's list, narrowed to the template, under the
+      // project job read that recent-runs reflects. A null recent-runs means that read is not
+      // granted, so no job request is sent; a refused read never stops the page.
+      let relatedJobs: AnsibleJob[] | null = null;
+      let failedJob: AnsibleJob | null = null;
+      if (tmpl.recent_runs !== null && tmpl.project_id) {
+        try {
+          const jobsRes = await ansibleJobsApi.listByProject(tmpl.project_id, { page: 1, pageSize: 10 }, { jobTemplateId: templateId! });
+          relatedJobs = (jobsRes.data || []).map(getAnsibleJobFromJsonApi);
+        } catch (err) {
+          console.warn('Could not load the template\'s jobs:', err);
+        }
+        // The notice names the newest failed run's failed job, read by id when it is older than
+        // the ten newest jobs (a sliced launch has up to 50).
+        const failedId = (tmpl.recent_runs ?? []).find((r) => outcomeOf(r.status) === 'failed')?.failed_job_id;
+        if (relatedJobs && failedId) {
+          failedJob = relatedJobs.find((j) => j.id === failedId) ?? null;
+          if (!failedJob) {
+            try {
+              failedJob = getAnsibleJobFromJsonApi((await ansibleJobsApi.get(failedId)).data);
+            } catch (err) {
+              console.warn('Could not load the failed job:', err);
+            }
+          }
+        }
+      }
 
       let fetchedCredentials: AnsibleCredential[] = [];
       let fetchedInventories: AnsibleInventory[] = [];
@@ -371,6 +341,7 @@ export default function JobTemplateDetail() {
         playbook: fetchedPlaybook,
         inventory: fetchedInventory,
         recentJobs: relatedJobs,
+        failedJob,
         credentials: fetchedCredentials,
         inventories: fetchedInventories,
         variableSets: fetchedVariableSets,
@@ -384,11 +355,48 @@ export default function JobTemplateDetail() {
   const template = queryData?.template ?? null;
   const playbook = queryData?.playbook ?? null;
   const inventory = queryData?.inventory ?? null;
-  const recentJobs = useMemo(() => queryData?.recentJobs ?? [], [queryData?.recentJobs]);
+  const recentJobs = queryData?.recentJobs ?? null;
   const credentials = useMemo(() => queryData?.credentials ?? [], [queryData?.credentials]);
   const inventories = useMemo(() => queryData?.inventories ?? [], [queryData?.inventories]);
   const variableSets = useMemo(() => queryData?.variableSets ?? [], [queryData?.variableSets]);
   const templateVariables = useMemo(() => queryData?.templateVariables ?? [], [queryData?.templateVariables]);
+
+  // The identity card's reads: the effective pool's name, the inventory's host count (the hosts
+  // list's total), and the attached credentials.
+  const { data: poolNames } = useQuery({
+    queryKey: ['agentPoolNames', orgName],
+    queryFn: async () => new Map((await agentPoolsApi.list(orgName!)).data.map((p) => [p.id, p.name])),
+    enabled: !!orgName,
+  });
+  const inventoryId = template?.inventory_id;
+  const { data: hostCount } = useQuery({
+    queryKey: ['inventoryHostCount', inventoryId],
+    queryFn: async () => {
+      const res = await ansibleHostsApi.list(inventoryId!, { page: 1, pageSize: 1 });
+      return res.meta?.pagination?.['total-count'] ?? (res.data ?? []).length;
+    },
+    enabled: !!inventoryId,
+  });
+  const { data: attachedCredentials = [] } = useTemplateCredentials(templateId ?? '');
+  const { data: notificationAttachments } = useTemplateNotifications(templateId ?? '');
+  const { data: teamAccess } = useTemplateAccess(templateId ?? '');
+  // Every page of the schedule list narrowed to this template. An API without the filter answers
+  // with every schedule, so the rows are narrowed here too; null when the read is refused.
+  const { data: schedules } = useQuery({
+    queryKey: ['templateSchedules', orgName, templateId],
+    queryFn: async (): Promise<AnsibleSchedule[] | null> => {
+      try {
+        const { items } = await fetchAllPages((page, pageSize) =>
+          ansibleSchedulesApi.list(orgName!, { page, pageSize }, { jobTemplateId: templateId! }));
+        return items.map(getAnsibleScheduleFromJsonApi).filter((sch) => sch.job_template_id === templateId);
+      } catch {
+        return null;
+      }
+    },
+    enabled: !!orgName && !!templateId,
+  });
+  const { session } = useAuth();
+  const [dismissedFailure, dismissFailure] = useFailureDismissal(session?.user.id ?? 'anonymous', templateId ?? '', 'job-template');
 
   // Auto-open edit dialog if ?edit=true in URL. The open is a guarded during-render
   // state set; the URL param is cleared in an effect (router navigation, not state).
@@ -633,33 +641,62 @@ export default function JobTemplateDetail() {
     );
   }
 
+  const runs = templateRuns(template);
+  const jobsVisible = runs !== null && recentJobs !== null;
+  const jobs = jobsVisible ? newestJobs(recentJobs) : [];
+  // An API without failed-job-id: the newest failed job among those loaded.
+  const latestFailure = jobsVisible ? (queryData?.failedJob ?? (runs.some((r) => r.failed_job_id) ? null : latestFailedJob(jobs))) : null;
+  const showFailure = latestFailure !== null && latestFailure.id !== dismissedFailure;
+  const banner = templateBanner(template, playbook);
+  const runsFrom = playbook ? launchRuns(playbook) : null;
+  const poolId = effective?.agent_pool_id?.value;
+  const poolName = effective?.agent_pool_id === undefined ? undefined : poolId ? (poolNames?.get(poolId) ?? poolId) : null;
+  // Every execution setting; the playbook and inventory live in the identity card alone.
+  const inherited = (level: Parameters<typeof inheritedFrom>[0]) => {
+    const from = inheritedFrom(level);
+    return from ? <span className="ml-1.5 font-sans text-muted-foreground">{from}</span> : null;
+  };
+  const settingRows: [string, React.ReactNode][] = [
+    ['Limit', template.limit],
+    ['Tags', template.tags],
+    ['Skip tags', template.skip_tags],
+    ['Verbosity', verbosityText(template.verbosity)],
+    ['Forks', String(template.forks ?? 5)],
+    ['Privilege escalation', template.become ? 'on (become)' : 'off'],
+    ['Diff mode', template.diff_mode ? 'on' : 'off'],
+    ['Timeout', <>{formatTimeout(effective?.run_timeout?.value ?? template.timeout_seconds)}{inherited(effective?.run_timeout?.level)}</>],
+    ['Job slices', String(template.job_slice_count || 1)],
+    ['Concurrent jobs', template.allow_simultaneous ? 'allowed' : 'not allowed'],
+    ['Provisioning callbacks', template.allow_callbacks ? 'on' : 'off'],
+    ['Launch on push', template.launch_on_webhook ? 'on' : 'off'],
+    ['Job retention', template.retention_days == null ? <>organization default</> : `${template.retention_days} days`],
+    ['Runs on', <>{poolName === null ? 'hosted capacity' : (poolName ?? '')}{inherited(effective?.agent_pool_id?.level)}</>],
+    ['Run image', <>{runImageLabel(runImages, effective?.run_image_id?.value ?? null)}{inherited(effective?.run_image_id?.level)}</>],
+    ['Identity binding', <>{bindingLabel(bindingOptions, effective?.identity_binding_id?.value ?? null)}{inherited(effective?.identity_binding_id?.level)}</>],
+  ];
+
   return (
     <Page className="container py-6 max-w-6xl">
       <PageHeader
         title={template.name}
         subtitle={template.description}
         backTo={{ to: `/app/${orgName}/ansible/job-templates`, label: 'Back to job templates' }}
+        actionPlacement="start"
         actions={
           <>
-            {!template.enabled && (
-              <Badge variant="outline" className="text-muted-foreground border-dashed">Disabled</Badge>
-            )}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setEditDialogOpen(true)}
-            >
+            <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={() => setEditDialogOpen(true)}>
               <Edit className="h-4 w-4 mr-2" />
               Edit
             </Button>
             <Button
-              variant="outline"
-              size="sm"
-              className={dangerOutline}
+              variant="ghost"
+              size="icon"
+              className={cn(dangerGhostIcon, 'h-11 w-11 sm:h-10 sm:w-10')}
+              aria-label="Delete job template"
+              title="Delete job template"
               onClick={() => setDeleteDialogOpen(true)}
             >
-              <Trash2 className="h-4 w-4 mr-2" />
-              Delete
+              <Trash2 className="h-4 w-4" />
             </Button>
           </>
         }
@@ -677,526 +714,187 @@ export default function JobTemplateDetail() {
         }
       />
 
-      {/* Tabs */}
-      <Tabs value={activeTab} onValueChange={setActiveTab}>
-        <TabsList className="mb-4">
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="jobs">
-            Recent Jobs ({recentJobs.length})
-          </TabsTrigger>
-          <TabsTrigger value="variables">Variables</TabsTrigger>
-        </TabsList>
-
-        {/* Overview Tab */}
-        <TabsContent value="overview" className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {/* Linked Resources */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-lg">
-                  <Zap className="h-5 w-5 text-yellow-600 dark:text-yellow-400" />
-                  Linked Resources
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div>
-                  <p className="text-sm text-muted-foreground mb-1">Playbook</p>
-                  {playbook ? (
-                    <Link
-                      to={`/app/${orgName}/ansible/playbooks/${playbook.id}`}
-                      className="flex items-center gap-2 hover:underline"
-                    >
-                      <FileText className="h-4 w-4 text-purple-600 dark:text-purple-400" />
-                      {playbook.name}
-                    </Link>
-                  ) : (
-                    <span className="text-muted-foreground">Not found</span>
-                  )}
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground mb-1">Inventory</p>
-                  {inventory ? (
-                    <Link
-                      to={`/app/${orgName}/ansible/inventories/${inventory.id}`}
-                      className="flex items-center gap-2 hover:underline"
-                    >
-                      <Database className="h-4 w-4 text-orange-600 dark:text-orange-400" />
-                      {inventory.name}
-                    </Link>
-                  ) : (
-                    <span className="text-muted-foreground">Not found</span>
-                  )}
-                </div>
-              </CardContent>
-            </Card>
-
-            {/* Execution Settings */}
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-lg">
-                  <Settings className="h-5 w-5 text-blue-600 dark:text-blue-400" />
-                  Execution Settings
-                </CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <p className="text-sm text-muted-foreground">Verbosity</p>
-                    <p className="font-medium">{template.verbosity} ({['Normal', '-v', '-vv', '-vvv', '-vvvv'][template.verbosity] || 'Normal'})</p>
-                  </div>
-                  <div>
-                    <p className="text-sm text-muted-foreground">Forks</p>
-                    <p className="font-medium">{template.forks}</p>
-                  </div>
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Privilege Escalation</p>
-                  <Badge variant={template.become ? 'default' : 'outline'}>
-                    {template.become ? 'Enabled' : 'Disabled'}
-                  </Badge>
-                </div>
-                {template.limit && (
-                  <div>
-                    <p className="text-sm text-muted-foreground">Limit</p>
-                    <p className="font-mono text-sm">{template.limit}</p>
-                  </div>
-                )}
-                {template.tags && (
-                  <div>
-                    <p className="text-sm text-muted-foreground">Tags</p>
-                    <p className="font-mono text-sm">{template.tags}</p>
-                  </div>
-                )}
-                {template.skip_tags && (
-                  <div>
-                    <p className="text-sm text-muted-foreground">Skip Tags</p>
-                    <p className="font-mono text-sm">{template.skip_tags}</p>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          </div>
-
-          {/* Credentials (multi-credential attachment set) */}
-          <TemplateCredentialsCard
-            templateId={template.id}
-            canManage={canManageJobTemplates}
-            orgCredentials={credentials}
+      <div className="space-y-4">
+        {banner && (
+          <TemplateBanner
+            banner={banner}
+            orgName={orgName ?? ''}
+            playbookId={template.playbook_id}
+            canEdit={canManageJobTemplates}
+            onEdit={() => setEditDialogOpen(true)}
           />
+        )}
 
-          {/* Notifications */}
-          <TemplateNotificationsCard
-            templateId={template.id}
-            orgName={orgName || ''}
-            canManage={canManageJobTemplates}
-          />
+        <IdentityCard
+          orgName={orgName ?? ''}
+          template={template}
+          playbook={playbook ? { id: playbook.id, name: playbook.name } : null}
+          runsCommit={runsFrom?.kind === 'commit' ? runsFrom.commit : null}
+          inventory={inventory ? { id: inventory.id, name: inventory.name } : null}
+          hostCount={hostCount}
+          credentials={attachedCredentials.map((c) => ({ id: c.id, name: c.name, type: c.credential_type }))}
+          poolName={poolName}
+          poolInherited={inheritedFrom(effective?.agent_pool_id?.level)}
+          timeoutSeconds={effective?.run_timeout?.value ?? template.timeout_seconds}
+          timeoutInherited={inheritedFrom(effective?.run_timeout?.level)}
+        />
 
-          {/* Access */}
-          <TemplateAccessCard templateId={template.id} />
+        <TemplateTiles runs={runs} next={nextRun(template, schedules === undefined ? [] : schedules)} onOpen={setSection} />
 
-          {/* Extra Variables */}
-          {template.extra_vars && Object.keys(template.extra_vars).length > 0 && (
-            <Card>
-              <CardHeader>
-                <CardTitle className="text-lg">Extra Variables</CardTitle>
-              </CardHeader>
-              <CardContent>
-                <CodeBlock
-                  code={JSON.stringify(template.extra_vars, null, 2)}
-                  language="json"
-                  label="Extra variables"
-                />
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Quick Stats */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-lg">Usage Statistics</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-3 gap-4 text-center">
-                <div>
-                  <p className="text-3xl font-bold">{recentJobs.length}</p>
-                  <p className="text-sm text-muted-foreground">Recent Jobs</p>
-                </div>
-                <div>
-                  <p className="text-3xl font-bold">
-                    {recentJobs.filter(j => j.status === 'successful').length}
-                  </p>
-                  <p className="text-sm text-muted-foreground">Successful</p>
-                </div>
-                <div>
-                  <p className="text-3xl font-bold">
-                    {recentJobs.filter(j => j.status === 'failed').length}
-                  </p>
-                  <p className="text-sm text-muted-foreground">Failed</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-
-          {/* Timestamps */}
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center gap-2 text-lg">
-                <Clock className="h-5 w-5 text-blue-600 dark:text-blue-400" />
-                Timeline
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <p className="text-sm text-muted-foreground">Created</p>
-                  <p>{formatRelativeTime(template.created_at)}</p>
-                </div>
-                <div>
-                  <p className="text-sm text-muted-foreground">Updated</p>
-                  <p>{formatRelativeTime(template.updated_at)}</p>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* Recent Jobs Tab */}
-        <TabsContent value="jobs">
-          {recentJobs.length === 0 ? (
-            <Card>
-              <CardContent className="py-12 text-center">
-                <Play className="h-12 w-12 mx-auto mb-4 text-muted-foreground" />
-                <h3 className="text-lg font-semibold">No Jobs Yet</h3>
-                <p className="text-muted-foreground mb-4">
-                  No jobs have been launched from this template.
-                </p>
-                <GradientButton ramp="app" emphasis="secondary" className="w-auto" disabled={!template.enabled} onClick={() => setLaunchDialogOpen(true)}>
-                  <Play className="h-4 w-4 mr-2" />
-                  Launch First Job
-                </GradientButton>
-              </CardContent>
-            </Card>
-          ) : (
-            <div className="rounded-lg border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Started</TableHead>
-                    <TableHead>Duration</TableHead>
-                    <TableHead>Stats</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {recentJobs.map((job) => (
-                    <TableRow key={job.id}>
-                      <TableCell>
-                        <Link
-                          to={`/app/${orgName}/ansible/jobs/${job.id}`}
-                          className="font-medium hover:underline"
-                        >
-                          {job.name || `Job ${job.id.slice(0, 8)}`}
-                        </Link>
-                        <div className="text-xs text-muted-foreground">
-                          {job.id.slice(0, 8)}...
-                        </div>
-                      </TableCell>
-                      <TableCell>
-                        <Badge
-                          variant="outline"
-                          className={cn("capitalize", getStatusColor(job.status))}
-                        >
-                          {getStatusIcon(job.status)}
-                          <span className="ml-1">{job.status}</span>
-                        </Badge>
-                      </TableCell>
-                      <TableCell className="text-sm text-muted-foreground">
-                        {job.started_at
-                          ? formatRelativeTime(job.started_at)
-                          : job.created_at
-                          ? formatRelativeTime(job.created_at)
-                          : '-'}
-                      </TableCell>
-                      <TableCell className="text-sm">
-                        {formatDuration(job.started_at, job.finished_at)}
-                      </TableCell>
-                      <TableCell>
-                        {(job.status === 'successful' || job.status === 'failed') && (
-                          <div className="flex items-center gap-3">
-                            <HostStatusRow counts={hostStatusTally(job)} />
-                            {hasWarnings(job) && (
-                              <div className="flex items-center gap-1 ml-4 pl-3 border-l border-border" title={`${job.warnings_count || 0} Warning${(job.warnings_count || 0) !== 1 ? 's' : ''}`}>
-                                <AlertTriangle className="h-3.5 w-3.5 text-yellow-600" />
-                                <span className="text-xs font-medium text-yellow-600">{job.warnings_count || 0}</span>
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </TabsContent>
-
-        {/* Variables Tab */}
-        <TabsContent value="variables" className="space-y-6 mt-6">
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-xl font-semibold">Variables</h2>
-              <p className="text-sm text-muted-foreground mt-1">
-                Ansible uses all Environment variables for all jobs launched from this template. Template variables override variables from variable sets (except priority sets).
-              </p>
-            </div>
-            <GradientButton ramp="app" emphasis="secondary" className="w-auto" onClick={() => {
-              setEditingTemplateVariable(null);
-              setVariableForm({ key: '', value: '', description: '', category: 'env', hcl: false, sensitive: false, encrypted: false });
-              setCreateVariableDialogOpen(true);
-            }}>
-              <Plus className="mr-2 h-4 w-4" />
-              Add variable
-            </GradientButton>
-          </div>
-
-          {/* Template Variables Section */}
-          <div>
-            <h3 className="text-lg font-semibold mb-4">Template variables ({templateVariables.length})</h3>
-            <p className="text-sm text-muted-foreground mb-4">
-              Template variables override variables from variable sets (except priority sets). These variables apply to all jobs launched from this template.
-            </p>
-            {templateVariables.length === 0 ? (
-              <div className="text-center py-12 text-muted-foreground border rounded-lg">
-                <p>There are no template variables added.</p>
-              </div>
-            ) : (
-              <div className="border rounded-lg overflow-hidden">
-                <table className="w-full">
-                  <thead className="bg-muted/50 border-b">
-                    <tr>
-                      <th scope="col" className="text-left px-4 py-3 text-sm font-semibold">Key</th>
-                      <th scope="col" className="text-left px-4 py-3 text-sm font-semibold">Value</th>
-                      <th scope="col" className="text-left px-4 py-3 text-sm font-semibold">Category</th>
-                      <th scope="col" className="text-right px-4 py-3 text-sm font-semibold">Actions</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {templateVariables.map((variable) => (
-                      <tr key={variable.id} className="border-b hover:bg-muted/30">
-                        <td className="px-4 py-3">
-                          <div className="font-medium">{variable.key}</div>
-                          {variable.sensitive && (
-                            <Badge variant="outline" className="text-xs mt-1">Sensitive</Badge>
-                          )}
-                        </td>
-                        <td className="px-4 py-3">
-                          {variable.sensitive ? (
-                            <span className="text-muted-foreground italic">••••••••</span>
-                          ) : (
-                            <span className="font-mono text-sm">{variable.value}</span>
-                          )}
-                        </td>
-                        <td className="px-4 py-3 text-sm text-muted-foreground">
-                          {variable.category || 'env'}
-                        </td>
-                        <td className="px-4 py-3">
-                          <div className="flex justify-end gap-2">
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              aria-label={`Edit variable ${variable.key}`}
-                              onClick={() => {
-                                setEditingTemplateVariable(variable);
-                                setVariableForm({
-                                  key: variable.key,
-                                  value: variable.sensitive ? '' : variable.value,
-                                  description: variable.description || '',
-                                  category: (variable.category || 'env') as 'terraform' | 'env',
-                                  hcl: variable.hcl || false,
-                                  sensitive: variable.sensitive,
-                                  encrypted: variable.encrypted,
-                                });
-                                setCreateVariableDialogOpen(true);
-                              }}
-                            >
-                              <Edit className="h-4 w-4" />
-                            </Button>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              aria-label={`Delete variable ${variable.key}`}
-                              className={dangerGhostIcon}
-                              onClick={() => {
-                                setVariableToDelete(variable);
-                                setDeleteVariableDialogOpen(true);
-                              }}
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
-          </div>
-
-          {/* Variable Sets Section */}
-          {(() => {
-            // Filter variable sets to only show those with env variables
-            const variableSetsWithEnvVars = variableSets.filter(vs => 
-              vs.variables && vs.variables.some(v => v.category === 'env')
-            );
-            
-            return variableSetsWithEnvVars.length > 0 && (
-              <div className="space-y-4">
-                <div>
-                  <h3 className="text-lg font-semibold">Variable Sets ({variableSetsWithEnvVars.length})</h3>
-                  <p className="text-sm text-muted-foreground mt-1">
-                    Variable sets are automatically inherited from this template's project. Variable sets assigned to the project automatically apply to all job templates in that project. To manage variable set assignments, go to the project settings.
-                  </p>
-                </div>
-                {variableSetsWithEnvVars.map((variableSet) => {
-                  // Filter to only show env variables for Ansible
-                  const envVariables = variableSet.variables?.filter(v => v.category === 'env') || [];
-                  
-                  return (
-                    <div key={variableSet.id} className="border rounded-lg p-4 hover:bg-muted/30 transition-colors">
-                      <div className="flex items-start justify-between mb-3">
-                        <div className="flex-1">
-                          <div className="font-semibold text-base">{variableSet.name}</div>
-                          {variableSet.description && (
-                            <div className="text-sm text-muted-foreground mt-1">{variableSet.description}</div>
-                          )}
-                          <div className="flex items-center gap-3 mt-3 text-sm text-muted-foreground">
-                            {variableSet.priority && (
-                              <Badge variant="default" className="text-xs">Priority</Badge>
-                            )}
-                            <Badge variant="outline" className="text-xs">{variableSet.scope}</Badge>
-                          </div>
-                        </div>
-                      </div>
-                      {envVariables.length > 0 && (
-                        <div className="mt-4 border-t pt-3">
-                          <div className="border rounded-lg overflow-hidden">
-                            <table className="w-full">
-                              <thead className="bg-muted/50 border-b">
-                                <tr>
-                                  <th scope="col" className="text-left px-4 py-3 text-sm font-semibold">Key</th>
-                                  <th scope="col" className="text-left px-4 py-3 text-sm font-semibold">Value</th>
-                                  <th scope="col" className="text-left px-4 py-3 text-sm font-semibold">Category</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                {envVariables.map((varSetVar) => (
-                                  <tr key={varSetVar.id} className="border-b hover:bg-muted/30">
-                                    <td className="px-4 py-3">
-                                      <div className="font-medium">{varSetVar.key}</div>
-                                      {varSetVar.sensitive && (
-                                        <Badge variant="outline" className="text-xs mt-1">Sensitive</Badge>
-                                      )}
-                                    </td>
-                                    <td className="px-4 py-3">
-                                      {varSetVar.sensitive ? (
-                                        <span className="text-muted-foreground italic">••••••••</span>
-                                      ) : (
-                                        <span className="font-mono text-xs">{varSetVar.value}</span>
-                                      )}
-                                    </td>
-                                    <td className="px-4 py-3">
-                                      <Badge variant="outline" className="text-xs">
-                                        {varSetVar.category || 'env'}
-                                      </Badge>
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            );
-          })()}
-
-          {/* Platform Variables Section (Collapsed by default) */}
-          <div className="mt-8 border-t pt-6">
-            <button
-              onClick={() => { setPlatformVariablesSectionOpen(!platformVariablesSectionOpen); }}
-              className="w-full flex items-center justify-between text-left hover:text-foreground transition-colors"
+        <Tabs value={section} onValueChange={(v) => { setSection(v as TemplateSection); }} className="space-y-4">
+          <SectionSelectorBar
+            phoneGrid
+            actions={
+              <>
+                {section === 'jobs' && jobsVisible && (
+                  <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" asChild>
+                    <Link to={`/app/${orgName}/ansible/jobs?template=${template.id}`}>
+                      All jobs for this template
+                      <ArrowRight className="h-4 w-4 ml-2" />
+                    </Link>
+                  </Button>
+                )}
+                {section === 'variables' && canManageJobTemplates && (
+                  <GradientButton ramp="app" emphasis="secondary" size="sm" className="min-h-11 w-auto sm:min-h-8" onClick={() => setCreateVariableDialogOpen(true)}>
+                    <Plus className="h-4 w-4 mr-2" />
+                    Add variable
+                  </GradientButton>
+                )}
+                {section === 'notifications' && canManageJobTemplates && (
+                  <GradientButton ramp="app" emphasis="secondary" size="sm" className="min-h-11 w-auto sm:min-h-8" onClick={() => { setAttachOpen(true); }}>
+                    <Plus className="h-4 w-4 mr-2" />
+                    Attach
+                  </GradientButton>
+                )}
+                {section === 'schedules' && canManageJobTemplates && (
+                  <GradientButton ramp="app" emphasis="secondary" size="sm" className="min-h-11 w-auto sm:min-h-8" asChild>
+                    <Link to={`/app/${orgName}/ansible/schedules/new?type=job_template&target=${template.id}`}>
+                      <Plus className="h-4 w-4 mr-2" />
+                      New schedule
+                    </Link>
+                  </GradientButton>
+                )}
+              </>
+            }
+          >
+            <SectionSelectorTrigger
+              value="jobs"
+              icon={<Play className="h-4 w-4 text-green-500" />}
+              count={jobsVisible ? jobs.length : undefined}
+              indicator={
+                newestRunFailed(runs) ? (
+                  <span title="The last job failed" className="inline-flex" data-testid="recent-jobs-failed-icon">
+                    <CircleX aria-hidden="true" className="h-3.5 w-3.5 text-red-500" />
+                    <span className="sr-only">, the last job failed</span>
+                  </span>
+                ) : undefined
+              }
             >
-              <h3 className="text-sm font-medium text-muted-foreground">Platform Variables (4)</h3>
-              <ChevronDown className={cn(
-                "h-4 w-4 text-muted-foreground transition-transform",
-                platformVariablesSectionOpen && "rotate-180"
-              )} />
-            </button>
-            {platformVariablesSectionOpen && (
-              <div className="mt-4 space-y-3">
-                <div className="bg-blue-500/10 border border-blue-500/30 rounded-lg p-3">
-                  <div className="flex items-start gap-2">
-                    <Info className="h-4 w-4 text-blue-600 dark:text-blue-400 mt-0.5 shrink-0" />
-                    <p className="text-sm text-blue-600 dark:text-blue-400">
-                      These are system-provided variables automatically injected when jobs are launched. They cannot be modified but can be overridden by variable sets or template extra_vars.
-                    </p>
-                  </div>
+              Recent jobs
+            </SectionSelectorTrigger>
+            <SectionSelectorTrigger value="settings" icon={<SlidersHorizontal className="h-4 w-4 text-purple-500" />}>
+              Settings
+            </SectionSelectorTrigger>
+            <SectionSelectorTrigger value="variables" icon={<Braces className="h-4 w-4 text-amber-500" />}>
+              Variables
+            </SectionSelectorTrigger>
+            <SectionSelectorTrigger value="schedules" icon={<CalendarClock className="h-4 w-4 text-blue-500" />} count={schedules?.length}>
+              Schedules
+            </SectionSelectorTrigger>
+            <SectionSelectorTrigger value="notifications" icon={<Bell className="h-4 w-4 text-cyan-500" />} count={notificationAttachments?.length}>
+              Notifications
+            </SectionSelectorTrigger>
+            <SectionSelectorTrigger value="access" icon={<Users className="h-4 w-4 text-slate-500" />} count={teamAccess?.length}>
+              Access
+            </SectionSelectorTrigger>
+          </SectionSelectorBar>
+
+          {showFailure && latestFailure && (
+            <LatestFailureNotice
+              job={latestFailure}
+              orgName={orgName ?? ''}
+              templateName={latestFailure.name}
+              onDismiss={() => { dismissFailure(latestFailure.id); }}
+            />
+          )}
+
+          <TabsContent value="jobs" className="mt-0">
+            {!jobsVisible ? (
+              <PageEmptyState icon={Play} title="You cannot see this template's jobs" description="Your access lets you read this template but not its project's jobs." />
+            ) : jobs.length === 0 ? (
+              <PageEmptyState icon={Play} title="No jobs yet" description="Launch the template, or add a schedule, to run it." />
+            ) : (
+              <Card className="overflow-hidden">
+                <RecentJobsTable
+                  orgName={orgName ?? ''}
+                  jobs={jobs}
+                  name={(j) => j.name}
+                  secondLine={(j) => <span className="font-mono">{j.id.slice(0, 12)}</span>}
+                />
+                <div className={foot}>
+                  The last {jobs.length} job{jobs.length === 1 ? '' : 's'}.
                 </div>
-                <div className="border rounded-lg overflow-hidden bg-muted/20">
-                  <table className="w-full">
-                    <thead className="bg-muted/50 border-b">
-                      <tr>
-                        <th scope="col" className="text-left px-4 py-3 text-sm font-semibold">Key</th>
-                        <th scope="col" className="text-left px-4 py-3 text-sm font-semibold">Description</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <tr className="border-b hover:bg-muted/30">
-                        <td className="px-4 py-3">
-                          <div className="font-mono text-sm">stackweaver_job_template_id</div>
-                        </td>
-                        <td className="px-4 py-3 text-sm text-muted-foreground">
-                          The ID of this job template
-                        </td>
-                      </tr>
-                      <tr className="border-b hover:bg-muted/30">
-                        <td className="px-4 py-3">
-                          <div className="font-mono text-sm">stackweaver_inventory_id</div>
-                        </td>
-                        <td className="px-4 py-3 text-sm text-muted-foreground">
-                          The ID of the inventory used by this template
-                        </td>
-                      </tr>
-                      <tr className="border-b hover:bg-muted/30">
-                        <td className="px-4 py-3">
-                          <div className="font-mono text-sm">stackweaver_playbook_id</div>
-                        </td>
-                        <td className="px-4 py-3 text-sm text-muted-foreground">
-                          The ID of the playbook used by this template
-                        </td>
-                      </tr>
-                      <tr className="border-b hover:bg-muted/30">
-                        <td className="px-4 py-3">
-                          <div className="font-mono text-sm">stackweaver_project_id</div>
-                        </td>
-                        <td className="px-4 py-3 text-sm text-muted-foreground">
-                          The ID of the project this template belongs to
-                        </td>
-                      </tr>
-                    </tbody>
-                  </table>
-                </div>
-              </div>
+              </Card>
             )}
-          </div>
-        </TabsContent>
-      </Tabs>
+          </TabsContent>
+
+          <TabsContent value="settings" className="mt-0">
+            <SettingsSection rows={settingRows}>
+              <TemplateCredentialsCard templateId={template.id} canManage={canManageJobTemplates} orgCredentials={credentials} />
+            </SettingsSection>
+          </TabsContent>
+
+          <TabsContent value="variables" className="mt-0 space-y-6">
+            <VariablesSection
+              orgName={orgName ?? ''}
+              templateId={template.id}
+              templateVariables={templateVariables}
+              extraVars={template.extra_vars ?? {}}
+              variableSets={variableSets.map((vs) => ({ id: vs.id, name: vs.name, variables: vs.variables }))}
+              canManage={canManageJobTemplates}
+              onEditVariable={(variable) => {
+                setEditingTemplateVariable(variable);
+                setVariableForm({
+                  key: variable.key,
+                  value: variable.sensitive ? '' : variable.value,
+                  description: variable.description || '',
+                  category: (variable.category || 'env') as 'terraform' | 'env',
+                  hcl: variable.hcl || false,
+                  sensitive: variable.sensitive,
+                  encrypted: variable.encrypted,
+                });
+                setCreateVariableDialogOpen(true);
+              }}
+              onDeleteVariable={(variable) => {
+                setVariableToDelete(variable);
+                setDeleteVariableDialogOpen(true);
+              }}
+            />
+          </TabsContent>
+
+          <TabsContent value="schedules" className="mt-0">
+            <SchedulesSection orgName={orgName ?? ''} schedules={schedules ?? []} templateEnabled={template.enabled} />
+          </TabsContent>
+
+          <TabsContent value="notifications" className="mt-0">
+            <TemplateNotificationsCard
+              templateId={template.id}
+              orgName={orgName ?? ''}
+              canManage={canManageJobTemplates}
+              attachOpen={attachOpen}
+              onAttachOpenChange={setAttachOpen}
+            />
+          </TabsContent>
+
+          <TabsContent value="access" className="mt-0">
+            <TemplateAccessCard templateId={template.id} />
+          </TabsContent>
+        </Tabs>
+
+        <p className={cn("px-1 text-muted-foreground", textScale.meta)} data-testid="template-dates">
+          Created {formatDate(template.created_at)} · updated {formatDate(template.updated_at)}
+        </p>
+      </div>
 
       {/* Create/Edit Template Variable Dialog */}
       <Dialog open={createVariableDialogOpen} onOpenChange={(open) => {
@@ -1291,7 +989,8 @@ export default function JobTemplateDetail() {
                 setCreateVariableDialogOpen(false);
                 setEditingTemplateVariable(null);
                 setVariableForm({ key: '', value: '', description: '', category: 'env', hcl: false, sensitive: false, encrypted: false });
-                // Reload all data including template variables
+                // Reload all data including template variables, and the preview they feed
+                void queryClient.invalidateQueries({ queryKey: effectiveVariablesKey(template.id) });
                 await refetch();
               } catch (err) {
                 console.error('Failed to save template variable:', err);
@@ -1342,7 +1041,8 @@ export default function JobTemplateDetail() {
                     toast.success('Template variable deleted');
                     setDeleteVariableDialogOpen(false);
                     setVariableToDelete(null);
-                    // Reload all data including template variables
+                    // Reload all data including template variables, and the preview they feed
+                    void queryClient.invalidateQueries({ queryKey: effectiveVariablesKey(template.id) });
                     await refetch();
                   } catch (err) {
                     console.error('Failed to delete template variable:', err);
@@ -1506,7 +1206,7 @@ export default function JobTemplateDetail() {
                   Hosts can request their own configuration via the callback endpoint.
                 </FieldHint>
                 {template.allow_callbacks && template.host_config_key && (
-                  <p className="text-xs font-mono mt-1 break-all text-muted-foreground">key: {template.host_config_key}</p>
+                  <p className={cn("font-mono mt-1 break-all text-muted-foreground", textScale.meta)}>key: {template.host_config_key}</p>
                 )}
               </div>
               <Switch

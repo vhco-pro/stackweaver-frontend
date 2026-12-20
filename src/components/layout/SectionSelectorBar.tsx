@@ -22,6 +22,9 @@ const PHONE_GRID_TRIGGER = 'min-h-11 justify-start sm:min-h-8 [[data-control-sty
 
 const PhoneGridContext = createContext(false);
 
+/** No keyboard ring while focus came from a pointer press (see SectionSelectorTrigger). */
+const POINTER_FOCUS = 'data-[pointer-focus]:focus-visible:ring-0 data-[pointer-focus]:focus-visible:ring-offset-0';
+
 const TRIGGER_CLASS =
   'gap-1.5 rounded-md px-2.5 py-1 text-muted-foreground hover:text-foreground data-[state=active]:bg-muted data-[state=active]:text-foreground data-[state=active]:shadow-none';
 
@@ -97,7 +100,15 @@ export function SectionSelectorTrigger({
 }) {
   const phoneGrid = useContext(PhoneGridContext);
   return (
-    <TabsTrigger value={value} className={cn(TRIGGER_CLASS, phoneGrid && PHONE_GRID_TRIGGER, className)}>
+    <TabsTrigger
+      value={value}
+      className={cn(TRIGGER_CLASS, POINTER_FOCUS, phoneGrid && PHONE_GRID_TRIGGER, className)}
+      // Radix focuses a tab on mousedown, which browsers treat as :focus-visible, so a mouse
+      // selection drew the keyboard ring. A pointer press hides it until the next key press.
+      onPointerDown={(e) => { e.currentTarget.setAttribute('data-pointer-focus', ''); }}
+      onKeyDown={(e) => { e.currentTarget.removeAttribute('data-pointer-focus'); }}
+      onBlur={(e) => { e.currentTarget.removeAttribute('data-pointer-focus'); }}
+    >
       {icon}
       {count !== undefined && <span className="font-bold text-foreground">{count}</span>}
       {countSuffix !== undefined && <span className="text-muted-foreground">{countSuffix}</span>}

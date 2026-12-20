@@ -58,6 +58,7 @@ function templateRuns(resource: JsonApiResource): AnsibleTemplateRun[] | null | 
     created_at: typeof r['created-at'] === 'string' ? r['created-at'] : '',
     finished_at: typeof r['finished-at'] === 'string' ? r['finished-at'] : undefined,
     job_count: typeof r['job-count'] === 'number' ? r['job-count'] : 1,
+    failed_job_id: typeof r['failed-job-id'] === 'string' ? r['failed-job-id'] : undefined,
   }));
 }
 
@@ -77,6 +78,9 @@ export function getAnsibleJobFromJsonApi(resource: JsonApiResource): AnsibleJob 
     playbook_id: getRelationship(resource, 'playbook')?.id || '',
     playbook_name: getAttribute<string>(resource, 'playbook-name'),
     source_commit: presentAttribute<string>(resource, 'source-commit'),
+    source_vcs_provider: presentAttribute<string>(resource, 'source-vcs-provider'),
+    source_repository: presentAttribute<string>(resource, 'source-repository'),
+    source_vcs_account: presentAttribute<string>(resource, 'source-vcs-account'),
     job_type: getAttribute<AnsibleJobType>(resource, 'job-type'),
     inventory_id: getRelationship(resource, 'inventory')?.id || '',
     job_template_id: getRelationship(resource, 'template')?.id,
@@ -244,6 +248,7 @@ export function getAnsibleJobTemplateFromJsonApi(resource: JsonApiResource): Ans
     become: getAttribute<boolean>(resource, 'become-enabled', false) || false,
     become_user: getAttribute<string>(resource, 'become-user'),
     enabled: getAttribute<boolean>(resource, 'enabled', true) ?? true,
+    diff_mode: getAttribute<boolean>(resource, 'diff-mode', false) ?? false,
     timeout_seconds: getAttribute<number>(resource, 'timeout-seconds', 0) || 0,
     run_image_id: getAttribute<string | null>(resource, 'run-image-id', null) ?? null,
     identity_binding_id: getAttribute<string | null>(resource, 'identity-binding-id', null) ?? null,
