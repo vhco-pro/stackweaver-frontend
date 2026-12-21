@@ -3,12 +3,13 @@
 // eslint-disable-next-line no-restricted-imports -- legitimate dependency-based effect
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { 
   ansibleInventoriesApi, 
   ansibleHostsApi,
   ansibleGroupsApi,
   ansibleInventorySourcesApi,
+  ansibleSchedulesApi,
   ansibleCredentialsApi,
   type AnsibleInventory,
   type AnsibleInventoryHost,
@@ -24,7 +25,9 @@ import {
   getAnsibleGroupFromJsonApi,
   getAnsibleInventorySourceFromJsonApi,
   getAnsibleCredentialFromJsonApi,
+  getAnsibleScheduleFromJsonApi,
 } from '@/utils/ansible-jsonapi';
+import { nextSyncOf } from '@/lib/schedules/status';
 import type { JsonApiResource } from '@/utils/jsonapi';
 import { fetchAllPages } from '@/lib/pagination';
 import { Pager } from '@/components/ui/pager';
@@ -74,6 +77,7 @@ import {
   RefreshCw,
   Check,
   AlertCircle,
+  CalendarClock,
   Clock,
   Info,
   FileText,
@@ -433,6 +437,18 @@ export default function InventoryDetail() {
   const hostsTotal = queryData?.hostsTotal ?? 0;
   const groupsTotal = queryData?.groupsTotal ?? 0;
   const sources = queryData?.sources ?? [];
+  // Each source's next scheduled sync, from the inventory_source schedules that name it (the
+  // Schedules spec, AC-11). Undefined until it loads, or when the list cannot be read: the row then
+  // says nothing rather than a wrong "Not scheduled".
+  const sourceIds = sources.map((src) => src.id);
+  const { data: nextSyncs } = useQuery({
+    queryKey: ['inventorySourceNextSyncs', orgName, sourceIds],
+    queryFn: async () => Object.fromEntries(await Promise.all(sourceIds.map(async (id) => {
+      const { items } = await fetchAllPages((page, pageSize) => ansibleSchedulesApi.list(orgName!, { page, pageSize }, { inventorySourceId: id }));
+      return [id, nextSyncOf(items.map(getAnsibleScheduleFromJsonApi), id) ?? null] as const;
+    }))),
+    enabled: !!orgName && queryData?.inventory.type === 'dynamic' && sourceIds.length > 0,
+  });
   const credentials = queryData?.credentials ?? [];
   const allCredentials = queryData?.allCredentials ?? [];
   const hasAzureOIDC = queryData?.hasAzureOIDC ?? false;
@@ -1035,7 +1051,6 @@ export default function InventoryDetail() {
       hostname_var: source.hostname_var || 'public_ip',
       instance_filters: source.instance_filters || '',
       enabled: source.enabled,
-      sync_schedule: source.sync_schedule || undefined,
     });
     // Auth method is persisted in the config; fall back to inferring from credential presence for
     // sources created before auth_method existed.
@@ -2623,34 +2638,6 @@ export default function InventoryDetail() {
                         Diagnostic detail of ansible-inventory in the sync log.
                       </FieldHint>
                     </div>
-
-                    {/* Sync Schedule */}
-                    <div className="space-y-2 border-t pt-4">
-                      <Label htmlFor="source-schedule" className="flex gap-2">
-                        <Clock className="h-4 w-4 self-center" />
-                        Sync Schedule
-                      </Label>
-                      <Select
-                        value={sourceForm.sync_schedule || 'none'}
-                        onValueChange={(value) => setSourceForm({ ...sourceForm, sync_schedule: value === 'none' ? undefined : value })}
-                      >
-                        <SelectTrigger id="source-schedule">
-                          <SelectValue placeholder="No automatic sync" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="none">No automatic sync</SelectItem>
-                          <SelectItem value="*/15 * * * *">Every 15 minutes</SelectItem>
-                          <SelectItem value="*/30 * * * *">Every 30 minutes</SelectItem>
-                          <SelectItem value="0 * * * *">Every hour</SelectItem>
-                          <SelectItem value="0 */6 * * *">Every 6 hours</SelectItem>
-                          <SelectItem value="0 0 * * *">Daily (midnight)</SelectItem>
-                          <SelectItem value="0 0 * * 1">Weekly (Monday midnight)</SelectItem>
-                        </SelectContent>
-                      </Select>
-                      <FieldHint size="sm">
-                        Automatically sync this inventory source on a schedule (cron expression).
-                      </FieldHint>
-                    </div>
                   </div>
                   <DialogFooter>
                     <Button variant="outline" onClick={() => setAddSourceDialogOpen(false)}>
@@ -2681,7 +2668,7 @@ export default function InventoryDetail() {
             ) : (
               <div className="space-y-2">
                 {sources.map((source) => (
-                  <Card key={source.id} className="group">
+                  <Card key={source.id} className="group" data-source-row>
                     <CardContent className="flex items-center justify-between py-4">
                       <div className="flex items-center gap-3">
                         <div className={`flex h-10 w-10 items-center justify-center rounded-lg ${getSourceIconBg(source.type)}`}>
@@ -2701,12 +2688,6 @@ export default function InventoryDetail() {
                                 Credential
                               </Badge>
                             ) : null}
-                            {source.sync_schedule && (
-                              <Badge variant="outline" className="text-xs">
-                                <Clock className="h-3 w-3 mr-1" />
-                                Scheduled
-                              </Badge>
-                            )}
                           </div>
                           <div className="text-sm text-muted-foreground flex items-center gap-2">
                             {source.hosts_count} hosts discovered
@@ -2714,6 +2695,18 @@ export default function InventoryDetail() {
                               <>
                                 <span>•</span>
                                 <span>Last sync: {new Date(source.last_sync_at).toLocaleString()}</span>
+                              </>
+                            )}
+                            {nextSyncs && (
+                              <>
+                                <span>•</span>
+                                {nextSyncs[source.id] ? (
+                                  <Link to={`/app/${orgName}/ansible/schedules/${nextSyncs[source.id]!.id}`} className="hover:underline">
+                                    Next sync: {new Date(nextSyncs[source.id]!.next_run_at!).toLocaleString()}
+                                  </Link>
+                                ) : (
+                                  <span>Not scheduled</span>
+                                )}
                               </>
                             )}
                           </div>
@@ -2751,6 +2744,12 @@ export default function InventoryDetail() {
                             >
                               <Edit className="h-4 w-4 mr-2" />
                               Edit
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={() => { void navigate(`/app/${orgName}/ansible/schedules/new?type=inventory_source&target=${source.id}`); }}
+                            >
+                              <CalendarClock className="h-4 w-4 mr-2" />
+                              Schedule syncs
                             </DropdownMenuItem>
                             <DropdownMenuItem
                               className="text-destructive"
@@ -3170,31 +3169,6 @@ export default function InventoryDetail() {
                   <SelectItem value="2">2 (-vv)</SelectItem>
                   <SelectItem value="3">3 (-vvv)</SelectItem>
                   <SelectItem value="4">4 (-vvvv)</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            {/* Sync Schedule */}
-            <div className="space-y-2 border-t pt-4">
-              <Label htmlFor="edit-source-schedule" className="flex gap-2">
-                <Clock className="h-4 w-4 self-center" />
-                Sync Schedule
-              </Label>
-              <Select
-                value={editSourceForm.sync_schedule || 'none'}
-                onValueChange={(value) => setEditSourceForm({ ...editSourceForm, sync_schedule: value === 'none' ? undefined : value })}
-              >
-                <SelectTrigger id="edit-source-schedule">
-                  <SelectValue placeholder="No automatic sync" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">No automatic sync</SelectItem>
-                  <SelectItem value="*/15 * * * *">Every 15 minutes</SelectItem>
-                  <SelectItem value="*/30 * * * *">Every 30 minutes</SelectItem>
-                  <SelectItem value="0 * * * *">Every hour</SelectItem>
-                  <SelectItem value="0 */6 * * *">Every 6 hours</SelectItem>
-                  <SelectItem value="0 0 * * *">Daily (midnight)</SelectItem>
-                  <SelectItem value="0 0 * * 1">Weekly (Monday midnight)</SelectItem>
                 </SelectContent>
               </Select>
             </div>

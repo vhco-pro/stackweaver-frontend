@@ -28,6 +28,9 @@ import type {
   InventorySourceType,
   InventorySourceStatus,
   ScheduleType,
+  ScheduleRunKind,
+  ScheduleRunStatus,
+  ScheduleRunCounts,
   ScheduleStatus,
 } from '@/api/ansible';
 import { placementFromAttributes } from '@/lib/placement';
@@ -111,6 +114,8 @@ export function getAnsibleJobFromJsonApi(resource: JsonApiResource): AnsibleJob 
     created_by: getRelationship(resource, 'created-by')?.id,
     created_at: getAttribute<string>(resource, 'created-at', '') || '',
     updated_at: getAttribute<string>(resource, 'updated-at', '') || '',
+    schedule_id: getRelationship(resource, 'schedule')?.id,
+    scheduled_for: getAttribute<string | null>(resource, 'scheduled-for'),
     agent_pool_id: getRelationship(resource, 'agent-pool')?.id,
     agent_pool_name: getAttribute<string>(resource, 'agent-pool-name'),
     runner_id: getRelationship(resource, 'runner')?.id,
@@ -348,8 +353,6 @@ export function getAnsibleInventorySourceFromJsonApi(resource: JsonApiResource):
     group_by_tag: getAttribute<string>(resource, 'group-by-tag'),
     hostname_var: getAttribute<string>(resource, 'hostname-var', 'public_ip') || 'public_ip',
     instance_filters: getAttribute<string>(resource, 'instance-filters'),
-    // Schedule
-    sync_schedule: getAttribute<string>(resource, 'sync-schedule'),
     // Sync status
     status: (getAttribute<string>(resource, 'status') || 'never_synced') as InventorySourceStatus,
     last_sync_at: getAttribute<string>(resource, 'last-sync-at'),
@@ -359,6 +362,37 @@ export function getAnsibleInventorySourceFromJsonApi(resource: JsonApiResource):
     enabled: getAttribute<boolean>(resource, 'enabled', true) ?? true,
     created_at: getAttribute<string>(resource, 'created-at', '') || '',
     updated_at: getAttribute<string>(resource, 'updated-at', '') || '',
+  };
+}
+
+interface RawScheduleRun {
+  kind: ScheduleRunKind;
+  id: string;
+  status: ScheduleRunStatus;
+  'created-at': string;
+  'scheduled-for'?: string | null;
+  'finished-at'?: string | null;
+}
+
+/**
+ * A schedule's recent runs (the Schedules spec, S2), or nothing against an API without them: the
+ * fields stay undefined, which is the pages' detection signal.
+ */
+function scheduleRunsOf(resource: JsonApiResource): Pick<AnsibleSchedule, 'recent_runs' | 'recent_runs_truncated' | 'recent_run_counts' | 'latest_failure' | 'last_run_followed'> {
+  const followed = getAttribute<boolean>(resource, 'last-run-followed');
+  const counts = getAttribute<ScheduleRunCounts>(resource, 'recent-run-counts');
+  if (counts === undefined) return followed === undefined ? {} : { last_run_followed: followed };
+  const runs = getAttribute<RawScheduleRun[]>(resource, 'recent-runs') ?? [];
+  const failure = getAttribute<{ kind: ScheduleRunKind; id: string; 'created-at': string } | null>(resource, 'latest-failure');
+  return {
+    recent_runs: runs.map((r) => ({
+      kind: r.kind, id: r.id, status: r.status, createdAt: r['created-at'],
+      scheduledFor: r['scheduled-for'] ?? null, finishedAt: r['finished-at'] ?? null,
+    })),
+    recent_runs_truncated: getAttribute<boolean>(resource, 'recent-runs-truncated') ?? false,
+    recent_run_counts: counts,
+    latest_failure: failure ? { kind: failure.kind, id: failure.id, createdAt: failure['created-at'] } : null,
+    ...(followed === undefined ? {} : { last_run_followed: followed }),
   };
 }
 
@@ -376,6 +410,7 @@ export function getAnsibleScheduleFromJsonApi(resource: JsonApiResource): Ansibl
     job_template_id: getRelationship(resource, 'job-template')?.id,
     inventory_source_id: getRelationship(resource, 'inventory-source')?.id,
     playbook_id: getRelationship(resource, 'playbook')?.id,
+    workflow_id: getRelationship(resource, 'workflow')?.id,
     inventory_id: getAttribute<string>(resource, 'inventory-id') || getRelationship(resource, 'inventory')?.id,
     cron: getAttribute<string>(resource, 'cron-expression', '') || '',
     timezone: getAttribute<string>(resource, 'timezone', 'UTC') || 'UTC',
@@ -389,6 +424,7 @@ export function getAnsibleScheduleFromJsonApi(resource: JsonApiResource): Ansibl
     last_run_status: getAttribute<string>(resource, 'last-run-status'),
     last_run_error: getAttribute<string>(resource, 'last-run-error'),
     run_count: getAttribute<number>(resource, 'run-count', 0) || 0,
+    ...scheduleRunsOf(resource),
     created_by: getRelationship(resource, 'created-by')?.id,
     created_at: getAttribute<string>(resource, 'created-at', '') || '',
     updated_at: getAttribute<string>(resource, 'updated-at', '') || '',

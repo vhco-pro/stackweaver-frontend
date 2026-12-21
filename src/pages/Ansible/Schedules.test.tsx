@@ -1,398 +1,379 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-// Pins the delete confirmation: choosing Delete in a schedule's actions menu opens the
-// in-app dialog and deletes nothing, cancelling deletes nothing, and the schedule is deleted
-// only once the dialog's confirm button is clicked. Also pins the create dialog's time zone list
-// (every zone the browser knows, Europe/Brussels among them) and how the last run reads when a
-// launch was refused before any job or sync existed.
+// The Schedules list (the Schedules spec, AC-13, AC-18 and AC-23): rows read as the lab draws them,
+// the tiles, the type chips, the clock-change notice on the day of a change, the dismissible
+// latest failure, a truncated lane, the upcoming runs asked 100 schedules at a time, every API
+// addition read as absent against an older API, a refused launch, and the delete confirmation.
 
-import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ansibleSchedulesApi, ansibleJobTemplatesApi, ansibleWorkflowsApi, ansibleInventoriesApi } from '@/api/ansible';
-import { toast } from '@/lib/toast';
-import type { JsonApiRelationship, JsonApiResource } from '@/utils/jsonapi';
+import {
+  ansibleSchedulesApi,
+  ansibleJobTemplatesApi,
+  ansiblePlaybooksApi,
+  ansibleWorkflowsApi,
+  ansibleInventoriesApi,
+  ansibleInventorySourcesApi,
+} from '@/api/ansible';
+import type { JsonApiResource } from '@/utils/jsonapi';
 import Schedules from './Schedules';
 
 vi.mock('@/api/ansible', () => ({
-  ansibleSchedulesApi: {
-    list: vi.fn(),
-    create: vi.fn(),
-    enable: vi.fn(),
-    disable: vi.fn(),
-    runNow: vi.fn(),
-    delete: vi.fn(),
-  },
+  ansibleSchedulesApi: { list: vi.fn(), enable: vi.fn(), disable: vi.fn(), runNow: vi.fn(), delete: vi.fn() },
   ansibleJobTemplatesApi: { listByOrganization: vi.fn() },
+  ansiblePlaybooksApi: { listByOrganization: vi.fn() },
   ansibleWorkflowsApi: { list: vi.fn() },
   ansibleInventoriesApi: { list: vi.fn() },
+  ansibleInventorySourcesApi: { get: vi.fn() },
 }));
-
-vi.mock('@/contexts/OrganizationContext', () => ({
-  useOrganization: () => ({ currentOrg: { id: 'org-1', name: 'acme' } }),
-}));
-
-vi.mock('@/hooks/usePermissions', () => ({
-  usePermissions: () => ({ canManageSchedules: true }),
-}));
-
+const get = vi.hoisted(() => vi.fn());
+vi.mock('@/api/client', () => ({ apiClient: { get: (url: string) => get(url) as unknown } }));
+vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ currentOrg: { id: 'org-1', name: 'acme' } }) }));
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ session: { user: { id: 'user-1' } } }) }));
+vi.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ canManageSchedules: true }) }));
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-const schedule = {
-  id: 'sched-1',
-  type: 'schedules',
-  attributes: {
-    name: 'nightly-backup',
-    'schedule-type': 'job_template',
-    status: 'enabled',
-    'cron-expression': '0 2 * * *',
-    timezone: 'UTC',
-    'run-count': 3,
-  },
-};
+// 2027-03-27 09:46 UTC: 10:46 CET in Brussels, the day before the clocks go forward.
+const NOW = Date.parse('2027-03-27T09:46:00Z');
 
-function renderPage() {
+const counts = (o: Partial<Record<'pending' | 'running' | 'successful' | 'failed' | 'canceled', number>> = {}) => ({
+  pending: 0, running: 0, successful: 0, failed: 0, canceled: 0, ...o,
+});
+
+function schedule(id: string, attrs: Record<string, unknown>, rels: Record<string, string> = {}): JsonApiResource {
+  return {
+    id,
+    type: 'schedules',
+    attributes: {
+      name: id, 'schedule-type': 'job_template', status: 'enabled', 'cron-expression': '0 6-20/2 * * *',
+      timezone: 'Europe/Brussels', 'run-count': 3, 'next-run-at': '2027-03-27T11:00:00Z',
+      'recent-runs': [], 'recent-runs-truncated': false, 'recent-run-counts': counts({ successful: 2 }), 'latest-failure': null,
+      ...attrs,
+    },
+    relationships: Object.fromEntries(Object.entries({ 'job-template': 'tpl-web', ...rels }).map(([k, v]) => [k, { data: { type: k, id: v } }])),
+  };
+}
+
+const cet = (at: string, adjustment: string | null = null, slot?: string) => ({
+  at, 'utc-offset-seconds': at >= '2027-03-28T01:00:00Z' ? 7200 : 3600, 'zone-abbreviation': at >= '2027-03-28T01:00:00Z' ? 'CEST' : 'CET', adjustment, ...(slot ? { slot } : {}),
+});
+const springChange = {
+  at: '2027-03-28T01:00:00Z', 'offset-before-seconds': 3600, 'offset-after-seconds': 7200,
+  'abbreviation-before': 'CET', 'abbreviation-after': 'CEST', 'local-from': '02:00', 'local-to': '03:00', kind: 'skipped',
+};
+function upcomingFor(ids: string[], extra: Record<string, unknown> = {}) {
+  return Object.fromEntries(ids.map((id) => [id, {
+    timezone: 'Europe/Brussels', rule: 'wall-clock', truncated: false,
+    runs: [cet('2027-03-27T11:00:00Z'), cet('2027-03-27T13:00:00Z'), cet('2027-03-28T01:00:00Z', 'moved', '02:00')],
+    'clock-changes': [springChange],
+    ...extra,
+  }]));
+}
+
+let schedules: JsonApiResource[];
+let upcoming: ((ids: string[]) => Record<string, unknown>) | 'absent';
+
+function Location() {
+  const location = useLocation();
+  return <output data-testid="location">{location.search}</output>;
+}
+
+function renderPage(url = '/app/acme/ansible/schedules') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/app/acme/ansible/schedules']}>
+      <MemoryRouter initialEntries={[url]}>
         <Routes>
-          <Route path="/app/:orgName/ansible/schedules" element={<Schedules />} />
+          <Route path="/app/:orgName/ansible/schedules" element={<><Schedules /><Location /></>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
 
-async function chooseDelete(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole('button', { name: 'Schedule actions' }));
-  await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
-}
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+  schedules = [schedule('web-baseline-check', { description: 'web tier' })];
+  upcoming = (ids) => upcomingFor(ids);
+  vi.mocked(ansibleSchedulesApi.list).mockImplementation(() => Promise.resolve({
+    data: schedules, meta: { 'schedule-types': ['job_template', 'inventory_source', 'playbook_sync', 'workflow', 'inventory_sync'] },
+  }));
+  vi.mocked(ansibleJobTemplatesApi.listByOrganization).mockResolvedValue({
+    data: [{ id: 'tpl-web', type: 'ansible-job-templates', attributes: { name: 'baseline-audit-web', enabled: true } }],
+  });
+  vi.mocked(ansiblePlaybooksApi.listByOrganization).mockResolvedValue({
+    data: [{ id: 'pb-1', type: 'ansible-playbooks', attributes: { name: 'linux-checks' } }],
+  });
+  vi.mocked(ansibleWorkflowsApi.list).mockResolvedValue({ data: [] });
+  vi.mocked(ansibleInventoriesApi.list).mockResolvedValue({
+    data: [{ id: 'inv-1', type: 'ansible-inventories', attributes: { name: 'prod-linux', 'inventory-type': 'static' } }],
+  });
+  vi.mocked(ansibleInventorySourcesApi.get).mockResolvedValue({
+    data: { id: 'src-1', type: 'inventory-sources', attributes: { name: 'vmware-eu', enabled: true }, relationships: { inventory: { data: { id: 'inv-1', type: 'ansible-inventories' } } } },
+  });
+  get.mockImplementation((url: string) => {
+    if (upcoming === 'absent') return Promise.reject(Object.assign(new Error('Not Found'), { status: 404 }));
+    const ids = decodeURIComponent(url.split('filter[schedule-id]=')[1].split('&')[0]).split(',');
+    return Promise.resolve({ meta: { 'upcoming-runs': upcoming(ids) } });
+  });
+});
 
-describe('Schedules delete confirmation', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue({ data: [schedule] });
-    vi.mocked(ansibleJobTemplatesApi.listByOrganization).mockResolvedValue({ data: [] });
-    vi.mocked(ansibleWorkflowsApi.list).mockResolvedValue({ data: [] });
-    vi.mocked(ansibleSchedulesApi.delete).mockResolvedValue(undefined);
-    vi.mocked(ansibleInventoriesApi.list).mockResolvedValue({ data: [] });
+afterEach(() => { vi.useRealTimers(); });
+
+describe('Schedules list', () => {
+  it('reads each row as the lab draws it, with the three tiles and the type chips', async () => {
+    renderPage();
+    const row = (await screen.findByRole('link', { name: 'web-baseline-check' })).closest('tr')!;
+    const r = within(row);
+    expect(r.getByRole('link', { name: 'baseline-audit-web' })).toHaveAttribute('href', '/app/acme/ansible/job-templates/tpl-web');
+    expect(r.getByText('Every 2 hours, 06:00 to 20:00')).toBeInTheDocument();
+    expect(r.getByText('Europe/Brussels')).toBeInTheDocument();
+    const lane = await r.findByRole('img', { name: /Today's runs of web-baseline-check: 2/ });
+    // Today's upcoming runs after the now line: the next hollow, the rest grey.
+    expect([...lane.querySelectorAll('[data-tick]')].map((t) => [t.getAttribute('title'), t.getAttribute('data-tick')])).toEqual([
+      ['12:00 CET, next', 'next'],
+      ['14:00 CET', 'idle'],
+    ]);
+    expect(r.getByText('12:00')).toBeInTheDocument();
+    expect(r.getByText('in 1 h 14 min')).toBeInTheDocument();
+    expect(r.getByText('No runs yet')).toBeInTheDocument();
+    expect(r.getByRole('switch', { name: 'Disable web-baseline-check' })).toBeChecked();
+    expect(r.getByRole('button', { name: 'Actions for web-baseline-check' })).toBeInTheDocument();
+
+    const tiles = within(screen.getByTestId('schedule-tiles'));
+    expect(tiles.getByText('Next run')).toBeInTheDocument();
+    expect(tiles.getByText('Last 24 hours')).toBeInTheDocument();
+    expect(tiles.getByText('2 of 2 runs successful')).toBeInTheDocument();
+    expect(tiles.getByText('Clock change')).toBeInTheDocument();
+    expect(tiles.getByText('Sun 28 Mar, 02:00 to 03:00')).toBeInTheDocument();
+    expect(tiles.getByText(/CET to CEST · 1 schedule with a run it moves/)).toBeInTheDocument();
+
+    expect(screen.getByRole('button', { name: /All\s*1/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /Job templates\s*1/ })).toBeInTheDocument();
+    expect(screen.getByText(/1 schedule · all in Europe\/Brussels/)).toBeInTheDocument();
+  });
+
+  it('filters by type chip and search, in the browser', async () => {
+    const user = userEvent.setup();
+    schedules = [
+      schedule('web-baseline-check', {}),
+      schedule('linux-checks sync', { 'schedule-type': 'playbook_sync' }, { playbook: 'pb-1' }),
+      schedule('prod-linux inventory sync', { 'schedule-type': 'inventory_source' }, { 'inventory-source': 'src-1' }),
+    ];
+    renderPage();
+    await screen.findByRole('link', { name: 'web-baseline-check' });
+    expect(screen.getByRole('button', { name: /Inventory syncs\s*1/ })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'prod-linux / vmware-eu' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Playbook syncs\s*1/ }));
+    expect(screen.queryByRole('link', { name: 'web-baseline-check' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'linux-checks sync' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /All\s*3/ }));
+    await user.type(screen.getByLabelText('Search schedules'), 'vmware');
+    expect(screen.getByRole('link', { name: 'prod-linux inventory sync' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'web-baseline-check' })).not.toBeInTheDocument();
+  });
+
+  it('shows the clock-change notice on the local day of a change, before and after it, and not the day after', async () => {
+    vi.setSystemTime(Date.parse('2027-03-27T23:30:00Z')); // 00:30 CET on the 28th, before the change
+    const first = renderPage();
+    expect(await screen.findByText(/Clocks go forward tonight in Europe\/Brussels/)).toBeInTheDocument();
+    expect(screen.getByText(/02:00 to 03:00 does not exist, CET to CEST/)).toBeInTheDocument();
+    first.unmount();
+
+    vi.setSystemTime(Date.parse('2027-03-28T08:00:00Z')); // 10:00 CEST, after it
+    const second = renderPage();
+    expect(await screen.findByText(/Clocks go forward today in Europe\/Brussels/)).toBeInTheDocument();
+    second.unmount();
+
+    vi.setSystemTime(Date.parse('2027-03-29T08:00:00Z')); // the day after
+    upcoming = (ids) => upcomingFor(ids, { 'clock-changes': [springChange] });
+    renderPage();
+    await screen.findByRole('link', { name: 'web-baseline-check' });
+    expect(screen.queryByText(/Clocks go forward/)).not.toBeInTheDocument();
+  });
+
+  it('raises the newest failure, dismissible until a newer one', async () => {
+    const user = userEvent.setup();
+    schedules = [schedule('db-check', {
+      'last-run-status': 'failed', 'last-run-at': '2027-03-27T08:00:00Z',
+      'recent-run-counts': counts({ failed: 1 }),
+      'latest-failure': { kind: 'job', id: 'job-4803-failed', 'created-at': '2027-03-27T08:00:00Z' },
+    }, { 'last-job': 'job-4803-failed' })];
+    renderPage();
+    const notice = await screen.findByTestId('schedule-latest-failure');
+    expect(within(notice).getByRole('link', { name: 'db-check' })).toBeInTheDocument();
+    expect(within(notice).getByRole('link', { name: 'job-4803-fai' })).toHaveAttribute('href', '/app/acme/ansible/jobs/job-4803-failed');
+    await user.click(within(notice).getByRole('button', { name: 'Dismiss the failure notice' }));
+    expect(screen.queryByTestId('schedule-latest-failure')).not.toBeInTheDocument();
+    expect(localStorage.getItem('playbook-failure-dismissed:user-1:schedules:acme')).toBe('job-4803-failed');
+  });
+
+  it("dims a disabled schedule's whole row, as the lab does", async () => {
+    schedules = [schedule('backup-status-report', { status: 'disabled' })];
+    renderPage();
+    const row = (await screen.findByRole('link', { name: 'backup-status-report' })).closest('tr')!;
+    expect(row).toHaveAttribute('data-disabled', 'true');
+    expect(row.className).toContain('[&>td]:opacity-55');
+    expect(within(row).getAllByText('Disabled')).toHaveLength(2);
+  });
+
+  it('marks a lane cut short by the limit', async () => {
+    schedules = [schedule('every-minute', { 'recent-runs-truncated': true })];
+    renderPage();
+    expect(await screen.findByRole('img', { name: /Lane shows the newest 100 runs/ })).toBeInTheDocument();
+  });
+
+  it('asks the upcoming runs of 150 enabled schedules in two requests', async () => {
+    schedules = Array.from({ length: 150 }, (_, i) => schedule(`s-${String(i).padStart(3, '0')}`, {}));
+    renderPage();
+    await screen.findByRole('link', { name: 's-000' });
+    await vi.waitFor(() => { expect(get).toHaveBeenCalledTimes(2); });
+    const asked = get.mock.calls.map(([url]) => decodeURIComponent(String(url).split('filter[schedule-id]=')[1].split('&')[0]).split(',').length);
+    expect(asked.sort()).toEqual([100, 50]);
+  });
+
+  it('disables Duplicate for a workflow schedule an older API returns without its workflow', async () => {
+    const user = userEvent.setup();
+    schedules = [{
+      id: 'wf-old', type: 'schedules',
+      attributes: { name: 'wf-old', 'schedule-type': 'workflow', status: 'enabled', 'cron-expression': '0 2 * * *', timezone: 'UTC', 'run-count': 0 },
+      relationships: {},
+    }];
+    renderPage();
+    await screen.findByRole('link', { name: 'wf-old' });
+    await user.click(screen.getByRole('button', { name: 'Actions for wf-old' }));
+    expect(await screen.findByRole('menuitem', { name: 'Duplicate' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('shows only enabled schedules with Enabled only, combined with the type chips and search, in the URL', async () => {
+    const user = userEvent.setup();
+    schedules = [
+      schedule('web-on', {}),
+      schedule('web-off', { status: 'disabled' }),
+      schedule('db-on', {}),
+      schedule('sync-off', { 'schedule-type': 'playbook_sync', status: 'disabled' }, { playbook: 'pb-1' }),
+    ];
+    renderPage();
+    await screen.findByRole('link', { name: 'web-off' });
+    const status = screen.getByRole('group', { name: 'Status' });
+    await user.click(within(status).getByRole('button', { name: /Enabled only/ }));
+    expect(screen.getByTestId('location').textContent).toBe('?enabled=true');
+    expect(screen.queryByRole('link', { name: 'web-off' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'web-on' })).toBeInTheDocument();
+    // The type counts follow it: no enabled playbook sync is left.
+    const types = screen.getByRole('group', { name: 'Schedule type' });
+    expect(within(types).getByRole('button', { name: /All/ })).toHaveTextContent('2');
+    expect(within(types).getByRole('button', { name: /Playbook syncs/ })).toHaveTextContent('0');
+    await user.type(screen.getByLabelText('Search schedules'), 'db');
+    expect(screen.queryByRole('link', { name: 'web-on' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'db-on' })).toBeInTheDocument();
+    await user.click(within(status).getByRole('button', { name: /Enabled only/ }));
+    expect(screen.getByTestId('location').textContent).toBe('');
+  });
+
+  it('says a run is in progress rather than all successful while one is pending', async () => {
+    schedules = [schedule('nightly', { 'recent-run-counts': counts({ pending: 1 }) })];
+    renderPage();
+    const tiles = within(await screen.findByTestId('schedule-tiles'));
+    expect(await tiles.findByText('1 in progress')).toBeInTheDocument();
+    expect(tiles.getByText('Pending')).toBeInTheDocument();
+    expect(tiles.queryByText('All successful')).not.toBeInTheDocument();
+    expect(tiles.getByText('0 of 1 runs successful')).toBeInTheDocument();
+  });
+
+  it('counts the time zones of the schedules shown', async () => {
+    const user = userEvent.setup();
+    schedules = [schedule('brussels-on', {}), schedule('ny-off', { status: 'disabled', timezone: 'America/New_York' })];
+    renderPage();
+    await screen.findByRole('link', { name: 'ny-off' });
+    expect(screen.getByText(/2 schedules · 2 time zones/)).toBeInTheDocument();
+    await user.click(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: /Enabled only/ }));
+    expect(screen.getByText(/1 schedule · all in Europe\/Brussels/)).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Today, Europe/Brussels' })).toBeInTheDocument();
+  });
+
+  it('opens with Enabled only on from ?enabled=true', async () => {
+    schedules = [schedule('web-on', {}), schedule('web-off', { status: 'disabled' })];
+    renderPage('/app/acme/ansible/schedules?enabled=true');
+    expect(await screen.findByRole('link', { name: 'web-on' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'web-off' })).not.toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: 'Status' })).getByRole('button', { name: /Enabled only/ })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('keeps working against an API without the additions', async () => {
+    upcoming = 'absent';
+    schedules = [{
+      id: 'old', type: 'schedules',
+      attributes: { name: 'old', 'schedule-type': 'job_template', status: 'enabled', 'cron-expression': '0 2 * * *', timezone: 'UTC', 'next-run-at': '2027-03-28T02:00:00Z', 'run-count': 0 },
+      relationships: { 'job-template': { data: { type: 'ansible-job-templates', id: 'tpl-web' } } },
+    }];
+    const errors = vi.spyOn(console, 'error');
+    renderPage();
+    const row = (await screen.findByRole('link', { name: 'old' })).closest('tr')!;
+    expect(within(row).getByText('Every day at 02:00')).toBeInTheDocument();
+    expect(await within(row).findByText('Tomorrow 02:00')).toBeInTheDocument();
+    expect(within(row).getByRole('img', { name: /Today's runs of old: 0/ })).toBeInTheDocument();
+    const tiles = within(screen.getByTestId('schedule-tiles'));
+    expect(tiles.getByText('Next run')).toBeInTheDocument();
+    expect(tiles.queryByText('Last 24 hours')).not.toBeInTheDocument();
+    expect(tiles.queryByText('Clock change')).not.toBeInTheDocument();
+    expect(errors).not.toHaveBeenCalled();
+  });
+
+  it('raises a failed sync from last-run-status against an API without the recent runs', async () => {
+    upcoming = 'absent';
+    schedules = [{
+      id: 'old-sync', type: 'schedules',
+      attributes: {
+        name: 'old-sync', 'schedule-type': 'playbook_sync', status: 'enabled', 'cron-expression': '0 2 * * *', timezone: 'UTC',
+        'next-run-at': '2027-03-28T02:00:00Z', 'run-count': 4, 'last-run-status': 'failed', 'last-run-at': '2027-03-27T08:00:00Z',
+      },
+      relationships: { playbook: { data: { type: 'ansible-playbooks', id: 'pb-1' } }, 'last-work-item': { data: { type: 'work-items', id: 'wi-1' } } },
+    }];
+    renderPage();
+    const notice = await screen.findByTestId('schedule-latest-failure');
+    expect(notice).toHaveTextContent('Latest failure old-sync');
+  });
+
+  it('labels a followed last run in Last status from last-run-followed, however old the run is', async () => {
+    schedules = [schedule('followed', { 'schedule-type': 'playbook_sync', 'last-run-status': 'successful', 'last-run-at': '2027-03-24T08:00:00Z', 'last-run-followed': true }, { playbook: 'pb-1', 'last-work-item': 'wi-other' })];
+    renderPage();
+    const row = (await screen.findAllByRole('link', { name: 'followed' })).map((l) => l.closest('tr')).find(Boolean)!;
+    expect(within(row).getByText(/Followed a sync already running/)).toBeInTheDocument();
+  });
+
+  it('reads a launch refused before any job existed as "Launch refused"', async () => {
+    schedules = [schedule('refused', { 'last-run-status': 'failed', 'last-run-at': '2027-03-27T08:00:00Z', 'last-run-error': 'job template is disabled' })];
+    renderPage();
+    const row = (await screen.findAllByRole('link', { name: 'refused' })).map((l) => l.closest('tr')).find(Boolean)!;
+    expect(within(row).getByText('Launch refused')).toBeInTheDocument();
+    expect(await screen.findByTestId('schedule-latest-failure')).toHaveTextContent('Launch refused refused');
   });
 
   it('asks before deleting, deletes nothing on cancel, and deletes once on confirm', async () => {
     const user = userEvent.setup();
+    vi.mocked(ansibleSchedulesApi.delete).mockResolvedValue(undefined);
     renderPage();
-
-    await chooseDelete(user);
-
-    // The menu entry opens the in-app dialog and deletes nothing yet.
-    let dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('Delete schedule "nightly-backup"?')).toBeInTheDocument();
-    expect(
-      within(dialog).getByText('"nightly-backup" will be removed and will no longer run. This action cannot be undone.')
-    ).toBeInTheDocument();
-    expect(ansibleSchedulesApi.delete).not.toHaveBeenCalled();
-
-    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    });
-    expect(ansibleSchedulesApi.delete).not.toHaveBeenCalled();
-
-    await chooseDelete(user);
-    dialog = await screen.findByRole('dialog');
-    await user.click(within(dialog).getByRole('button', { name: 'Delete schedule' }));
-
-    await waitFor(() => {
-      expect(ansibleSchedulesApi.delete).toHaveBeenCalledWith('sched-1');
-    });
-    expect(ansibleSchedulesApi.delete).toHaveBeenCalledTimes(1);
-    await waitFor(() => {
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    });
-  });
-});
-
-// #1112: the Inventory sync schedule type, offered when the API lists it in the schedule list's meta.
-const allTypes = ['job_template', 'inventory_source', 'playbook_sync', 'workflow', 'inventory_sync'];
-const withTypes = (data: JsonApiResource[]) => ({ data, meta: { 'schedule-types': allTypes } });
-
-const inventories = [
-  { id: 'inv-vcs', type: 'inventories', attributes: { name: 'azure-prod', 'inventory-type': 'vcs' } },
-  { id: 'inv-static', type: 'inventories', attributes: { name: 'lab', 'inventory-type': 'static' } },
-];
-const template = { id: 'tmpl-1', type: 'ansible-job-templates', attributes: { name: 'deploy' } };
-
-async function openCreate(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(await screen.findByRole('button', { name: /New Schedule/ }));
-  return screen.findByRole('dialog');
-}
-
-async function chooseType(user: ReturnType<typeof userEvent.setup>, label: string) {
-  await user.click(screen.getByRole('combobox', { name: 'Schedule Type' }));
-  await user.click(await screen.findByRole('option', { name: label }));
-}
-
-describe('Schedules inventory sync', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(ansibleJobTemplatesApi.listByOrganization).mockResolvedValue({ data: [template] });
-    vi.mocked(ansibleWorkflowsApi.list).mockResolvedValue({ data: [] });
-    vi.mocked(ansibleInventoriesApi.list).mockResolvedValue({ data: inventories });
-    vi.mocked(ansibleSchedulesApi.create).mockResolvedValue({ data: { id: 'new', type: 'schedules', attributes: {} } });
-  });
-
-  it('offers Inventory sync only when the API lists it', async () => {
-    const user = userEvent.setup();
-    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue({ data: [] });
-    renderPage();
-    await openCreate(user);
-    await user.click(screen.getByRole('combobox', { name: 'Schedule Type' }));
-    expect(await screen.findByRole('option', { name: 'Inventory source sync' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Inventory sync' })).not.toBeInTheDocument();
-  });
-
-  it('leaves Inventory sync out of the type filter when the API does not list it', async () => {
-    const user = userEvent.setup();
-    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue({ data: [schedule] });
-    renderPage();
-    await user.click(await screen.findByRole('combobox', { name: 'Filter by type' }));
-    expect(await screen.findByRole('option', { name: 'Inventory source sync' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'Inventory sync' })).not.toBeInTheDocument();
-  });
-
-  it('creates an Inventory sync schedule from an empty list, after switching from a selected template', async () => {
-    const user = userEvent.setup();
-    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue(withTypes([]));
-    renderPage();
-    const dialog = await openCreate(user);
-    await user.type(within(dialog).getByLabelText('Name *'), 'refresh-azure');
-    await user.click(screen.getByRole('combobox', { name: 'Job Template' }));
-    await user.click(await screen.findByRole('option', { name: 'deploy' }));
-
-    await chooseType(user, 'Inventory sync');
-    expect(within(dialog).getByText(/Only an inventory whose file has synced successfully once can be synced on a schedule\./)).toBeInTheDocument();
-    expect(within(dialog).getByText(/hosts and groups it no longer lists are removed with their hand-set values/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/hand-made hosts and variables from before this release are replaced/)).toBeInTheDocument();
-    expect(within(dialog).getByText(/a hand edit saved while a sync applies can be lost/)).toBeInTheDocument();
-
-    await user.click(screen.getByRole('combobox', { name: 'Inventory' }));
-    expect(await screen.findByRole('option', { name: 'azure-prod' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'lab' })).not.toBeInTheDocument();
-    await user.click(screen.getByRole('option', { name: 'azure-prod' }));
-    await user.click(within(dialog).getByRole('button', { name: 'Create Schedule' }));
-
-    await waitFor(() => {
-      expect(ansibleSchedulesApi.create).toHaveBeenCalledTimes(1);
-    });
-    const [, input] = vi.mocked(ansibleSchedulesApi.create).mock.calls[0];
-    expect(input.type).toBe('inventory_sync');
-    expect(input.inventory_id).toBe('inv-vcs');
-    expect(input.job_template_id).toBeUndefined();
-  });
-
-  it('labels the two inventory types apart, and shows the last run error', async () => {
-    const user = userEvent.setup();
-    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue(withTypes([
-      { id: 's-src', type: 'schedules', attributes: { name: 'src', 'schedule-type': 'inventory_source', status: 'enabled', 'cron-expression': '0 2 * * *', timezone: 'UTC', 'run-count': 0 } },
-      { id: 's-inv', type: 'schedules', attributes: {
-        name: 'inv', 'schedule-type': 'inventory_sync', status: 'enabled', 'cron-expression': '0 * * * *', timezone: 'UTC', 'run-count': 1,
-        'last-run-at': new Date().toISOString(), 'last-run-status': 'failed', 'last-run-error': 'the inventory has no repository to sync from',
-      } },
-    ]));
-    renderPage();
-    expect(await screen.findByText('Inventory source sync')).toBeInTheDocument();
-    expect(screen.getByText('Inventory sync')).toBeInTheDocument();
-    expect(screen.getByText('the inventory has no repository to sync from')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('combobox', { name: 'Filter by type' }));
-    expect(await screen.findByRole('option', { name: 'Inventory source sync' })).toBeInTheDocument();
-    expect(screen.getByRole('option', { name: 'Inventory sync' })).toBeInTheDocument();
-  });
-
-  it('shows a failed Run now with its reason', async () => {
-    const user = userEvent.setup();
-    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue(withTypes([
-      { id: 's-inv', type: 'schedules', attributes: { name: 'inv', 'schedule-type': 'inventory_sync', status: 'enabled', 'cron-expression': '0 * * * *', timezone: 'UTC', 'run-count': 0 } },
-    ]));
-    vi.mocked(ansibleSchedulesApi.runNow).mockResolvedValue({ data: { id: 's-inv', type: 'schedules', attributes: {
-      'last-run-status': 'failed', 'last-run-error': "the sync was refused by the inventory's placement rules; run Sync from VCS on the inventory to see why",
-    } } });
-    renderPage();
-    await user.click(await screen.findByRole('button', { name: 'Schedule actions' }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Run Now' }));
-    await waitFor(() => {
-      expect(toast.error).toHaveBeenCalledWith("the sync was refused by the inventory's placement rules; run Sync from VCS on the inventory to see why");
-    });
-    expect(toast.success).not.toHaveBeenCalled();
-  });
-});
-
-beforeAll(() => {
-  Element.prototype.hasPointerCapture = () => false;
-  Element.prototype.setPointerCapture = () => undefined;
-  Element.prototype.releasePointerCapture = () => undefined;
-  Element.prototype.scrollIntoView = () => undefined;
-});
-
-describe('Schedules create dialog time zones', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue({ data: [schedule] });
-    vi.mocked(ansibleJobTemplatesApi.listByOrganization).mockResolvedValue({ data: [] });
-    vi.mocked(ansibleWorkflowsApi.list).mockResolvedValue({ data: [] });
-  });
-
-  it('offers Europe/Brussels and every other zone the browser knows', async () => {
-    const user = userEvent.setup();
-    renderPage();
-
-    await user.click(await screen.findByRole('button', { name: /New Schedule/ }));
+    const open = async () => {
+      await user.click(await screen.findByRole('button', { name: 'Actions for web-baseline-check' }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    };
+    await open();
     const dialog = await screen.findByRole('dialog');
-    await user.click(within(dialog).getByRole('combobox', { name: 'Timezone' }));
-
-    // Text and attribute queries, not role queries: the list holds every zone the browser knows,
-    // a few hundred options, and a role query over each of them is slow in jsdom.
-    const listbox = await screen.findByRole('listbox');
-    expect(within(listbox).getByText('Europe/Brussels')).toBeInTheDocument();
-    expect(listbox.querySelectorAll('[role="option"]')).toHaveLength(new Set(['UTC', ...Intl.supportedValuesOf('timeZone')]).size);
-  }, 20_000);
-});
-
-describe('Schedules last run status', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(ansibleJobTemplatesApi.listByOrganization).mockResolvedValue({ data: [] });
-    vi.mocked(ansibleWorkflowsApi.list).mockResolvedValue({ data: [] });
-  });
-
-  const ran = (status: string, relationships?: Record<string, JsonApiRelationship>) => ({
-    ...schedule,
-    attributes: { ...schedule.attributes, 'last-run-at': new Date().toISOString(), 'last-run-status': status },
-    relationships,
-  });
-
-  it('reads "Launch refused" for a failed run that started no job or sync', async () => {
-    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue({ data: [ran('failed')] });
-    renderPage();
-    expect(await screen.findByText('Launch refused')).toBeInTheDocument();
-    expect(screen.queryByText('Failed')).not.toBeInTheDocument();
-  });
-
-  it('reads "Failed" for a run whose job failed', async () => {
-    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue({
-      data: [ran('failed', { 'last-job': { data: { id: 'job-1', type: 'ansible-jobs' } } })],
-    });
-    renderPage();
-    expect(await screen.findByText('Failed')).toBeInTheDocument();
-    expect(screen.queryByText('Launch refused')).not.toBeInTheDocument();
-  });
-
-  it('reads "Failed" for a run whose sync failed', async () => {
-    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue({
-      data: [ran('failed', { 'last-work-item': { data: { id: 'wi-1', type: 'work-items' } } })],
-    });
-    renderPage();
-    expect(await screen.findByText('Failed')).toBeInTheDocument();
-    expect(screen.queryByText('Launch refused')).not.toBeInTheDocument();
-  });
-});
-
-// #1324: a schedule can be created disabled, offered when the API lists status in the schedule
-// list's schedule-create-attributes. #1333: the inventory picker offers only inventories whose read
-// says sync-schedulable, and every VCS inventory against an API without that attribute.
-describe('Schedules create status and schedulable inventories', () => {
-  const withCreateStatus = (data: JsonApiResource[]) => ({
-    data, meta: { 'schedule-types': allTypes, 'schedule-create-attributes': ['status'] },
-  });
-
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(ansibleJobTemplatesApi.listByOrganization).mockResolvedValue({ data: [template] });
-    vi.mocked(ansibleWorkflowsApi.list).mockResolvedValue({ data: [] });
-    vi.mocked(ansibleInventoriesApi.list).mockResolvedValue({ data: inventories });
-    vi.mocked(ansibleSchedulesApi.create).mockResolvedValue({ data: { id: 'new', type: 'schedules', attributes: {} } });
-  });
-
-  async function createTemplateSchedule(user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) {
-    await user.type(within(dialog).getByLabelText('Name *'), 'staged');
-    await user.click(screen.getByRole('combobox', { name: 'Job Template' }));
-    await user.click(await screen.findByRole('option', { name: 'deploy' }));
-    await user.click(within(dialog).getByRole('button', { name: 'Create Schedule' }));
-    await waitFor(() => {
-      expect(ansibleSchedulesApi.create).toHaveBeenCalledTimes(1);
-    });
-    return vi.mocked(ansibleSchedulesApi.create).mock.calls[0][1];
-  }
-
-  it('offers Start enabled, on by default, and sends no status while it stays on', async () => {
-    const user = userEvent.setup();
-    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue(withCreateStatus([]));
-    renderPage();
-    const dialog = await openCreate(user);
-    const toggle = within(dialog).getByRole('switch', { name: 'Start enabled' });
-    expect(toggle).toHaveAttribute('aria-checked', 'true');
-    const input = await createTemplateSchedule(user, dialog);
-    expect(input.status).toBeUndefined();
-  });
-
-  it('creates the schedule disabled when Start enabled is off', async () => {
-    const user = userEvent.setup();
-    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue(withCreateStatus([]));
-    renderPage();
-    const dialog = await openCreate(user);
-    await user.click(within(dialog).getByRole('switch', { name: 'Start enabled' }));
-    const input = await createTemplateSchedule(user, dialog);
-    expect(input.status).toBe('disabled');
-  });
-
-  it('leaves Start enabled out against an API that does not list status', async () => {
-    const user = userEvent.setup();
-    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue(withTypes([]));
-    renderPage();
-    const dialog = await openCreate(user);
-    expect(within(dialog).queryByRole('switch', { name: 'Start enabled' })).not.toBeInTheDocument();
-    const input = await createTemplateSchedule(user, dialog);
-    expect(input.status).toBeUndefined();
-  });
-
-  it('offers only schedulable inventories', async () => {
-    const user = userEvent.setup();
-    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue(withCreateStatus([]));
-    vi.mocked(ansibleInventoriesApi.list).mockResolvedValue({ data: [
-      { id: 'inv-ready', type: 'inventories', attributes: { name: 'synced', 'inventory-type': 'vcs', 'sync-schedulable': true } },
-      { id: 'inv-new', type: 'inventories', attributes: { name: 'never-synced', 'inventory-type': 'vcs', 'sync-schedulable': false } },
-    ] });
-    renderPage();
-    await openCreate(user);
-    await chooseType(user, 'Inventory sync');
-    await user.click(screen.getByRole('combobox', { name: 'Inventory' }));
-    expect(await screen.findByRole('option', { name: 'synced' })).toBeInTheDocument();
-    expect(screen.queryByRole('option', { name: 'never-synced' })).not.toBeInTheDocument();
-  });
-
-  it('says why when no inventory is schedulable', async () => {
-    const user = userEvent.setup();
-    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue(withCreateStatus([]));
-    vi.mocked(ansibleInventoriesApi.list).mockResolvedValue({ data: [
-      { id: 'inv-new', type: 'inventories', attributes: { name: 'never-synced', 'inventory-type': 'vcs', 'sync-schedulable': false } },
-    ] });
-    renderPage();
-    const dialog = await openCreate(user);
-    await chooseType(user, 'Inventory sync');
-    expect(within(dialog).getByText(/^No inventory has synced successfully yet; sync one first\./)).toBeInTheDocument();
-  });
-
-  it('lists every VCS inventory against an API without sync-schedulable', async () => {
-    const user = userEvent.setup();
-    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue(withTypes([]));
-    renderPage();
-    await openCreate(user);
-    await chooseType(user, 'Inventory sync');
-    await user.click(screen.getByRole('combobox', { name: 'Inventory' }));
-    expect(await screen.findByRole('option', { name: 'azure-prod' })).toBeInTheDocument();
+    expect(ansibleSchedulesApi.delete).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(ansibleSchedulesApi.delete).not.toHaveBeenCalled();
+    await open();
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Delete schedule' }));
+    expect(ansibleSchedulesApi.delete).toHaveBeenCalledTimes(1);
+    expect(ansibleSchedulesApi.delete).toHaveBeenCalledWith('web-baseline-check');
   });
 });

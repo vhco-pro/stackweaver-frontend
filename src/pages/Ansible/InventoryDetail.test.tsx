@@ -9,9 +9,9 @@
 // control and no host or group action menu for it either. A static inventory offers both.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   ansibleInventoriesApi,
@@ -19,6 +19,7 @@ import {
   ansibleGroupsApi,
   ansibleInventorySourcesApi,
   ansibleCredentialsApi,
+  ansibleSchedulesApi,
 } from '@/api/ansible';
 import { vcsConnectionsApi, azureOIDCConfigApi, permissionsApi, type EffectivePermissions } from '@/api/client';
 import InventoryDetail from './InventoryDetail';
@@ -29,6 +30,7 @@ vi.mock('@/api/ansible', () => ({
   ansibleGroupsApi: { list: vi.fn() },
   ansibleInventorySourcesApi: { list: vi.fn() },
   ansibleCredentialsApi: { list: vi.fn() },
+  ansibleSchedulesApi: { list: vi.fn() },
 }));
 
 vi.mock('@/api/client', () => ({
@@ -39,7 +41,7 @@ vi.mock('@/api/client', () => ({
 
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
-type InventoryType = 'static' | 'constructed' | 'vcs';
+type InventoryType = 'static' | 'constructed' | 'vcs' | 'dynamic';
 
 const page = (data: unknown[]) => ({
   data,
@@ -96,6 +98,11 @@ function mockInventory(type: InventoryType, withRows: boolean) {
   vi.mocked(ansibleGroupsApi.list).mockResolvedValue(page(withRows ? [group] : []) as never);
 }
 
+function EditorProbe() {
+  const { search } = useLocation();
+  return <div>schedule editor {search}</div>;
+}
+
 function renderPage() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -103,6 +110,7 @@ function renderPage() {
       <MemoryRouter initialEntries={['/app/acme/ansible/inventories/inv-1']}>
         <Routes>
           <Route path="/app/:orgName/ansible/inventories/:inventoryId" element={<InventoryDetail />} />
+          <Route path="/app/:orgName/ansible/schedules/new" element={<EditorProbe />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -273,5 +281,76 @@ describe('InventoryDetail canceled sync', () => {
     vi.mocked(ansibleInventoriesApi.get).mockResolvedValue(canceled);
     renderPage();
     expect(await screen.findByLabelText(`Sync canceled: ${reason}`)).toBeInTheDocument();
+  });
+});
+
+// The inventory source's own sync schedule is gone (the Schedules spec, AC-11 and AC-18): each
+// source row shows its next sync from the inventory_source schedules that name it, checking the
+// relationship itself so an API that ignores the filter shows no other source's sync, and the row's
+// menu opens the schedule editor for it.
+describe('InventoryDetail source schedules', () => {
+  const source = (id: string, name: string) => ({
+    id, type: 'inventory-sources',
+    attributes: { name, 'source-type': 'aws', status: 'successful', 'hosts-count': 3, enabled: true },
+    relationships: { inventory: { data: { id: 'inv-1', type: 'ansible-inventories' } } },
+  });
+  const schedule = (id: string, sourceId: string, next: string, status = 'enabled') => ({
+    id, type: 'schedules',
+    attributes: { name: id, 'schedule-type': 'inventory_source', status, 'cron-expression': '0 * * * *', timezone: 'UTC', 'next-run-at': next },
+    relationships: { 'inventory-source': { data: { id: sourceId, type: 'inventory-sources' } } },
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(ansibleInventoriesApi.list).mockResolvedValue(page([]) as never);
+    vi.mocked(ansibleInventorySourcesApi.list).mockResolvedValue(page([source('src-1', 'aws-eu'), source('src-2', 'aws-us')]) as never);
+    vi.mocked(ansibleCredentialsApi.list).mockResolvedValue({ data: [] });
+    vi.mocked(vcsConnectionsApi.list).mockResolvedValue([] as never);
+    vi.mocked(azureOIDCConfigApi.list).mockResolvedValue({ data: [] });
+    vi.mocked(permissionsApi.getEffective).mockResolvedValue({} as EffectivePermissions);
+    mockInventory('dynamic', true);
+    // An API that ignores the filter answers every source with every schedule: src-2's own list
+    // carries src-1's earlier schedule, which the page must not show on src-2's row.
+    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue(page([
+      schedule('hourly', 'src-1', '2027-05-01T06:00:00Z'),
+      schedule('paused', 'src-1', '2027-05-01T05:00:00Z', 'disabled'),
+      schedule('nightly', 'src-1', '2027-05-02T01:00:00Z'),
+    ]) as never);
+  });
+
+  async function openSources(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(await screen.findByRole('tab', { name: /Sources/ }));
+  }
+
+  it("shows each source's next scheduled sync from the schedules that name it, or Not scheduled", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await openSources(user);
+    const first = (await screen.findByText('aws-eu')).closest('[data-source-row]') as HTMLElement;
+    const second = screen.getByText('aws-us').closest('[data-source-row]') as HTMLElement;
+    const next = await within(first).findByRole('link', { name: /Next sync/ });
+    expect(next).toHaveAttribute('href', '/app/acme/ansible/schedules/hourly');
+    expect(within(second).getByText('Not scheduled')).toBeInTheDocument();
+    expect(within(first).queryByText('Scheduled')).not.toBeInTheDocument();
+    expect(ansibleSchedulesApi.list).toHaveBeenCalledWith('acme', expect.anything(), { inventorySourceId: 'src-1' });
+  });
+
+  it('offers no Sync Schedule field when adding a source', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await openSources(user);
+    await user.click(await screen.findByRole('button', { name: /Add Source/ }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.queryByText('Sync Schedule')).not.toBeInTheDocument();
+  });
+
+  it('opens the editor for the source from its row menu', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await openSources(user);
+    const first = (await screen.findByText('aws-eu')).closest('[data-source-row]') as HTMLElement;
+    await user.click(within(first).getByRole('button', { name: 'Source actions' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Schedule syncs' }));
+    expect(await screen.findByText('schedule editor ?type=inventory_source&target=src-1')).toBeInTheDocument();
   });
 });

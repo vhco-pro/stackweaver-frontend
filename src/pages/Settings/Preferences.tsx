@@ -60,6 +60,8 @@ interface GeneralPreferences {
   theme: string;
   language: string;
   timezone: string;
+  /** Set only by the time zone field: the saved zone is a choice, not the default (the Schedules editor's default). */
+  timezoneChosen?: boolean;
   dateFormat: string;
   timeFormat: string;
   compactMode: boolean;
@@ -203,7 +205,7 @@ export default function PreferencesSettings() {
                 <PreferenceSelect
                   id="timezone"
                   value={preferences.timezone}
-                  onChange={(value) => setPreferences(prev => ({ ...prev, timezone: value }))}
+                  onChange={(value) => setPreferences(prev => ({ ...prev, timezone: value, timezoneChosen: true }))}
                   options={[{ value: 'UTC', label: 'UTC' }, { value: 'America/New_York', label: 'Eastern Time (ET)' }, { value: 'America/Chicago', label: 'Central Time (CT)' }, { value: 'America/Denver', label: 'Mountain Time (MT)' }, { value: 'America/Los_Angeles', label: 'Pacific Time (PT)' }, { value: 'Europe/London', label: 'London (GMT)' }, { value: 'Europe/Paris', label: 'Paris (CET)' }, { value: 'Asia/Tokyo', label: 'Tokyo (JST)' }]}
                 />
               </div>

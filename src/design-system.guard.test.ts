@@ -303,7 +303,7 @@ const RULES: Record<Rule, (file: string, src: string) => boolean> = {
       (b) =>
         /<Trash\d?\b/.test(b.body) &&
         !within(b.start, dialogs) &&
-        !/dangerOutline|dangerGhostIcon/.test(b.attrs)
+        !/dangerOutline|dangerGhostIcon|dangerQuietIcon/.test(b.attrs)
     );
   },
 

@@ -10,5 +10,7 @@ export { default as PlaybookDetail } from './PlaybookDetail';
 export { default as JobTemplates } from './JobTemplates';
 export { default as JobTemplateDetail } from './JobTemplateDetail';
 export { default as Schedules } from './Schedules';
+export { default as ScheduleDetail } from './ScheduleDetail';
+export { default as ScheduleEditor } from './ScheduleEditor';
 export { default as Collections } from './Collections';
 export { default as Workflows } from './Workflows';

@@ -5,8 +5,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { usePermissions } from '@/hooks/usePermissions';
-import { ansibleJobTemplatesApi, ansibleJobsApi, ansiblePlaybooksApi, type AnsibleJob, type AnsibleJobStatus } from '@/api/ansible';
-import { getAnsibleJobFromJsonApi, getAnsibleJobTemplateFromJsonApi, getAnsiblePlaybookFromJsonApi } from '@/utils/ansible-jsonapi';
+import { ansibleJobTemplatesApi, ansibleJobsApi, ansiblePlaybooksApi, ansibleSchedulesApi, type AnsibleJob, type AnsibleJobStatus } from '@/api/ansible';
+import { getAnsibleJobFromJsonApi, getAnsibleJobTemplateFromJsonApi, getAnsiblePlaybookFromJsonApi, getAnsibleScheduleFromJsonApi } from '@/utils/ansible-jsonapi';
 import { RecentJobsTable } from '@/components/ansible/RecentJobsTable';
 import { Card } from '@/components/ui/card';
 import { FilterChip } from '@/components/ui/filter-chip';
@@ -72,24 +72,29 @@ export default function Jobs() {
   const selectedOrg = orgName || currentOrg?.name || '';
   const { canExecuteJobs } = usePermissions(selectedOrg);
   const [searchParams, setSearchParams] = useSearchParams();
-  // `?playbook=<id>` and `?template=<id>` narrow the list to one playbook's or one template's jobs;
-  // the playbook and job template pages link here with them, and both combine with the status filter.
+  // `?playbook=<id>`, `?template=<id>` and `?schedule=<id>` narrow the list to one playbook's, one
+  // template's or one schedule's jobs; the playbook, job template and schedule pages link here with
+  // them, and they combine with each other and the status filter.
   const playbookFilter = searchParams.get('playbook') ?? '';
   const templateFilter = searchParams.get('template') ?? '';
+  const scheduleFilter = searchParams.get('schedule') ?? '';
   const apiFilter =
-    playbookFilter || templateFilter
+    playbookFilter || templateFilter || scheduleFilter
       ? {
           ...(playbookFilter && { playbookId: playbookFilter }),
           ...(templateFilter && { jobTemplateId: templateFilter }),
+          ...(scheduleFilter && { scheduleId: scheduleFilter }),
         }
       : undefined;
 
   const { data: jobs = [], isLoading: loading, isError: loadFailed, refetch: refetchJobs } = useQuery({
-    queryKey: ['jobs', selectedOrg, playbookFilter, templateFilter],
+    queryKey: ['jobs', selectedOrg, playbookFilter, templateFilter, scheduleFilter],
     queryFn: async () => {
       const { items } = await fetchAllPages((page, pageSize) =>
         ansibleJobsApi.listByOrganization(selectedOrg, { page, pageSize }, apiFilter));
-      return items.map(getAnsibleJobFromJsonApi);
+      const parsed = items.map(getAnsibleJobFromJsonApi);
+      // An API without filter[schedule-id] ignores it; keep only the jobs the schedule started.
+      return scheduleFilter ? parsed.filter((j) => j.schedule_id === scheduleFilter) : parsed;
     },
     enabled: !!selectedOrg,
   });
@@ -109,8 +114,16 @@ export default function Jobs() {
     },
     enabled: !!templateFilter,
   });
-  /** Removes one URL filter, keeping the other and the status. */
-  const clearUrlFilter = (name: 'playbook' | 'template') => {
+  const { data: filterScheduleName } = useQuery({
+    queryKey: ['ansible-schedule-name', scheduleFilter],
+    queryFn: async () => {
+      const res = await ansibleSchedulesApi.get(scheduleFilter);
+      return getAnsibleScheduleFromJsonApi(res.data).name;
+    },
+    enabled: !!scheduleFilter,
+  });
+  /** Removes one URL filter, keeping the others and the status. */
+  const clearUrlFilter = (name: 'playbook' | 'template' | 'schedule') => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
       next.delete(name);
@@ -120,6 +133,7 @@ export default function Jobs() {
   };
   const clearPlaybookFilter = () => { clearUrlFilter('playbook'); };
   const clearTemplateFilter = () => { clearUrlFilter('template'); };
+  const clearScheduleFilter = () => { clearUrlFilter('schedule'); };
   const [searchQuery, setSearchQuery] = useState('');
   // Seeded from `?status=` so the dashboard's attention rows can deep-link into a bucket. Read once
   // at mount: the filter is user state from then on, and re-reading it would fight the control.
@@ -205,15 +219,16 @@ export default function Jobs() {
 
 
 
-  const filtersActive = searchQuery !== '' || statusFilter !== 'all' || playbookFilter !== '' || templateFilter !== '';
+  const filtersActive = searchQuery !== '' || statusFilter !== 'all' || playbookFilter !== '' || templateFilter !== '' || scheduleFilter !== '';
   const clearFilters = () => {
     setSearchQuery('');
     setStatusFilter('all');
-    if (playbookFilter || templateFilter) {
+    if (playbookFilter || templateFilter || scheduleFilter) {
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
         next.delete('playbook');
         next.delete('template');
+        next.delete('schedule');
         return next;
       });
     }
@@ -277,6 +292,14 @@ export default function Jobs() {
             <SelectItem value="error">Error</SelectItem>
           </SelectContent>
         </Select>
+        {scheduleFilter && (
+          <FilterChip
+            label={`Schedule: ${filterScheduleName || scheduleFilter}`}
+            removeLabel="Remove schedule filter"
+            onRemove={clearScheduleFilter}
+            className="self-center"
+          />
+        )}
         {templateFilter && (
           <FilterChip
             label={`Template: ${filterTemplateName || jobs.find((j) => j.job_template_id === templateFilter)?.name || templateFilter}`}

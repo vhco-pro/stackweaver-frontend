@@ -8,7 +8,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ansibleJobTemplatesApi, ansibleJobsApi, ansiblePlaybooksApi } from '@/api/ansible';
+import { ansibleJobTemplatesApi, ansibleJobsApi, ansiblePlaybooksApi, ansibleSchedulesApi } from '@/api/ansible';
 import type { JsonApiResource } from '@/utils/jsonapi';
 import Jobs from './Jobs';
 
@@ -16,6 +16,7 @@ vi.mock('@/api/ansible', () => ({
   ansibleJobsApi: { listByOrganization: vi.fn(), cancel: vi.fn(), relaunch: vi.fn(), delete: vi.fn() },
   ansiblePlaybooksApi: { get: vi.fn(), listByOrganization: vi.fn() },
   ansibleJobTemplatesApi: { get: vi.fn() },
+  ansibleSchedulesApi: { get: vi.fn() },
 }));
 
 vi.mock('@/contexts/OrganizationContext', () => ({
@@ -44,7 +45,7 @@ const allJobs = [
   job('job-3', 'Patch web', 'pb-1', 'failed', 'tpl-2'),
 ];
 
-type Filter = { playbookId?: string; jobTemplateId?: string } | undefined;
+type Filter = { playbookId?: string; jobTemplateId?: string; scheduleId?: string } | undefined;
 const relId = (j: JsonApiResource, rel: string) => (j.relationships?.[rel]?.data as { id: string } | undefined)?.id;
 
 function Location() {
@@ -81,12 +82,16 @@ beforeEach(() => {
         data: allJobs.filter(
           (j) =>
             (!filter?.playbookId || relId(j, 'playbook') === filter.playbookId) &&
-            (!filter?.jobTemplateId || relId(j, 'template') === filter.jobTemplateId),
+            (!filter?.jobTemplateId || relId(j, 'template') === filter.jobTemplateId) &&
+            (!filter?.scheduleId || relId(j, 'schedule') === filter.scheduleId),
         ),
       }),
   );
   vi.mocked(ansibleJobTemplatesApi.get).mockResolvedValue({
     data: { id: 'tpl-2', type: 'ansible-job-templates', attributes: { name: 'patch-web-tier' } },
+  });
+  vi.mocked(ansibleSchedulesApi.get).mockResolvedValue({
+    data: { id: 'sch-1', type: 'schedules', attributes: { name: 'nightly-web-patch' } },
   });
   vi.mocked(ansiblePlaybooksApi.get).mockResolvedValue({
     data: { id: 'pb-1', type: 'ansible-playbooks', attributes: { name: 'site.yml' } },
@@ -186,5 +191,64 @@ describe('Jobs template filter and shared rows (#1312)', () => {
     const linked = await screen.findByTestId('recent-job-job-1');
     expect(await within(linked).findByRole('link', { name: sha.slice(0, 7) })).toHaveAttribute('href', `https://gitlab.com/acme/infra/-/commit/${sha}`);
     expect(within(screen.getByTestId('recent-job-job-2')).getByText(sha.slice(0, 7)).closest('a')).toBeNull();
+  });
+});
+
+// The schedule detail links here with `?schedule=` (the Schedules spec, AC-16): a third chip that
+// combines with the template, playbook and status filters, and keeps only the schedule's jobs even
+// against an API that ignores filter[schedule-id] (AC-18).
+describe('Jobs schedule filter', () => {
+  const scheduled = (id: string, name: string, playbookId: string, status: string, templateId: string, scheduleId?: string): JsonApiResource => {
+    const j = job(id, name, playbookId, status, templateId);
+    if (scheduleId) j.relationships = { ...j.relationships, schedule: { data: { id: scheduleId, type: 'schedules' } } };
+    return j;
+  };
+  const rows = [
+    scheduled('job-4', 'Nightly web 1', 'pb-1', 'failed', 'tpl-2', 'sch-1'),
+    scheduled('job-5', 'Nightly web 2', 'pb-1', 'successful', 'tpl-2', 'sch-1'),
+    scheduled('job-6', 'Manual web', 'pb-1', 'failed', 'tpl-2'),
+  ];
+
+  beforeEach(() => {
+    vi.mocked(ansibleJobsApi.listByOrganization).mockImplementation((_org: string, _params?: unknown, filter?: Filter) =>
+      Promise.resolve({
+        data: rows.filter(
+          (j) =>
+            (!filter?.playbookId || relId(j, 'playbook') === filter.playbookId) &&
+            (!filter?.jobTemplateId || relId(j, 'template') === filter.jobTemplateId) &&
+            (!filter?.scheduleId || relId(j, 'schedule') === filter.scheduleId),
+        ),
+      }));
+  });
+
+  it('sends the schedule with the template, playbook and status filters and shows its chip', async () => {
+    renderAt('/app/acme/ansible/jobs?schedule=sch-1&template=tpl-2&playbook=pb-1&status=failed');
+    expect(await screen.findByText('Schedule: nightly-web-patch')).toBeTruthy();
+    expect(screen.getByText('Template: patch-web-tier')).toBeTruthy();
+    expect(screen.getByText('Playbook: site.yml')).toBeTruthy();
+    expect(vi.mocked(ansibleJobsApi.listByOrganization).mock.calls[0][2]).toEqual({ playbookId: 'pb-1', jobTemplateId: 'tpl-2', scheduleId: 'sch-1' });
+    expect(await screen.findByTestId('recent-job-job-4')).toBeTruthy();
+    expect(screen.queryByTestId('recent-job-job-5')).toBeNull();
+    expect(screen.queryByTestId('recent-job-job-6')).toBeNull();
+  });
+
+  it('removing the schedule chip keeps the other filters and the status', async () => {
+    const user = userEvent.setup();
+    renderAt('/app/acme/ansible/jobs?schedule=sch-1&template=tpl-2&status=failed');
+    await screen.findByText('Schedule: nightly-web-patch');
+    await user.click(screen.getByRole('button', { name: 'Remove schedule filter' }));
+    await waitFor(() => { expect(screen.queryByText('Schedule: nightly-web-patch')).toBeNull(); });
+    expect(screen.getByText('Template: patch-web-tier')).toBeTruthy();
+    expect(screen.getByTestId('location').textContent).toBe('/app/acme/ansible/jobs?template=tpl-2&status=failed');
+    expect(vi.mocked(ansibleJobsApi.listByOrganization).mock.calls.at(-1)?.[2]).toEqual({ jobTemplateId: 'tpl-2' });
+    expect(await screen.findByTestId('recent-job-job-6')).toBeTruthy();
+  });
+
+  it('keeps only the schedule\'s jobs when the API ignores the filter', async () => {
+    vi.mocked(ansibleJobsApi.listByOrganization).mockResolvedValue({ data: rows });
+    renderAt('/app/acme/ansible/jobs?schedule=sch-1');
+    expect(await screen.findByTestId('recent-job-job-4')).toBeTruthy();
+    expect(screen.getByTestId('recent-job-job-5')).toBeTruthy();
+    expect(screen.queryByTestId('recent-job-job-6')).toBeNull();
   });
 });

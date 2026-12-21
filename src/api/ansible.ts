@@ -306,6 +306,10 @@ export interface AnsibleJob {
   job_type?: AnsibleJobType;
   inventory_id: string;
   job_template_id?: string;
+  /** The schedule that started the job, by cron or Run now (the `schedule` relationship). */
+  schedule_id?: string;
+  /** The slot the schedule's tick dispatched the job for; null for Run now. */
+  scheduled_for?: string | null;
   /** The job's own credential set, snapshotted at launch. */
   credential_ids?: string[];
   name: string;
@@ -1222,12 +1226,13 @@ export const ansibleJobsApi = {
       `/projects/${projectId}/ansible/jobs?filter[slice-group-id]=${encodeURIComponent(sliceGroupId)}`
     ),
 
-  /** An organization's jobs, newest first, optionally narrowed to one job template or one playbook. */
-  listByOrganization: (organizationName: string, params?: PageParams, filter?: { jobTemplateId?: string; playbookId?: string }) =>
+  /** An organization's jobs, newest first, optionally narrowed to one job template, playbook or schedule. */
+  listByOrganization: (organizationName: string, params?: PageParams, filter?: { jobTemplateId?: string; playbookId?: string; scheduleId?: string }) =>
     apiClient.get<JsonApiListResponse<JsonApiResource>>(
       `/organizations/${organizationName}/ansible/jobs${pageQuery(params, {
         ...(filter?.jobTemplateId && { 'filter[job-template-id]': filter.jobTemplateId }),
         ...(filter?.playbookId && { 'filter[playbook-id]': filter.playbookId }),
+        ...(filter?.scheduleId && { 'filter[schedule-id]': filter.scheduleId }),
       })}`
     ),
 
@@ -1362,8 +1367,6 @@ export interface AnsibleInventorySource {
   group_by_tag?: string;
   hostname_var: string;
   instance_filters?: string;
-  // Schedule settings
-  sync_schedule?: string;
   // Sync status
   status: InventorySourceStatus;
   last_sync_at?: string;
@@ -1397,8 +1400,6 @@ export interface CreateInventorySourceInput {
   hostname_var?: string;
   instance_filters?: string;
   enabled?: boolean;
-  // Schedule
-  sync_schedule?: string;
 }
 
 // ============================================================================
@@ -1418,6 +1419,8 @@ export interface AnsibleSchedule {
   job_template_id?: string;
   inventory_source_id?: string;
   playbook_id?: string;
+  /** The workflow a workflow schedule launches (the `workflow` relationship). */
+  workflow_id?: string;
   /** The VCS inventory an inventory_sync schedule syncs (#1112). */
   inventory_id?: string;
   /** The schedule's cron expression (the `cron-expression` attribute). */
@@ -1435,9 +1438,47 @@ export interface AnsibleSchedule {
   /** Why the last run of an inventory_sync schedule requested no sync (#1112). */
   last_run_error?: string;
   run_count: number;
+  /**
+   * The runs the schedule created in the last 24 hours, newest first and at most 100. Undefined
+   * against an API without them (hasRecentRuns).
+   */
+  recent_runs?: ScheduleRun[];
+  recent_runs_truncated?: boolean;
+  /** Counts over every run in the window; its presence is the detection signal. */
+  recent_run_counts?: ScheduleRunCounts;
+  latest_failure?: ScheduleFailure | null;
+  /** Whether the last work item is a sync the schedule followed, whatever its age; undefined against an API without it. */
+  last_run_followed?: boolean;
   created_by?: string;
   created_at: string;
   updated_at: string;
+}
+
+export type ScheduleRunKind = 'job' | 'inventory-sync' | 'playbook-sync' | 'inventory-file-sync';
+export type ScheduleRunStatus = 'pending' | 'running' | 'successful' | 'failed' | 'canceled';
+
+/** One run a schedule created: a job (a sliced launch once) or a sync work item. */
+export interface ScheduleRun {
+  kind: ScheduleRunKind;
+  id: string;
+  status: ScheduleRunStatus;
+  createdAt: string;
+  scheduledFor: string | null;
+  finishedAt: string | null;
+}
+
+export interface ScheduleRunCounts {
+  pending: number;
+  running: number;
+  successful: number;
+  failed: number;
+  canceled: number;
+}
+
+export interface ScheduleFailure {
+  kind: ScheduleRunKind;
+  id: string;
+  createdAt: string;
 }
 
 export interface CreateScheduleInput {
@@ -1458,9 +1499,13 @@ export interface CreateScheduleInput {
   status?: 'enabled' | 'disabled';
 }
 
-// UpdateScheduleInput is what a schedule PATCH can change; an omitted field is
-// left as it is. The window (start and end date) is set at create only.
-export type UpdateScheduleInput = Partial<Pick<CreateScheduleInput, 'name' | 'description' | 'cron' | 'timezone' | 'config'>>;
+// UpdateScheduleInput is what a schedule PATCH can change; an omitted field is left as it is. The
+// window's dates take null to clear them, and are sent only to an API that lists them in
+// schedule-patch-attributes (scheduleListCapabilities).
+export type UpdateScheduleInput = Partial<Pick<CreateScheduleInput, 'name' | 'description' | 'cron' | 'timezone' | 'config'>> & {
+  start_date_time?: string | null;
+  end_date_time?: string | null;
+};
 
 // Inventory Source API
 export const ansibleInventorySourcesApi = {
@@ -1532,7 +1577,6 @@ export const ansibleInventorySourcesApi = {
             'group-by-tag': data.group_by_tag,
             'hostname-var': data.hostname_var,
             'instance-filters': data.instance_filters,
-            'sync-schedule': data.sync_schedule,
             enabled: data.enabled,
           },
         },
@@ -1632,13 +1676,15 @@ function scheduleTarget(data: CreateScheduleInput): Record<string, string | null
 // Schedule API
 export const ansibleSchedulesApi = {
   /**
-   * An organization's schedules, optionally narrowed to one job template's. An API without the
-   * filter ignores it, so a caller that needs one template's schedules also filters the rows.
+   * An organization's schedules, optionally narrowed to one job template's or one inventory
+   * source's. An API without a filter ignores it, so a caller that needs only those schedules
+   * also checks each row's relationship.
    */
-  list: (organizationName: string, params?: PageParams, filter?: { jobTemplateId?: string }) =>
+  list: (organizationName: string, params?: PageParams, filter?: { jobTemplateId?: string; inventorySourceId?: string }) =>
     apiClient.get<JsonApiListResponse<JsonApiResource>>(
       `/organizations/${organizationName}/ansible/schedules${pageQuery(params, {
         ...(filter?.jobTemplateId && { 'filter[job-template-id]': filter.jobTemplateId }),
+        ...(filter?.inventorySourceId && { 'filter[inventory-source-id]': filter.inventorySourceId }),
       })}`
     ),
 
@@ -1682,6 +1728,8 @@ export const ansibleSchedulesApi = {
             'cron-expression': data.cron,
             timezone: data.timezone,
             config: data.config,
+            'start-date-time': data.start_date_time,
+            'end-date-time': data.end_date_time,
           },
         },
       }

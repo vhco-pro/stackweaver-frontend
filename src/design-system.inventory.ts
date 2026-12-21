@@ -20,6 +20,8 @@ export const SWEPT_PAGES: string[] = [
   'pages/Ansible/PlaybookDetail.tsx',
   'pages/Ansible/Playbooks.tsx',
   'pages/Ansible/Schedules.tsx',
+  'pages/Ansible/ScheduleDetail.tsx',
+  'pages/Ansible/ScheduleEditor.tsx',
   'pages/Ansible/Workflows.tsx',
   'pages/Dashboard/index.tsx',
   'pages/Organizations.tsx',

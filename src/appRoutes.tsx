@@ -78,6 +78,8 @@ const AnsiblePlaybookDetail = deferredPage(() => import('./pages/Ansible/Playboo
 const AnsibleJobTemplates = deferredPage(() => import('./pages/Ansible/JobTemplates'), 'AnsibleJobTemplates');
 const AnsibleJobTemplateDetail = deferredPage(() => import('./pages/Ansible/JobTemplateDetail'), 'AnsibleJobTemplateDetail');
 const AnsibleSchedules = deferredPage(() => import('./pages/Ansible/Schedules'), 'AnsibleSchedules');
+const AnsibleScheduleDetail = deferredPage(() => import('./pages/Ansible/ScheduleDetail'), 'AnsibleScheduleDetail');
+const AnsibleScheduleEditor = deferredPage(() => import('./pages/Ansible/ScheduleEditor'), 'AnsibleScheduleEditor');
 const AnsibleCollections = deferredPage(() => import('./pages/Ansible/Collections'), 'AnsibleCollections');
 const AnsibleWorkflows = deferredPage(() => import('./pages/Ansible/Workflows'), 'AnsibleWorkflows');
 
@@ -859,6 +861,42 @@ export const appRoutes = createRoutesFromElements(<>
                   <OrganizationGuard>
                     <Layout>
                       <AnsibleSchedules />
+                    </Layout>
+                  </OrganizationGuard>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/app/:orgName/ansible/schedules/new"
+              element={
+                <ProtectedRoute>
+                  <OrganizationGuard>
+                    <Layout>
+                      <AnsibleScheduleEditor />
+                    </Layout>
+                  </OrganizationGuard>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/app/:orgName/ansible/schedules/:scheduleId"
+              element={
+                <ProtectedRoute>
+                  <OrganizationGuard>
+                    <Layout>
+                      <AnsibleScheduleDetail />
+                    </Layout>
+                  </OrganizationGuard>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/app/:orgName/ansible/schedules/:scheduleId/edit"
+              element={
+                <ProtectedRoute>
+                  <OrganizationGuard>
+                    <Layout>
+                      <AnsibleScheduleEditor />
                     </Layout>
                   </OrganizationGuard>
                 </ProtectedRoute>

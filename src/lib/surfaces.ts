@@ -37,6 +37,17 @@ export const dangerOutline = [
   'dark:text-red-400 dark:border-red-400/45 dark:hover:bg-red-400/10 dark:hover:border-red-400 dark:hover:text-red-300',
 ].join(' ');
 
+/**
+ * The quiet destructive icon button the record-page labs draw: muted at rest, red only on hover or
+ * focus. Apply it to a `variant="ghost" size="icon"` Button beside a page's other header actions.
+ */
+export const dangerQuietIcon =
+  'text-muted-foreground hover:bg-red-600/10 hover:text-red-700 focus-visible:text-red-700 dark:hover:bg-red-400/10 dark:hover:text-red-300 dark:focus-visible:text-red-300';
+
+/** An inline text action, the labs' violet link (.linkbtn). Apply it to a `variant="link"` Button or a Link. */
+export const inlineLink =
+  'h-auto p-0 font-normal text-violet-600 underline-offset-2 hover:underline dark:text-violet-400';
+
 /** The destructive form of an icon-only button. Apply it to a `variant="ghost" size="icon"` Button. */
 export const dangerGhostIcon =
   'text-red-600 hover:bg-red-600/10 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-400/10 dark:hover:text-red-300';
