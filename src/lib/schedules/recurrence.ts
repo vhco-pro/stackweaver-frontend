@@ -103,7 +103,8 @@ export function parseRecurrence(expression: string): Exclude<RecurrenceFields, {
       const from = int(range[1], 0, 23);
       const to = int(range[2], 0, 23);
       const every = int(range[3], 1, 23);
-      if (from === null || to === null || every === null || from >= to) return null;
+      // The builder makes only a range whose end the step reaches: its last hour is a run.
+      if (from === null || to === null || every === null || from >= to || (to - from) % every !== 0) return null;
       return { mode: 'hours', every, minute, from, to, days };
     }
 
@@ -119,6 +120,13 @@ export function parseRecurrence(expression: string): Exclude<RecurrenceFields, {
   return { mode: 'months', day, hour, minute };
 }
 
+/** The last hour from `from` to `to` that a step of `every` hours reaches. */
+export function lastReachedHour(from: number, to: number, every: number): number {
+  // An interval being typed (empty or zero) reaches only the first hour.
+  if (to <= from || !(every >= 1)) return from;
+  return from + Math.floor((to - from) / every) * every;
+}
+
 /** The cron expression the builder fields describe. */
 export function buildRecurrence(fields: RecurrenceFields): string {
   switch (fields.mode) {
@@ -128,7 +136,12 @@ export function buildRecurrence(fields: RecurrenceFields): string {
       const allDay = fields.from === 0 && fields.to === 23;
       let hours: string;
       if (allDay) hours = fields.every <= 1 ? '*' : `*/${fields.every}`;
-      else hours = `${fields.from}-${fields.to}/${fields.every}`;
+      else {
+        // The range ends at the last hour the step reaches, so its end is a run. The same first
+        // and last run is that one run a day; a one-hour range would not reopen in the builder.
+        const last = lastReachedHour(fields.from, fields.to, fields.every);
+        hours = last === fields.from ? String(fields.from) : `${fields.from}-${last}/${fields.every}`;
+      }
       return `${fields.minute} ${hours} * * ${formatDays(fields.days)}`;
     }
     case 'days':

@@ -71,6 +71,26 @@ describe('the recurrence builder', () => {
     expect(parseRecurrence('0 9 1-7 * 1')).toBeNull();
   });
 
+  it('builds the Hours builder with the same first and last run as that one run, and round-trips it', () => {
+    for (const days of [[], [1, 2, 3, 4, 5]]) {
+      const expression = buildRecurrence({ mode: 'hours', every: 2, minute: 0, from: 6, to: 6, days });
+      expect(expression).toBe(days.length ? '0 6 * * 1-5' : '0 6 * * *');
+      const fields = parseRecurrence(expression);
+      expect(fields).not.toBeNull();
+      expect(buildRecurrence(fields!)).toBe(expression);
+    }
+  });
+
+  it('builds an Hours range only to a last run the step reaches', () => {
+    expect(buildRecurrence({ mode: 'hours', every: 2, minute: 45, from: 6, to: 19, days: [] })).toBe('45 6-18/2 * * *');
+    expect(buildRecurrence({ mode: 'hours', every: 3, minute: 0, from: 6, to: 20, days: [] })).toBe('0 6-18/3 * * *');
+  });
+
+  it('reads a range whose end the step does not reach as a custom expression, in words and in the builder', () => {
+    expect(parseRecurrence('45 6-19/2 * * *')).toBeNull();
+    expect(describeRecurrence('45 6-19/2 * * *')).toBe('Custom: 45 6-19/2 * * *');
+  });
+
   it('builds each mode from plain fields', () => {
     expect(buildRecurrence({ mode: 'minutes', every: 10 })).toBe('*/10 * * * *');
     expect(buildRecurrence({ mode: 'hours', every: 2, minute: 0, from: 6, to: 20, days: [1, 2, 3, 4, 5] })).toBe('0 6-20/2 * * 1-5');

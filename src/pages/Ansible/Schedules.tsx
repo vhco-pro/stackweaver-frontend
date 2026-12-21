@@ -1,865 +1,528 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-import { memo, useCallback, useState } from 'react';
+/**
+ * The Schedules list, as the Schedules lab draws it (docs/internal/design/prototypes/schedules-lab,
+ * decision record docs/internal/design/schedules-decisions.md): each row reads as a sentence, with
+ * its target, its recurrence in words and zone, today's runs on a lane, the next run in local time,
+ * the last status and an enable switch. Run times come from the scheduler (upcoming runs); every
+ * API addition is detected at runtime, so the page works against an API without it.
+ */
+
+import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { CalendarClock, CheckCircle2, Clock, Copy, MoreHorizontal, Pencil, Play, Plus, Sun, Trash2, X } from 'lucide-react';
+import { toast } from '@/lib/toast';
 import { useOrganization } from '@/contexts/OrganizationContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { usePermissions } from '@/hooks/usePermissions';
-import {
-  ansibleSchedulesApi,
-  ansibleJobTemplatesApi,
-  ansibleWorkflowsApi,
-  ansibleInventoriesApi,
-  type AnsibleSchedule,
-  type ScheduleType,
-  type ScheduleStatus,
-  type CreateScheduleInput,
-} from '@/api/ansible';
-import {
-  getAnsibleScheduleFromJsonApi,
-  getAnsibleJobTemplateFromJsonApi,
-  getAnsibleInventoryFromJsonApi,
-} from '@/utils/ansible-jsonapi';
+import { ansibleSchedulesApi, type AnsibleSchedule, type ScheduleType } from '@/api/ansible';
+import { getAnsibleScheduleFromJsonApi } from '@/utils/ansible-jsonapi';
 import { fetchAllPages } from '@/lib/pagination';
-import { Pager } from '@/components/ui/pager';
-import { Button } from '@/components/ui/button';
-import { GradientButton } from '@/components/ui/gradient-button';
-import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
-import { Input } from '@/components/ui/input';
+import { Card } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Button } from '@/components/ui/button';
+import { GradientButton } from '@/components/ui/gradient-button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { SearchField } from '@/components/ui/search-field';
-import { Badge } from '@/components/ui/badge';
-import { RAMPS } from '@/lib/ramps';
-import { cn } from '@/lib/utils';
-import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import { Field, FieldHint } from '@/components/ui/field';
-import { Combobox } from '@/components/ui/combobox';
-import { Textarea } from '@/components/ui/textarea';
-import {
-  Card,
-  CardContent,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
-import {
-  Plus,
-  MoreVertical,
-  Loader2,
-  CheckCircle,
-  AlertCircle,
-  Clock,
-  Calendar,
-  Play,
-  Pause,
-  Trash2,
-  RefreshCw,
-  Search,
-  Globe,
-} from 'lucide-react';
-import { toast } from '@/lib/toast';
-import { scheduleTimezones } from '@/lib/schedules/timezones';
+import { ToggleChips } from '@/components/ui/toggle-chips';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { RunPill } from '@/components/ansible/playbook-detail/RunStatus';
+import { pillBase, pillTone } from '@/components/ansible/playbook-detail/pillStyle';
+import { th as labTh, td as labTd } from '@/components/ansible/playbook-detail/tableStyle';
+import { useFailureDismissal } from '@/components/ansible/playbook-detail/failureDismissal';
+import { ScheduleLane } from '@/components/ansible/schedules/ScheduleLane';
+import { FailureActions, LastStatus, NextRun, TargetLine, ZoneChip } from '@/components/ansible/schedules/ScheduleBits';
+import { isLaunchRefused, latestFailureOf, nextRunOf } from '@/lib/schedules/status';
+import { useNow } from '@/hooks/useNow';
+import { describeRecurrence } from '@/lib/schedules/recurrence';
+import { fetchSchedulesUpcoming, hasRecentRuns, scheduleListCapabilities, type ClockChange, type Upcoming } from '@/lib/schedules/api';
+import { useScheduleTargets } from '@/lib/schedules/targets';
+import { clockChangeDay, clockChangeSentence, distance, longDay, showClock, zonedParts } from '@/lib/schedules/time';
+import { textScale } from '@/lib/controlStyles';
+import { cn } from '@/lib/utils';
 
-// Common cron presets
-const CRON_PRESETS = [
-  { label: 'Every 15 minutes', value: '*/15 * * * *' },
-  { label: 'Every hour', value: '0 * * * *' },
-  { label: 'Every day at midnight', value: '0 0 * * *' },
-  { label: 'Every day at 2 AM', value: '0 2 * * *' },
-  { label: 'Every day at 9 AM', value: '0 9 * * *' },
-  { label: 'Weekdays at 9 AM', value: '0 9 * * 1-5' },
-  { label: 'Every Sunday at midnight', value: '0 0 * * 0' },
-  { label: 'First day of month at midnight', value: '0 0 1 * *' },
-];
+type TypeChip = 'all' | 'job_template' | 'inventory' | 'playbook_sync' | 'workflow';
 
-
-// The label of each schedule type, the same in the create dialog, the badge and the filter.
-const SCHEDULE_TYPE_LABELS: Record<ScheduleType, string> = {
-  job_template: 'Job Template',
-  inventory_source: 'Inventory source sync',
-  playbook_sync: 'Playbook VCS Sync',
-  workflow: 'Workflow',
-  inventory_sync: 'Inventory sync',
+const CHIP_TYPES: Record<Exclude<TypeChip, 'all'>, ScheduleType[]> = {
+  job_template: ['job_template'],
+  inventory: ['inventory_source', 'inventory_sync'],
+  playbook_sync: ['playbook_sync'],
+  workflow: ['workflow'],
 };
 
-// What an Inventory sync schedule's form says about eligibility and what each sync does (#1112).
-// Shown in front of the notice when no inventory reads as sync-schedulable (#1333).
-const NO_SCHEDULABLE_INVENTORY = 'No inventory has synced successfully yet; sync one first.';
+const tileKey = cn('flex items-center gap-1.5 font-semibold text-muted-foreground', textScale.meta);
+const tileValue = cn('flex flex-wrap items-center gap-[7px] font-[650]', textScale.value);
+const tileSub = cn('text-muted-foreground', textScale.meta);
 
-const INVENTORY_SYNC_NOTICE =
-  'Only an inventory whose file has synced successfully once can be synced on a schedule. ' +
-  'Each sync applies the file: hosts and groups it no longer lists are removed with their hand-set values, ' +
-  'hand-made hosts and variables from before this release are replaced, and a hand edit saved while a sync applies can be lost. ' +
-  'Sync by hand once and check the hosts before scheduling.';
-
-const EMPTY_SCHEDULE_FORM: CreateScheduleInput = {
-  name: '',
-  description: '',
-  type: 'job_template',
-  cron: '0 2 * * *',
-  timezone: 'UTC',
-};
-
-// Format relative time for next run
-function formatNextRun(dateString?: string): string {
-  if (!dateString) return 'Not scheduled';
-  
-  const date = new Date(dateString);
-  const now = new Date();
-  const diffMs = date.getTime() - now.getTime();
-  
-  if (diffMs < 0) return 'Overdue';
-  
-  const diffMins = Math.floor(diffMs / 60000);
-  const diffHours = Math.floor(diffMins / 60);
-  const diffDays = Math.floor(diffHours / 24);
-
-  if (diffMins < 60) return `in ${diffMins} minute${diffMins !== 1 ? 's' : ''}`;
-  if (diffHours < 24) return `in ${diffHours} hour${diffHours !== 1 ? 's' : ''}`;
-  if (diffDays < 7) return `in ${diffDays} day${diffDays !== 1 ? 's' : ''}`;
-  return date.toLocaleDateString();
-}
-
-function formatRelativeTime(dateString: string): string {
-  const date = new Date(dateString);
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffSecs = Math.floor(diffMs / 1000);
-  const diffMins = Math.floor(diffSecs / 60);
-  const diffHours = Math.floor(diffMins / 60);
-  const diffDays = Math.floor(diffHours / 24);
-
-  if (diffSecs < 60) return 'just now';
-  if (diffMins < 60) return `${diffMins} minute${diffMins > 1 ? 's' : ''} ago`;
-  if (diffHours < 24) return `${diffHours} hour${diffHours > 1 ? 's' : ''} ago`;
-  if (diffDays < 30) return `${diffDays} day${diffDays > 1 ? 's' : ''} ago`;
-  return date.toLocaleDateString();
-}
-
-// The create dialog's time zone picker: every zone the browser knows (a few hundred), searchable.
-// It is memoized so typing in the other fields of the dialog does not rebuild the option list.
-const TimezoneSelect = memo(function TimezoneSelect({ value, onChange }: { value: string; onChange: (timezone: string) => void }) {
-  return (
-    <Combobox
-      id="schedule-timezone"
-      icon={<Globe />}
-      placeholder="Select timezone"
-      searchPlaceholder="Search time zones"
-      options={scheduleTimezones(value).map((tz) => ({ value: tz, label: tz }))}
-      value={value}
-      onValueChange={onChange}
-    />
-  );
-});
+// The lab's table, with this branch's type scale; below xl each row stacks as the lab's phone grid,
+// so no width hides a column: name with the switch and menu, the recurrence, next and last side by side, then the lane.
+const thCls = cn(labTh, 'px-2', textScale.meta);
+const tdCls = cn(labTd, 'px-2 max-xl:p-0 max-xl:first:pl-0 max-xl:last:pr-0', textScale.control);
+const rowCls = cn(
+  'max-xl:grid max-xl:grid-cols-[minmax(0,1fr)_auto_auto] max-xl:gap-x-1 max-xl:gap-y-1 max-xl:px-3.5 max-xl:py-2.5',
+  "max-xl:[grid-template-areas:'name_sw_act'_'rec_rec_rec'_'next_last_last'_'lane_lane_lane']",
+);
 
 export default function Schedules() {
   const { orgName } = useParams<{ orgName: string }>();
   const { currentOrg } = useOrganization();
   const selectedOrg = orgName || currentOrg?.name || '';
+  const navigate = useNavigate();
+  const { session } = useAuth();
   const { canManageSchedules } = usePermissions(selectedOrg);
 
-  const { data: queryData, isLoading: loading, isError: loadFailed, refetch: refetchSchedules } = useQuery({
+  const list = useQuery({
     queryKey: ['schedules', selectedOrg],
-    queryFn: async () => {
-      // The schedule list's meta names the types the API accepts; an API without the meta offers
-      // the types it always had, so Inventory sync appears only where the API serves it (#1112).
-      let acceptedTypes: string[] | undefined;
-      let createAttributes: string[] | undefined;
-      const [schedulesRes, templatesRes, workflowsRes, inventoriesRes] = await Promise.all([
-        fetchAllPages(
-          (page, pageSize) => ansibleSchedulesApi.list(selectedOrg, { page, pageSize }),
-          (meta) => {
-            acceptedTypes ??= meta?.['schedule-types'];
-            // An API that accepts status on create lists it here; an older one ignores it (#1324).
-            createAttributes ??= meta?.['schedule-create-attributes'];
-          },
-        ),
-        fetchAllPages((page, pageSize) => ansibleJobTemplatesApi.listByOrganization(selectedOrg, { page, pageSize })),
-        ansibleWorkflowsApi.list(selectedOrg, { page: 1, pageSize: 100 }),
-        fetchAllPages((page, pageSize) => ansibleInventoriesApi.list(selectedOrg, { page, pageSize })),
-      ]);
-      return {
-        schedules: schedulesRes.items.map(getAnsibleScheduleFromJsonApi),
-        jobTemplates: templatesRes.items.map(getAnsibleJobTemplateFromJsonApi),
-        workflows: (workflowsRes.data || []).map((w) => ({ id: w.id, name: (w.attributes?.name as string) || '' })),
-        vcsInventories: inventoriesRes.items.map(getAnsibleInventoryFromJsonApi).filter((inv) => inv.type === 'vcs'),
-        offersInventorySync: acceptedTypes?.includes('inventory_sync') ?? false,
-        offersCreateStatus: createAttributes?.includes('status') ?? false,
-      };
-    },
     enabled: !!selectedOrg,
+    queryFn: async () => {
+      let meta: Record<string, unknown> | undefined;
+      const res = await fetchAllPages(
+        (page, pageSize) => ansibleSchedulesApi.list(selectedOrg, { page, pageSize }),
+        (m) => { meta ??= m as Record<string, unknown> | undefined; },
+      );
+      return { schedules: res.items.map(getAnsibleScheduleFromJsonApi), capabilities: scheduleListCapabilities(meta) };
+    },
   });
+  const schedules = useMemo(() => list.data?.schedules ?? [], [list.data]);
+  const { targetOf } = useScheduleTargets(selectedOrg, schedules);
 
-  const schedules = queryData?.schedules ?? [];
-  const jobTemplates = queryData?.jobTemplates ?? [];
-  const workflows = queryData?.workflows ?? [];
-  const vcsInventories = queryData?.vcsInventories ?? [];
-  const offersInventorySync = queryData?.offersInventorySync ?? false;
-  const offersCreateStatus = queryData?.offersCreateStatus ?? false;
-  // An API that reports sync-schedulable narrows the picker to the inventories a schedule may
-  // target; against one without it every VCS inventory is offered, as before (#1333).
-  const schedulableInventories = vcsInventories.filter((inv) => inv.sync_schedulable ?? true);
+  // The scheduler's runs for the rest of today, for the enabled schedules, 100 per request.
+  const enabledIds = schedules.filter((s) => s.status === 'enabled').map((s) => s.id).sort();
+  const upcomingQuery = useQuery({
+    queryKey: ['schedules-upcoming', selectedOrg, enabledIds],
+    enabled: enabledIds.length > 0,
+    queryFn: () => fetchSchedulesUpcoming(selectedOrg, enabledIds, undefined),
+    refetchInterval: 60_000,
+  });
+  const upcoming: Record<string, Upcoming> | null | undefined = upcomingQuery.data;
 
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<ScheduleStatus | 'all'>('all');
-  const [typeFilter, setTypeFilter] = useState<ScheduleType | 'all'>('all');
-  const [schedPage, setSchedPage] = useState(1);
-  
-  // Create schedule state
-  const [createDialogOpen, setCreateDialogOpen] = useState(false);
-  const [creating, setCreating] = useState(false);
-  const [scheduleForm, setScheduleForm] = useState<CreateScheduleInput>(EMPTY_SCHEDULE_FORM);
-  // A stable setter, so the memoized zone picker does not re-render while other fields change.
-  const setTimezone = useCallback((timezone: string) => {
-    setScheduleForm((form) => ({ ...form, timezone }));
-  }, []);
-  
-  // Action states
-  const [togglingId, setTogglingId] = useState<string | null>(null);
-  const [runningId, setRunningId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  // The schedule the confirmation dialog is about. Nothing is deleted until it is confirmed.
-  // It stays set after the dialog closes, so the wording does not change while it fades out.
+  const [search, setSearch] = useState('');
+  const [typeChip, setTypeChip] = useState<TypeChip>('all');
+  // Enabled only lives in the URL (`?enabled=true`), so a link or a reload keeps it.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const enabledOnly = searchParams.get('enabled') === 'true';
+  const setEnabledOnly = (on: boolean) => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      if (on) next.set('enabled', 'true');
+      else next.delete('enabled');
+      return next;
+    }, { replace: true });
+  };
   const [pendingDelete, setPendingDelete] = useState<AnsibleSchedule | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [dismissed, dismiss] = useFailureDismissal(session?.user.id ?? 'anonymous', `schedules:${selectedOrg}`);
 
-  const handleCreate = async () => {
-    if (!scheduleForm.name.trim()) {
-      toast.error('Schedule name is required');
-      return;
-    }
-    if (!scheduleForm.cron.trim()) {
-      toast.error('Cron expression is required');
-      return;
-    }
-    if (scheduleForm.type === 'job_template' && !scheduleForm.job_template_id) {
-      toast.error('Please select a job template');
-      return;
-    }
-    if (scheduleForm.type === 'workflow' && !scheduleForm.workflow_id) {
-      toast.error('Please select a workflow');
-      return;
-    }
-    if (scheduleForm.type === 'inventory_sync' && !scheduleForm.inventory_id) {
-      toast.error('Please select an inventory');
-      return;
-    }
+  const refresh = () => {
+    void list.refetch();
+    void upcomingQuery.refetch();
+  };
 
-    setCreating(true);
+  const toggle = async (s: AnsibleSchedule) => {
+    setBusyId(s.id);
     try {
-      const res = await ansibleSchedulesApi.create(selectedOrg, scheduleForm);
-      getAnsibleScheduleFromJsonApi(res.data);
-      void refetchSchedules();
-      setCreateDialogOpen(false);
-      setScheduleForm(EMPTY_SCHEDULE_FORM);
-      toast.success('Schedule created successfully');
+      await (s.status === 'enabled' ? ansibleSchedulesApi.disable(s.id) : ansibleSchedulesApi.enable(s.id));
+      toast.success(s.status === 'enabled' ? `${s.name} disabled` : `${s.name} enabled`);
+      refresh();
     } catch (err: unknown) {
-      console.error('Failed to create schedule:', err);
-      toast.error(err instanceof Error ? err.message : 'Failed to create schedule');
+      toast.error(err instanceof Error ? err.message : 'Failed to change the schedule');
     } finally {
-      setCreating(false);
+      setBusyId(null);
     }
   };
 
-  const handleToggleStatus = async (schedule: AnsibleSchedule) => {
-    setTogglingId(schedule.id);
+  const runNow = async (s: AnsibleSchedule) => {
+    setBusyId(s.id);
     try {
-      if (schedule.status === 'enabled') {
-        await ansibleSchedulesApi.disable(schedule.id);
-        void refetchSchedules();
-        toast.success('Schedule disabled');
-      } else {
-        await ansibleSchedulesApi.enable(schedule.id);
-        void refetchSchedules();
-        toast.success('Schedule enabled');
-      }
+      const ran = getAnsibleScheduleFromJsonApi((await ansibleSchedulesApi.runNow(s.id)).data);
+      if (ran.last_run_status === 'failed') toast.error(ran.last_run_error || `${s.name} ran and failed`);
+      else toast.success(`${s.name} started`);
+      refresh();
     } catch (err: unknown) {
-      console.error('Failed to toggle schedule:', err);
-      toast.error(err instanceof Error ? err.message : 'Failed to toggle schedule');
+      toast.error(err instanceof Error ? err.message : 'Failed to run the schedule');
     } finally {
-      setTogglingId(null);
-    }
-  };
-
-  const handleRunNow = async (scheduleId: string) => {
-    setRunningId(scheduleId);
-    try {
-      const res = await ansibleSchedulesApi.runNow(scheduleId);
-      // Run now answers once the run is requested: a job launched (it may be held) or a sync
-      // queued for a launcher. The row shows which, and what it became. An inventory_sync run
-      // that could request no sync answers failed with its reason (#1112).
-      const ran = getAnsibleScheduleFromJsonApi(res.data);
-      if (ran.last_run_status === 'failed') {
-        toast.error(ran.last_run_error || 'The schedule ran and failed');
-      } else {
-        toast.success('Schedule triggered');
-      }
-      void refetchSchedules();
-    } catch (err: unknown) {
-      console.error('Failed to run schedule:', err);
-      toast.error(err instanceof Error ? err.message : 'Failed to run schedule');
-    } finally {
-      setRunningId(null);
-    }
-  };
-
-  const handleDelete = async (scheduleId: string) => {
-    setDeletingId(scheduleId);
-    try {
-      await ansibleSchedulesApi.delete(scheduleId);
-      void refetchSchedules();
-      toast.success('Schedule deleted');
-    } catch (err: unknown) {
-      console.error('Failed to delete schedule:', err);
-      toast.error(err instanceof Error ? err.message : 'Failed to delete schedule');
-    } finally {
-      setDeletingId(null);
+      setBusyId(null);
     }
   };
 
   const confirmDelete = async () => {
-    setConfirmingDelete(false);
     if (!pendingDelete) return;
-    await handleDelete(pendingDelete.id);
-  };
-
-  const getStatusBadge = (status: ScheduleStatus) => {
-    if (status === 'enabled') {
-      return <Badge variant="default" className="bg-green-600"><CheckCircle className="h-3 w-3 mr-1" />Enabled</Badge>;
+    try {
+      await ansibleSchedulesApi.delete(pendingDelete.id);
+      toast.success(`${pendingDelete.name} deleted`);
+      refresh();
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to delete the schedule');
     }
-    return <Badge variant="secondary"><Pause className="h-3 w-3 mr-1" />Disabled</Badge>;
   };
 
-  const getTypeBadge = (type: ScheduleType) => (
-    <Badge variant="outline">{SCHEDULE_TYPE_LABELS[type] ?? type}</Badge>
+  const now = useNow(true, 30_000);
+  const servesRecent = schedules.length > 0 && schedules.every(hasRecentRuns);
+
+  // Search and type chips filter in the browser.
+  const matches = (s: AnsibleSchedule) => {
+    const q = search.trim().toLowerCase();
+    if (!q) return true;
+    return [s.name, s.description ?? '', targetOf(s).name, describeRecurrence(s.cron)].some((t) => t.toLowerCase().includes(q));
+  };
+  const inChip = (s: AnsibleSchedule, chip: TypeChip) => chip === 'all' || CHIP_TYPES[chip].includes(s.type);
+  const inStatus = (s: AnsibleSchedule) => !enabledOnly || s.status === 'enabled';
+  const shown = schedules.filter((s) => matches(s) && inChip(s, typeChip) && inStatus(s));
+  // The type counts follow Enabled only; the Enabled only count follows the chosen type.
+  const count = (chip: TypeChip) => schedules.filter((s) => inChip(s, chip) && inStatus(s)).length;
+  const enabledCount = schedules.filter((s) => inChip(s, typeChip) && s.status === 'enabled').length;
+  const chips: { value: TypeChip; label: string; count: number }[] = [
+    { value: 'all', label: 'All', count: count('all') },
+    { value: 'job_template', label: 'Job templates', count: count('job_template') },
+    { value: 'inventory', label: 'Inventory syncs', count: count('inventory') },
+    { value: 'playbook_sync', label: 'Playbook syncs', count: count('playbook_sync') },
+    ...(count('workflow') > 0 ? [{ value: 'workflow' as const, label: 'Workflows', count: count('workflow') }] : []),
+  ];
+
+  // Tiles. Next run: the earliest next run among the enabled schedules.
+  const nexts = schedules
+    .filter((s) => s.status === 'enabled' && !targetOf(s).disabled)
+    .map((s) => ({ s, n: nextRunOf(s, upcoming?.[s.id], now) }))
+    .filter((x): x is { s: AnsibleSchedule; n: NonNullable<ReturnType<typeof nextRunOf>> } => x.n !== null)
+    .sort((a, b) => Date.parse(a.n.at) - Date.parse(b.n.at));
+  const soon = nexts.filter((x) => x.n.at === nexts[0]?.n.at);
+
+  const totals = schedules.reduce(
+    (t, s) => {
+      const c = s.recent_run_counts;
+      if (!c) return t;
+      return {
+        all: t.all + c.pending + c.running + c.successful + c.failed + c.canceled,
+        ok: t.ok + c.successful,
+        failed: t.failed + c.failed,
+        open: t.open + c.pending + c.running,
+        running: t.running + c.running,
+        canceled: t.canceled + c.canceled,
+      };
+    },
+    { all: 0, ok: 0, failed: 0, open: 0, running: 0, canceled: 0 },
   );
 
-  const getLastRunStatusBadge = (schedule: AnsibleSchedule) => {
-    const status = schedule.last_run_status;
-    if (!status) return null;
-    // A failed run that started no job and no sync was refused before it began (a disabled
-    // template or source, a target or config the scheduler cannot use), not failed while running.
-    if (status === 'failed' && !schedule.last_job_id && !schedule.last_work_item_id) {
-      return <Badge variant="destructive"><AlertCircle className="h-3 w-3 mr-1" />Launch refused</Badge>;
-    }
-    switch (status) {
-      case 'successful':
-        return <Badge variant="default" className="bg-green-600"><CheckCircle className="h-3 w-3 mr-1" />Success</Badge>;
-      case 'failed':
-        return <Badge variant="destructive"><AlertCircle className="h-3 w-3 mr-1" />Failed</Badge>;
-      case 'running':
-        return <Badge variant="secondary"><Loader2 className="h-3 w-3 mr-1 animate-spin" />Running</Badge>;
-      case 'pending':
-        // A launched job or a requested sync, waiting for a launcher.
-        return (
-          <Badge
-            variant="outline"
-            className="border-violet-500/30 bg-violet-500/10 text-violet-700 dark:border-violet-400/30 dark:bg-violet-400/10 dark:text-violet-300"
-          >
-            <Clock className={cn('h-3 w-3 mr-1', RAMPS.app.icon)} />Queued
-          </Badge>
-        );
-      default:
-        return <Badge variant="outline">{status}</Badge>;
-    }
-  };
+  // Clock changes of the listed zones, from the scheduler's answer.
+  const zoneChanges = new Map<string, ClockChange[]>();
+  for (const s of schedules) {
+    const u = upcoming?.[s.id];
+    if (u && !zoneChanges.has(u.timezone)) zoneChanges.set(u.timezone, u.clockChanges);
+  }
+  // The zones of the rows shown, for the Today header and the footer.
+  const zones = [...new Set(shown.map((s) => s.timezone))];
+  const todayChange = [...zoneChanges.entries()]
+    .map(([zone, changes]) => ({ zone, change: changes.find((c) => clockChangeDay(c) === zonedParts(now, zone).day) }))
+    .find((x) => x.change);
+  const nextChange = [...zoneChanges.entries()]
+    .flatMap(([zone, changes]) => changes.filter((c) => Date.parse(c.at) > now).map((change) => ({ zone, change })))
+    .sort((a, b) => Date.parse(a.change.at) - Date.parse(b.change.at))[0];
+  const adjusted = nextChange
+    ? schedules.filter((s) => upcoming?.[s.id]?.timezone === nextChange.zone && upcoming[s.id].runs.some((r) => r.adjustment)).length
+    : 0;
 
-  // Filter schedules
-  const filteredSchedules = schedules.filter((schedule: AnsibleSchedule) => {
-    if (statusFilter !== 'all' && schedule.status !== statusFilter) return false;
-    if (typeFilter !== 'all' && schedule.type !== typeFilter) return false;
-    if (searchQuery) {
-      const query = searchQuery.toLowerCase();
-      return (
-        schedule.name.toLowerCase().includes(query) ||
-        schedule.description?.toLowerCase().includes(query) ||
-        schedule.cron.includes(query)
-      );
-    }
-    return true;
-  });
+  // The newest failure across schedules, or a refused launch when newer.
+  const failure = schedules
+    .flatMap((s) => {
+      const out: { s: AnsibleSchedule; id: string; at: string; refused: boolean; job: boolean }[] = [];
+      const latest = latestFailureOf(s);
+      if (latest) out.push({ s, id: latest.id, at: latest.createdAt, refused: false, job: latest.kind === 'job' });
+      if (isLaunchRefused(s) && s.last_run_at) out.push({ s, id: `refused-${s.id}-${s.last_run_at}`, at: s.last_run_at, refused: true, job: false });
+      return out;
+    })
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+  const showFailure = failure && dismissed !== failure.id;
 
-  const SCHED_PAGE_SIZE = 15;
-  const schedTotalPages = Math.max(1, Math.ceil(filteredSchedules.length / SCHED_PAGE_SIZE));
-  const currentSchedPage = Math.min(schedPage, schedTotalPages);
-  const paginatedSchedules = filteredSchedules.slice(
-    (currentSchedPage - 1) * SCHED_PAGE_SIZE,
-    currentSchedPage * SCHED_PAGE_SIZE,
-  );
-
-  const filtersActive = searchQuery !== '' || statusFilter !== 'all' || typeFilter !== 'all';
-  const clearFilters = () => {
-    setSearchQuery('');
-    setStatusFilter('all');
-    setTypeFilter('all');
-    setSchedPage(1);
-  };
-
-  // Defined once and handed to both the header and the empty-state card: the header does not
-  // render it while there is nothing to list, so the action never appears twice.
   const createAction = canManageSchedules ? (
-    <GradientButton ramp="app" onClick={() => setCreateDialogOpen(true)} className="w-auto px-4 py-2">
-      <Plus className="h-4 w-4 mr-2" />
-      New Schedule
+    <GradientButton ramp="app" onClick={() => { void navigate(`/app/${selectedOrg}/ansible/schedules/new`); }} className="w-auto px-4 py-2">
+      <Plus className="mr-2 h-4 w-4" />
+      New schedule
     </GradientButton>
   ) : undefined;
-  const listState = loading
-    ? 'loading'
-    : loadFailed
-      ? 'error'
-      : schedules.length === 0 && !filtersActive
-        ? 'empty'
-        : 'ready';
-
-  const header = (
-    <PageHeader
-      icon={Calendar}
-      title="Schedules"
-      subtitle="Manage scheduled job template runs and inventory syncs"
-      action={createAction}
-      listState={listState}
-    />
-  );
-
-  if (loading) {
-    return (
-      <Page>
-        {header}
-        <div className="flex items-center justify-center min-h-[400px]">
-          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-        </div>
-      </Page>
-    );
-  }
+  const listState = list.isLoading ? 'loading' : list.isError ? 'error' : schedules.length === 0 ? 'empty' : 'ready';
 
   return (
     <Page>
-      {header}
+      <PageHeader
+        icon={CalendarClock}
+        title="Schedules"
+        subtitle="When job templates, inventory syncs and playbook syncs run. Times are shown in each schedule's own time zone."
+        action={createAction}
+        listState={listState}
+      />
 
-      <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Create Schedule</DialogTitle>
-            <DialogDescription>
-              Set up a recurring schedule to run jobs automatically.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-4 max-h-[60vh] overflow-y-auto">
-            <Field label="Name" required>
-              <Input
-                id="schedule-name"
-                placeholder="nightly-backup"
-                value={scheduleForm.name}
-                onChange={(e) => setScheduleForm({ ...scheduleForm, name: e.target.value })}
-              />
-            </Field>
-            <Field label="Description">
-              <Textarea
-                id="schedule-description"
-                placeholder="Run backup playbook every night"
-                value={scheduleForm.description}
-                onChange={(e) => setScheduleForm({ ...scheduleForm, description: e.target.value })}
-              />
-            </Field>
-            <Field label="Schedule Type" htmlFor="schedule-type">
-              <Select
-                value={scheduleForm.type}
-                onValueChange={(value: ScheduleType) =>
-                  // A new type starts with no target, so no other type's selection is sent with it.
-                  setScheduleForm({
-                    ...scheduleForm,
-                    type: value,
-                    job_template_id: undefined,
-                    inventory_source_id: undefined,
-                    playbook_id: undefined,
-                    workflow_id: undefined,
-                    inventory_id: undefined,
-                  })
-                }
-              >
-                <SelectTrigger id="schedule-type">
-                  <SelectValue placeholder="Select type" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="job_template">{SCHEDULE_TYPE_LABELS.job_template}</SelectItem>
-                  <SelectItem value="inventory_source">{SCHEDULE_TYPE_LABELS.inventory_source}</SelectItem>
-                  <SelectItem value="playbook_sync">{SCHEDULE_TYPE_LABELS.playbook_sync}</SelectItem>
-                  <SelectItem value="workflow">{SCHEDULE_TYPE_LABELS.workflow}</SelectItem>
-                  {offersInventorySync && (
-                    <SelectItem value="inventory_sync">{SCHEDULE_TYPE_LABELS.inventory_sync}</SelectItem>
-                  )}
-                </SelectContent>
-              </Select>
-            </Field>
+      {listState === 'loading' && (
+        <div className="space-y-3" aria-busy="true" aria-label="Loading schedules">
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3">
+            {[0, 1, 2].map((i) => <Skeleton key={i} className="h-[86px] rounded-xl" />)}
+          </div>
+          <Skeleton className="h-80 rounded-xl" />
+        </div>
+      )}
 
-            {scheduleForm.type === 'workflow' && (
-              <Field label="Workflow" required>
-                <Combobox
-                  id="schedule-workflow"
-                  icon={<Search />}
-                  placeholder="Select workflow"
-                  searchPlaceholder="Search workflows"
-                  options={workflows.map((wf) => ({ value: wf.id, label: wf.name }))}
-                  value={scheduleForm.workflow_id}
-                  onValueChange={(value) => setScheduleForm({ ...scheduleForm, workflow_id: value })}
-                />
-              </Field>
-            )}
+      {listState === 'error' && (
+        <PageEmptyState
+          icon={CalendarClock}
+          title="Schedules could not be loaded"
+          description="The list did not load. Try again."
+          action={<Button variant="outline" onClick={() => { void list.refetch(); }}>Retry</Button>}
+        />
+      )}
 
-            {scheduleForm.type === 'job_template' && (
-              <Field label="Job Template" required>
-                <Combobox
-                  id="schedule-template"
-                  icon={<Search />}
-                  placeholder="Select job template"
-                  searchPlaceholder="Search job templates"
-                  options={jobTemplates.map((template) => ({ value: template.id, label: template.name }))}
-                  value={scheduleForm.job_template_id}
-                  onValueChange={(value) => setScheduleForm({ ...scheduleForm, job_template_id: value })}
-                />
-              </Field>
-            )}
+      {listState === 'empty' && (
+        <PageEmptyState
+          icon={CalendarClock}
+          title="No schedules yet"
+          description="A schedule runs a job template, an inventory sync, a playbook sync or a workflow on a recurrence, in its own time zone."
+          action={createAction}
+        />
+      )}
 
-            {scheduleForm.type === 'inventory_sync' && (
-              <Field
-                label="Inventory"
-                required
-                hint={schedulableInventories.length === 0 ? `${NO_SCHEDULABLE_INVENTORY} ${INVENTORY_SYNC_NOTICE}` : INVENTORY_SYNC_NOTICE}
-                hintSize="sm"
-              >
-                <Combobox
-                  id="schedule-inventory"
-                  icon={<Search />}
-                  placeholder="Select VCS inventory"
-                  searchPlaceholder="Search inventories"
-                  options={schedulableInventories.map((inv) => ({ value: inv.id, label: inv.name }))}
-                  value={scheduleForm.inventory_id}
-                  onValueChange={(value) => setScheduleForm({ ...scheduleForm, inventory_id: value })}
-                />
-              </Field>
-            )}
-
-            <Field
-              label="Cron Expression"
-              required
-              htmlFor="schedule-cron"
-              hint={'Format: minute hour day month weekday (e.g., "0 2 * * *" = every day at 2 AM)'}
-              hintSize="sm"
-            >
-              <div className="flex gap-2">
-                <Input
-                  id="schedule-cron"
-                  mono
-                  placeholder="0 2 * * *"
-                  aria-describedby="schedule-cron-hint"
-                  value={scheduleForm.cron}
-                  onChange={(e) => setScheduleForm({ ...scheduleForm, cron: e.target.value })}
-                  className="flex-1"
-                />
-                <Select
-                  value=""
-                  onValueChange={(value) => setScheduleForm({ ...scheduleForm, cron: value })}
-                >
-                  <SelectTrigger className="w-[180px]" aria-label="Cron presets">
-                    <SelectValue placeholder="Presets" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {CRON_PRESETS.map(preset => (
-                      <SelectItem key={preset.value} value={preset.value}>
-                        {preset.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </Field>
-
-            <Field label="Timezone" htmlFor="schedule-timezone">
-              <TimezoneSelect value={scheduleForm.timezone || 'UTC'} onChange={setTimezone} />
-            </Field>
-
-            {offersCreateStatus && (
-              <div className="flex items-center justify-between rounded-md border p-3">
-                <div>
-                  <Label htmlFor="schedule-start-enabled">Start enabled</Label>
-                  <FieldHint size="sm">Off creates the schedule disabled: it does not run until you enable it.</FieldHint>
+      {listState === 'ready' && (
+        <div className="space-y-4">
+          {todayChange?.change && (
+            <div role="note" className="flex items-start gap-3 rounded-[14px] border border-blue-500/30 bg-blue-500/[0.07] px-3.5 py-3">
+              <Sun aria-hidden="true" className="mt-0.5 h-5 w-5 shrink-0 text-blue-600 dark:text-blue-400" />
+              <div className="min-w-0">
+                <div className="font-[650]">
+                  Clocks go {todayChange.change.kind === 'skipped' ? 'forward' : 'back'}{' '}
+                  {Date.parse(todayChange.change.at) > now ? 'tonight' : 'today'} in {todayChange.zone}
                 </div>
-                <Switch
-                  id="schedule-start-enabled"
-                  checked={scheduleForm.status !== 'disabled'}
-                  onCheckedChange={(checked) =>
-                    setScheduleForm({ ...scheduleForm, status: checked ? undefined : 'disabled' })
-                  }
-                />
+                <div className={cn('mt-0.5 text-slate-700 dark:text-slate-300', textScale.control)}>
+                  {clockChangeSentence(todayChange.change)} Every schedule keeps its local run times.{' '}
+                  {todayChange.change.kind === 'skipped'
+                    ? `A run between ${showClock(todayChange.change.localFrom)} and ${showClock(todayChange.change.localTo)} starts at ${showClock(todayChange.change.localTo)} instead.`
+                    : `A run between ${showClock(todayChange.change.localFrom)} and ${showClock(todayChange.change.localTo)} starts once, in the first of the two hours.`}
+                </div>
               </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-3 max-sm:gap-0" data-testid="schedule-tiles">
+            <Card className="flex flex-col items-start gap-1.5 px-[15px] py-[13px]">
+              <span className={tileKey}><Clock aria-hidden="true" className="h-3.5 w-3.5" />Next run</span>
+              {soon[0] ? (
+                <>
+                  <span className={tileValue}>
+                    {soon[0].n.day ? `${soon[0].n.day} ` : ''}{soon[0].n.time}
+                    <span className={cn('font-semibold text-muted-foreground', textScale.label)}>{soon[0].n.abbreviation}</span>
+                  </span>
+                  <span className={tileSub}>
+                    {distance(soon[0].n.at, now)} · {soon[0].s.name}{soon.length > 1 ? ` and ${soon.length - 1} more` : ''}
+                  </span>
+                </>
+              ) : (
+                <span className={cn(tileValue, 'font-normal text-muted-foreground')}>Nothing scheduled</span>
+              )}
+            </Card>
+            {servesRecent && (
+              <Card className="flex flex-col items-start gap-1.5 px-[15px] py-[13px]">
+                <span className={tileKey}><CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />Last 24 hours</span>
+                <span className={tileValue}>
+                  {totals.all === 0 ? (
+                    <span className="font-normal text-muted-foreground">No runs</span>
+                  ) : totals.failed > 0 ? (
+                    <RunPill outcome="failed" className="[&>svg]:h-3.5" />
+                  ) : totals.ok === totals.all ? (
+                    <span className={cn(pillBase, pillTone.ok)}>
+                      <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />
+                      All successful
+                    </span>
+                  ) : totals.open > 0 ? (
+                    <RunPill outcome={totals.running > 0 ? 'running' : 'pending'} className="[&>svg]:h-3.5" />
+                  ) : (
+                    <RunPill outcome="canceled" className="[&>svg]:h-3.5" />
+                  )}
+                  {totals.failed > 0 ? (
+                    <span className={cn('font-[550]', textScale.control)}>{totals.failed} failed</span>
+                  ) : totals.ok !== totals.all && totals.open > 0 ? (
+                    <span className={cn('font-[550]', textScale.control)}>{totals.open} in progress</span>
+                  ) : totals.ok !== totals.all ? (
+                    <span className={cn('font-[550]', textScale.control)}>{totals.canceled} canceled</span>
+                  ) : null}
+                </span>
+                <span className={tileSub}>{totals.ok} of {totals.all} runs successful</span>
+              </Card>
+            )}
+            {nextChange && (
+              <Card className="flex flex-col items-start gap-1.5 px-[15px] py-[13px]">
+                <span className={tileKey}><Sun aria-hidden="true" className="h-3.5 w-3.5" />Clock change</span>
+                <span className={tileValue}>
+                  {longDay(clockChangeDay(nextChange.change)).replace(/ \d{4}$/, '')}, {showClock(nextChange.change.localFrom)} to {showClock(nextChange.change.localTo)}
+                </span>
+                <span className={tileSub}>
+                  {nextChange.change.abbreviationBefore} to {nextChange.change.abbreviationAfter}
+                  {adjusted > 0 ? ` · ${adjusted} schedule${adjusted === 1 ? '' : 's'} with a run it moves` : ''}
+                </span>
+              </Card>
             )}
           </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setCreateDialogOpen(false)}>
-              Cancel
-            </Button>
-            <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { void handleCreate(); }} disabled={creating}>
-              {creating && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
-              Create Schedule
-            </GradientButton>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
-      {/* Stats Cards */}
-      <div className="grid gap-4 md:grid-cols-4">
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Total Schedules</CardTitle>
-            <Calendar className="h-4 w-4 text-blue-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{schedules.length}</div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Active</CardTitle>
-            <CheckCircle className="h-4 w-4 text-green-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-green-600">
-              {schedules.filter(s => s.status === 'enabled').length}
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Disabled</CardTitle>
-            <Pause className="h-4 w-4 text-yellow-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-yellow-600">
-              {schedules.filter(s => s.status === 'disabled').length}
-            </div>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Total Runs</CardTitle>
-            <RefreshCw className="h-4 w-4 text-purple-500" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">
-              {schedules.reduce((sum, s) => sum + s.run_count, 0)}
-            </div>
-          </CardContent>
-        </Card>
-      </div>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2.5">
+            <SearchField
+              aria-label="Search schedules"
+              placeholder="Search schedules or targets"
+              value={search}
+              onChange={(e) => { setSearch(e.target.value); }}
+              className="max-w-md flex-[1_1_260px]"
+            />
+            <ToggleChips
+              aria-label="Schedule type"
+              options={chips.map((c) => ({ value: c.value, label: c.label, count: c.count }))}
+              value={typeChip}
+              onValueChange={setTypeChip}
+            />
+            <ToggleChips
+              multiple
+              aria-label="Status"
+              options={[{ value: 'enabled' as const, label: 'Enabled only', count: enabledCount }]}
+              value={enabledOnly ? ['enabled'] : []}
+              onValueChange={(v) => { setEnabledOnly(v.includes('enabled')); }}
+            />
+          </div>
 
-      {/* Filters */}
-      <div className="flex items-center gap-4">
-        <SearchField
-          className="flex-1 max-w-sm"
-          classicInset="pl-9"
-          placeholder="Search schedules..."
-          aria-label="Search schedules"
-          value={searchQuery}
-          onChange={(e) => { setSearchQuery(e.target.value); setSchedPage(1); }}
-        />
-        <Select value={statusFilter} onValueChange={(v) => { setStatusFilter(v as ScheduleStatus | 'all'); setSchedPage(1); }}>
-          <SelectTrigger className="w-[150px]">
-            <SelectValue placeholder="Status" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Status</SelectItem>
-            <SelectItem value="enabled">Enabled</SelectItem>
-            <SelectItem value="disabled">Disabled</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select value={typeFilter} onValueChange={(v) => { setTypeFilter(v as ScheduleType | 'all'); setSchedPage(1); }}>
-          <SelectTrigger className="w-[180px]" aria-label="Filter by type">
-            <SelectValue placeholder="Type" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Types</SelectItem>
-            {(Object.keys(SCHEDULE_TYPE_LABELS) as ScheduleType[])
-              .filter((type) => type !== 'inventory_sync' || offersInventorySync)
-              .map((type) => (
-                <SelectItem key={type} value={type}>{SCHEDULE_TYPE_LABELS[type]}</SelectItem>
-              ))}
-          </SelectContent>
-        </Select>
-      </div>
+          {showFailure && failure && (
+            <div
+              role="status"
+              aria-label="Latest failure"
+              data-testid="schedule-latest-failure"
+              className="flex items-center gap-2.5 rounded-xl border border-red-500/30 bg-red-500/[0.06] py-2 pl-3.5 pr-2"
+            >
+              <X aria-hidden="true" className="h-4 w-4 shrink-0 text-red-600 dark:text-red-400" />
+              <div className={cn('flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5', textScale.control)}>
+                <span className="font-[650]">
+                  {failure.refused ? 'Launch refused' : 'Latest failure'}{' '}
+                  <Link to={`/app/${selectedOrg}/ansible/schedules/${failure.s.id}`} className="hover:underline underline-offset-2">{failure.s.name}</Link>
+                </span>
+                <span className="text-muted-foreground">
+                  {failure.job ? (
+                    <>job <Link to={`/app/${selectedOrg}/ansible/jobs/${failure.id}`} className={cn('font-mono hover:underline', textScale.mono)}>{failure.id.slice(0, 12)}</Link> · </>
+                  ) : null}
+                  {distance(failure.at, now)}
+                </span>
+                {failure.refused && failure.s.last_run_error && <span className="text-slate-700 dark:text-slate-300">{failure.s.last_run_error}</span>}
+              </div>
+              <FailureActions orgName={selectedOrg} jobId={failure.job ? failure.id : undefined} onDismiss={() => { dismiss(failure.id); }} />
+            </div>
+          )}
 
-      {/* Schedules Table */}
-      {filteredSchedules.length === 0 ? (
-        <PageEmptyState
-          icon={Calendar}
-          title="No schedules found"
-          description={filtersActive
-            ? 'No schedules match your current filters.'
-            : 'Create a schedule to automatically run job templates on a recurring basis.'}
-          action={loadFailed ? undefined : createAction}
-          filtered={filtersActive}
-          onClearFilters={clearFilters}
-        />
-      ) : (
-        <>
-        <Card>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Name</TableHead>
-                <TableHead>Type</TableHead>
-                <TableHead>Cron</TableHead>
-                <TableHead>Next Run</TableHead>
-                <TableHead>Last Run</TableHead>
-                <TableHead>Runs</TableHead>
-                <TableHead>Status</TableHead>
-                <TableHead className="w-[70px]"></TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {paginatedSchedules.map((schedule) => (
-                <TableRow key={schedule.id}>
-                  <TableCell>
-                    <div>
-                      <div className="font-medium">{schedule.name}</div>
-                      {schedule.description && (
-                        <div className="text-sm text-muted-foreground truncate max-w-[200px]">
-                          {schedule.description}
-                        </div>
-                      )}
-                    </div>
-                  </TableCell>
-                  <TableCell>{getTypeBadge(schedule.type)}</TableCell>
-                  <TableCell>
-                    <code className="text-sm bg-muted px-1 py-0.5 rounded-sm">
-                      {schedule.cron}
-                    </code>
-                    <div className="text-xs text-muted-foreground">{schedule.timezone}</div>
-                  </TableCell>
-                  <TableCell>
-                    {schedule.status === 'enabled' ? (
-                      <div className="flex items-center gap-1 text-sm">
-                        <Clock className="h-3 w-3" />
-                        {formatNextRun(schedule.next_run_at)}
-                      </div>
-                    ) : (
-                      <span className="text-muted-foreground text-sm">-</span>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    {schedule.last_run_at ? (
-                      <div>
-                        <div className="text-sm">{formatRelativeTime(schedule.last_run_at)}</div>
-                        {getLastRunStatusBadge(schedule)}
-                        {schedule.last_run_error && (
-                          <div className="mt-1 max-w-xs text-xs text-red-600 dark:text-red-400">{schedule.last_run_error}</div>
-                        )}
-                      </div>
-                    ) : (
-                      <span className="text-muted-foreground text-sm">Never</span>
-                    )}
-                  </TableCell>
-                  <TableCell>
-                    <span className="font-medium">{schedule.run_count}</span>
-                  </TableCell>
-                  <TableCell>{getStatusBadge(schedule.status)}</TableCell>
-                  <TableCell>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button variant="ghost" size="icon" aria-label="Schedule actions">
-                          <MoreVertical className="h-4 w-4" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end">
-                        {canManageSchedules && (
-                          <DropdownMenuItem
-                            onClick={() => { void handleRunNow(schedule.id); }}
-                            disabled={runningId === schedule.id}
-                          >
-                            {runningId === schedule.id ? (
-                              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                            ) : (
-                              <Play className="h-4 w-4 mr-2" />
-                            )}
-                            Run Now
-                          </DropdownMenuItem>
-                        )}
-                        {canManageSchedules && (
-                          <DropdownMenuItem
-                            onClick={() => { void handleToggleStatus(schedule); }}
-                            disabled={togglingId === schedule.id}
-                          >
-                            {togglingId === schedule.id ? (
-                              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                            ) : schedule.status === 'enabled' ? (
-                              <Pause className="h-4 w-4 mr-2" />
-                            ) : (
-                              <Play className="h-4 w-4 mr-2" />
-                            )}
-                            {schedule.status === 'enabled' ? 'Disable' : 'Enable'}
-                          </DropdownMenuItem>
-                        )}
-                        {canManageSchedules && (
-                          <>
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                              className="text-destructive"
-                              onClick={() => {
-                                setPendingDelete(schedule);
-                                setConfirmingDelete(true);
-                              }}
-                              disabled={deletingId === schedule.id}
-                            >
-                              {deletingId === schedule.id ? (
-                                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                              ) : (
-                                <Trash2 className="h-4 w-4 mr-2" />
-                              )}
-                              Delete
-                            </DropdownMenuItem>
-                          </>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </Card>
-        <Pager page={currentSchedPage} totalPages={schedTotalPages} onPageChange={setSchedPage} />
-        </>
+          <Card className="overflow-x-auto p-0">
+            {shown.length === 0 ? (
+              <PageEmptyState
+                icon={CalendarClock}
+                title="No schedules match"
+                description="Clear the search, choose another type or show disabled schedules too."
+                filtered
+                onClearFilters={() => { setSearch(''); setTypeChip('all'); setEnabledOnly(false); }}
+              />
+            ) : (
+              <Table>
+                <TableHeader className="max-xl:hidden">
+                  <TableRow>
+                    <TableHead className={thCls}>Schedule and target</TableHead>
+                    <TableHead className={thCls}>Runs</TableHead>
+                    <TableHead className={thCls}>Today{zones.length === 1 ? `, ${zones[0]}` : ''}</TableHead>
+                    <TableHead className={thCls}>Next</TableHead>
+                    <TableHead className={thCls}>Last status</TableHead>
+                    <TableHead className={thCls}>Enabled</TableHead>
+                    <TableHead className={thCls}><span className="sr-only">Actions</span></TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {shown.map((s) => {
+                    const target = targetOf(s);
+                    const u = upcoming?.[s.id];
+                    const off = s.status === 'disabled' || target.disabled;
+                    return (
+                      <TableRow key={s.id} data-disabled={s.status === 'disabled' || undefined} className={cn(rowCls, s.status === 'disabled' && '[&>td]:opacity-55')}>
+                        <TableCell className={cn(tdCls, 'min-w-0 max-xl:[grid-area:name]')}>
+                          {/* A bounded column: long names truncate, and the full text stays in the title and the link's name. */}
+                          <div className="max-w-[12rem] 2xl:max-w-[15rem] max-xl:max-w-none">
+                            <Link to={`/app/${selectedOrg}/ansible/schedules/${s.id}`} title={s.name} className={cn('block truncate font-semibold hover:underline underline-offset-2', textScale.control)}>
+                              {s.name}
+                            </Link>
+                            <TargetLine type={s.type} target={target} className="flex max-w-full" />
+                          </div>
+                        </TableCell>
+                        <TableCell className={cn(tdCls, 'max-xl:[grid-area:rec]')}>
+                          <span className="block max-w-[12rem] min-[1400px]:max-w-[18.5rem] max-xl:max-w-none">{describeRecurrence(s.cron)}</span>
+                          <div className="mt-[3px]"><ZoneChip timezone={s.timezone} /></div>
+                        </TableCell>
+                        <TableCell className={cn(tdCls, 'w-[140px] min-w-[140px] max-xl:w-auto max-xl:pt-1.5 max-xl:[grid-area:lane]')}>
+                          <ScheduleLane
+                            name={s.name}
+                            timezone={s.timezone}
+                            recentRuns={s.recent_runs}
+                            upcoming={u}
+                            off={off}
+                            truncated={s.recent_runs_truncated ? 'recent' : u?.truncated ? 'upcoming' : null}
+                            now={now}
+                          />
+                        </TableCell>
+                        <TableCell className={cn(tdCls, 'max-xl:[grid-area:next]')}><NextRun schedule={s} target={target} upcoming={u} now={now} /></TableCell>
+                        <TableCell className={cn(tdCls, 'max-xl:[grid-area:last]')}><LastStatus schedule={s} now={now} /></TableCell>
+                        <TableCell className={cn(tdCls, 'max-xl:[grid-area:sw]')}>
+                          <label className="inline-flex items-center gap-2">
+                            <Switch
+                              checked={s.status === 'enabled'}
+                              disabled={!canManageSchedules || busyId === s.id}
+                              onCheckedChange={() => { void toggle(s); }}
+                              aria-label={`${s.status === 'enabled' ? 'Disable' : 'Enable'} ${s.name}`}
+                            />
+                            <span className={cn('text-muted-foreground sr-only 2xl:not-sr-only', textScale.bodySm)}>{s.status === 'enabled' ? 'Enabled' : 'Disabled'}</span>
+                          </label>
+                        </TableCell>
+                        <TableCell className={cn(tdCls, 'text-right max-xl:[grid-area:act]')}>
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button variant="ghost" size="icon" aria-label={`Actions for ${s.name}`}>
+                                <MoreHorizontal className="h-4 w-4" />
+                              </Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem disabled={!canManageSchedules || off || busyId === s.id} onClick={() => { void runNow(s); }}>
+                                <Play className="mr-2 h-4 w-4" />Run now
+                              </DropdownMenuItem>
+                              <DropdownMenuItem disabled={!canManageSchedules} onClick={() => { void navigate(`/app/${selectedOrg}/ansible/schedules/${s.id}/edit`); }}>
+                                <Pencil className="mr-2 h-4 w-4" />Edit
+                              </DropdownMenuItem>
+                              <DropdownMenuItem
+                                // An older API returns a workflow schedule without its workflow, so a copy would have no target.
+                                disabled={!canManageSchedules || (s.type === 'workflow' && !s.workflow_id)}
+                                onClick={() => { void navigate(`/app/${selectedOrg}/ansible/schedules/new?duplicate=${s.id}`); }}
+                              >
+                                <Copy className="mr-2 h-4 w-4" />Duplicate
+                              </DropdownMenuItem>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                disabled={!canManageSchedules}
+                                className="text-red-600 dark:text-red-400"
+                                onClick={() => { setPendingDelete(s); setConfirmingDelete(true); }}
+                              >
+                                <Trash2 className="mr-2 h-4 w-4" />Delete
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </TableCell>
+                      </TableRow>
+                    );
+                  })}
+                </TableBody>
+              </Table>
+            )}
+            <div className={cn('border-t border-slate-200 px-[18px] py-2.5 text-muted-foreground dark:border-white/10', textScale.meta)}>
+              {shown.length} schedule{shown.length === 1 ? '' : 's'}
+              {zones.length === 1 ? ` · all in ${zones[0]}` : ` · ${zones.length} time zones`}
+            </div>
+          </Card>
+        </div>
       )}
 
       <ConfirmDialog
