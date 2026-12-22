@@ -994,7 +994,7 @@ export default function JobTemplateDetail() {
                 await refetch();
               } catch (err) {
                 console.error('Failed to save template variable:', err);
-                toast.error('Failed to save template variable');
+                toast.error(err instanceof Error ? err.message : 'Failed to save template variable');
               }
             })(); }}>
               {editingTemplateVariable ? 'Update' : 'Create'}

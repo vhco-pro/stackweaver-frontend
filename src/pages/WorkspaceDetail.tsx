@@ -585,7 +585,7 @@ export default function WorkspaceDetail() {
       })
       .catch((err) => {
         console.error('Failed to save variable:', err);
-        toast.error('Failed to save variable');
+        toast.error(err instanceof Error ? err.message : 'Failed to save variable');
       });
   };
 

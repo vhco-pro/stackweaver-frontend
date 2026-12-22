@@ -30,8 +30,8 @@ function org(): Organization {
   return { id: 'acme', name: 'acme', allow_stored_vcs_credentials_on_agent_pools: stored, created_at: '', updated_at: '' };
 }
 
-function permissions(manage: boolean): EffectivePermissions {
-  return { 'org:manage-membership': manage } as EffectivePermissions;
+function permissions(owner: boolean): EffectivePermissions {
+  return { 'org:admin': owner, 'org:manage-membership': true } as Partial<EffectivePermissions> as EffectivePermissions;
 }
 
 function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
@@ -95,22 +95,20 @@ describe('the Allow stored VCS credentials on agent pools switch', () => {
     expect(stored).toBe(false);
   });
 
-  it('is disabled with a note for a member who may not manage the organization', async () => {
+  it('is disabled with a note for a member who manages membership but is not an owner', async () => {
     stored = true;
     vi.mocked(permissionsApi.getEffective).mockResolvedValue(permissions(false));
     renderPage();
 
     const toggle = await screen.findByRole('switch', { name: LABEL });
     await waitFor(() => { expect(toggle).toBeChecked(); });
-    expect(await screen.findByText(/Only members who may manage the organization can change this setting/)).toBeInTheDocument();
+    expect(await screen.findByText(/Only organization owners can change this setting/)).toBeInTheDocument();
     expect(toggle).toBeDisabled();
     expect(organizationsApi.update).not.toHaveBeenCalled();
   });
 
-  it('is enabled and saves for a member whose effective permissions grant org:manage-membership without the owners team', async () => {
-    // The page reads only the effective permissions, which grant org:manage-membership to a member of
-    // a team with delegated membership management as they do to the owners team.
-    vi.mocked(permissionsApi.getEffective).mockResolvedValue(permissions(true));
+  it('follows org:manage-membership against an API that does not report org:admin', async () => {
+    vi.mocked(permissionsApi.getEffective).mockResolvedValue({ 'org:manage-membership': true } as EffectivePermissions);
     const user = userEvent.setup();
     renderPage();
 

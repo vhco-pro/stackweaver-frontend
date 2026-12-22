@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { usePermissions } from '@/hooks/usePermissions';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Field, FieldHint } from '@/components/ui/field';
@@ -86,6 +87,9 @@ export default function OrganizationSettings() {
     queryFn: async (): Promise<Organization> => organizationsApi.get(orgName!),
     enabled: !!orgName,
   });
+
+  // The API lets only an owner change these settings.
+  const { isOrganizationOwner: isOwner, loading: permissionsLoading } = usePermissions(orgName);
 
   // The versions a workspace may run: the open list (enabled versions), without the deprecated
   // ones, newest first, and the installation default the list's meta names (#1069, D4). Any member
@@ -205,6 +209,13 @@ export default function OrganizationSettings() {
         backTo={{ to: `/app/${orgName}/settings`, label: 'Back to Settings' }}
       />
 
+      {!permissionsLoading && !isOwner && (
+        <p className="text-sm text-amber-700 dark:text-amber-300">
+          Only organization owners can change these settings.
+        </p>
+      )}
+
+      <fieldset disabled={!isOwner} className="min-w-0 space-y-6">
       {/* General */}
       <Card>
         <CardHeader>
@@ -419,6 +430,7 @@ export default function OrganizationSettings() {
           </div>
         </CardContent>
       </Card>
+      </fieldset>
     </Page>
   );
 }

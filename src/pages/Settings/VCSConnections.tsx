@@ -68,10 +68,8 @@ export default function VCSConnections() {
     queryFn: async (): Promise<Organization> => organizationsApi.get(orgName!),
     enabled: !!orgName,
   });
-  // The API lets only a member who may manage the organization (the owners team, or a team that
-  // manages membership) change an organization setting, and the effective permissions say the same.
-  const { permissions, loading: permissionsLoading } = usePermissions(orgName);
-  const canManageOrganization = permissions?.['org:manage-membership'] ?? false;
+  // The API lets only an owner change an organization setting.
+  const { isOrganizationOwner, loading: permissionsLoading } = usePermissions(orgName);
   const storedCredentials = useMutation({
     mutationFn: (allow: boolean) => organizationsApi.update(orgName!, {
       data: { type: 'organizations', attributes: { 'allow-stored-vcs-credentials-on-agent-pools': allow } },
@@ -379,9 +377,9 @@ export default function VCSConnections() {
               the agent pools that run this organization&apos;s file syncs. GitHub App connections always give file
               syncs a read-only token for one repository.
             </FieldHint>
-            {!permissionsLoading && !canManageOrganization && (
+            {!permissionsLoading && !isOrganizationOwner && (
               <p className="text-sm text-amber-700 dark:text-amber-300">
-                Only members who may manage the organization can change this setting.
+                Only organization owners can change this setting.
               </p>
             )}
           </div>
@@ -400,7 +398,7 @@ export default function VCSConnections() {
                 id="allow-stored-vcs-credentials"
                 aria-label="Allow stored VCS credentials on agent pools"
                 checked={allowStoredCredentials}
-                disabled={orgLoading || !org || !canManageOrganization || storedCredentials.isPending}
+                disabled={orgLoading || !org || !isOrganizationOwner || storedCredentials.isPending}
                 onCheckedChange={(value) => { storedCredentials.mutate(value); }}
               />
             </div>
