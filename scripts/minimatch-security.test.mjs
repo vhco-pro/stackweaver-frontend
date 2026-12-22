@@ -11,6 +11,10 @@ import { test } from 'vitest'
 
 const require = createRequire(import.meta.url)
 
+// Ends a child process that hangs. It is not a speed budget: on a host busy with other suites a child
+// can wait many seconds for the CPU before it does any work.
+const HANG_MS = 120_000
+
 // The two minimatch advisories on the frontend lockfile (GHSA-g3hv-75wg-m249 and
 // GHSA-c859-jr93-m5j4) are fixed from 11.0.8. eslint and typescript-eslint resolve it
 // through their own ranges; no override is needed.
@@ -33,7 +37,11 @@ test('minimatch.escape output matches exactly its literal input', () => {
 })
 
 test('minimatch bounds advisory globparts amplification in a limited child process', () => {
-  const child = spawnSync(process.execPath, [
+  // The bound is CPU time, set by the shell: a runaway expansion spends it, a wait for a busy host
+  // does not.
+  const child = spawnSync('/bin/sh', [
+    '-c', 'ulimit -t 3 && exec "$@"', 'sh',
+    process.execPath,
     '--max-old-space-size=96',
     '-e',
     `
@@ -54,7 +62,7 @@ test('minimatch bounds advisory globparts amplification in a limited child proce
   ], {
     encoding: 'utf8',
     env: { NODE_OPTIONS: '' },
-    timeout: 3000,
+    timeout: HANG_MS,
     killSignal: 'SIGKILL',
     maxBuffer: 16 * 1024,
   })
@@ -64,7 +72,7 @@ test('minimatch bounds advisory globparts amplification in a limited child proce
   const result = JSON.parse(child.stdout)
   if (result.outcome === 'compiled') assert.ok(result.patterns <= 256)
   else assert.equal(result.outcome, 'bounded-rejection')
-}, 10000)
+}, HANG_MS + 10_000)
 
 test('ESLint preserves explicit brace and globstar file selection from both entry paths', () => {
   const directory = mkdtempSync(path.join(tmpdir(), 'stackweaver-minimatch-selection-'))
@@ -93,8 +101,9 @@ test('ESLint preserves explicit brace and globstar file selection from both entr
     for (const entry of ['.', './src']) {
       const child = spawnSync(process.execPath, [
         eslint, '--no-config-lookup', '--config', config, '--format', 'json', entry,
-      ], { cwd: fixture, encoding: 'utf8', timeout: 10000, maxBuffer: 1024 * 1024 })
-      assert.equal(child.status, 0, `ESLint fixture failed for ${entry}. ${child.stderr}`)
+      ], { cwd: fixture, encoding: 'utf8', timeout: HANG_MS, maxBuffer: 1024 * 1024 })
+      assert.equal(child.status, 0, 
+        `ESLint fixture failed for ${entry}. signal=${child.signal}, error=${child.error?.code}, stderr=${child.stderr}`)
       const results = JSON.parse(child.stdout)
       const selected = results.map(result => path.relative(fixture, result.filePath).split(path.sep).join('/')).sort()
       assert.deepEqual(selected, included, `File selection changed for ${entry}`)
@@ -103,4 +112,4 @@ test('ESLint preserves explicit brace and globstar file selection from both entr
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
-}, 30000)
+}, 2 * HANG_MS + 10_000)
