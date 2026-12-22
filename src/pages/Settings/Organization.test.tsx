@@ -10,12 +10,13 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { organizationsApi, terraformVersionsApi, type Organization, type TerraformVersionResource } from '@/api/client';
+import { organizationsApi, permissionsApi, terraformVersionsApi, type EffectivePermissions, type Organization, type TerraformVersionResource } from '@/api/client';
 import OrganizationSettings from './Organization';
 
 vi.mock('@/api/client', () => ({
   organizationsApi: { get: vi.fn(), update: vi.fn() },
   terraformVersionsApi: { listEnabled: vi.fn() },
+  permissionsApi: { getEffective: vi.fn() },
 }));
 
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -65,6 +66,12 @@ function renderPage() {
   );
 }
 
+function ownerIs(owner: boolean) {
+  vi.mocked(permissionsApi.getEffective).mockResolvedValue(
+    { 'org:admin': owner, 'org:manage-membership': true } as Partial<EffectivePermissions> as EffectivePermissions,
+  );
+}
+
 const versionSelect = () => screen.getByRole('combobox', { name: 'Default OpenTofu version' });
 
 // Radix Select drives its listbox with pointer capture and scrolls the chosen option into view;
@@ -80,6 +87,7 @@ describe('Organization settings: default OpenTofu version', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     storedDefault = '';
+    ownerIs(true);
     vi.mocked(organizationsApi.get).mockImplementation(() =>
       Promise.resolve({ ...baseOrg, default_terraform_version: storedDefault }),
     );
@@ -108,6 +116,7 @@ describe('Organization settings: default OpenTofu version', () => {
     expect(screen.getByText(/runs the installation's engine/)).toBeInTheDocument();
     expect(screen.getByText(/downloaded once per organization/)).toBeInTheDocument();
 
+    await waitFor(() => { expect(versionSelect()).toBeEnabled(); });
     await user.click(versionSelect());
     const options = (await screen.findAllByRole('option')).map((o) => o.textContent);
     expect(options).toEqual(['Installation default (1.13.1)', '1.10.2', '1.9.0']);
@@ -133,6 +142,16 @@ describe('Organization settings: default OpenTofu version', () => {
       expect(versionSelect()).toHaveTextContent('Installation default (1.13.1)');
     });
     expect(organizationsApi.update).toHaveBeenCalledTimes(2);
+  });
+
+  it('disables every control, with a note, for a member who is not an owner', async () => {
+    ownerIs(false);
+    renderPage();
+
+    expect(await screen.findByText('Only organization owners can change these settings.')).toBeInTheDocument();
+    for (const control of [versionSelect(), ...screen.getAllByRole('switch'), screen.getByLabelText('Admin email')]) {
+      expect(control).toBeDisabled();
+    }
   });
 
   it('keeps a stored default that is no longer offered selectable', async () => {

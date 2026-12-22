@@ -411,6 +411,28 @@ export default function UsersSettings() {
   );
 }
 
+// The Ansible resources a team may be given access to one by one.
+const ANSIBLE_RESOURCES = [
+  { resource: 'playbooks', manageLabel: 'Manage playbooks', manageHint: 'Create, update, delete, and sync playbooks', readLabel: 'Read playbooks' },
+  { resource: 'inventories', manageLabel: 'Manage inventories', manageHint: 'Create, update, delete, and sync inventories', readLabel: 'Read inventories' },
+  { resource: 'credentials', manageLabel: 'Manage credentials', manageHint: 'Create, update, and delete credentials', readLabel: 'Read credentials' },
+  { resource: 'job-templates', manageLabel: 'Manage job templates', manageHint: 'Create, update, and delete job templates', readLabel: 'Read job templates' },
+  { resource: 'jobs', manageLabel: 'Execute jobs', manageHint: 'Launch, cancel, and relaunch job runs', readLabel: 'Read jobs' },
+  { resource: 'schedules', manageLabel: 'Manage schedules', manageHint: 'Create, update, enable, and disable schedules', readLabel: 'Read schedules' },
+];
+
+// The group a permission is chosen in, or the permission itself when it is a choice of its own.
+function accessGroup(name: string): string {
+  if (name.includes('ansible')) return 'ansible';
+  if (name === 'manage-projects' || name === 'read-projects') return 'projects';
+  if (name === 'manage-workspaces' || name === 'read-workspaces') return 'workspaces';
+  if (name === 'manage-organization-access' || name === 'manage-teams' || name === 'manage-membership') return 'teams';
+  return name;
+}
+
+// The teams every organization is created with. The API refuses to rename or delete them.
+const isSystemTeam = (name: string | undefined) => name === 'owners' || name === 'viewers';
+
 // Teams Tab Component (extracted from Teams.tsx)
 function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction }: {
   orgName: string;
@@ -458,6 +480,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
     'manage-agent-pools': false,
   });
 
+  const [openedOrgAccess, setOpenedOrgAccess] = useState<Record<string, boolean> | null>(null);
   const [editingTeamName, setEditingTeamName] = useState('');
   const [editingTeamVisibility, setEditingTeamVisibility] = useState<'organization' | 'secret'>('secret');
   const [editingTeamSSOID, setEditingTeamSSOID] = useState<string>('');
@@ -479,12 +502,8 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
 
   // Ansible permissions: parent radio (none/read/manage) + fine-grained checkboxes
   const [editingAnsiblePermission, setEditingAnsiblePermission] = useState<'none' | 'read' | 'manage' | 'custom'>('none');
-  const [editingManageAnsiblePlaybooks, setEditingManageAnsiblePlaybooks] = useState(false);
-  const [editingManageAnsibleInventories, setEditingManageAnsibleInventories] = useState(false);
-  const [editingManageAnsibleCredentials, setEditingManageAnsibleCredentials] = useState(false);
-  const [editingManageAnsibleJobTemplates, setEditingManageAnsibleJobTemplates] = useState(false);
-  const [editingManageAnsibleJobs, setEditingManageAnsibleJobs] = useState(false);
-  const [editingManageAnsibleSchedules, setEditingManageAnsibleSchedules] = useState(false);
+  // The per-resource permissions of Custom, by their API names.
+  const [editingAnsibleAccess, setEditingAnsibleAccess] = useState<Record<string, boolean>>({});
 
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -556,58 +575,74 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
     }
   };
 
+  const editedOrgAccess = (): Record<string, boolean> => {
+    // Convert TFE-style structure back to API format
+    // Send ALL fields (both true and false) so backend can properly clear unchecked permissions
+    const orgAccess: Record<string, boolean> = {};
+    
+    // Project permissions (mutually exclusive)
+    orgAccess['manage-projects'] = editingProjectPermission === 'manage';
+    orgAccess['read-projects'] = editingProjectPermission === 'read';
+    
+    // Workspace permissions (mutually exclusive)
+    orgAccess['manage-workspaces'] = editingWorkspacePermission === 'manage';
+    orgAccess['read-workspaces'] = editingWorkspacePermission === 'read';
+    
+    // Team permissions (mutually exclusive)
+    orgAccess['manage-organization-access'] = editingTeamPermission === 'manage-organization-access';
+    orgAccess['manage-teams'] = editingTeamPermission === 'manage-teams';
+    orgAccess['manage-membership'] = editingTeamPermission === 'manage-membership';
+    
+    // Settings permissions (checkboxes)
+    orgAccess['access-secret-teams'] = editingAccessSecretTeams;
+    orgAccess['manage-policies'] = editingManagePolicies;
+    orgAccess['manage-policy-overrides'] = editingManagePolicyOverrides;
+    orgAccess['manage-run-tasks'] = editingManageRunTasks;
+    orgAccess['manage-vcs-settings'] = editingManageVCSSettings;
+    orgAccess['manage-agent-pools'] = editingManageAgentPools;
+    
+    // Private registry permissions (checkboxes)
+    orgAccess['manage-modules'] = editingManageModules;
+    orgAccess['manage-providers'] = editingManageProviders;
+
+    // Ansible permissions
+    orgAccess['manage-ansible'] = editingAnsiblePermission === 'manage';
+    orgAccess['read-ansible'] = editingAnsiblePermission === 'read';
+    // Every per-resource permission is sent, so one that is not chosen is taken away. Managing a
+    // resource includes reading it, and the API stores one of the two.
+    for (const { resource } of ANSIBLE_RESOURCES) {
+      const custom = editingAnsiblePermission === 'custom';
+      const manage = custom && (editingAnsibleAccess[`manage-ansible-${resource}`] ?? false);
+      orgAccess[`manage-ansible-${resource}`] = manage;
+      orgAccess[`read-ansible-${resource}`] = custom && !manage && (editingAnsibleAccess[`read-ansible-${resource}`] ?? false);
+    }
+    return orgAccess;
+  };
+
+  // The access the dialog opened with, taken on its first render.
+  if (showEditDialog && openedOrgAccess === null) setOpenedOrgAccess(editedOrgAccess());
+
+  // The permissions this edit changes, or undefined when it changes none. The dialog shows one choice
+  // per group where a team may hold several, so a group the edit leaves alone is not sent and keeps
+  // what is stored. A group it changes is sent whole, so nothing of the old choice stays behind.
+  const changedOrgAccess = (): Record<string, boolean> | undefined => {
+    const edited = Object.entries(editedOrgAccess());
+    const changed = new Set(edited.filter(([name, on]) => openedOrgAccess?.[name] !== on).map(([name]) => accessGroup(name)));
+    return changed.size > 0 ? Object.fromEntries(edited.filter(([name]) => changed.has(accessGroup(name)))) : undefined;
+  };
+
   const handleEdit = async () => {
     if (!selectedTeam) return;
 
     try {
       setSaving(true);
-      
-      // Convert TFE-style structure back to API format
-      // Send ALL fields (both true and false) so backend can properly clear unchecked permissions
-      const orgAccess: Record<string, boolean> = {};
-      
-      // Project permissions (mutually exclusive)
-      orgAccess['manage-projects'] = editingProjectPermission === 'manage';
-      orgAccess['read-projects'] = editingProjectPermission === 'read';
-      
-      // Workspace permissions (mutually exclusive)
-      orgAccess['manage-workspaces'] = editingWorkspacePermission === 'manage';
-      orgAccess['read-workspaces'] = editingWorkspacePermission === 'read';
-      
-      // Team permissions (mutually exclusive)
-      orgAccess['manage-organization-access'] = editingTeamPermission === 'manage-organization-access';
-      orgAccess['manage-teams'] = editingTeamPermission === 'manage-teams';
-      orgAccess['manage-membership'] = editingTeamPermission === 'manage-membership';
-      
-      // Settings permissions (checkboxes)
-      orgAccess['access-secret-teams'] = editingAccessSecretTeams;
-      orgAccess['manage-policies'] = editingManagePolicies;
-      orgAccess['manage-policy-overrides'] = editingManagePolicyOverrides;
-      orgAccess['manage-run-tasks'] = editingManageRunTasks;
-      orgAccess['manage-vcs-settings'] = editingManageVCSSettings;
-      orgAccess['manage-agent-pools'] = editingManageAgentPools;
-      
-      // Private registry permissions (checkboxes)
-      orgAccess['manage-modules'] = editingManageModules;
-      orgAccess['manage-providers'] = editingManageProviders;
-
-      // Ansible permissions
-      orgAccess['manage-ansible'] = editingAnsiblePermission === 'manage';
-      orgAccess['read-ansible'] = editingAnsiblePermission === 'read';
-      // Fine-grained ansible (only sent for custom mode, parent toggles handle the rest via backend)
-      orgAccess['manage-ansible-playbooks'] = editingAnsiblePermission === 'custom' ? editingManageAnsiblePlaybooks : false;
-      orgAccess['manage-ansible-inventories'] = editingAnsiblePermission === 'custom' ? editingManageAnsibleInventories : false;
-      orgAccess['manage-ansible-credentials'] = editingAnsiblePermission === 'custom' ? editingManageAnsibleCredentials : false;
-      orgAccess['manage-ansible-job-templates'] = editingAnsiblePermission === 'custom' ? editingManageAnsibleJobTemplates : false;
-      orgAccess['manage-ansible-jobs'] = editingAnsiblePermission === 'custom' ? editingManageAnsibleJobs : false;
-      orgAccess['manage-ansible-schedules'] = editingAnsiblePermission === 'custom' ? editingManageAnsibleSchedules : false;
 
       await teamsApi.update(selectedTeam.id, {
         name: editingTeamName,
         visibility: editingTeamVisibility,
         'allow-member-token-management': editingTeamAllowTokenMgmt,
         'sso-team-id': editingTeamSSOID.trim() || null,
-        'organization-access': Object.keys(orgAccess).length > 0 ? orgAccess : undefined,
+        'organization-access': changedOrgAccess(),
       });
       toast.success('Team updated successfully');
       setShowEditDialog(false);
@@ -667,6 +702,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
 
   const openEditDialog = (team: Team) => {
     if (!orgName) return;
+    setOpenedOrgAccess(null);
     setSelectedTeam(team);
     setEditingTeamName(team.name);
     setEditingTeamVisibility(team.visibility);
@@ -735,12 +771,9 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
     } else {
       setEditingAnsiblePermission('none');
     }
-    setEditingManageAnsiblePlaybooks(orgAccess['manage-ansible-playbooks'] || false);
-    setEditingManageAnsibleInventories(orgAccess['manage-ansible-inventories'] || false);
-    setEditingManageAnsibleCredentials(orgAccess['manage-ansible-credentials'] || false);
-    setEditingManageAnsibleJobTemplates(orgAccess['manage-ansible-job-templates'] || false);
-    setEditingManageAnsibleJobs(orgAccess['manage-ansible-jobs'] || false);
-    setEditingManageAnsibleSchedules(orgAccess['manage-ansible-schedules'] || false);
+    setEditingAnsibleAccess(Object.fromEntries(ANSIBLE_RESOURCES.flatMap(({ resource }) =>
+      [`manage-ansible-${resource}`, `read-ansible-${resource}`].map((name) => [name, orgAccess[name] ?? false]),
+    )));
 
     setShowEditDialog(true);
   };
@@ -830,6 +863,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                         className={dangerGhostIcon}
                         title="Delete Team"
                         aria-label={`Delete team ${team.name}`}
+                        disabled={isSystemTeam(team.name)}
                       >
                         <Trash2 className="h-4 w-4" />
                       </Button>
@@ -1097,6 +1131,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                 <Input
                   id="edit-team-name"
                   value={editingTeamName}
+                  disabled={isSystemTeam(selectedTeam?.name)}
                   onChange={(e) => setEditingTeamName(e.target.value)}
                 />
               </div>
@@ -1415,66 +1450,35 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                   </RadioGroup>
                   {editingAnsiblePermission === 'custom' && (
                     <div className="space-y-3 pl-6 pt-1">
-                      <div className="flex items-start space-x-2">
-                        <Checkbox id="edit-manage-ansible-playbooks"
-                          checked={editingManageAnsiblePlaybooks}
-                          onCheckedChange={(checked) => setEditingManageAnsiblePlaybooks(checked === true)}
-                          className="mt-1" />
-                        <div className="flex-1">
-                          <Label variant="choice" htmlFor="edit-manage-ansible-playbooks">Manage playbooks</Label>
-                          <FieldHint>Create, update, delete, and sync playbooks</FieldHint>
-                        </div>
-                      </div>
-                      <div className="flex items-start space-x-2">
-                        <Checkbox id="edit-manage-ansible-inventories"
-                          checked={editingManageAnsibleInventories}
-                          onCheckedChange={(checked) => setEditingManageAnsibleInventories(checked === true)}
-                          className="mt-1" />
-                        <div className="flex-1">
-                          <Label variant="choice" htmlFor="edit-manage-ansible-inventories">Manage inventories</Label>
-                          <FieldHint>Create, update, delete, and sync inventories</FieldHint>
-                        </div>
-                      </div>
-                      <div className="flex items-start space-x-2">
-                        <Checkbox id="edit-manage-ansible-credentials"
-                          checked={editingManageAnsibleCredentials}
-                          onCheckedChange={(checked) => setEditingManageAnsibleCredentials(checked === true)}
-                          className="mt-1" />
-                        <div className="flex-1">
-                          <Label variant="choice" htmlFor="edit-manage-ansible-credentials">Manage credentials</Label>
-                          <FieldHint>Create, update, and delete credentials</FieldHint>
-                        </div>
-                      </div>
-                      <div className="flex items-start space-x-2">
-                        <Checkbox id="edit-manage-ansible-job-templates"
-                          checked={editingManageAnsibleJobTemplates}
-                          onCheckedChange={(checked) => setEditingManageAnsibleJobTemplates(checked === true)}
-                          className="mt-1" />
-                        <div className="flex-1">
-                          <Label variant="choice" htmlFor="edit-manage-ansible-job-templates">Manage job templates</Label>
-                          <FieldHint>Create, update, and delete job templates</FieldHint>
-                        </div>
-                      </div>
-                      <div className="flex items-start space-x-2">
-                        <Checkbox id="edit-manage-ansible-jobs"
-                          checked={editingManageAnsibleJobs}
-                          onCheckedChange={(checked) => setEditingManageAnsibleJobs(checked === true)}
-                          className="mt-1" />
-                        <div className="flex-1">
-                          <Label variant="choice" htmlFor="edit-manage-ansible-jobs">Execute jobs</Label>
-                          <FieldHint>Launch, cancel, and relaunch job runs</FieldHint>
-                        </div>
-                      </div>
-                      <div className="flex items-start space-x-2">
-                        <Checkbox id="edit-manage-ansible-schedules"
-                          checked={editingManageAnsibleSchedules}
-                          onCheckedChange={(checked) => setEditingManageAnsibleSchedules(checked === true)}
-                          className="mt-1" />
-                        <div className="flex-1">
-                          <Label variant="choice" htmlFor="edit-manage-ansible-schedules">Manage schedules</Label>
-                          <FieldHint>Create, update, enable, and disable schedules</FieldHint>
-                        </div>
-                      </div>
+                      {ANSIBLE_RESOURCES.map(({ resource, manageLabel, manageHint, readLabel }) => {
+                        const manage = `manage-ansible-${resource}`;
+                        const read = `read-ansible-${resource}`;
+                        const manages = editingAnsibleAccess[manage] ?? false;
+                        const set = (name: string, checked: boolean) => {
+                          setEditingAnsibleAccess((access) => ({ ...access, [name]: checked }));
+                        };
+                        return (
+                          <div key={resource} className="space-y-2">
+                            <div className="flex items-start space-x-2">
+                              <Checkbox id={`edit-${manage}`}
+                                checked={manages}
+                                onCheckedChange={(checked) => { set(manage, checked === true); }}
+                                className="mt-1" />
+                              <div className="flex-1">
+                                <Label variant="choice" htmlFor={`edit-${manage}`}>{manageLabel}</Label>
+                                <FieldHint>{manageHint}</FieldHint>
+                              </div>
+                            </div>
+                            <div className="flex items-center space-x-2">
+                              <Checkbox id={`edit-${read}`}
+                                checked={manages || (editingAnsibleAccess[read] ?? false)}
+                                disabled={manages}
+                                onCheckedChange={(checked) => { set(read, checked === true); }} />
+                              <Label variant="choice" htmlFor={`edit-${read}`}>{readLabel}</Label>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   )}
                 </div>

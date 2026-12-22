@@ -29,6 +29,8 @@ interface UsePermissionsResult {
   canManageProjects: boolean;
   canManageWorkspaces: boolean;
   canManageTeams: boolean;
+  /** Whether the caller may change the organization's settings and delete it. */
+  isOrganizationOwner: boolean;
 }
 
 /**
@@ -92,5 +94,7 @@ export function usePermissions(orgName: string | undefined): UsePermissionsResul
     canManageProjects: p?.['org:manage-projects'] ?? false,
     canManageWorkspaces: p?.['org:manage-workspaces'] ?? false,
     canManageTeams: p?.['org:manage-teams'] ?? false,
+    // An API that does not report org:admin lets whoever manages membership change the settings.
+    isOrganizationOwner: p?.['org:admin'] ?? p?.['org:manage-membership'] ?? false,
   };
 }
