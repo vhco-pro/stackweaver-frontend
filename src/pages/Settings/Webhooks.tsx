@@ -111,7 +111,7 @@ export default function Webhooks() {
   const [copied, setCopied] = useState(false);
   const [copiedAdo, setCopiedAdo] = useState(false);
 
-  const { data: recentDeliveries = [], isLoading: loading, refetch: fetchDeliveries } = useQuery({
+  const { data: recentDeliveries = [], isLoading: loading, error, refetch: fetchDeliveries } = useQuery({
     queryKey: ['webhook-deliveries', orgName],
     queryFn: async () => {
       const response = await apiClient.get<{ data: WebhookEventResource[] }>(
@@ -430,6 +430,12 @@ export default function Webhooks() {
           {loading ? (
             <div className="flex items-center justify-center py-12">
               <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+            </div>
+          ) : error ? (
+            <div role="alert" className="text-center py-12 text-muted-foreground">
+              <AlertCircle className="h-12 w-12 mx-auto mb-4 opacity-50" />
+              <p className="font-medium mb-1">Could not load webhook deliveries</p>
+              <p className="text-sm">{error instanceof Error ? error.message : 'Refresh to try again.'}</p>
             </div>
           ) : recentDeliveries.length === 0 ? (
             <div className="text-center py-12 text-muted-foreground">
