@@ -94,6 +94,8 @@ export interface AnsibleCredential {
   description?: string;
   type: CredentialType;
   username?: string;
+  /** Absent when the API does not store a subscription for Azure credentials. */
+  azure_subscription_id?: string;
   created_at: string;
   updated_at: string;
 }
@@ -682,6 +684,7 @@ export const ansibleCredentialsApi = {
             'azure-tenant-id': data.azure_tenant_id || '',
             'azure-client-id': data.azure_client_id || '',
             'azure-client-secret': data.azure_client_secret || '',
+            'azure-subscription-id': (data.type === 'azure' && data.azure_subscription_id?.trim()) || '',
             'gcp-service-account': data.gcp_service_account || '',
           },
           relationships: data.project_id ? {
@@ -706,6 +709,9 @@ export const ansibleCredentialsApi = {
     }
     if (data.password !== undefined && data.password !== '') {
       attributes.password = data.password;
+    }
+    if (data.azure_subscription_id !== undefined) {
+      attributes['azure-subscription-id'] = data.azure_subscription_id.trim();
     }
     return apiClient.patch<JsonApiResponse<JsonApiResource>>(
       `/ansible/credentials/${id}`,
