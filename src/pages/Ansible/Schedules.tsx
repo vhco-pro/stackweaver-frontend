@@ -38,7 +38,7 @@ import { th as labTh, td as labTd } from '@/components/ansible/playbook-detail/t
 import { useFailureDismissal } from '@/components/ansible/playbook-detail/failureDismissal';
 import { ScheduleLane } from '@/components/ansible/schedules/ScheduleLane';
 import { FailureActions, LastStatus, NextRun, TargetLine, ZoneChip } from '@/components/ansible/schedules/ScheduleBits';
-import { isLaunchRefused, latestFailureOf, nextRunOf } from '@/lib/schedules/status';
+import { isLaunchRefused, isRunInProgress, latestFailureOf, nextRunOf } from '@/lib/schedules/status';
 import { useNow } from '@/hooks/useNow';
 import { describeRecurrence } from '@/lib/schedules/recurrence';
 import { fetchSchedulesUpcoming, hasRecentRuns, scheduleListCapabilities, type ClockChange, type Upcoming } from '@/lib/schedules/api';
@@ -88,6 +88,7 @@ export default function Schedules() {
       );
       return { schedules: res.items.map(getAnsibleScheduleFromJsonApi), capabilities: scheduleListCapabilities(meta) };
     },
+    refetchInterval: (query) => (query.state.data?.schedules.some(isRunInProgress) ? 5000 : false),
   });
   const schedules = useMemo(() => list.data?.schedules ?? [], [list.data]);
   const { targetOf } = useScheduleTargets(selectedOrg, schedules);

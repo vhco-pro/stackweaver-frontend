@@ -6,7 +6,7 @@
 // addition read as absent against an older API, a refused launch, and the delete confirmation.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -287,6 +287,21 @@ describe('Schedules list', () => {
     expect(tiles.getByText('Pending')).toBeInTheDocument();
     expect(tiles.queryByText('All successful')).not.toBeInTheDocument();
     expect(tiles.getByText('0 of 1 runs successful')).toBeInTheDocument();
+  });
+
+  it('asks again while a run is pending and stops once every run has settled', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'], shouldAdvanceTime: true });
+    vi.setSystemTime(NOW);
+    schedules = [schedule('nightly', { 'last-run-status': 'pending', 'last-run-at': '2027-03-27T09:45:00Z' })];
+    renderPage();
+    await screen.findByRole('link', { name: 'nightly' });
+    expect(ansibleSchedulesApi.list).toHaveBeenCalledTimes(1);
+
+    schedules = [schedule('nightly', { 'last-run-status': 'successful', 'last-run-at': '2027-03-27T09:45:00Z' })];
+    await act(() => vi.advanceTimersByTimeAsync(6_000));
+    expect(ansibleSchedulesApi.list).toHaveBeenCalledTimes(2);
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(ansibleSchedulesApi.list).toHaveBeenCalledTimes(2);
   });
 
   it('counts the time zones of the schedules shown', async () => {

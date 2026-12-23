@@ -79,6 +79,12 @@ export function longDay(day: string): string {
   return `${DAY_NAMES[d.getUTCDay()]} ${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
 }
 
+/** The zone's offset from UTC in seconds at an instant, to the minute. */
+export function utcOffsetSecondsAt(at: number, timeZone: string): number {
+  const { day, time } = zonedParts(at, timeZone);
+  return (Date.parse(`${day}T${time}:00Z`) - Math.floor(at / 60_000) * 60_000) / 1000;
+}
+
 /** "UTC+1", "UTC+10:30", "UTC" for an offset in seconds. */
 export function utcOffsetLabel(offsetSeconds: number): string {
   if (offsetSeconds === 0) return 'UTC';
