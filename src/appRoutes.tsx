@@ -46,6 +46,7 @@ const PreferencesSettings = deferredPage(() => import('./pages/Settings/Preferen
 const VCSConnections = deferredPage(() => import('./pages/Settings/VCSConnections'), 'VCSConnections');
 const Webhooks = deferredPage(() => import('./pages/Settings/Webhooks'), 'Webhooks');
 const VariableSets = deferredPage(() => import('./pages/Settings/VariableSets'), 'VariableSets');
+const GitCredentials = deferredPage(() => import('./pages/Settings/GitCredentials'), 'GitCredentials');
 const AgentPools = deferredPage(() => import('./pages/Settings/AgentPools'), 'AgentPools');
 const RunImages = deferredPage(() => import('./pages/Settings/RunImages'), 'RunImages');
 const OIDCConfigurations = deferredPage(() => import('./pages/Settings/OIDCConfigurations'), 'OIDCConfigurations');
@@ -561,6 +562,18 @@ export const appRoutes = createRoutesFromElements(<>
                   <OrganizationGuard>
                     <Layout>
                       <VCSConnections />
+                    </Layout>
+                  </OrganizationGuard>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/app/:orgName/settings/git-credentials"
+              element={
+                <ProtectedRoute>
+                  <OrganizationGuard>
+                    <Layout>
+                      <GitCredentials />
                     </Layout>
                   </OrganizationGuard>
                 </ProtectedRoute>

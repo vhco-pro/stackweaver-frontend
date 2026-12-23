@@ -35,6 +35,7 @@ const probes = vi.hoisted(() => ({ agentPools: vi.fn(), memberships: vi.fn() }))
 vi.mock('@/api/client', () => ({
   agentPoolsApi: { list: probes.agentPools },
   organizationMembershipsApi: { list: probes.memberships },
+  organizationsApi: { get: vi.fn().mockResolvedValue({ id: 'acme', name: 'acme', created_at: '', updated_at: '', permissions: {} }) },
 }));
 
 function renderAt(path: string) {

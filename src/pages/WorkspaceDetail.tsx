@@ -29,6 +29,7 @@ import { WorkspaceTags } from '@/components/workspace/WorkspaceTags';
 import { WorkspaceNotifications } from '@/components/workspace/WorkspaceNotifications';
 import { WorkspaceChangeRequests } from '@/components/workspace/WorkspaceChangeRequests';
 import { WorkspaceRunTasks } from '@/components/workspace/WorkspaceRunTasks';
+import { WorkspaceGitCredentials } from '@/components/workspace/WorkspaceGitCredentials';
 import { ImportEnvDialog, type ImportedVariable, type ImportAction } from '@/components/variables/ImportEnvDialog';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
@@ -2086,6 +2087,15 @@ export default function WorkspaceDetail() {
                   </div>
                 )}
             </div>
+          )}
+
+          {/* Git credentials: shown only when the organization offers them to this caller. */}
+          {orgName && workspace.id && (
+            <WorkspaceGitCredentials
+              orgName={orgName}
+              workspace={workspace}
+              onSshKeyChange={() => { void refetchData(); }}
+            />
           )}
         </TabsContent>
 

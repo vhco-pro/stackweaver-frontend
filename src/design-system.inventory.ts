@@ -39,6 +39,7 @@ export const SWEPT_PAGES: string[] = [
   'pages/Settings/AnsibleConfig.tsx',
   'pages/Settings/ApiKeys.tsx',
   'pages/Settings/ChangeRequests.tsx',
+  'pages/Settings/GitCredentials.tsx',
   'pages/Settings/Notifications.tsx',
   'pages/Settings/OIDCConfigurations.tsx',
   'pages/Settings/Organization.tsx',
