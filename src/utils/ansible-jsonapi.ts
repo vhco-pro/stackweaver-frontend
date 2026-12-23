@@ -226,6 +226,7 @@ export function getAnsibleCredentialFromJsonApi(resource: JsonApiResource): Ansi
     description: getAttribute<string>(resource, 'description'),
     type: (getAttribute<string>(resource, 'credential-type') || getAttribute<string>(resource, 'type')) as CredentialType,
     username: getAttribute<string>(resource, 'username'),
+    azure_subscription_id: getAttribute<string>(resource, 'azure-subscription-id'),
     created_at: getAttribute<string>(resource, 'created-at', '') || '',
     updated_at: getAttribute<string>(resource, 'updated-at', '') || '',
   };

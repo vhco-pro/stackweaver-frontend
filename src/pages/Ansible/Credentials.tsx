@@ -91,6 +91,11 @@ function normalizePrivateKey(key: string): string {
   return key.replace(/\r\n/g, '\n').replace(/\r/g, '').trim() + '\n';
 }
 
+/** An API that does not store the subscription leaves the attribute out, and would drop the value. */
+function canEditAzureSubscription(credential: AnsibleCredential): boolean {
+  return credential.type === 'azure' && credential.azure_subscription_id !== undefined;
+}
+
 export default function Credentials() {
   const { orgName } = useParams<{ orgName: string }>();
   const { currentOrg } = useOrganization();
@@ -121,7 +126,7 @@ export default function Credentials() {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [credentialToEdit, setCredentialToEdit] = useState<AnsibleCredential | null>(null);
   const [saving, setSaving] = useState(false);
-  const [editForm, setEditForm] = useState({ name: '', description: '', username: '', newPassword: '', confirmPassword: '' });
+  const [editForm, setEditForm] = useState({ name: '', description: '', username: '', azureSubscriptionId: '', newPassword: '', confirmPassword: '' });
   const [showEditPassword, setShowEditPassword] = useState(false);
 
   // Password visibility state
@@ -224,12 +229,15 @@ export default function Credentials() {
       if (isMachineSsh && editForm.newPassword !== '') {
         payload.password = editForm.newPassword;
       }
+      if (canEditAzureSubscription(credentialToEdit)) {
+        payload.azure_subscription_id = editForm.azureSubscriptionId;
+      }
       const res = await ansibleCredentialsApi.update(credentialToEdit.id, payload);
       getAnsibleCredentialFromJsonApi(res.data);
       void refetchCredentials();
       setEditDialogOpen(false);
       setCredentialToEdit(null);
-      setEditForm({ name: '', description: '', username: '', newPassword: '', confirmPassword: '' });
+      setEditForm({ name: '', description: '', username: '', azureSubscriptionId: '', newPassword: '', confirmPassword: '' });
       toast.success('Credential updated successfully');
     } catch (err: unknown) {
       console.error('Failed to update credential:', err);
@@ -246,6 +254,7 @@ export default function Credentials() {
       name: credential.name,
       description: credential.description || '',
       username: credential.username ?? '',
+      azureSubscriptionId: credential.azure_subscription_id ?? '',
       newPassword: '',
       confirmPassword: '',
     });
@@ -444,13 +453,17 @@ export default function Credentials() {
         return (
           <>
             <div className="space-y-2">
-              <Label htmlFor="azure_subscription_id">Subscription ID</Label>
+              <Label htmlFor="azure_subscription_id">Subscription ID (optional)</Label>
               <Input
                 id="azure_subscription_id"
                 placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
                 value={formData.azure_subscription_id || ''}
                 onChange={(e) => setFormData({ ...formData, azure_subscription_id: e.target.value })}
+                aria-describedby="azure_subscription_id_help"
               />
+              <p id="azure_subscription_id_help" className="text-xs text-muted-foreground">
+                Jobs receive it as AZURE_SUBSCRIPTION_ID, so tasks can omit subscription_id.
+              </p>
             </div>
             <div className="space-y-2">
               <Label htmlFor="azure_tenant_id">Tenant ID</Label>
@@ -851,6 +864,21 @@ export default function Credentials() {
                   onChange={(e) => setEditForm({ ...editForm, username: e.target.value })}
                   placeholder={credentialToEdit.type === 'registry' ? 'Registry user' : 'SSH login user'}
                 />
+              </div>
+            )}
+            {credentialToEdit && canEditAzureSubscription(credentialToEdit) && (
+              <div className="space-y-2">
+                <Label htmlFor="edit-azure-subscription-id">Subscription ID (optional)</Label>
+                <Input
+                  id="edit-azure-subscription-id"
+                  value={editForm.azureSubscriptionId}
+                  onChange={(e) => setEditForm({ ...editForm, azureSubscriptionId: e.target.value })}
+                  placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
+                  aria-describedby="edit-azure-subscription-id-help"
+                />
+                <p id="edit-azure-subscription-id-help" className="text-xs text-muted-foreground">
+                  Jobs receive it as AZURE_SUBSCRIPTION_ID, so tasks can omit subscription_id.
+                </p>
               </div>
             )}
             {(credentialToEdit?.type === 'machine-ssh' || credentialToEdit?.type === 'registry') && (

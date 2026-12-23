@@ -6,6 +6,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  ansibleCredentialsApi,
   ansibleJobsApi,
   ansibleJobTemplatesApi,
   ansibleNotificationsApi,
@@ -352,5 +353,35 @@ describe('ansibleJobsApi.listByOrganization filters', () => {
     const url = new URL(sent().url, 'http://localhost');
     expect(url.searchParams.get('filter[playbook-id]')).toBe('pb-1');
     expect(url.searchParams.get('filter[job-template-id]')).toBeNull();
+  });
+});
+
+describe('ansibleCredentialsApi with an Azure subscription ID', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+  const attributesOf = (sent: Captured) =>
+    (JSON.parse(sent.rawBody ?? '{}') as { data: { attributes: Record<string, unknown> } }).data.attributes;
+
+  it('sends it when a credential is created', async () => {
+    const sent = captureRequest();
+    await ansibleCredentialsApi.create('acme', { name: 'az', type: 'azure', azure_subscription_id: ' sub-1 ' });
+    expect(attributesOf(sent())['azure-subscription-id']).toBe('sub-1');
+  });
+
+  it('leaves out one typed before the credential type was changed', async () => {
+    const sent = captureRequest();
+    await ansibleCredentialsApi.create('acme', { name: 'key', type: 'ssh', azure_subscription_id: 'sub-1' });
+    expect(attributesOf(sent())['azure-subscription-id']).toBe('');
+  });
+
+  it('sends an empty value on update, which clears it, and nothing when it is not given', async () => {
+    let sent = captureRequest();
+    await ansibleCredentialsApi.update('cred-1', { name: 'az', azure_subscription_id: '' });
+    expect(attributesOf(sent())['azure-subscription-id']).toBe('');
+    sent = captureRequest();
+    await ansibleCredentialsApi.update('cred-1', { name: 'az' });
+    expect(attributesOf(sent())).not.toHaveProperty('azure-subscription-id');
   });
 });
