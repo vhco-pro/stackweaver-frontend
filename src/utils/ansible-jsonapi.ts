@@ -8,9 +8,13 @@
  */
 
 import type {
+  AnsibleAgentPoolSource,
   AnsibleJob,
   AnsibleJobStatus,
   AnsibleJobType,
+  AnsibleLaunchPool,
+  AnsibleLaunchPools,
+  AnsibleTemplateJobType,
   AnsiblePlaybook,
   AnsibleInventory,
   AnsibleCredential,
@@ -35,7 +39,7 @@ import type {
 } from '@/api/ansible';
 import { placementFromAttributes } from '@/lib/placement';
 
-import type { JsonApiResource } from './jsonapi';
+import type { JsonApiListResponse, JsonApiResource } from './jsonapi';
 import { getAttribute, getRelationship, getRelationships } from './jsonapi';
 
 /**
@@ -118,6 +122,7 @@ export function getAnsibleJobFromJsonApi(resource: JsonApiResource): AnsibleJob 
     scheduled_for: getAttribute<string | null>(resource, 'scheduled-for'),
     agent_pool_id: getRelationship(resource, 'agent-pool')?.id,
     agent_pool_name: getAttribute<string>(resource, 'agent-pool-name'),
+    agent_pool_source: presentAttribute<AnsibleAgentPoolSource>(resource, 'agent-pool-source'),
     runner_id: getRelationship(resource, 'runner')?.id,
     runner_name: getAttribute<string>(resource, 'runner-name'),
     slice_group_id: getAttribute<string>(resource, 'slice-group-id'),
@@ -264,6 +269,10 @@ export function getAnsibleJobTemplateFromJsonApi(resource: JsonApiResource): Ans
     allow_callbacks: getAttribute<boolean>(resource, 'allow-callbacks', false) || false,
     launch_on_webhook: getAttribute<boolean>(resource, 'launch-on-webhook', false) || false,
     host_config_key: getAttribute<string>(resource, 'host-config-key'),
+    // Absent on an API without template job types, which is how the pages detect one (#1376).
+    job_type: presentAttribute<AnsibleTemplateJobType>(resource, 'job-type'),
+    ask_job_type_on_launch: presentAttribute<boolean>(resource, 'ask-job-type-on-launch'),
+    ask_diff_mode_on_launch: presentAttribute<boolean>(resource, 'ask-diff-mode-on-launch'),
     recent_runs: templateRuns(resource),
     created_at: getAttribute<string>(resource, 'created-at', '') || '',
     updated_at: getAttribute<string>(resource, 'updated-at', '') || '',
@@ -454,4 +463,53 @@ export function getAnsibleWorkflowFromJsonApi(resource: JsonApiResource): Ansibl
     created_at: getAttribute<string>(resource, 'created-at', '') || '',
     updated_at: getAttribute<string>(resource, 'updated-at', '') || '',
   };
+}
+
+/**
+ * Transform a launch-pools read (#1376) to the pools a launch may use and its default's source.
+ */
+export function getAnsibleLaunchPoolsFromJsonApi(doc: JsonApiListResponse<JsonApiResource>): AnsibleLaunchPools {
+  const source = doc.meta?.['default-source'];
+  return {
+    pools: (doc.data ?? []).map((resource): AnsibleLaunchPool => ({
+      id: resource.id,
+      name: getAttribute<string>(resource, 'name', '') || '',
+      kind: getAttribute<string>(resource, 'kind') === 'hosted' ? 'hosted' : 'customer',
+      default: getAttribute<boolean>(resource, 'default', false) || false,
+    })),
+    default_source: source === 'project' || source === 'organization' ? source : 'hosted',
+  };
+}
+
+/**
+ * Runs a launch-pools read and maps its answer, or answers null when the read fails (#1376). The
+ * pages read null as an API without launch pools and render the dialogs they had before it: an
+ * older API answers 404, and a caller the read refuses gets those dialogs too, whose launch the
+ * API then judges as it always has.
+ */
+export async function readLaunchPools(
+  read: () => Promise<JsonApiListResponse<JsonApiResource>>,
+): Promise<AnsibleLaunchPools | null> {
+  try {
+    return getAnsibleLaunchPoolsFromJsonApi(await read());
+  } catch {
+    return null;
+  }
+}
+
+/** The label of a launch's "project default" choice: the default pool's name, or hosted capacity. */
+export function projectDefaultPoolLabel(launchPools: AnsibleLaunchPools): string {
+  const pool = launchPools.pools.find((p) => p.default);
+  if (!pool || pool.kind === 'hosted') return 'Project default (hosted capacity)';
+  return `Project default (${pool.name})`;
+}
+
+/**
+ * The pools a launch may name besides the project default, in the order the dialogs list them:
+ * hosted capacity first, then the agent pools. The default pool is left out, because the default
+ * choice already runs there, unless it is the value already chosen.
+ */
+export function namedLaunchPoolChoices(launchPools: AnsibleLaunchPools, chosen = ''): AnsibleLaunchPool[] {
+  const listed = launchPools.pools.filter((p) => !p.default || p.id === chosen);
+  return [...listed.filter((p) => p.kind === 'hosted'), ...listed.filter((p) => p.kind !== 'hosted')];
 }

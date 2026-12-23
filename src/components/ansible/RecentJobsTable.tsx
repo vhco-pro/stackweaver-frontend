@@ -4,7 +4,8 @@
  * The Recent jobs rows the playbook page, the job template page and the Jobs list share, as the
  * design labs draw them (docs/internal/design/prototypes/job-template-detail-lab): the job and its
  * second line, Status and warnings, the host bar and host-status row, the commit it ran, when it
- * started and its duration in a column of its own (owner direction of 2026-12-13). The Jobs list adds its row actions.
+ * started and its duration in a column of its own (owner direction of 2026-12-13). The Jobs list adds its row actions. A
+ * check or syntax job carries its job type badge beside the link (#1376).
  */
 
 import type { ReactNode } from 'react';
@@ -21,6 +22,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { cn } from '@/lib/utils';
 import { textScale } from '@/lib/controlStyles';
 import { jobCommitUrl } from './commitUrl';
+import { JobTypeBadge } from './JobTypeBadge';
 
 export interface RecentJobsTableProps {
   orgName: string;
@@ -71,15 +73,19 @@ export function RecentJobsTable({ orgName, jobs, name, secondLine, rowActions }:
           return (
             <TableRow key={job.id} data-testid={`recent-job-${job.id}`} className={row}>
               <TableCell className={cn(td, 'min-w-0 [overflow-wrap:anywhere]')}>
-                <Link
-                  to={`/app/${orgName}/ansible/jobs/${job.id}`}
-                  className={cn(
-                    'inline-flex max-w-full items-center font-semibold underline-offset-2 hover:underline max-sm:min-h-11 max-sm:min-w-11',
-                    name ? undefined : 'font-mono', rowText.id,
-                  )}
-                >
-                  {name ? name(job) : job.id.slice(0, 12)}
-                </Link>
+                <span className="flex max-w-full flex-wrap items-center gap-2">
+                  <Link
+                    to={`/app/${orgName}/ansible/jobs/${job.id}`}
+                    className={cn(
+                      'inline-flex max-w-full items-center font-semibold underline-offset-2 hover:underline max-sm:min-h-11 max-sm:min-w-11',
+                      name ? undefined : 'font-mono', rowText.id,
+                    )}
+                  >
+                    {name ? name(job) : job.id.slice(0, 12)}
+                  </Link>
+                  {/* A check or syntax job changed nothing on its hosts (#1376). */}
+                  <JobTypeBadge jobType={job.job_type} />
+                </span>
                 <div className={tsub}>{secondLine(job)}</div>
               </TableCell>
               <TableCell className={td}>

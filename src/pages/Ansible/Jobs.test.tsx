@@ -252,3 +252,29 @@ describe('Jobs schedule filter', () => {
     expect(screen.queryByTestId('recent-job-job-6')).toBeNull();
   });
 });
+
+// #1376, AC-12: the list marks check and syntax jobs, and no other.
+describe('Jobs job type', () => {
+  it('marks check and syntax jobs in the list', async () => {
+    const typed = (id: string, name: string, jobType: string): JsonApiResource => {
+      const resource = job(id, name, 'pb-1');
+      return { ...resource, attributes: { ...resource.attributes, 'job-type': jobType } };
+    };
+    vi.mocked(ansibleJobsApi.listByOrganization).mockResolvedValue({
+      data: [
+        typed('job-1', 'Dry run web', 'check'),
+        typed('job-2', 'Lint web', 'syntax'),
+        typed('job-3', 'Deploy web', 'run'),
+        typed('job-4', 'Ping all', 'adhoc'),
+      ],
+    });
+    renderAt('/app/acme/ansible/jobs');
+
+    const badgeOf = async (name: string) =>
+      (await screen.findByText(name)).closest('tr')?.querySelector('[data-slot="job-type-badge"]')?.textContent ?? null;
+    expect(await badgeOf('Dry run web')).toBe('Check');
+    expect(await badgeOf('Lint web')).toBe('Syntax');
+    expect(await badgeOf('Deploy web')).toBeNull();
+    expect(await badgeOf('Ping all')).toBeNull();
+  });
+});

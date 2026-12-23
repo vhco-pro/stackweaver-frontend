@@ -3,7 +3,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { ansibleAdHocApi, type AnsibleCredential } from '@/api/ansible';
+import { ansibleAdHocApi, ansibleLaunchPoolsApi, type AnsibleCredential } from '@/api/ansible';
+import { namedLaunchPoolChoices, projectDefaultPoolLabel, readLaunchPools } from '@/utils/ansible-jsonapi';
 import { agentPoolsApi } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
@@ -69,13 +70,22 @@ export function RunCommandDialog({ open, onOpenChange, inventoryId, orgName, pro
 
   const machineCredentials = credentials.filter((c) => c.type === 'ssh' || c.type === 'machine-ssh');
 
+  // The pools a Run Command on this inventory may use (#1376), readable without pool management.
+  // Null is an API without the read, which keeps the earlier choices: Hosted capacity and the
+  // organization's agent pools.
+  const { data: launchPools, isSuccess: launchPoolsRead } = useQuery({
+    queryKey: ['ansibleLaunchPools', 'inventory', inventoryId],
+    queryFn: () => readLaunchPools(() => ansibleLaunchPoolsApi.forInventory(inventoryId)),
+    enabled: !!inventoryId && open,
+  });
+
   const { data: agentPools = [] } = useQuery({
     queryKey: ['agentPools', orgName],
     queryFn: async () => {
       const res = await agentPoolsApi.list(orgName);
       return res.data || [];
     },
-    enabled: !!orgName && open,
+    enabled: !!orgName && open && launchPoolsRead && !launchPools,
   });
 
   const handleRun = async () => {
@@ -167,17 +177,31 @@ export function RunCommandDialog({ open, onOpenChange, inventoryId, orgName, pro
           </div>
           <div className="space-y-2">
             <Label htmlFor="adhoc-pool">Runs on</Label>
-            <Select value={form.agent_pool_id || 'hosted'} onValueChange={(v) => { setForm({ ...form, agent_pool_id: v === 'hosted' ? '' : v }); }}>
-              <SelectTrigger id="adhoc-pool">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="hosted">Hosted capacity</SelectItem>
-                {agentPools.map((p) => (
-                  <SelectItem key={p.id} value={p.id}>{p.name} (agent pool)</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {launchPools ? (
+              <Select value={form.agent_pool_id || 'default'} onValueChange={(v) => { setForm({ ...form, agent_pool_id: v === 'default' ? '' : v }); }}>
+                <SelectTrigger id="adhoc-pool">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="default">{projectDefaultPoolLabel(launchPools)}</SelectItem>
+                  {namedLaunchPoolChoices(launchPools).map((p) => (
+                    <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : (
+              <Select value={form.agent_pool_id || 'hosted'} onValueChange={(v) => { setForm({ ...form, agent_pool_id: v === 'hosted' ? '' : v }); }}>
+                <SelectTrigger id="adhoc-pool">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="hosted">Hosted capacity</SelectItem>
+                  {agentPools.map((p) => (
+                    <SelectItem key={p.id} value={p.id}>{p.name} (agent pool)</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2">

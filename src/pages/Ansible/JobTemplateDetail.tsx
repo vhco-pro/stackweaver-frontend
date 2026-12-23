@@ -13,8 +13,10 @@ import {
   ansibleCredentialsApi,
   ansibleHostsApi,
   ansibleSchedulesApi,
+  ansibleLaunchPoolsApi,
   type AnsibleSchedule,
   type AnsibleJobTemplate,
+  type AnsibleTemplateJobType,
   type AnsibleJob,
   type AnsiblePlaybook,
   type AnsibleInventory,
@@ -33,6 +35,7 @@ import {
   getAnsibleInventoryFromJsonApi,
   getAnsibleCredentialFromJsonApi,
   getAnsibleScheduleFromJsonApi,
+  readLaunchPools,
 } from '@/utils/ansible-jsonapi';
 import { useAuth } from '@/contexts/AuthContext';
 import { RecentJobsTable } from '@/components/ansible/RecentJobsTable';
@@ -68,6 +71,7 @@ import { TemplateAccessCard } from '@/components/ansible/TemplateAccessCard';
 import { PlaybookSourcePicker } from '@/components/ansible/PlaybookSourcePicker';
 import { resolvePlaybookSelection, type PlaybookSelection } from '@/components/ansible/playbook-selection';
 import { AgentPoolSelect } from '@/components/ansible/AgentPoolSelect';
+import { TemplateRunModeFields, type TemplateRunMode } from '@/components/ansible/TemplateRunModeFields';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Page } from '@/components/layout/Page';
@@ -160,6 +164,9 @@ interface TemplateDetailData {
 /** The page's sections, in the section bar's order. */
 type TemplateSection = 'jobs' | 'settings' | 'variables' | 'schedules' | 'notifications' | 'access';
 
+// A stable empty pool list for the time before the read has data.
+const NO_AGENT_POOLS: AgentPool[] = [];
+
 export default function JobTemplateDetail() {
   const { orgName, templateId } = useParams<{ orgName: string; templateId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -200,8 +207,14 @@ export default function JobTemplateDetail() {
     allow_callbacks: false,
     launch_on_webhook: false,
   });
+  // The template's job type, diff mode and launch prompts as the edit dialog sets them (#1376).
+  const [editRunMode, setEditRunMode] = useState<TemplateRunMode>({
+    job_type: 'run',
+    diff_mode: false,
+    ask_job_type_on_launch: false,
+    ask_diff_mode_on_launch: false,
+  });
   const editTimeout = parseTimeoutMinutes(editForm.timeout_minutes);
-  const [agentPools, setAgentPools] = useState<AgentPool[]>([]);
   const { data: effective } = useQuery({
     queryKey: ['effectiveSettings', 'job-template', templateId],
     queryFn: () => effectiveSettingsApi.get('job-template', templateId!),
@@ -224,6 +237,8 @@ export default function JobTemplateDetail() {
     limit: '',
     tags: '',
     skip_tags: '',
+    job_type: 'run' as AnsibleTemplateJobType,
+    diff_mode: false,
   });
 
   // Template Variable state
@@ -361,13 +376,31 @@ export default function JobTemplateDetail() {
   const variableSets = useMemo(() => queryData?.variableSets ?? [], [queryData?.variableSets]);
   const templateVariables = useMemo(() => queryData?.templateVariables ?? [], [queryData?.templateVariables]);
 
+  // The pools a launch in the template's project may use (#1376): the edit dialog's pool choices
+  // and the names the identity card shows, readable without pool management. Null is an API
+  // without the read, which keeps the earlier pool choices.
+  const { data: launchPools, isSuccess: launchPoolsRead } = useQuery({
+    queryKey: ['ansibleLaunchPools', 'project', template?.project_id],
+    queryFn: () => readLaunchPools(() => ansibleLaunchPoolsApi.forProject(template!.project_id)),
+    enabled: !!template?.project_id,
+  });
+  // The organization's agent pools, which only a pool manager may list, are read only against an
+  // API without the launch-pools read: for the edit dialog's choices and the pool names.
+  const { data: agentPools = NO_AGENT_POOLS } = useQuery<AgentPool[]>({
+    queryKey: ['agentPools', orgName],
+    queryFn: async () => (await agentPoolsApi.list(orgName!)).data || [],
+    enabled: !!orgName && launchPoolsRead && !launchPools,
+  });
+  // The API has template job types when the template read carries one, or the launch-pools read
+  // answered. Against an older API the page shows and sends none of them.
+  const jobTypesSupported = template?.job_type !== undefined || !!launchPools;
+  const templateJobType: AnsibleTemplateJobType = template?.job_type ?? 'run';
   // The identity card's reads: the effective pool's name, the inventory's host count (the hosts
   // list's total), and the attached credentials.
-  const { data: poolNames } = useQuery({
-    queryKey: ['agentPoolNames', orgName],
-    queryFn: async () => new Map((await agentPoolsApi.list(orgName!)).data.map((p) => [p.id, p.name])),
-    enabled: !!orgName,
-  });
+  const poolNames = useMemo(
+    () => new Map([...(launchPools?.pools ?? []), ...agentPools].map((p) => [p.id, p.name])),
+    [launchPools, agentPools],
+  );
   const inventoryId = template?.inventory_id;
   const { data: hostCount } = useQuery({
     queryKey: ['inventoryHostCount', inventoryId],
@@ -436,17 +469,20 @@ export default function JobTemplateDetail() {
         allow_callbacks: template.allow_callbacks,
         launch_on_webhook: template.launch_on_webhook,
       });
+      setEditRunMode({
+        job_type: template.job_type ?? 'run',
+        diff_mode: template.diff_mode ?? false,
+        ask_job_type_on_launch: template.ask_job_type_on_launch ?? false,
+        ask_diff_mode_on_launch: template.ask_diff_mode_on_launch ?? false,
+      });
       setEditPlaybookSelection(template.playbook_id ? { kind: 'registered', playbookId: template.playbook_id } : null);
     }
   }
 
-  // Load agent pools and registered playbooks while the edit dialog is open (async
-  // setState in .then - not a synchronous effect set).
+  // Load registered playbooks while the edit dialog is open (async setState in .then - not a
+  // synchronous effect set).
   useEffect(() => {
     if (!editDialogOpen || !orgName) return;
-    void agentPoolsApi.list(orgName)
-      .then((res) => setAgentPools(res.data || []))
-      .catch((err) => console.error('Failed to load agent pools:', err));
     void fetchAllPages((page, pageSize) =>
       ansiblePlaybooksApi.listByOrganization(orgName, { page, pageSize }))
       .then(({ items }) => setEditPlaybooks(items.map(getAnsiblePlaybookFromJsonApi)))
@@ -463,6 +499,8 @@ export default function JobTemplateDetail() {
         limit: template.limit || '',
         tags: template.tags || '',
         skip_tags: template.skip_tags || '',
+        job_type: template.job_type ?? 'run',
+        diff_mode: template.diff_mode ?? false,
       });
     }
   }
@@ -515,6 +553,7 @@ export default function JobTemplateDetail() {
         // Credentials are managed by the Credentials card (the set is the source
         // of truth), so the edit dialog deliberately leaves them untouched.
         agent_pool_id: editForm.agent_pool_id === '' ? '' : (editForm.agent_pool_id || undefined),
+        ...(jobTypesSupported ? editRunMode : {}),
       };
       
       // Debug logging (only in development)
@@ -588,11 +627,16 @@ export default function JobTemplateDetail() {
       // The dialog opens with the template's limit, tags and skip tags filled in, so the three
       // fields are sent as they stand: the job runs with what the dialog shows, and a field the
       // user emptied drops the template's value instead of silently falling back to it.
+      // The job type and diff mode go as the dialog shows them (#1376). The API accepts a value
+      // equal to the template's and refuses a different one the template does not prompt for, so a
+      // template changed since this page loaded is refused instead of launched as something the
+      // dialog did not show. An older API refuses both as attributes it does not read.
       const res = await ansibleJobTemplatesApi.launch(template.id, {
         extra_vars: parsedExtraVars,
         limit: launchOverrides.limit,
         tags: launchOverrides.tags,
         skip_tags: launchOverrides.skip_tags,
+        ...(jobTypesSupported ? { job_type: launchOverrides.job_type, diff_mode: launchOverrides.diff_mode } : {}),
       });
       const job = getAnsibleJobFromJsonApi(res.data);
       toast.success('Job launched successfully');
@@ -663,7 +707,14 @@ export default function JobTemplateDetail() {
     ['Verbosity', verbosityText(template.verbosity)],
     ['Forks', String(template.forks ?? 5)],
     ['Privilege escalation', template.become ? 'on (become)' : 'off'],
+    ...(jobTypesSupported ? [['Job type', templateJobType === 'check' ? 'Check' : 'Run'] as [string, React.ReactNode]] : []),
     ['Diff mode', template.diff_mode ? 'on' : 'off'],
+    ...(jobTypesSupported
+      ? [
+          ['Prompt for job type on launch', template.ask_job_type_on_launch ? 'yes' : 'no'],
+          ['Prompt for diff mode on launch', template.ask_diff_mode_on_launch ? 'yes' : 'no'],
+        ] as [string, React.ReactNode][]
+      : []),
     ['Timeout', <>{formatTimeout(effective?.run_timeout?.value ?? template.timeout_seconds)}{inherited(effective?.run_timeout?.level)}</>],
     ['Job slices', String(template.job_slice_count || 1)],
     ['Concurrent jobs', template.allow_simultaneous ? 'allowed' : 'not allowed'],
@@ -1276,9 +1327,13 @@ export default function JobTemplateDetail() {
             <AgentPoolSelect
               id="agent_pool_id"
               agentPools={agentPools}
+              launchPools={launchPools}
               value={editForm.agent_pool_id}
               onChange={(agentPoolId) => { setEditForm({ ...editForm, agent_pool_id: agentPoolId }); }}
             />
+            {jobTypesSupported && (
+              <TemplateRunModeFields idPrefix="edit" value={editRunMode} onChange={setEditRunMode} />
+            )}
             {/* Run image (an execution environment) and identity binding (#933, D6, D8). */}
             <RunImageSelect
               id="template-run-image"
@@ -1334,6 +1389,43 @@ export default function JobTemplateDetail() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
+            {jobTypesSupported && (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <Label htmlFor="launch_job_type">Job type</Label>
+                  <Select
+                    value={launchOverrides.job_type}
+                    onValueChange={(value) => setLaunchOverrides({ ...launchOverrides, job_type: value === 'check' ? 'check' : 'run' })}
+                    disabled={!template.ask_job_type_on_launch}
+                  >
+                    <SelectTrigger id="launch_job_type">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="run">Run</SelectItem>
+                      <SelectItem value="check">Check</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  {!template.ask_job_type_on_launch && (
+                    <FieldHint size="sm">Set by the template, which does not prompt for it.</FieldHint>
+                  )}
+                </div>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-3 rounded-md border px-3 py-2">
+                    <Label htmlFor="launch_diff_mode">Diff mode</Label>
+                    <Switch
+                      id="launch_diff_mode"
+                      checked={launchOverrides.diff_mode}
+                      onCheckedChange={(checked) => setLaunchOverrides({ ...launchOverrides, diff_mode: checked })}
+                      disabled={!template.ask_diff_mode_on_launch}
+                    />
+                  </div>
+                  {!template.ask_diff_mode_on_launch && (
+                    <FieldHint size="sm">Set by the template, which does not prompt for it.</FieldHint>
+                  )}
+                </div>
+              </div>
+            )}
             <div className="space-y-2">
               <Label htmlFor="launch_limit">Limit (optional)</Label>
               <Input

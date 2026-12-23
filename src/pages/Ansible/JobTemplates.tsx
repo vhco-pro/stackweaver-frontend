@@ -11,6 +11,7 @@ import {
   ansibleInventoriesApi,
   ansibleCredentialsApi,
   ansibleJobsApi,
+  ansibleLaunchPoolsApi,
   type AnsibleJobTemplate,
   type AnsiblePlaybook,
   type AnsibleInventory,
@@ -21,12 +22,14 @@ import { agentPoolsApi, type AgentPool } from '@/api/client';
 import { PlaybookSourcePicker } from '@/components/ansible/PlaybookSourcePicker';
 import { resolvePlaybookSelection, type PlaybookSelection } from '@/components/ansible/playbook-selection';
 import { AgentPoolSelect } from '@/components/ansible/AgentPoolSelect';
+import { TemplateRunModeFields, type TemplateRunMode } from '@/components/ansible/TemplateRunModeFields';
 import {
   getAnsibleJobTemplateFromJsonApi,
   getAnsiblePlaybookFromJsonApi,
   getAnsibleInventoryFromJsonApi,
   getAnsibleCredentialFromJsonApi,
   getAnsibleJobFromJsonApi,
+  readLaunchPools,
 } from '@/utils/ansible-jsonapi';
 import { fetchAllPages } from '@/lib/pagination';
 import { Pager } from '@/components/ui/pager';
@@ -136,13 +139,21 @@ interface JobTemplateFormData {
   playbooks: AnsiblePlaybook[];
   inventories: AnsibleInventory[];
   credentials: AnsibleCredential[];
-  agentPools: AgentPool[];
 }
 
 // Stable fallbacks for the time before a query has data, so that memoised values derived from
 // them do not change identity on every render.
 const NO_TEMPLATES: AnsibleJobTemplate[] = [];
 const NO_JOBS: AnsibleJob[] = [];
+const NO_AGENT_POOLS: AgentPool[] = [];
+
+/** A new template's job type, diff mode and launch prompts: AWX's defaults (#1376). */
+const DEFAULT_RUN_MODE: TemplateRunMode = {
+  job_type: 'run',
+  diff_mode: false,
+  ask_job_type_on_launch: false,
+  ask_diff_mode_on_launch: false,
+};
 
 export default function JobTemplates() {
   const { orgName } = useParams<{ orgName: string }>();
@@ -173,6 +184,7 @@ export default function JobTemplates() {
     become: false,
   });
   const [playbookSelection, setPlaybookSelection] = useState<PlaybookSelection>(null);
+  const [createRunMode, setCreateRunMode] = useState<TemplateRunMode>(DEFAULT_RUN_MODE);
 
   // Templates and jobs. The query returns what it fetched and the page renders from the query's
   // data: a query function that stored the lists in component state and returned nothing left
@@ -209,24 +221,22 @@ export default function JobTemplates() {
     return map;
   }, [jobs]);
 
-  // Playbooks, inventories, credentials and agent pools for the create dialog, fetched when it
+  // Playbooks, inventories and credentials for the create dialog, fetched when it
   // first opens. Whether the dialog is open decides when the query runs and is not part of its
   // key, so reopening the dialog reads the same entry.
   const formDataQueryKey = ['jobTemplateFormData', selectedOrg];
   const { data: formData } = useQuery({
     queryKey: formDataQueryKey,
     queryFn: async (): Promise<JobTemplateFormData> => {
-      const [playbooksRes, inventoriesRes, credentialsRes, agentPoolsRes] = await Promise.all([
+      const [playbooksRes, inventoriesRes, credentialsRes] = await Promise.all([
         fetchAllPages((page, pageSize) => ansiblePlaybooksApi.listByOrganization(selectedOrg, { page, pageSize })),
         fetchAllPages((page, pageSize) => ansibleInventoriesApi.list(selectedOrg, { page, pageSize })),
         fetchAllPages((page, pageSize) => ansibleCredentialsApi.list(selectedOrg, undefined, { page, pageSize })),
-        agentPoolsApi.list(selectedOrg),
       ]);
       return {
         playbooks: playbooksRes.items.map(getAnsiblePlaybookFromJsonApi),
         inventories: inventoriesRes.items.map(getAnsibleInventoryFromJsonApi),
         credentials: credentialsRes.items.map(getAnsibleCredentialFromJsonApi),
-        agentPools: agentPoolsRes.data || [],
       };
     },
     enabled: createDialogOpen && !!selectedOrg,
@@ -234,7 +244,33 @@ export default function JobTemplates() {
   const playbooks = formData?.playbooks ?? [];
   const inventories = formData?.inventories ?? [];
   const credentials = formData?.credentials ?? [];
-  const agentPools = formData?.agentPools ?? [];
+  // The organization's agent pools are the pool choices only against an API without the
+  // launch-pools read, which the template reads show by carrying no job type. Listing them needs
+  // pool management, so an API with the read is never asked; a caller without it still gets the
+  // dialog, whose pool select reads the project's launch pools.
+  const { data: agentPools = NO_AGENT_POOLS } = useQuery<AgentPool[]>({
+    queryKey: ['agentPools', selectedOrg],
+    queryFn: async () => (await agentPoolsApi.list(selectedOrg).catch(() => ({ data: [] as AgentPool[] }))).data || [],
+    enabled: createDialogOpen && !!selectedOrg && !templates.some((tpl) => tpl.job_type !== undefined),
+  });
+
+  // The project the new template belongs to: the chosen inventory's, else the chosen playbook's.
+  // Its launch-pools read names the project default and the pools it may use (#1376); null is an
+  // API without the read, which keeps the earlier pool choices.
+  const templateProjectId =
+    inventories.find((inv) => inv.id === createForm.inventory_id)?.project_id ||
+    (playbookSelection?.kind === 'registered'
+      ? playbooks.find((pb) => pb.id === playbookSelection.playbookId)?.project_id
+      : undefined) ||
+    '';
+  const { data: launchPools } = useQuery({
+    queryKey: ['ansibleLaunchPools', 'project', templateProjectId],
+    queryFn: () => readLaunchPools(() => ansibleLaunchPoolsApi.forProject(templateProjectId)),
+    enabled: createDialogOpen && !!templateProjectId,
+  });
+  // The API has template job types when a template read carries one, or its launch-pools read
+  // answered; against an older API the dialog sends none of them.
+  const jobTypesSupported = templates.some((tpl) => tpl.job_type !== undefined) || !!launchPools;
 
   // A launch adds a job, which the list shows as the template's last run and the template's own
   // page (JobTemplateDetail, keyed ['jobTemplateDetail', templateId, orgName]) lists under
@@ -287,6 +323,9 @@ export default function JobTemplates() {
         verbosity: createForm.verbosity,
         forks: createForm.forks,
         become: createForm.become,
+        ...(jobTypesSupported ? createRunMode : {}),
+        // The pools the dialog offered are that project's, so the template is created there.
+        ...(launchPools ? { project_id: templateProjectId } : {}),
       });
       const newTemplate = getAnsibleJobTemplateFromJsonApi(res.data);
       queryClient.setQueryData<JobTemplatesListData>(listQueryKey, (old) =>
@@ -308,6 +347,7 @@ export default function JobTemplates() {
         become: false,
       });
       setPlaybookSelection(null);
+      setCreateRunMode(DEFAULT_RUN_MODE);
       toast.success('Job template created successfully');
     } catch (err: unknown) {
       console.error('Failed to create job template:', err);
@@ -733,9 +773,13 @@ export default function JobTemplates() {
             <AgentPoolSelect
               id="agent_pool_id"
               agentPools={agentPools}
+              launchPools={launchPools}
               value={createForm.agent_pool_id}
               onChange={(agentPoolId) => { setCreateForm({ ...createForm, agent_pool_id: agentPoolId }); }}
             />
+            {jobTypesSupported && (
+              <TemplateRunModeFields idPrefix="create" value={createRunMode} onChange={setCreateRunMode} />
+            )}
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="verbosity">Verbosity</Label>
