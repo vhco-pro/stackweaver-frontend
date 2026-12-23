@@ -6,9 +6,11 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { ReactNode } from 'react';
 import { render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { getLoginSettings } from '@/api/auth-client';
+import userEvent from '@testing-library/user-event';
+import { finalizeAuthRequest, getLoginSettings, getSession, getUser, updateSession } from '@/api/auth-client';
+import { takeHandedOverToken } from './handedOverToken';
 import Password from './Password';
 
 vi.mock('@/api/auth-client', () => ({
@@ -25,12 +27,20 @@ vi.mock('./LoginLayout', () => ({
   default: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }));
 
-function renderPassword() {
+function Where() {
+  const { pathname, search, state } = useLocation();
+  return <><p data-testid="where">{pathname + search}</p><p data-testid="state">{JSON.stringify(state)}</p></>;
+}
+
+function renderPassword(authRequest = 'req') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/login/password?authRequest=req&sessionId=s1&loginName=ada']}>
-        <Password />
+      <MemoryRouter initialEntries={[`/login/password?authRequest=${authRequest}&sessionId=s1&loginName=ada`]}>
+        <Routes>
+          <Route path="/login/password" element={<Password />} />
+          <Route path="*" element={<Where />} />
+        </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -56,5 +66,44 @@ describe('Password', () => {
     renderPassword();
     await waitFor(() => { expect(getLoginSettings).toHaveBeenCalled(); });
     expect(screen.queryByText(/forgot password/i)).not.toBeInTheDocument();
+  });
+
+  // The session token is a credential, so it stays out of the address bar, the browser history
+  // and Referer headers: the next page gets it from memory.
+  it.each([
+    ['a password change', { passwordChangeRequired: true }, '/login/password/change?authRequest=req&sessionId=s1&userId=u1', undefined],
+    ['an unverified email address', { email: { email: 'ada@corp.example' } },
+      '/login/verify?authRequest=req&sessionId=s1&userId=u1&email=ada%40corp.example&forced=true', 'secret-token'],
+  ])('leaves the session token out of the URL for %s', async (_name, human, want, kept) => {
+    vi.mocked(getLoginSettings).mockResolvedValue({});
+    vi.mocked(updateSession).mockResolvedValue({ sessionId: 's1', sessionToken: 'secret-token' });
+    vi.mocked(getSession).mockResolvedValue({ session: { factors: { user: { id: 'u1' } } } });
+    vi.mocked(getUser).mockResolvedValue({ user: { userId: 'u1', human } });
+    const { container } = renderPassword();
+    const user = userEvent.setup();
+    await user.type(container.querySelector('input[type="password"]') as HTMLInputElement, 'Password1!');
+    await user.keyboard('{Enter}');
+
+    expect((await screen.findByTestId('where')).textContent).toBe(want);
+    expect(screen.getByTestId('state').textContent).not.toContain('secret-token');
+    expect(takeHandedOverToken('another-session')).toBeUndefined();
+    // Only the email verification finishes the sign-in with it, once.
+    expect(takeHandedOverToken('s1')).toBe(kept);
+    expect(takeHandedOverToken('s1')).toBeUndefined();
+    expect(finalizeAuthRequest).not.toHaveBeenCalled();
+  });
+
+  it('hands no session token over when there is no sign-in to finish', async () => {
+    vi.mocked(getLoginSettings).mockResolvedValue({});
+    vi.mocked(updateSession).mockResolvedValue({ sessionId: 's1', sessionToken: 'secret-token' });
+    vi.mocked(getSession).mockResolvedValue({ session: { factors: { user: { id: 'u1' } } } });
+    vi.mocked(getUser).mockResolvedValue({ user: { userId: 'u1', human: { email: { email: 'ada@corp.example' } } } });
+    const { container } = renderPassword('');
+    const user = userEvent.setup();
+    await user.type(container.querySelector('input[type="password"]') as HTMLInputElement, 'Password1!');
+    await user.keyboard('{Enter}');
+
+    expect((await screen.findByTestId('where')).textContent).toMatch(/^\/login\/verify\?/);
+    expect(takeHandedOverToken('s1')).toBeUndefined();
   });
 });

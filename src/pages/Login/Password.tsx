@@ -10,6 +10,8 @@ import { Loader2 } from 'lucide-react';
 import { createSession, updateSession, finalizeAuthRequest, getSession, getLoginSettings, getUserAuthMethods, getUser } from '@/api/auth-client';
 import { toFriendlyError } from '@/lib/auth-errors';
 import LoginLayout from './LoginLayout';
+import { handOverToken } from './handedOverToken';
+import { verifyEmailPath } from './verifyEmail.helpers';
 import { GradientButton } from '@/components/ui/gradient-button';
 
 /**
@@ -22,7 +24,6 @@ import { GradientButton } from '@/components/ui/gradient-button';
 async function checkForcedFlows(
   sessionId: string,
   authRequestId: string,
-  sessionToken?: string,
 ): Promise<string | null> {
   // Fetch session first so we can resolve the user's org and ask Zitadel
   // for the org-scoped login policy. Without org scoping, the SPA reads
@@ -71,8 +72,7 @@ async function checkForcedFlows(
     try {
       const userRecord = await getUser(userId);
       if (userRecord.user?.human?.passwordChangeRequired) {
-        const tokenParam = sessionToken ? `&sessionToken=${encodeURIComponent(sessionToken)}` : '';
-        return `/login/password/change?${userParams}${tokenParam}`;
+        return `/login/password/change?${userParams}`;
       }
 
       // Check 1b: Email verification required (D7 row, AC-53).
@@ -90,18 +90,8 @@ async function checkForcedFlows(
       // (`EMAIL_VERIFICATION=true` mode) and is just being prompted
       // to actually enter it before further access. A re-send button
       // on /login/verify can be added later if operators ask.
-      const human = userRecord.user?.human;
-      const email = human?.email?.email ?? '';
-      // Zitadel omits `isVerified` from the response when false - only
-      // includes the field when true (proto3 default-elision). Treating
-      // absence as "verified" silently disables the gate, so the
-      // default must be `false` to match the wire encoding.
-      const isVerified = human?.email?.isVerified === true;
-      if (email && !isVerified) {
-        const emailParam = encodeURIComponent(email);
-        const tokenParam = sessionToken ? `&sessionToken=${encodeURIComponent(sessionToken)}` : '';
-        return `/login/verify?${userParams}&email=${emailParam}&forced=true${tokenParam}`;
-      }
+      const verifyPath = verifyEmailPath(userRecord, { authRequestId, sessionId, userId });
+      if (verifyPath) return verifyPath;
     } catch {
       // Swallow - see comment above. Honest users with a working
       // proxy never hit this branch; the failure mode is transient.
@@ -226,10 +216,11 @@ export default function Password() {
       });
 
       // C18 + F19: Check forced flows before finalizing.
-      // Pass the freshly-rotated sessionToken so the password-change
-      // page (F19) can re-finalize without re-asking for the password.
-      const forcedRedirect = await checkForcedFlows(currentSessionId, authRequestId, updateResp.sessionToken);
+      const forcedRedirect = await checkForcedFlows(currentSessionId, authRequestId);
       if (forcedRedirect) {
+        // The email verification finishes this sign-in with the token. The other steps end with a
+        // check of their own, which returns a newer one.
+        if (authRequestId && forcedRedirect.startsWith('/login/verify?')) handOverToken(currentSessionId, updateResp.sessionToken);
         void navigate(forcedRedirect);
         return;
       }

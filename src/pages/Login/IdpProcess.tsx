@@ -3,9 +3,10 @@
 import { useState } from 'react';
 import { useNavigate, useSearchParams, useParams } from 'react-router-dom';
 import { Loader2 } from 'lucide-react';
-import { completeIdP, createSession, finalizeAuthRequest, createUser } from '@/api/auth-client';
+import { completeIdP, createSession, finalizeAuthRequest, createUser, getSession, getUser } from '@/api/auth-client';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import LoginLayout from './LoginLayout';
+import { verifyEmailPath } from './verifyEmail.helpers';
 import { toFriendlyError } from '@/lib/auth-errors';
 
 interface IdpRawUser {
@@ -28,6 +29,17 @@ interface IdpAddHumanUserSuggestion {
   profile?: { givenName?: string; familyName?: string; displayName?: string; preferredLanguage?: string };
   email?: { email?: string; isVerified?: boolean };
   idpLinks?: { idpId: string; userId: string; userName?: string }[];
+}
+
+/** The address of an account this page just created, and the code for it in return_code mode. */
+interface NewAccountEmail {
+  email?: string;
+  code?: string;
+}
+
+/** The user a session names, as Zitadel's session resource reports it. */
+interface SessionUser {
+  session?: { factors?: { user?: { id?: string } } };
 }
 
 interface IdpIntentResult {
@@ -102,7 +114,31 @@ export default function IdpProcess() {
 
     const providerName = provider ?? 'unknown';
 
-    const finalizeAndRedirect = async (sessionId: string, sessionToken: string, authReqId: string) => {
+    // Where to enter the mailed code when the account's address is not verified, else null. The
+    // check is best effort: the API refuses an unverified account itself. A new account that came
+    // with a code is not verified, and the code exists nowhere else, so that needs no read.
+    const emailVerification = async (sessionId: string, authReqId: string, knownUserId: string, created?: NewAccountEmail) => {
+      if (created?.code && created.email) {
+        const record = { user: { userId: knownUserId, human: { email: { email: created.email } } } };
+        return verifyEmailPath(record, { authRequestId: authReqId, sessionId, userId: knownUserId, code: created.code });
+      }
+      try {
+        const userId = knownUserId || (await getSession(sessionId) as SessionUser).session?.factors?.user?.id;
+        if (!userId) return null;
+        return verifyEmailPath(await getUser(userId), { authRequestId: authReqId, sessionId, userId });
+      } catch (err) {
+        console.debug('Could not read whether the email address is verified:', err);
+        return null;
+      }
+    };
+
+    const finalizeAndRedirect = async (sessionId: string, sessionToken: string, authReqId: string, userId: string, created?: NewAccountEmail) => {
+      const verifyPath = await emailVerification(sessionId, authReqId, userId, created);
+      if (verifyPath) {
+        sessionStorage.removeItem('pending_auth_request');
+        void navigate(verifyPath);
+        return;
+      }
       if (authReqId) {
         const resp = await finalizeAuthRequest({ authRequestId: authReqId, sessionId, sessionToken });
         sessionStorage.removeItem('pending_auth_request');
@@ -149,7 +185,7 @@ export default function IdpProcess() {
               idpIntent: { idpIntentId: intentId, idpIntentToken: token },
             },
           });
-          await finalizeAndRedirect(sessionResp.sessionId, sessionResp.sessionToken, authRequestId);
+          await finalizeAndRedirect(sessionResp.sessionId, sessionResp.sessionToken, authRequestId, resolvedUserId);
           return;
         }
 
@@ -184,7 +220,7 @@ export default function IdpProcess() {
                 idpIntent: { idpIntentId: intentId, idpIntentToken: token },
               },
             });
-            await finalizeAndRedirect(sessionResp.sessionId, sessionResp.sessionToken, authRequestId);
+            await finalizeAndRedirect(sessionResp.sessionId, sessionResp.sessionToken, authRequestId, '');
             return;
           } catch (err) {
             // No matching user, or auto-link refused - fall through to
@@ -203,7 +239,7 @@ export default function IdpProcess() {
             const userResult = await createUser({
               idpIntentId: intentId,
               idpIntentToken: token,
-            }) as { userId?: string };
+            }) as { userId?: string; emailCode?: string };
 
             if (!userResult.userId) throw new Error('User creation returned no ID');
 
@@ -213,7 +249,8 @@ export default function IdpProcess() {
                 idpIntent: { idpIntentId: intentId, idpIntentToken: token },
               },
             });
-            await finalizeAndRedirect(sessionResp.sessionId, sessionResp.sessionToken, authRequestId);
+            await finalizeAndRedirect(sessionResp.sessionId, sessionResp.sessionToken, authRequestId, userResult.userId,
+              { email: intentResult.addHumanUser.email?.email, code: userResult.emailCode });
             return;
           } catch (err) {
             if ((err as { code?: number }).code === 409) {
