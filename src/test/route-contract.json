@@ -58,6 +58,7 @@
   {"path": "/app/:orgName/settings","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout","width": "wide"},{"name": "Settings"}]},
   {"path": "/app/:orgName/settings/variable-sets","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout"},{"name": "VariableSets"}]},
   {"path": "/app/:orgName/settings/vcs-connections","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout"},{"name": "VCSConnections"}]},
+  {"path": "/app/:orgName/settings/git-credentials","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout"},{"name": "GitCredentials"}]},
   {"path": "/app/:orgName/settings/users","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout"},{"name": "UsersSettings"}]},
   {"path": "/app/:orgName/settings/webhooks","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout"},{"name": "Webhooks"}]},
   {"path": "/app/:orgName/settings/api-keys","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout"},{"name": "ApiKeysSettings"}]},

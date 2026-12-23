@@ -246,6 +246,11 @@ export interface Organization {
   allow_stored_vcs_credentials_on_agent_pools?: boolean;
   /** Bytes; 0 uses the deployment's cache size limit (D7). */
   cache_size_limit?: number;
+  /**
+   * The caller's permissions block of a single-organization read, as the API sends it. A key an
+   * older API does not send is absent, which a feature gated on it reads as unavailable.
+   */
+  permissions?: Record<string, boolean>;
   created_at: string;
   updated_at: string;
 }
@@ -395,6 +400,8 @@ export interface Workspace {
   /** The workspace's run image and identity binding (#933, D6, D8); null inherits. */
   run_image_id?: string | null;
   identity_binding_id?: string | null;
+  /** The SSH key assigned to the workspace (TFE `ssh-key` relationship), null when none is. */
+  ssh_key_id?: string | null;
   created_at: string;
   updated_at: string;
   // Effective tags (own + inherited from project), populated when the list is fetched with
@@ -504,6 +511,17 @@ export interface Variable {
 }
 
 // API functions (v2 - uses names instead of IDs)
+/** The boolean members of a permissions block; anything else is left out. */
+function booleanPermissions(raw: unknown): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  if (raw && typeof raw === 'object') {
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof v === 'boolean') out[k] = v;
+    }
+  }
+  return out;
+}
+
 function organizationFromJsonApi(item: JsonApiResource): Organization {
   // TFE uses organization name as id; attributes use kebab-case
   const name = (item.attributes?.['name'] ?? item.id) as string;
@@ -533,6 +551,7 @@ function organizationFromJsonApi(item: JsonApiResource): Organization {
     identity_binding_id: (item.attributes?.['identity-binding-id'] as string | null | undefined) ?? null,
     allow_stored_vcs_credentials_on_agent_pools: item.attributes?.['allow-stored-vcs-credentials-on-agent-pools'] === true,
     cache_size_limit: Number(item.attributes?.['cache-size-limit']) || 0,
+    permissions: booleanPermissions(item.attributes?.['permissions']),
     created_at: (item.attributes?.['created-at'] ?? '') as string,
     updated_at: (item.attributes?.['updated-at'] ?? '') as string,
   };
@@ -774,6 +793,7 @@ function workspaceFromJsonApi(item: JsonApiResource, included?: JsonApiResource[
     run_timeout: attrs['run-timeout'] as number | undefined,
     run_image_id: (attrs['run-image-id'] as string | null | undefined) ?? null,
     identity_binding_id: (attrs['identity-binding-id'] as string | null | undefined) ?? null,
+    ssh_key_id: getRelationship(item, 'ssh-key')?.id ?? null,
     created_at: String(attrs['created-at'] || ''),
     updated_at: String(attrs['updated-at'] || ''),
   };

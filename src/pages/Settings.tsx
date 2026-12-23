@@ -2,11 +2,12 @@
 
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Box, User, Bell, Shield, Key, Globe, ArrowRight, GitBranch, Layers, Monitor, KeyRound, KeySquare, Webhook, Users, Cpu, Server, FileText, Tag, Cloud, ClipboardList, Zap, Building2, ShieldCheck, Settings as SettingsIcon, type LucideIcon } from 'lucide-react';
+import { Box, User, Bell, Shield, Key, Globe, ArrowRight, GitBranch, Layers, Monitor, KeyRound, KeySquare, Webhook, Users, Cpu, Server, FileText, Tag, Cloud, ClipboardList, Zap, Building2, ShieldCheck, FolderKey, Settings as SettingsIcon, type LucideIcon } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Surface } from '@/components/ui/surface';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useCanManageGitCredentials } from '@/hooks/useGitCredentials';
 import { usePlatformAdmin } from '@/hooks/usePlatformAdmin';
 import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
@@ -14,7 +15,7 @@ import { agentPoolsApi, organizationMembershipsApi } from '@/api/client';
 
 interface SettingsSection {
   /** A stable identifier for the cards whose access is checked: never the display title. */
-  key?: 'users-teams' | 'agent-pools' | 'launchers' | 'change-requests' | 'run-tasks';
+  key?: 'users-teams' | 'agent-pools' | 'launchers' | 'change-requests' | 'run-tasks' | 'git-credentials';
   title: string;
   description: string;
   icon: LucideIcon;
@@ -118,6 +119,14 @@ const orgSettingsSections: SettingsSection[] = [
     icon: GitBranch,
     gradient: 'from-blue-500 to-indigo-500',
     path: '/app/:orgName/settings/vcs-connections', // Will be replaced with actual orgName
+  },
+  {
+    key: 'git-credentials',
+    title: 'Git Credentials',
+    description: 'Tokens, SSH keys and GitHub App access for OpenTofu modules in private Git repositories',
+    icon: FolderKey,
+    gradient: 'from-blue-500 to-purple-500',
+    path: '/app/:orgName/settings/git-credentials',
   },
   {
     title: 'OIDC Configurations',
@@ -257,6 +266,10 @@ export default function Settings() {
   // fetches the whole permission map in one call, and the probes predate it.
   const { canManageWorkspaces } = usePermissions(orgName);
 
+  // Git credentials show only when the organization payload says the caller may manage them; an
+  // API without the feature does not send the permission at all.
+  const { allowed: canManageGitCredentials } = useCanManageGitCredentials(orgName ?? '');
+
   // The platform section reads the account resource, the one place that says whether the
   // signed-in person is a platform administrator.
   const { isSiteAdmin } = usePlatformAdmin();
@@ -303,6 +316,7 @@ export default function Settings() {
             case 'launchers': return hasManageAgentPoolsAccess !== false;
             case 'change-requests':
             case 'run-tasks': return canManageWorkspaces;
+            case 'git-credentials': return canManageGitCredentials;
             default: return true;
           }
         })

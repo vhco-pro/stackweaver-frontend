@@ -140,6 +140,7 @@ export const SETTINGS_PAGE_RAMPS: Record<string, RampName> = {
   'Settings/AnsibleConfig.tsx': 'app',
   'Settings/ApiKeys.tsx': 'apiKeys',
   'Settings/ChangeRequests.tsx': 'changeRequests',
+  'Settings/GitCredentials.tsx': 'integrations',
   'Settings/Notifications.tsx': 'notifications',
   'Settings/OIDCConfigurations.tsx': 'oidc',
   'Settings/Organization.tsx': 'app',
