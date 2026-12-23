@@ -8,7 +8,9 @@ import { Loader2 } from 'lucide-react';
 import { config } from '@/config';
 import { useCodePaste } from '@/hooks/useCodePaste';
 import { finalizeAuthRequest } from '@/api/auth-client';
+import { startSignIn } from '@/contexts/authSession';
 import LoginLayout from './LoginLayout';
+import { takeHandedOverToken } from './handedOverToken';
 import ReturnCodePanel from './ReturnCodePanel';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { toFriendlyError } from '@/lib/auth-errors';
@@ -48,7 +50,6 @@ export default function Verify() {
   const [searchParams] = useSearchParams();
   const authRequestId = searchParams.get('authRequest') ?? '';
   const sessionId = searchParams.get('sessionId') ?? '';
-  const sessionToken = searchParams.get('sessionToken') ?? undefined;
   const userId = searchParams.get('userId') ?? '';
   const isInvite = searchParams.get('invite') === 'true';
   const isForced = searchParams.get('forced') === 'true';
@@ -57,6 +58,8 @@ export default function Verify() {
   const [code, setCode] = useState(prefillCode);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  // Why this sign-in cannot go on, when only a new one can.
+  const [signInAgain, setSignInAgain] = useState('');
   const submittingRef = useRef(false);
 
   const submitCode = async (raw: string) => {
@@ -79,7 +82,12 @@ export default function Verify() {
       });
 
       if (!response.ok) {
-        const errData = await response.json().catch(() => ({})) as { message?: string };
+        const errData = await response.json().catch(() => ({})) as { message?: string; errors?: { code?: string }[] };
+        if (isForced && errData.errors?.[0]?.code === 'sign_in_ended') {
+          takeHandedOverToken(sessionId);
+          setSignInAgain('This sign-in has ended. Sign in again to verify your email.');
+          return;
+        }
         throw new Error(errData.message ?? 'Verification failed');
       }
       const verified = await response.json().catch(() => ({})) as { authenticatorSetupRequired?: boolean };
@@ -88,12 +96,15 @@ export default function Verify() {
       // session we were already in. Zitadel now issues tokens because
       // the email is verified.
       if (isForced && authRequestId && sessionId) {
-        const finalize = await finalizeAuthRequest({
-          authRequestId,
-          sessionId,
-          sessionToken,
-        });
-        window.location.href = finalize.callbackUrl;
+        try {
+          const finalize = await finalizeAuthRequest({ authRequestId, sessionId, sessionToken: takeHandedOverToken(sessionId) });
+          window.location.href = finalize.callbackUrl;
+        } catch (err: unknown) {
+          // The code is spent, so this form cannot be sent again; the session may have ended or
+          // been displaced by other sign-ins in this browser.
+          console.error('Finishing the sign-in after verifying the email failed:', err);
+          setSignInAgain('Your email is verified, but this sign-in could not be completed.');
+        }
         return;
       }
 
@@ -126,6 +137,16 @@ export default function Verify() {
     setCode(pasted);
     void submitCode(pasted);
   });
+
+  if (signInAgain) {
+    return (
+      <LoginLayout title="Sign in again" subtitle={signInAgain}>
+        <GradientButton type="button" onClick={() => { void startSignIn(); }}>
+          Sign in
+        </GradientButton>
+      </LoginLayout>
+    );
+  }
 
   return (
     <LoginLayout title={isInvite ? 'Accept invitation' : 'Verify email'} subtitle="Enter the verification code">

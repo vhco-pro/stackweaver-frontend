@@ -47,7 +47,6 @@ export default function PasswordChange() {
     const [searchParams] = useSearchParams();
     const userId = searchParams.get('userId') ?? '';
     const sessionId = searchParams.get('sessionId') ?? '';
-    const sessionToken = searchParams.get('sessionToken') ?? undefined;
     const authRequestId = searchParams.get('authRequest') ?? '';
 
     const [currentPassword, setCurrentPassword] = useState('');
@@ -82,7 +81,7 @@ export default function PasswordChange() {
                 const finalize = await finalizeAuthRequest({
                     authRequestId,
                     sessionId,
-                    sessionToken: reverified.sessionToken ?? sessionToken,
+                    sessionToken: reverified.sessionToken,
                 });
                 window.location.href = finalize.callbackUrl;
                 return;
