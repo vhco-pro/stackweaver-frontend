@@ -12,6 +12,7 @@ import { ControlStyleProvider, useControlStyle } from '@/contexts/ControlStyleCo
 import { ToastStyleProvider, useToastStyle } from '@/contexts/ToastStyleContext';
 import { CONTROL_STYLE_STORAGE_KEY } from '@/lib/controlStyles';
 import { TOAST_STYLE_STORAGE_KEY } from '@/lib/toastStyles';
+import { defaultScheduleZone } from '@/lib/schedules/timezones';
 import Preferences from './Preferences';
 
 // Shows the style the rest of the app reads, so a test proves the switch is applied, not only stored.
@@ -42,6 +43,27 @@ function renderPage() {
 describe('Preferences', () => {
   beforeEach(() => {
     localStorage.clear();
+  });
+
+  it('saves a deliberate UTC as the zone new schedules start in, and gives the browser zone back', async () => {
+    const browser = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const user = userEvent.setup();
+    renderPage();
+
+    // Nothing is chosen yet: the field says which zone applies.
+    const field = screen.getByRole('combobox', { name: 'Timezone' });
+    expect(field).toHaveTextContent(`Browser time zone (${browser})`);
+
+    await user.click(field);
+    await user.click(screen.getByRole('option', { name: 'UTC' }));
+    expect(field).toHaveTextContent('UTC');
+    expect(JSON.parse(localStorage.getItem('general-preferences') ?? '{}')).toMatchObject({ timezone: 'UTC', timezoneChosen: true });
+    expect(defaultScheduleZone()).toBe('UTC');
+
+    await user.click(field);
+    await user.click(screen.getByRole('option', { name: /^Browser time zone/ }));
+    expect(JSON.parse(localStorage.getItem('general-preferences') ?? '{}')).toMatchObject({ timezoneChosen: false });
+    expect(defaultScheduleZone()).toBe(browser);
   });
 
   it('names each toggle after the setting beside it', () => {

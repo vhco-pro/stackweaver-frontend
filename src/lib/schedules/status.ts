@@ -7,6 +7,11 @@ import type { AnsibleSchedule, ScheduleFailure } from '@/api/ansible';
 import type { Upcoming } from './api';
 import { dayLabel, showClock, wallDayAt, wallTimeAt, zonedParts } from './time';
 
+/** Whether the schedule's last run is still on its way, so a page showing it asks again. */
+export function isRunInProgress(schedule: AnsibleSchedule): boolean {
+  return schedule.last_run_status === 'pending' || schedule.last_run_status === 'running';
+}
+
 /** A launch the scheduler refused before any job or work item existed (#1318). */
 export function isLaunchRefused(schedule: AnsibleSchedule): boolean {
   return schedule.last_run_status === 'failed' && !schedule.last_job_id && !schedule.last_work_item_id;

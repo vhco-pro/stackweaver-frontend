@@ -42,8 +42,8 @@ import { pillBase, pillTone } from '@/components/ansible/playbook-detail/pillSty
 import { describeRecurrence } from '@/lib/schedules/recurrence';
 import { fetchScheduleUpcoming, hasRecentRuns } from '@/lib/schedules/api';
 import { SCHEDULE_TYPE_LABEL, useScheduleTargets } from '@/lib/schedules/targets';
-import { followedSync, isLaunchRefused, latestFailureOf, nextRunOf, zoneAbbreviation } from '@/lib/schedules/status';
-import { distance, showClock, utcOffsetLabel, zonedParts } from '@/lib/schedules/time';
+import { followedSync, isLaunchRefused, isRunInProgress, latestFailureOf, nextRunOf, zoneAbbreviation } from '@/lib/schedules/status';
+import { distance, showClock, utcOffsetLabel, utcOffsetSecondsAt, zonedParts } from '@/lib/schedules/time';
 import { upcomingFootnote, upcomingItems } from '@/lib/schedules/upcomingRows';
 import { dangerQuietIcon } from '@/lib/surfaces';
 import { textScale } from '@/lib/controlStyles';
@@ -92,6 +92,7 @@ export default function ScheduleDetail() {
     queryKey: ['schedule', scheduleId],
     enabled: !!scheduleId,
     queryFn: async () => getAnsibleScheduleFromJsonApi((await ansibleSchedulesApi.get(scheduleId)).data),
+    refetchInterval: (query) => (query.state.data && isRunInProgress(query.state.data) ? 5000 : false),
   });
   const schedule = scheduleQuery.data;
   const upcomingQuery = useQuery({
@@ -109,6 +110,7 @@ export default function ScheduleDetail() {
       const res = await ansibleJobsApi.listByOrganization(orgName, { page: 1, pageSize: 10 }, { scheduleId });
       return (res.data ?? []).map(getAnsibleJobFromJsonApi);
     },
+    refetchInterval: (query) => (query.state.data?.some((j) => j.status === 'running' || j.status === 'pending') ? 5000 : false),
   });
   // An API that ignores filter[schedule-id] answers other jobs: keep only this schedule's.
   const jobs = (jobsQuery.data ?? []).filter((j) => j.schedule_id === scheduleId);
@@ -196,7 +198,7 @@ export default function ScheduleDetail() {
   const template = templateQuery.data;
   const next = active ? nextRunOf(schedule, upcoming, now) : null;
   const tzNow = zonedParts(now, schedule.timezone);
-  const offsetNow = upcoming?.runs[0]?.utcOffsetSeconds;
+  const offsetNow = utcOffsetSecondsAt(now, schedule.timezone);
   const abbrNow = zoneAbbreviation(new Date(now).toISOString(), schedule.timezone);
   const recent = schedule.recent_runs ?? [];
   const recentOk = recent.filter((r) => r.status === 'successful').length;
@@ -277,7 +279,7 @@ export default function ScheduleDetail() {
               <span className={cellKey}><Globe aria-hidden="true" className="h-3.5 w-3.5" />Time zone</span>
               <span className={cellValue}>{upcoming?.storedTimezone ?? schedule.timezone}</span>
               <span className={cellSub}>
-                {upcoming?.storedTimezone ? 'Not a zone this server knows; runs follow UTC' : `${abbrNow}${offsetNow !== undefined ? `, ${utcOffsetLabel(offsetNow)}` : ''} now · ${showClock(tzNow.time)} there`}
+                {upcoming?.storedTimezone ? 'Not a zone this server knows; runs follow UTC' : `${abbrNow ? `${abbrNow}, ${utcOffsetLabel(offsetNow)} ` : ''}now · ${showClock(tzNow.time)} there`}
               </span>
             </div>
             <div className="flex min-w-0 flex-col gap-1 border-slate-200 px-4 py-3.5 dark:border-white/10 max-lg:border-b lg:border-r">

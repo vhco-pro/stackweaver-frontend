@@ -67,6 +67,9 @@ interface GeneralPreferences {
   compactMode: boolean;
 }
 
+/** The time zone field's value while no zone is chosen: new schedules start in the browser's zone. */
+const BROWSER_TIMEZONE = 'browser';
+
 const defaultPreferences: GeneralPreferences = {
   theme: 'system',
   language: 'en',
@@ -204,9 +207,11 @@ export default function PreferencesSettings() {
                 <Label htmlFor="timezone" className="mb-2 block">Timezone</Label>
                 <PreferenceSelect
                   id="timezone"
-                  value={preferences.timezone}
-                  onChange={(value) => setPreferences(prev => ({ ...prev, timezone: value, timezoneChosen: true }))}
-                  options={[{ value: 'UTC', label: 'UTC' }, { value: 'America/New_York', label: 'Eastern Time (ET)' }, { value: 'America/Chicago', label: 'Central Time (CT)' }, { value: 'America/Denver', label: 'Mountain Time (MT)' }, { value: 'America/Los_Angeles', label: 'Pacific Time (PT)' }, { value: 'Europe/London', label: 'London (GMT)' }, { value: 'Europe/Paris', label: 'Paris (CET)' }, { value: 'Asia/Tokyo', label: 'Tokyo (JST)' }]}
+                  value={preferences.timezoneChosen ? preferences.timezone : BROWSER_TIMEZONE}
+                  onChange={(value) => setPreferences(prev => (value === BROWSER_TIMEZONE
+                    ? { ...prev, timezone: defaultPreferences.timezone, timezoneChosen: false }
+                    : { ...prev, timezone: value, timezoneChosen: true }))}
+                  options={[{ value: BROWSER_TIMEZONE, label: `Browser time zone (${Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'})` }, { value: 'UTC', label: 'UTC' }, { value: 'America/New_York', label: 'Eastern Time (ET)' }, { value: 'America/Chicago', label: 'Central Time (CT)' }, { value: 'America/Denver', label: 'Mountain Time (MT)' }, { value: 'America/Los_Angeles', label: 'Pacific Time (PT)' }, { value: 'Europe/London', label: 'London (GMT)' }, { value: 'Europe/Paris', label: 'Paris (CET)' }, { value: 'Asia/Tokyo', label: 'Tokyo (JST)' }]}
                 />
               </div>
             </div>

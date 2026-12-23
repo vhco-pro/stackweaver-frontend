@@ -6,7 +6,7 @@
 // values against the template; and the fallbacks against an API without the additions.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -124,6 +124,38 @@ describe('Schedule detail', () => {
     expect(screen.getByRole('tab', { name: /412\s*Runs/ })).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /3\s*Launch values/ })).toBeInTheDocument();
     expect(screen.getByText(/Created 2 Nov 2026/)).toBeInTheDocument();
+  });
+
+  it('shows the offset in force now beside the zone, not the one the next run has', async () => {
+    // Winter in Brussels, and the first run is in summer.
+    s1 = { timezone: 'Europe/Brussels', rule: 'wall-clock', runs: [r('2027-10-30T10:00:00Z', 7200, 'CEST')], 'clock-changes': [] };
+    renderPage();
+    const id = within(await screen.findByTestId('schedule-identity'));
+    expect(await id.findByText(/, UTC\+1 now · 21:10 there$/)).toBeInTheDocument();
+    expect(id.queryByText(/UTC\+2 now/)).not.toBeInTheDocument();
+  });
+
+  it('follows a started run to its outcome without a reload, then stops asking', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'], shouldAdvanceTime: true });
+    vi.setSystemTime(NOW);
+    const running = job('job-2', null);
+    running.attributes.status = 'running';
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(scheduleDoc({ 'last-run-status': 'pending' }));
+    vi.mocked(ansibleJobsApi.listByOrganization).mockResolvedValue({ data: [running] });
+    renderPage();
+    await screen.findByTestId('schedule-tiles');
+    await vi.waitFor(() => { expect(ansibleJobsApi.listByOrganization).toHaveBeenCalledTimes(1); });
+
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(scheduleDoc({ 'last-run-status': 'failed' }));
+    vi.mocked(ansibleJobsApi.listByOrganization).mockResolvedValue({ data: [job('job-2', null)] });
+    await act(() => vi.advanceTimersByTimeAsync(6_000));
+    expect(ansibleSchedulesApi.get).toHaveBeenCalledTimes(2);
+    expect(ansibleJobsApi.listByOrganization).toHaveBeenCalledTimes(2);
+    expect(within(screen.getByTestId('schedule-tiles')).getByText('Failed')).toBeInTheDocument();
+
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(ansibleSchedulesApi.get).toHaveBeenCalledTimes(2);
+    expect(ansibleJobsApi.listByOrganization).toHaveBeenCalledTimes(2);
   });
 
   it('lists five upcoming runs with the clock-change row, the moved note and the footnote', async () => {
