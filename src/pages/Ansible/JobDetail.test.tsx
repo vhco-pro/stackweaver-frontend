@@ -270,3 +270,51 @@ describe('JobDetail running job duration', () => {
     expect(screen.queryByText(/^-\d/)).not.toBeInTheDocument();
   });
 });
+
+// #1376, AC-12: a check or syntax job is marked as one, and the details name where its pool came
+// from. A job from before the pool source was stored shows its pool alone.
+describe('JobDetail job type and pool source', () => {
+  beforeEach(() => {
+    vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
+  });
+
+  it.each([
+    ['check', 'Check'],
+    ['syntax', 'Syntax'],
+  ])('marks a %s job in the header', async (jobType, badge) => {
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: finishedJob({ 'job-type': jobType }) });
+    renderPage();
+    await screen.findByText('deploy web');
+    expect(document.querySelector('[data-slot="job-type-badge"]')?.textContent).toBe(badge);
+  });
+
+  it.each(['run', 'adhoc'])('marks no %s job', async (jobType) => {
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: finishedJob({ 'job-type': jobType }) });
+    renderPage();
+    await screen.findByText('deploy web');
+    expect(document.querySelector('[data-slot="job-type-badge"]')).toBeNull();
+  });
+
+  it('names the pool source beside the pool', async () => {
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({
+      data: finishedJob({ 'job-type': 'check', 'agent-pool-name': 'production-agents', 'agent-pool-source': 'project' }),
+    });
+    renderPage();
+    await screen.findByText('deploy web');
+    await userEvent.setup().click(screen.getByRole('tab', { name: /details/i }));
+    const pool = (await screen.findByText('Agent pool', { selector: 'dt' })).parentElement!;
+    expect(pool).toHaveTextContent('production-agents');
+    expect(pool).toHaveTextContent('Project default');
+  });
+
+  it('shows the pool alone for a job without a pool source', async () => {
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({
+      data: finishedJob({ 'job-type': 'run', 'agent-pool-name': 'production-agents', 'agent-pool-source': '' }),
+    });
+    renderPage();
+    await screen.findByText('deploy web');
+    await userEvent.setup().click(screen.getByRole('tab', { name: /details/i }));
+    const pool = (await screen.findByText('Agent pool', { selector: 'dt' })).parentElement!;
+    expect(pool.querySelector('dd')?.textContent?.trim()).toBe('production-agents');
+  });
+});

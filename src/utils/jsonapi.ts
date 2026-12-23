@@ -56,6 +56,8 @@ export interface JsonApiResponse<T extends JsonApiResource | JsonApiResource[] =
     'schedule-types'?: string[];
     /** The optional schedule create attributes the API accepts, such as status (#1324). */
     'schedule-create-attributes'?: string[];
+    /** The setting a launch-pools read's default pool came from (#1376). */
+    'default-source'?: string;
   };
   included?: JsonApiResource[];
   links?: Record<string, string>;

@@ -66,6 +66,8 @@ export function IdentityCard({
   orgName, template, playbook, runsCommit, inventory, hostCount, credentials, poolName, poolInherited, timeoutSeconds, timeoutInherited,
 }: IdentityCardProps) {
   const options: [string, ReactNode][] = [];
+  // A check template's jobs run with --check and change nothing: said first, so it is never missed (#1376).
+  if (template.job_type === 'check') options.push(['Job type', 'check']);
   if (template.limit) options.push(['Limit', template.limit]);
   if (template.tags) options.push(['Tags', template.tags]);
   if (template.skip_tags) options.push(['Skip tags', template.skip_tags]);

@@ -30,7 +30,10 @@ import type { PlaybookSelection } from '@/components/ansible/playbook-selection'
 import type { JsonApiResource } from '@/utils/jsonapi';
 import JobTemplates from './JobTemplates';
 
+const launchPools = vi.hoisted(() => ({ forProject: vi.fn(), forInventory: vi.fn() }));
+
 vi.mock('@/api/ansible', () => ({
+  ansibleLaunchPoolsApi: launchPools,
   ansibleJobTemplatesApi: {
     listByOrganization: vi.fn(),
     create: vi.fn(),
@@ -98,6 +101,38 @@ const job = (id: string, templateId: string, status: string): JsonApiResource =>
 });
 
 const named = (id: string, type: string, name: string): JsonApiResource => ({ id, type, attributes: { name } });
+
+/** A template as an API with job types reads it (#1376). */
+const checkTemplate = (id: string, name: string): JsonApiResource => {
+  const resource = template(id, name);
+  return {
+    ...resource,
+    attributes: {
+      ...resource.attributes,
+      'job-type': 'check',
+      'diff-mode': false,
+      'ask-job-type-on-launch': false,
+      'ask-diff-mode-on-launch': false,
+    },
+  };
+};
+
+/** What an API without the launch-pools read answers for it. */
+const notFound = () => Object.assign(new Error('Not Found'), { status: 404 });
+
+/** A launch-pools document as the API answers it. */
+function launchPoolsDoc(pools: { id: string; name: string; kind: 'hosted' | 'customer'; default: boolean }[], source: string) {
+  return {
+    data: pools.map(({ id, ...attributes }) => ({ id, type: 'ansible-launch-pools', attributes })),
+    meta: {
+      'default-source': source,
+      pagination: {
+        'current-page': 1, 'next-page': null, 'prev-page': null,
+        'page-size': pools.length, 'total-count': pools.length, 'total-pages': 1,
+      },
+    },
+  };
+}
 
 // What the server holds. The list mocks read these, so a test that changes the server's state
 // (a launch adds a job) sees it in the next request and in none before it.
@@ -184,8 +219,14 @@ beforeEach(() => {
     data: [named('pb-1', 'ansible-playbooks', 'site.yml')],
   });
   vi.mocked(ansibleInventoriesApi.list).mockResolvedValue({
-    data: [named('inv-1', 'ansible-inventories', 'production')],
+    data: [{
+      ...named('inv-1', 'ansible-inventories', 'production'),
+      relationships: { project: { data: { id: 'proj-1', type: 'projects' } } },
+    }],
   });
+  // An API without the launch-pools read, unless a test says otherwise.
+  launchPools.forProject.mockReset();
+  launchPools.forProject.mockRejectedValue(notFound());
   vi.mocked(ansibleCredentialsApi.list).mockResolvedValue({
     data: [named('cred-1', 'ansible-credentials', 'deploy-key')],
   });
@@ -401,5 +442,120 @@ describe('JobTemplates: a return inside the stale window', () => {
     expect(ansibleInventoriesApi.list).toHaveBeenCalledTimes(1);
     expect(ansibleCredentialsApi.list).toHaveBeenCalledTimes(1);
     expect(agentPoolsApi.list).toHaveBeenCalledTimes(1);
+  });
+});
+
+// #1376, AC-12 and AC-13: the create dialog offers the template's job type, diff mode and their
+// launch prompts, and names the project default pool, against an API that has them; against an
+// older API it is the dialog it was.
+describe('JobTemplates: job type and launch pools in the create dialog', () => {
+  it('sets job type, diff mode and both prompts, and names the project default pool', async () => {
+    const user = userEvent.setup();
+    serverTemplates = [checkTemplate('tpl-1', 'deploy-web')];
+    launchPools.forProject.mockResolvedValue(launchPoolsDoc([
+      { id: 'pool-prod', name: 'production-agents', kind: 'customer', default: true },
+      { id: 'pool-build', name: 'build-agents', kind: 'customer', default: false },
+      { id: 'pool-hosted', name: 'Hosted capacity', kind: 'hosted', default: false },
+    ], 'project'));
+    vi.mocked(ansibleJobTemplatesApi.create).mockResolvedValue({ data: checkTemplate('tpl-3', 'rotate-certs') });
+    renderPage(cachingClient());
+
+    await user.click(await screen.findByRole('button', { name: 'New Job Template' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText('Name *'), 'rotate-certs');
+    await user.click(await dialog.findByRole('button', { name: 'site.yml' }));
+    await user.click(selectShowing(dialog, 'Select an inventory'));
+    await user.click(await screen.findByRole('option', { name: 'production' }));
+    // The organization's pool list needs pool management, so an API with launch pools is not asked.
+    expect(agentPoolsApi.list).not.toHaveBeenCalled();
+
+    // Job type: Run and Check, Run by default, with its own launch prompt.
+    const jobType = dialog.getByRole('combobox', { name: 'Job type' });
+    expect(jobType).toHaveTextContent('Run');
+    await user.click(jobType);
+    expect((await screen.findAllByRole('option')).map((option) => option.textContent?.trim())).toEqual(['Run', 'Check']);
+    await user.click(screen.getByRole('option', { name: 'Check' }));
+    await user.click(dialog.getByRole('checkbox', { name: 'Prompt for job type on launch' }));
+
+    // Diff mode: a switch, off by default, with its own launch prompt.
+    const diffMode = dialog.getByRole('switch', { name: 'Diff mode' });
+    expect(diffMode).not.toBeChecked();
+    await user.click(diffMode);
+    expect(dialog.getByRole('checkbox', { name: 'Prompt for diff mode on launch' })).not.toBeChecked();
+    expect(dialog.getAllByText('Prompt on launch')).toHaveLength(2);
+
+    // The pool: the project's default, named, and only the pools the project may use.
+    const pool = dialog.getByRole('combobox', { name: 'Agent pool (optional)' });
+    await waitFor(() => { expect(pool).toHaveTextContent('Project default (production-agents)'); });
+    expect(launchPools.forProject).toHaveBeenCalledWith('proj-1');
+    await user.click(pool);
+    expect((await screen.findAllByRole('option')).map((option) => option.textContent?.trim())).toEqual([
+      'Project default (production-agents)', 'Hosted capacity', 'build-agents',
+    ]);
+    expect(screen.queryByRole('option', { name: 'edge-pool' })).toBeNull();
+    await user.click(screen.getByRole('option', { name: 'Project default (production-agents)' }));
+
+    await user.click(dialog.getByRole('button', { name: 'Create Template' }));
+    await waitFor(() => { expect(ansibleJobTemplatesApi.create).toHaveBeenCalledTimes(1); });
+    expect(vi.mocked(ansibleJobTemplatesApi.create).mock.calls[0]).toEqual([
+      'acme',
+      expect.objectContaining({
+        name: 'rotate-certs',
+        // The pools shown are the project's, so the template is created in that project.
+        project_id: 'proj-1',
+        job_type: 'check',
+        ask_job_type_on_launch: true,
+        diff_mode: true,
+        ask_diff_mode_on_launch: false,
+      }),
+    ]);
+    expect(vi.mocked(ansibleJobTemplatesApi.create).mock.calls[0][1].agent_pool_id).toBeUndefined();
+  });
+
+  it('names hosted capacity as the project default when the project runs there', async () => {
+    const user = userEvent.setup();
+    serverTemplates = [checkTemplate('tpl-1', 'deploy-web')];
+    launchPools.forProject.mockResolvedValue(launchPoolsDoc([
+      { id: 'pool-hosted', name: 'Hosted capacity', kind: 'hosted', default: true },
+    ], 'hosted'));
+    renderPage(cachingClient());
+
+    await user.click(await screen.findByRole('button', { name: 'New Job Template' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(selectShowing(dialog, 'Select an inventory'));
+    await user.click(await screen.findByRole('option', { name: 'production' }));
+
+    const pool = dialog.getByRole('combobox', { name: 'Agent pool (optional)' });
+    await waitFor(() => { expect(pool).toHaveTextContent('Project default (hosted capacity)'); });
+    await user.click(pool);
+    expect((await screen.findAllByRole('option')).map((option) => option.textContent?.trim())).toEqual([
+      'Project default (hosted capacity)',
+    ]);
+  });
+
+  it('shows the earlier dialog against an API without job types or launch pools', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansibleJobTemplatesApi.create).mockResolvedValue({ data: template('tpl-3', 'rotate-certs') });
+    renderPage(cachingClient());
+
+    await user.click(await screen.findByRole('button', { name: 'New Job Template' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText('Name *'), 'rotate-certs');
+    await user.click(await dialog.findByRole('button', { name: 'site.yml' }));
+    await user.click(selectShowing(dialog, 'Select an inventory'));
+    await user.click(await screen.findByRole('option', { name: 'production' }));
+
+    expect(dialog.getByRole('combobox', { name: 'Agent pool (optional)' })).toHaveTextContent('Hosted capacity');
+    expect(dialog.queryByRole('combobox', { name: 'Job type' })).toBeNull();
+    expect(dialog.queryByRole('switch', { name: 'Diff mode' })).toBeNull();
+    expect(dialog.queryByText('Prompt on launch')).toBeNull();
+    expect(document.body.textContent).not.toMatch(/project default/i);
+
+    await user.click(dialog.getByRole('button', { name: 'Create Template' }));
+    await waitFor(() => { expect(ansibleJobTemplatesApi.create).toHaveBeenCalledTimes(1); });
+    const input = vi.mocked(ansibleJobTemplatesApi.create).mock.calls[0][1];
+    for (const key of ['job_type', 'diff_mode', 'ask_job_type_on_launch', 'ask_diff_mode_on_launch', 'project_id']) {
+      expect(input).not.toHaveProperty(key);
+    }
   });
 });

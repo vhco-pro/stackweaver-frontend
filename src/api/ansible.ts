@@ -31,6 +31,15 @@ export type AnsibleJobStatus =
 /** How a job runs its playbook. `adhoc` runs one module through a transient playbook. */
 export type AnsibleJobType = 'run' | 'check' | 'syntax' | 'adhoc';
 
+/** The job types a job template may run: a real run, or a check (`--check`) that changes nothing. */
+export type AnsibleTemplateJobType = 'run' | 'check';
+
+/**
+ * Where a job's agent pool came from (#1376): named on the launch, set on the template, or the
+ * project's, the organization's or the hosted default. Empty for a job stored before the source was.
+ */
+export type AnsibleAgentPoolSource = 'job' | 'template' | 'project' | 'organization' | 'hosted' | '';
+
 // Flat interface types (for use after JSON:API parsing)
 export interface AnsibleInventory {
   id: string;
@@ -246,6 +255,13 @@ export interface AnsibleJobTemplate {
   launch_on_webhook: boolean;
   host_config_key?: string;
   /**
+   * The template's job type and whether a launch may change it or diff mode (#1376). The job type
+   * is undefined when the API does not report it: such an API has none of the three.
+   */
+  job_type?: AnsibleTemplateJobType;
+  ask_job_type_on_launch?: boolean;
+  ask_diff_mode_on_launch?: boolean;
+  /**
    * Up to eight most recent runs, newest first; a sliced launch is one run. Null when the caller may
    * read the template but not its jobs; undefined when the API does not report run history.
    */
@@ -293,6 +309,11 @@ export interface CreateJobTemplateInput {
   job_slice_count?: number;
   allow_callbacks?: boolean;
   launch_on_webhook?: boolean;
+  /** Sent only to an API that reports a template's job type (#1376). */
+  job_type?: AnsibleTemplateJobType;
+  diff_mode?: boolean;
+  ask_job_type_on_launch?: boolean;
+  ask_diff_mode_on_launch?: boolean;
 }
 
 export interface AnsibleJob {
@@ -343,6 +364,8 @@ export interface AnsibleJob {
   // Self-hosted runner info (Phase 3)
   agent_pool_id?: string;
   agent_pool_name?: string;
+  /** Where the pool came from; undefined when the API does not report it (#1376). */
+  agent_pool_source?: AnsibleAgentPoolSource;
   runner_id?: string;
   runner_name?: string;
   /**
@@ -963,6 +986,7 @@ export const ansibleJobTemplatesApi = {
             verbosity: data.verbosity ?? 0,
             forks: data.forks ?? 5,
             'become-enabled': data.become ?? false,
+            ...templateRunModeAttributes(data),
           },
           relationships: {
             ...(data.project_id ? {
@@ -1031,6 +1055,7 @@ export const ansibleJobTemplatesApi = {
             'job-slice-count': data.job_slice_count,
             'allow-callbacks': data.allow_callbacks,
             'launch-on-webhook': data.launch_on_webhook,
+            ...templateRunModeAttributes(data),
           },
           ...(data.playbook_id !== undefined || data.inventory_id !== undefined || data.credential_ids !== undefined || data.agent_pool_id !== undefined ? {
             relationships: {
@@ -1187,12 +1212,19 @@ export const ansibleJobTemplatesApi = {
    *
    * The endpoint reads the overrides from a JSON:API document and refuses them as top-level
    * keys; with no overrides the request carries no body.
+   *
+   * `job_type` and `diff_mode` are sent only when given (#1376). The API refuses a value that
+   * differs from the template's unless the template prompts for it on launch, and an older API
+   * refuses both as attributes it does not read, so the caller gives them only when the template
+   * reports them, prompts for them and the user changed them.
    */
   launch: (id: string, overrides?: {
     extra_vars?: Record<string, unknown>;
     limit?: string;
     tags?: string;
     skip_tags?: string;
+    job_type?: AnsibleTemplateJobType;
+    diff_mode?: boolean;
   }) =>
     apiClient.post<JsonApiResponse<JsonApiResource>>(
       `/ansible/job-templates/${id}/launch`,
@@ -1205,11 +1237,60 @@ export const ansibleJobTemplatesApi = {
                 limit: overrides.limit,
                 tags: overrides.tags,
                 'skip-tags': overrides.skip_tags,
+                ...(overrides.job_type !== undefined ? { 'job-type': overrides.job_type } : {}),
+                ...(overrides.diff_mode !== undefined ? { 'diff-mode': overrides.diff_mode } : {}),
               },
             },
           }
         : undefined
     ),
+};
+
+/**
+ * The template's job type, diff mode and launch prompts as write attributes, each only when given,
+ * so a write from a page that found no job type on the API sends none of them (#1376).
+ */
+function templateRunModeAttributes(data: Partial<CreateJobTemplateInput>): Record<string, string | boolean> {
+  return {
+    ...(data.job_type !== undefined ? { 'job-type': data.job_type } : {}),
+    ...(data.diff_mode !== undefined ? { 'diff-mode': data.diff_mode } : {}),
+    ...(data.ask_job_type_on_launch !== undefined ? { 'ask-job-type-on-launch': data.ask_job_type_on_launch } : {}),
+    ...(data.ask_diff_mode_on_launch !== undefined ? { 'ask-diff-mode-on-launch': data.ask_diff_mode_on_launch } : {}),
+  };
+}
+
+/** One pool an Ansible launch in a project may use, as the launch-pools read lists it (#1376). */
+export interface AnsibleLaunchPool {
+  id: string;
+  /** The hosted pool's name is "Hosted capacity". */
+  name: string;
+  kind: 'hosted' | 'customer';
+  /** The pool a launch that names no pool, and no template pool, runs on. */
+  default: boolean;
+}
+
+/** Where the default pool of a launch-pools read came from. */
+export type AnsibleLaunchPoolDefaultSource = 'project' | 'organization' | 'hosted';
+
+/** A launch-pools read: the pools a launch may use and the setting its default came from. */
+export interface AnsibleLaunchPools {
+  pools: AnsibleLaunchPool[];
+  default_source: AnsibleLaunchPoolDefaultSource;
+}
+
+/**
+ * The pools an Ansible launch may use (#1376), readable by anyone who may launch, run ad hoc
+ * commands or manage job templates in the project, without pool management. An API without the
+ * read answers 404; `launchPoolsOrAbsent` in `@/utils/ansible-jsonapi` turns that into null.
+ */
+export const ansibleLaunchPoolsApi = {
+  /** The pools for a launch in the project. */
+  forProject: (projectId: string) =>
+    apiClient.get<JsonApiListResponse<JsonApiResource>>(`/projects/${projectId}/ansible/launch-pools`),
+
+  /** The pools for a Run Command on the inventory: those of the project it runs under. */
+  forInventory: (inventoryId: string) =>
+    apiClient.get<JsonApiListResponse<JsonApiResource>>(`/ansible/inventories/${inventoryId}/launch-pools`),
 };
 
 // Job API

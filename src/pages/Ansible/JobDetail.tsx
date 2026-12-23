@@ -7,6 +7,7 @@ import {
   ansibleJobsApi,
   ansiblePlaybooksApi,
   ansibleInventoriesApi,
+  type AnsibleAgentPoolSource,
   type AnsibleJob,
   type AnsibleJobEvent,
   type AnsiblePlaybook,
@@ -58,6 +59,7 @@ import { InventorySyncWarningsAlert } from '@/components/ansible/InventorySyncWa
 import { MetaChip } from '@/components/runs/MetaChip';
 import { metaIconTone } from '@/lib/metaChip';
 import { JobPlaybookLabel } from '@/components/ansible/JobPlaybookLabel';
+import { JobTypeBadge } from '@/components/ansible/JobTypeBadge';
 import { canRelaunchJob, jobPlaybookState } from '@/components/ansible/jobPlaybook';
 import { PlacementRecord, QueueReasonNotice } from '@/components/runners/PlacementRecord';
 import { hasPlacement } from '@/lib/placement';
@@ -68,6 +70,15 @@ import { CodeBlock } from '@/components/code/CodeBlock';
 function formatDateTime(dateString: string): string {
   return new Date(dateString).toLocaleString();
 }
+
+/** Where a job's pool came from, as the details name it beside the pool (#1376). */
+const POOL_SOURCE_LABELS: Record<Exclude<AnsibleAgentPoolSource, ''>, string> = {
+  job: 'Chosen at launch',
+  template: 'Set on the template',
+  project: 'Project default',
+  organization: 'Organization default',
+  hosted: 'Hosted capacity, no pool default set',
+};
 
 /** The server's own page-size cap for events. */
 const EVENTS_PAGE_SIZE = 500;
@@ -680,6 +691,7 @@ export default function JobDetail() {
               {getStatusIcon(job.status)}
               <span className="ml-1">{job.status}</span>
             </Badge>
+            <JobTypeBadge jobType={job.job_type} />
 
             <MetaChip title="Duration" icon={<Clock className={cn('h-3.5 w-3.5 shrink-0', metaIconTone.person)} />}>
               {formatDuration(job.started_at, job.finished_at)}
@@ -913,6 +925,11 @@ export default function JobDetail() {
                       </span>
                     ) : (
                       <span className="text-muted-foreground">Hosted capacity</span>
+                    )}
+                    {job.agent_pool_source && (
+                      <span className="block text-xs text-muted-foreground">
+                        {POOL_SOURCE_LABELS[job.agent_pool_source]}
+                      </span>
                     )}
                   </dd>
                 </div>
