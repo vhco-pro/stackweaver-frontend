@@ -6,7 +6,7 @@
 # security reports.
 #
 # Note: the Expires date below must stay in the future (RFC 9116). Refresh it
-# periodically - see docs/internal/plans/security/frontend-security-headers-csp-hardening-plan.md.
+# periodically.
 
 Contact: https://github.com/vhco-pro/stackweaver-frontend/security/advisories/new
 Contact: mailto:contact@vhco.pro
