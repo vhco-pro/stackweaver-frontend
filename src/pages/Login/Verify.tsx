@@ -2,6 +2,7 @@
 
 import { useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Loader2 } from 'lucide-react';
@@ -60,7 +61,12 @@ export default function Verify() {
   const [loading, setLoading] = useState(false);
   // Why this sign-in cannot go on, when only a new one can.
   const [signInAgain, setSignInAgain] = useState('');
+  // What asking for a new code led to. `code` is only ever set in return_code mode (development).
+  const [resent, setResent] = useState<{ code: string } | null>(null);
+  const [resending, setResending] = useState(false);
+  // Set while a code is being checked or a new one requested, so the two never overlap.
   const submittingRef = useRef(false);
+  const codeInputRef = useRef<HTMLInputElement>(null);
 
   const submitCode = async (raw: string) => {
     const codeValue = raw.trim();
@@ -128,6 +134,43 @@ export default function Verify() {
     }
   };
 
+  const requestNewCode = async () => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setResending(true);
+    setError('');
+    try {
+      const response = await fetch(`${AUTH_BASE}/users/${encodeURIComponent(userId)}/email/resend`, {
+        method: 'POST',
+        credentials: 'include',
+      });
+      if (response.status === 429) {
+        setError('Too many codes requested. Please try again later.');
+        return;
+      }
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({})) as { errors?: { code?: string }[] };
+        if (isForced && errData.errors?.[0]?.code === 'sign_in_ended') {
+          takeHandedOverToken(sessionId);
+          setSignInAgain('This sign-in has ended. Sign in again to verify your email.');
+          return;
+        }
+        throw new Error();
+      }
+      const answer = await response.json().catch(() => ({})) as { verificationCode?: string };
+      // The earlier code stops working once a new one is issued.
+      setCode(answer.verificationCode ?? '');
+      setResent({ code: answer.verificationCode ?? '' });
+      // The button that was pressed is disabled by now; the field is where the user goes on.
+      codeInputRef.current?.focus();
+    } catch (err: unknown) {
+      setError(toFriendlyError(err, 'A new code could not be requested. Please try again.'));
+    } finally {
+      setResending(false);
+      submittingRef.current = false;
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     await submitCode(code);
@@ -151,15 +194,33 @@ export default function Verify() {
   return (
     <LoginLayout title={isInvite ? 'Accept invitation' : 'Verify email'} subtitle="Enter the verification code">
       <form onSubmit={(e) => { void handleSubmit(e); }} className="space-y-4">
-        <ReturnCodePanel code={prefillCode} label="email verification code" />
+        <ReturnCodePanel code={resent ? resent.code : prefillCode} label="email verification code" />
         <div className="space-y-2">
           <Label htmlFor="verify-code">Code</Label>
-          <Input id="verify-code" type="text" inputMode="numeric" maxLength={6} autoFocus value={code} onChange={(e) => { setCode(e.target.value); }} onPaste={handlePaste} placeholder="000000" disabled={loading} size="code" />
+          {/* These codes hold capital letters as well as digits. Read-only rather than disabled while a new code is requested, so the field can take the focus back. */}
+          <Input ref={codeInputRef} id="verify-code" type="text" inputMode="text" autoCapitalize="characters" autoComplete="one-time-code" maxLength={6} autoFocus value={code} onChange={(e) => { setCode(e.target.value); }} onPaste={handlePaste} placeholder="ABC123" disabled={loading} readOnly={resending} size="code" />
         </div>
         {error && <p className="text-sm text-destructive">{error}</p>}
-        <GradientButton type="submit" disabled={loading}>
+        {/* The answer is the same for every account, so the message promises no more than it says. */}
+        <p role="status" className={resent && !error ? 'text-sm text-muted-foreground' : 'sr-only'}>
+          {resent && !error ? 'If a code was waiting for this account, a new one is on its way and the earlier one no longer works.' : ''}
+        </p>
+        <GradientButton type="submit" disabled={loading || resending}>
           {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Verifying...</> : 'Verify'}
         </GradientButton>
+        {!isInvite && userId && (
+          <div className="text-center text-sm">
+            <Button
+              type="button"
+              variant="link"
+              className="p-0 h-auto text-muted-foreground"
+              disabled={loading || resending}
+              onClick={() => { void requestNewCode(); }}
+            >
+              {resending ? 'Requesting a new code...' : 'Send a new code'}
+            </Button>
+          </div>
+        )}
       </form>
     </LoginLayout>
   );

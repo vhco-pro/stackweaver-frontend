@@ -177,4 +177,97 @@ describe('Verify', () => {
 
     expect(await screen.findByTestId('where')).toHaveTextContent('/login/verify/success?authRequest=req1');
   });
+
+  describe('asking for a new code', () => {
+    const open = (query: string) => render(
+      <MemoryRouter initialEntries={[`/login/verify?${query}`]}>
+        <Routes>
+          <Route path="/login/verify" element={<Verify />} />
+          <Route path="*" element={<Where />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const answer = (status: number, body: Record<string, unknown>) => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(body), { status })));
+    };
+    const ask = () => userEvent.setup().click(screen.getByRole('button', { name: 'Send a new code' }));
+
+    it('requests one for the user and clears the code that no longer works', async () => {
+      answer(200, { details: {} });
+      open('userId=u1&authRequest=req1&code=OLD123');
+      await ask();
+
+      expect(await screen.findByText(/a new one is on its way/)).toBeInTheDocument();
+      const [url, init] = vi.mocked(fetch).mock.calls[0] as [string, RequestInit];
+      expect(url).toMatch(/\/auth\/users\/u1\/email\/resend$/);
+      expect(init.method).toBe('POST');
+      expect(init.body).toBeUndefined();
+      expect(screen.getByLabelText('Code')).toHaveValue('');
+      expect(screen.queryByText('OLD123')).not.toBeInTheDocument();
+    });
+
+    it('takes no other input until the answer is in, then puts the focus in the field', async () => {
+      let settle: (r: Response) => void = () => undefined;
+      vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise<Response>((resolve) => { settle = resolve; })));
+      open('userId=u1&authRequest=req1&code=OLD123');
+      await ask();
+
+      const field = screen.getByLabelText('Code');
+      const user = userEvent.setup();
+      await user.type(field, 'X');
+      await user.keyboard('{Enter}');
+      expect(field).toHaveValue('OLD123');
+      expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1);
+
+      settle(new Response(JSON.stringify({ details: {} }), { status: 200 }));
+      await screen.findByText(/a new one is on its way/);
+      expect(field).toHaveFocus();
+      await user.type(field, 'NEW456');
+      expect(field).toHaveValue('NEW456');
+    });
+
+    it('keeps the last code when a second request fails', async () => {
+      answer(200, { details: {}, verificationCode: 'NEW456' });
+      open('userId=u1&authRequest=req1&code=OLD123');
+      await ask();
+      await screen.findByText('NEW456');
+      answer(429, { errors: [{ detail: 'too many codes requested - try again later' }] });
+      await ask();
+
+      await screen.findByText('Too many codes requested. Please try again later.');
+      expect(screen.getByText('NEW456')).toBeInTheDocument();
+      expect(screen.getByLabelText('Code')).toHaveValue('NEW456');
+    });
+
+    it('shows and fills in the code when the API returns it', async () => {
+      answer(200, { details: {}, verificationCode: 'NEW456' });
+      open('userId=u1&authRequest=req1&code=OLD123');
+      await ask();
+
+      expect(await screen.findByText('NEW456')).toBeInTheDocument();
+      expect(screen.getByLabelText('Code')).toHaveValue('NEW456');
+    });
+
+    it('says so when too many were requested, and keeps the code already entered', async () => {
+      answer(429, { errors: [{ detail: 'too many codes requested - try again later' }] });
+      open('userId=u1&authRequest=req1&code=OLD123');
+      await ask();
+
+      expect(await screen.findByText('Too many codes requested. Please try again later.')).toBeInTheDocument();
+      expect(screen.getByLabelText('Code')).toHaveValue('OLD123');
+    });
+
+    it('offers a new sign-in when the one in progress has ended', async () => {
+      answer(403, { errors: [{ code: 'sign_in_ended' }] });
+      open('userId=u1&authRequest=req1&sessionId=s1&forced=true');
+      await ask();
+
+      expect(await screen.findByRole('heading', { name: 'Sign in again' })).toBeInTheDocument();
+    });
+
+    it('is not offered for an invitation, whose code is a different one', () => {
+      open('userId=u1&authRequest=req1&invite=true');
+      expect(screen.queryByRole('button', { name: 'Send a new code' })).not.toBeInTheDocument();
+    });
+  });
 });

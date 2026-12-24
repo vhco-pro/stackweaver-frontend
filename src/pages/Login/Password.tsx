@@ -88,8 +88,8 @@ async function checkForcedFlows(
       // We DON'T trigger a re-send here - the user already received
       // their verification code via Zitadel's onboarding email
       // (`EMAIL_VERIFICATION=true` mode) and is just being prompted
-      // to actually enter it before further access. A re-send button
-      // on /login/verify can be added later if operators ask.
+      // to actually enter it before further access. The verify page
+      // offers a new code when it is lost or has expired.
       const verifyPath = verifyEmailPath(userRecord, { authRequestId, sessionId, userId });
       if (verifyPath) return verifyPath;
     } catch {

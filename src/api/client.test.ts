@@ -687,6 +687,16 @@ describe('platform documents (Phase 3)', () => {
     expect(request.body).toEqual({ data: { type: 'vcs-connections', attributes: { code: 'gh-code' } } });
   });
 
+  it('completeAzureDevOpsInstallation sends the code in a vcs-connections document, the state in the query', async () => {
+    const sent = stubResponses({ status: 201, body: { data: { id: 'vc-1', type: 'vcs-connections', attributes: {} } } });
+
+    await vcsConnectionsApi.completeAzureDevOpsInstallation('ado-code', 's.t');
+
+    const [request] = sent();
+    expect(request.url).toMatch(/\/vcs-connections\/azure-devops\/callback\?state=s\.t$/);
+    expect(request.body).toEqual({ data: { type: 'vcs-connections', attributes: { code: 'ado-code' } } });
+  });
+
   it('the install and authorize steps read the URL from meta', async () => {
     stubResponses(
       { body: { meta: { 'install-url': 'https://github.com/apps/sw/installations/new?state=a' } } },

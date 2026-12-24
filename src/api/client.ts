@@ -2155,8 +2155,8 @@ export const vcsConnectionsApi = {
     ).then(res => res.meta['auth-url']),
   completeAzureDevOpsInstallation: (code: string, state: string) =>
     apiClient.post<{ data: JsonApiResource }>(
-      `/vcs-connections/azure-devops/callback?code=${encodeURIComponent(code)}&state=${encodeURIComponent(state)}`,
-      {}
+      `/vcs-connections/azure-devops/callback?state=${encodeURIComponent(state)}`,
+      { data: { type: 'vcs-connections', attributes: { code } } }
     ).then(res => res.data),
 };
 
