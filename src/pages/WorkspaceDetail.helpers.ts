@@ -13,6 +13,15 @@ export function isRunActive(run: Pick<Run, 'status'>): boolean {
   return RUN_ACTIVE_STATUSES.includes(run.status);
 }
 
+/**
+ * How often the workspace page refetches its runs: every 5 seconds while one is in progress, and
+ * not at all once every run rests. A run waiting for confirmation rests too, even with auto-apply:
+ * an auto-apply run goes from planning straight to applying, so one at planned waits for a person.
+ */
+export function workspaceRunsPollInterval(runs: ReadonlyArray<Pick<Run, 'status'>>): number | false {
+  return runs.some(isRunActive) ? 5000 : false;
+}
+
 /** The status filters of a workspace's run list. */
 export type RunStatusFilter = 'errored' | 'running' | 'on_hold' | 'success';
 

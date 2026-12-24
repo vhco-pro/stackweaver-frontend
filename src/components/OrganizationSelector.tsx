@@ -1,14 +1,16 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { useContext } from 'react';
-import { useLocation, Link } from 'react-router-dom';
-import { Building2, Check, ChevronDown, Settings } from 'lucide-react';
+import { useLocation, useNavigate, Link } from 'react-router-dom';
+import { Building2, ChevronDown, Layers, Settings } from 'lucide-react';
 import { OrganizationContext } from '@/contexts/OrganizationContext';
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuLabel,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
@@ -20,25 +22,33 @@ interface OrganizationSelectorProps {
   className?: string;
 }
 
+/** The label the selector shows on the user-level views, which already span every organization. */
+export const ALL_ORGANIZATIONS_LABEL = 'All organizations';
+
+// The radio value of the "All organizations" entry; organization names never start with a space.
+const ALL_ORGANIZATIONS_VALUE = ' all';
+
+/**
+ * The organization selector in the top bar.
+ *
+ * It renders on every page of the app shell. Inside `/app/:orgName/...` it names that organization.
+ * Everywhere else (the dashboard, the organization list, Activity, the user's own settings) the page
+ * already spans every organization the reader belongs to, so the selector says "All organizations"
+ * rather than disappearing (#629): the user-level views are the single pane of glass, and the
+ * selector makes that visible. "All organizations" is not an organization filter in
+ * `OrganizationContext`; choosing it opens the dashboard, the cross-organization landing page.
+ */
 export function OrganizationSelector({ className }: OrganizationSelectorProps) {
   const location = useLocation();
-  
+  const navigate = useNavigate();
+
   // Safely check if context is available (handles hot reload and initial render)
   const context = useContext(OrganizationContext);
-  
-  // Check if we're on a route that requires organization context
+
   const isOrgScopedRoute = location.pathname.startsWith('/app/');
-  const isDashboardRoute = location.pathname === '/dashboard';
-  const isOrganizationsRoute = location.pathname === '/organizations';
 
   // If context is not available (provider not mounted yet), return null
   if (context === undefined) {
-    return null;
-  }
-  
-  // Show selector on dashboard and org-scoped routes
-  // Also show on organizations page for quick access
-  if (!isOrgScopedRoute && !isDashboardRoute && !isOrganizationsRoute) {
     return null;
   }
 
@@ -47,6 +57,9 @@ export function OrganizationSelector({ className }: OrganizationSelectorProps) {
   const handleOrgSelect = (orgName: string) => {
     switchOrganization(orgName);
   };
+
+  // On a user-level view the remembered organization is not what the page shows.
+  const selectedOrgName = isOrgScopedRoute ? currentOrg?.name : undefined;
 
   if (loading) {
     return (
@@ -57,12 +70,14 @@ export function OrganizationSelector({ className }: OrganizationSelectorProps) {
     );
   }
 
+  // No organizations: none yet, none the reader may create, or the list failed to load. Name the
+  // list it opens rather than promising to create one.
   if (organizations.length === 0) {
     return (
       <Link to="/organizations">
         <Button variant="outline" size="sm" className={cn("gap-2", className)}>
           <Building2 className="h-4 w-4" />
-          <span>Create Organization</span>
+          <span>Organizations</span>
         </Button>
       </Link>
     );
@@ -76,14 +91,18 @@ export function OrganizationSelector({ className }: OrganizationSelectorProps) {
           size="sm"
           className={cn(
             "gap-2 min-w-[200px] justify-between",
-            isOrgScopedRoute && currentOrg && "border-primary/50 bg-primary/5",
+            selectedOrgName && "border-primary/50 bg-primary/5",
             className
           )}
         >
           <div className="flex items-center gap-2 truncate">
-            <Building2 className="h-4 w-4 shrink-0" />
-            <span className="truncate">
-              {currentOrg?.name || 'Choose an organization'}
+            {selectedOrgName ? (
+              <Building2 className="h-4 w-4 shrink-0" />
+            ) : (
+              <Layers className="h-4 w-4 shrink-0" />
+            )}
+            <span className="truncate" data-testid="org-selector-label">
+              {selectedOrgName ?? ALL_ORGANIZATIONS_LABEL}
             </span>
           </div>
           <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
@@ -92,27 +111,29 @@ export function OrganizationSelector({ className }: OrganizationSelectorProps) {
       <DropdownMenuContent align="start" className="w-[280px]">
         <DropdownMenuLabel>Organizations</DropdownMenuLabel>
         <DropdownMenuSeparator />
-        {organizations.map((org) => {
-          const isSelected = currentOrg?.name === org.name;
-          return (
-            <DropdownMenuItem
+        {/* A radio group, so a screen reader announces which entry is chosen (aria-checked). */}
+        <DropdownMenuRadioGroup value={selectedOrgName ?? ALL_ORGANIZATIONS_VALUE}>
+          <DropdownMenuRadioItem
+            value={ALL_ORGANIZATIONS_VALUE}
+            onSelect={() => { void navigate('/dashboard'); }}
+            className="cursor-pointer gap-2 data-[state=checked]:bg-accent"
+          >
+            <Layers className="h-4 w-4 shrink-0 text-muted-foreground" />
+            <span className="truncate">{ALL_ORGANIZATIONS_LABEL}</span>
+          </DropdownMenuRadioItem>
+          <DropdownMenuSeparator />
+          {organizations.map((org) => (
+            <DropdownMenuRadioItem
               key={org.id}
-              onClick={() => handleOrgSelect(org.name)}
-              className={cn(
-                "flex items-center justify-between cursor-pointer",
-                isSelected && "bg-accent"
-              )}
+              value={org.name}
+              onSelect={() => { handleOrgSelect(org.name); }}
+              className="cursor-pointer gap-2 data-[state=checked]:bg-accent"
             >
-              <div className="flex items-center gap-2 flex-1 min-w-0">
-                <Building2 className="h-4 w-4 shrink-0 text-muted-foreground" />
-                <span className="truncate">{org.name}</span>
-              </div>
-              {isSelected && (
-                <Check className="h-4 w-4 shrink-0 text-primary" />
-              )}
-            </DropdownMenuItem>
-          );
-        })}
+              <Building2 className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <span className="truncate">{org.name}</span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
         <DropdownMenuSeparator />
         <DropdownMenuItem asChild>
           <Link
