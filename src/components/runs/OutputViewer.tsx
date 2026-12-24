@@ -514,78 +514,6 @@ export function OutputViewer({ data, showJsonViewer = true, title = "OpenTofu Pl
     // When data sources are requested, extract from configuration (including from modules)
     // This ensures data sources in modules are also found
     if (showDataSources) {
-      console.log('[OutputViewer] showDataSources enabled, extracting data sources...');
-      console.log('[OutputViewer] Full data structure:', data);
-      console.log('[OutputViewer] resource_changes:', data.resource_changes);
-      console.log('[OutputViewer] planned_values:', data.planned_values);
-      console.log('[OutputViewer] prior_state:', data.prior_state);
-      
-      const configuration = data.configuration as { root_module?: { 
-        resources?: Array<{
-          address: string;
-          mode: string;
-          type: string;
-          name: string;
-          provider_config_key?: string;
-        }>;
-        child_modules?: Array<{
-          address?: string;
-          resources?: Array<{
-            address: string;
-            mode: string;
-            type: string;
-            name: string;
-            provider_config_key?: string;
-          }>;
-          child_modules?: Array<unknown>;
-        }>;
-      } } | undefined;
-      
-      console.log('[OutputViewer] configuration:', configuration);
-      console.log('[OutputViewer] configuration.root_module:', configuration?.root_module);
-      console.log('[OutputViewer] configuration.root_module keys:', configuration?.root_module ? Object.keys(configuration.root_module) : 'none');
-      console.log('[OutputViewer] configuration.root_module?.child_modules:', configuration?.root_module?.child_modules);
-      console.log('[OutputViewer] configuration.root_module?.resources:', configuration?.root_module?.resources);
-      
-      // Check if data sources are already in resource_changes
-      if (Array.isArray(data.resource_changes)) {
-        const dataSourcesInChanges = (data.resource_changes as ResourceChange[]).filter(r => r.mode === 'data');
-        console.log('[OutputViewer] Data sources already in resource_changes:', dataSourcesInChanges.length, dataSourcesInChanges.map(ds => ds.address));
-      }
-      
-      // Inspect planned_values structure
-      console.log('[OutputViewer] planned_values.root_module:', (data.planned_values as { root_module?: unknown })?.root_module);
-      console.log('[OutputViewer] planned_values.root_module keys:', (data.planned_values as { root_module?: { [key: string]: unknown } })?.root_module ? Object.keys((data.planned_values as { root_module: { [key: string]: unknown } }).root_module) : 'none');
-      console.log('[OutputViewer] planned_values.root_module.child_modules:', (data.planned_values as { root_module?: { child_modules?: unknown[] } })?.root_module?.child_modules);
-      
-      // Deep inspect child_modules structure
-      const childModules = (data.planned_values as { root_module?: { child_modules?: Array<{ address?: string; resources?: Array<{ address?: string; mode?: string; [key: string]: unknown }> }> } })?.root_module?.child_modules;
-      if (childModules) {
-        childModules.forEach((childModule, idx) => {
-          console.log(`[OutputViewer] child_modules[${idx}]:`, {
-            address: childModule.address,
-            hasResources: 'resources' in childModule,
-            resourcesCount: Array.isArray(childModule.resources) ? childModule.resources.length : 0,
-          });
-          if (Array.isArray(childModule.resources)) {
-            childModule.resources.forEach((resource, rIdx) => {
-              console.log(`[OutputViewer] child_modules[${idx}].resources[${rIdx}]:`, {
-                address: resource.address,
-                mode: resource.mode,
-                keys: Object.keys(resource),
-              });
-            });
-          }
-        });
-      }
-      
-      // Inspect prior_state structure
-      console.log('[OutputViewer] prior_state.values:', (data.prior_state as { values?: unknown })?.values);
-      console.log('[OutputViewer] prior_state.values.root_module:', (data.prior_state as { values?: { root_module?: unknown } })?.values?.root_module);
-      if ((data.prior_state as { values?: { root_module?: { [key: string]: unknown } } })?.values?.root_module) {
-        console.log('[OutputViewer] prior_state.values.root_module keys:', Object.keys((data.prior_state as { values: { root_module: { [key: string]: unknown } } }).values.root_module));
-      }
-      
       // Also check prior_state and planned_values for data source values
       const priorState = data.prior_state as { values?: { 
         root_module?: { 
@@ -638,25 +566,6 @@ export function OutputViewer({ data, showJsonViewer = true, title = "OpenTofu Pl
       // Configuration doesn't have resources, but we can use it to get resource metadata if needed
       // For now, we'll extract from planned_values/prior_state which have the actual resource instances
       
-      console.log('[OutputViewer] plannedResources collected:', plannedResources.length, plannedResources);
-      console.log('[OutputViewer] priorResources collected:', priorResources.length, priorResources);
-      plannedResources.forEach((r, i) => {
-        console.log(`[OutputViewer] plannedResources[${i}]:`, {
-          address: r.address,
-          mode: (r as { mode?: string }).mode,
-          hasMode: 'mode' in r,
-          keys: Object.keys(r),
-        });
-      });
-      priorResources.forEach((r, i) => {
-        console.log(`[OutputViewer] priorResources[${i}]:`, {
-          address: r.address,
-          mode: (r as { mode?: string }).mode,
-          hasMode: 'mode' in r,
-          keys: Object.keys(r),
-        });
-      });
-      
       // Extract data sources from both planned_values AND prior_state
       // Data sources might be in prior_state if they were read in a previous run but not changing in current plan
       // Data sources can be identified by:
@@ -673,17 +582,7 @@ export function OutputViewer({ data, showJsonViewer = true, title = "OpenTofu Pl
           // Check both mode property and address pattern
           const isDataByMode = resourceMode === 'data';
           const isDataByAddress = address.includes('.data.') || address.startsWith('data.');
-          const isData = isDataByMode || isDataByAddress;
-          if (isData) {
-            console.log('[OutputViewer] Found data source:', {
-              address,
-              mode: resourceMode,
-              isDataByMode,
-              isDataByAddress,
-              full: r,
-            });
-          }
-          return isData;
+          return isDataByMode || isDataByAddress;
         })
         .map(r => {
           // Find the actual values from prior_state or planned_values
@@ -721,8 +620,6 @@ export function OutputViewer({ data, showJsonViewer = true, title = "OpenTofu Pl
           };
         });
       
-      console.log('[OutputViewer] dataSources found:', dataSources.length, dataSources.map(ds => ds.address));
-      console.log('[OutputViewer] existing changes:', Array.isArray(changes) ? (changes as ResourceChange[]).length : 'not array', Array.isArray(changes) ? (changes as ResourceChange[]).map(r => r.address) : changes);
       
       if (dataSources.length > 0) {
         // If resource_changes exists, merge data sources with it
@@ -730,26 +627,18 @@ export function OutputViewer({ data, showJsonViewer = true, title = "OpenTofu Pl
         if (Array.isArray(changes)) {
           // Merge: combine resource_changes with extracted data sources, avoiding duplicates
           const existingAddresses = new Set((changes as ResourceChange[]).map(r => r.address));
-          console.log('[OutputViewer] existingAddresses:', Array.from(existingAddresses));
           const newDataSources = dataSources.filter(ds => !existingAddresses.has(ds.address));
-          console.log('[OutputViewer] newDataSources to add:', newDataSources.length, newDataSources.map(ds => ds.address));
           changes = [...(changes as ResourceChange[]), ...newDataSources];
-          console.log('[OutputViewer] merged changes length:', Array.isArray(changes) ? changes.length : 0);
         } else {
           changes = dataSources;
-          console.log('[OutputViewer] using only dataSources:', Array.isArray(changes) ? changes.length : 0);
         }
-      } else {
-        console.log('[OutputViewer] No data sources found in configuration');
       }
     }
     
     if (!changes || !Array.isArray(changes)) {
-      console.log('[OutputViewer] No changes array, returning empty');
       return [];
     }
     
-    console.log('[OutputViewer] Before filtering, changes length:', Array.isArray(changes) ? changes.length : 0, 'showDataSources:', showDataSources);
     
     // Filter resources: show data sources when enabled, filter out no-op managed resources
     const changesArray = Array.isArray(changes) ? (changes as ResourceChange[]) : [];
@@ -758,7 +647,6 @@ export function OutputViewer({ data, showJsonViewer = true, title = "OpenTofu Pl
       
       // Data sources: only show if checkbox is enabled
       if (isDataSource) {
-        console.log('[OutputViewer] Data source in filter:', resource.address, 'showDataSources:', showDataSources);
         return showDataSources;
       }
       
@@ -795,7 +683,6 @@ export function OutputViewer({ data, showJsonViewer = true, title = "OpenTofu Pl
       });
     }
 
-    console.log('[OutputViewer] Final filtered resources:', filtered.length, filtered.map(r => ({ address: r.address, mode: r.mode })));
     return filtered;
   }, [data, addressFilter, actionFilter, showDataSources]);
 
