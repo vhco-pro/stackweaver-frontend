@@ -251,7 +251,7 @@ export function readGitHubAuthorizeState(state: string | null | undefined): GitH
 
 /**
  * Reads the organization and return path out of the `state` the server issued when an Azure
- * DevOps authorization was started. Its payload is `orgName|adoOrg|returnPath|nonce`.
+ * DevOps authorization was started. Its payload is `orgName|adoOrg|returnPath|userID.nonce`.
  */
 export function readAzureDevOpsInstallState(state: string | null | undefined): InstallState | null {
   const fields = readStateFields(state, 4);
