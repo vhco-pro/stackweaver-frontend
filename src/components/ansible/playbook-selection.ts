@@ -1,6 +1,8 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-import { ansiblePlaybooksApi, type AnsiblePlaybook } from '@/api/ansible';
+import { ansiblePlaybooksApi, type AnsibleCredential, type AnsiblePlaybook } from '@/api/ansible';
+import { projectsApi } from '@/api/client';
+import { getAnsiblePlaybookFromJsonApi } from '@/utils/ansible-jsonapi';
 
 /**
  * Labels a repository file that is already registered. The file names its playbook through a
@@ -23,7 +25,7 @@ export type PlaybookSelection =
   | null;
 
 /**
- * Resolves a selection to a playbook ID, registering the picked repository
+ * Resolves a selection to a playbook and its project, registering the picked repository
  * file via find-or-create when needed. Call this from the parent form's save
  * handler.
  */
@@ -31,12 +33,12 @@ export async function resolvePlaybookSelection(
   organizationName: string,
   selection: PlaybookSelection,
   projectId?: string,
-): Promise<string> {
+): Promise<{ playbookId: string; projectId?: string }> {
   if (!selection) {
     throw new Error('No playbook selected');
   }
   if (selection.kind === 'registered') {
-    return selection.playbookId;
+    return { playbookId: selection.playbookId, projectId };
   }
   const res = await ansiblePlaybooksApi.findOrCreate(organizationName, {
     project_id: projectId,
@@ -45,5 +47,29 @@ export async function resolvePlaybookSelection(
     branch: selection.branch,
     path: selection.path,
   });
-  return res.data.id;
+  return { playbookId: res.data.id, projectId: getAnsiblePlaybookFromJsonApi(res.data).project_id || projectId };
+}
+
+/**
+ * The credentials a project may use: the organization's own and the project's. Without a project
+ * (an organization-wide inventory source, or none picked yet) every credential is offered; for a
+ * project that is not known (null), the organization's own, which every project may use.
+ */
+export function credentialsForProject(credentials: AnsibleCredential[], projectId?: string | null): AnsibleCredential[] {
+  return projectId === undefined
+    ? credentials
+    : credentials.filter((c) => !c.project_id || c.project_id === projectId);
+}
+
+/**
+ * The organization's default project, where work that names no project of its own goes: a playbook
+ * registered from a repository file, a command on an organization-wide inventory. Null when the
+ * organization has none, or the caller may not read it; any other failure is the caller's to handle.
+ */
+export function defaultProjectId(organizationName: string): Promise<string | null> {
+  return projectsApi.get(organizationName, 'default').then((project) => project.id, (err: unknown) => {
+    const status = (err as { status?: number } | null)?.status;
+    if (status === 404 || status === 403) return null;
+    throw err;
+  });
 }

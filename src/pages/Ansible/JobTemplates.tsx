@@ -20,7 +20,7 @@ import {
 } from '@/api/ansible';
 import { agentPoolsApi, type AgentPool } from '@/api/client';
 import { PlaybookSourcePicker } from '@/components/ansible/PlaybookSourcePicker';
-import { resolvePlaybookSelection, type PlaybookSelection } from '@/components/ansible/playbook-selection';
+import { credentialsForProject, defaultProjectId, resolvePlaybookSelection, type PlaybookSelection } from '@/components/ansible/playbook-selection';
 import { AgentPoolSelect } from '@/components/ansible/AgentPoolSelect';
 import { TemplateRunModeFields, type TemplateRunMode } from '@/components/ansible/TemplateRunModeFields';
 import {
@@ -225,7 +225,7 @@ export default function JobTemplates() {
   // first opens. Whether the dialog is open decides when the query runs and is not part of its
   // key, so reopening the dialog reads the same entry.
   const formDataQueryKey = ['jobTemplateFormData', selectedOrg];
-  const { data: formData } = useQuery({
+  const { data: formData, isError: formDataFailed, refetch: refetchFormData } = useQuery({
     queryKey: formDataQueryKey,
     queryFn: async (): Promise<JobTemplateFormData> => {
       const [playbooksRes, inventoriesRes, credentialsRes] = await Promise.all([
@@ -241,9 +241,29 @@ export default function JobTemplates() {
     },
     enabled: createDialogOpen && !!selectedOrg,
   });
+  // Looked up again each time the dialog opens: a repository file is registered in this project.
+  const { data: defaultProject, isError: defaultProjectFailed, isFetching: defaultProjectFetching, refetch: refetchDefaultProject } = useQuery({
+    queryKey: ['jobTemplateDefaultProject', selectedOrg],
+    queryFn: () => defaultProjectId(selectedOrg),
+    enabled: createDialogOpen && !!selectedOrg,
+    staleTime: 0,
+  });
   const playbooks = formData?.playbooks ?? [];
   const inventories = formData?.inventories ?? [];
-  const credentials = formData?.credentials ?? [];
+  // A new template belongs to its playbook's project, since a job runs a playbook of its own project
+  // only. That project decides the credentials and pools it may use, whatever the inventory's is. A
+  // repository file is registered in the default project. Undefined is no playbook picked yet, and
+  // null is no default project to register the file in.
+  const projectOf = (selection: PlaybookSelection) => {
+    if (!selection) return undefined;
+    return selection.kind === 'registered'
+      ? playbooks.find((pb) => pb.id === selection.playbookId)?.project_id || undefined
+      : defaultProject ?? null;
+  };
+  const templateProject = projectOf(playbookSelection);
+  // Registering a file in the default project needs that project as it is now, not a cached one.
+  const defaultProjectUnsettled = playbookSelection?.kind === 'file' && (defaultProjectFailed || defaultProjectFetching);
+  const credentials = credentialsForProject(formData?.credentials ?? [], templateProject);
   // The organization's agent pools are the pool choices only against an API without the
   // launch-pools read, which the template reads show by carrying no job type. Listing them needs
   // pool management, so an API with the read is never asked; a caller without it still gets the
@@ -254,19 +274,12 @@ export default function JobTemplates() {
     enabled: createDialogOpen && !!selectedOrg && !templates.some((tpl) => tpl.job_type !== undefined),
   });
 
-  // The project the new template belongs to: the chosen inventory's, else the chosen playbook's.
-  // Its launch-pools read names the project default and the pools it may use (#1376); null is an
-  // API without the read, which keeps the earlier pool choices.
-  const templateProjectId =
-    inventories.find((inv) => inv.id === createForm.inventory_id)?.project_id ||
-    (playbookSelection?.kind === 'registered'
-      ? playbooks.find((pb) => pb.id === playbookSelection.playbookId)?.project_id
-      : undefined) ||
-    '';
+  // That project's launch-pools read names the project default and the pools it may use (#1376);
+  // null is an API without the read, which keeps the earlier pool choices.
   const { data: launchPools } = useQuery({
-    queryKey: ['ansibleLaunchPools', 'project', templateProjectId],
-    queryFn: () => readLaunchPools(() => ansibleLaunchPoolsApi.forProject(templateProjectId)),
-    enabled: createDialogOpen && !!templateProjectId,
+    queryKey: ['ansibleLaunchPools', 'project', templateProject],
+    queryFn: () => readLaunchPools(() => ansibleLaunchPoolsApi.forProject(templateProject ?? '')),
+    enabled: createDialogOpen && !!templateProject,
   });
   // The API has template job types when a template read carries one, or its launch-pools read
   // answered; against an older API the dialog sends none of them.
@@ -295,6 +308,17 @@ export default function JobTemplates() {
     currentTplPage * TPL_PAGE_SIZE,
   );
 
+  // A credential picked for one project is cleared, and said so, when the playbook moves the
+  // template to a project that may not use it.
+  const handlePlaybookChange = (selection: PlaybookSelection) => {
+    setPlaybookSelection(selection);
+    const usable = credentialsForProject(formData?.credentials ?? [], projectOf(selection));
+    if (createForm.credential_id && !usable.some((c) => c.id === createForm.credential_id)) {
+      setCreateForm({ ...createForm, credential_id: '' });
+      toast.info("The credential was cleared: it belongs to another project than the playbook's");
+    }
+  };
+
   const handleCreate = async () => {
     if (!createForm.name.trim()) {
       toast.error('Name is required');
@@ -311,10 +335,24 @@ export default function JobTemplates() {
 
     setCreating(true);
     try {
+      // A draft kept while the dialog was closed can hold a credential its project may no longer use.
+      // The credentials are read again before that is decided; the form shows a read that failed.
+      if (createForm.credential_id && !credentials.some((c) => c.id === createForm.credential_id)) {
+        const refreshed = await refetchFormData();
+        if (refreshed.isError) return;
+        const usable = credentialsForProject(refreshed.data?.credentials ?? [], templateProject);
+        if (!usable.some((c) => c.id === createForm.credential_id)) {
+          setCreateForm({ ...createForm, credential_id: '' });
+          toast.error('The credential was cleared: the template\'s project cannot use it. Pick another, or create the template without one.');
+          return;
+        }
+      }
       // A repository-file selection registers the playbook now (find-or-create).
-      const playbookId = await resolvePlaybookSelection(selectedOrg, playbookSelection);
+      const { playbookId, projectId } = await resolvePlaybookSelection(selectedOrg, playbookSelection, templateProject ?? undefined);
       const res = await ansibleJobTemplatesApi.create(selectedOrg, {
         name: createForm.name,
+        // The credentials and pools the dialog offered are that project's, so the template is created there.
+        project_id: projectId,
         description: createForm.description || undefined,
         playbook_id: playbookId,
         inventory_id: createForm.inventory_id,
@@ -324,8 +362,6 @@ export default function JobTemplates() {
         forks: createForm.forks,
         become: createForm.become,
         ...(jobTypesSupported ? createRunMode : {}),
-        // The pools the dialog offered are that project's, so the template is created there.
-        ...(launchPools ? { project_id: templateProjectId } : {}),
       });
       const newTemplate = getAnsibleJobTemplateFromJsonApi(res.data);
       queryClient.setQueryData<JobTemplatesListData>(listQueryKey, (old) =>
@@ -710,7 +746,26 @@ export default function JobTemplates() {
               Create a reusable job template. Select a playbook, inventory, and optional credentials.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4 py-4">
+          <fieldset disabled={creating} className="min-w-0 space-y-4 py-4">
+            {(formDataFailed || defaultProjectFailed) && (
+              <div role="alert" className="flex items-center justify-between gap-4 text-sm text-destructive">
+                <span>
+                  {formDataFailed
+                    ? 'The playbooks, inventories and credentials could not be loaded.'
+                    : 'The default project could not be loaded, so a repository file cannot be used yet.'}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => {
+                    if (formDataFailed) void refetchFormData();
+                    if (defaultProjectFailed) void refetchDefaultProject();
+                  }}
+                >
+                  Try again
+                </Button>
+              </div>
+            )}
             <div className="space-y-2">
               <Label htmlFor="template_name">Name *</Label>
               <Input
@@ -735,7 +790,8 @@ export default function JobTemplates() {
               organizationName={selectedOrg}
               playbooks={playbooks}
               value={playbookSelection}
-              onChange={setPlaybookSelection}
+              onChange={handlePlaybookChange}
+              disabled={creating}
             />
             <div className="space-y-2">
               <Label htmlFor="inventory_id">Inventory *</Label>
@@ -810,12 +866,12 @@ export default function JobTemplates() {
                 />
               </div>
             </div>
-          </div>
+          </fieldset>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateDialogOpen(false)}>
               Cancel
             </Button>
-            <GradientButton ramp="app" onClick={() => { void handleCreate(); }} disabled={creating} className="w-auto px-4 py-2">
+            <GradientButton ramp="app" onClick={() => { void handleCreate(); }} disabled={creating || !formData || defaultProjectUnsettled} className="w-auto px-4 py-2">
               {creating && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
               Create Template
             </GradientButton>

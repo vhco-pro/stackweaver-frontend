@@ -14,6 +14,7 @@ import Credentials from './Credentials';
 vi.mock('@/api/ansible', () => ({
   ansibleCredentialsApi: { list: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
 }));
+vi.mock('@/api/client', () => ({ projectsApi: { listAll: vi.fn().mockResolvedValue([]) } }));
 vi.mock('@/contexts/OrganizationContext', () => ({
   useOrganization: () => ({ currentOrg: { id: 'org-1', name: 'acme' } }),
 }));
@@ -53,6 +54,21 @@ describe('editing an Azure credential', () => {
     await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
     await waitFor(() => expect(ansibleCredentialsApi.update).toHaveBeenCalledWith(
       'cred-1', expect.objectContaining({ azure_subscription_id: subscription })));
+  });
+
+  it('sends nothing for a subscription ID that was not changed', async () => {
+    await openEdit({ 'azure-subscription-id': subscription });
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(ansibleCredentialsApi.update).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(ansibleCredentialsApi.update).mock.calls[0][1]).not.toHaveProperty('azure_subscription_id');
+  });
+
+  it('sends an empty value to clear it', async () => {
+    await openEdit({ 'azure-subscription-id': subscription });
+    await userEvent.clear(screen.getByLabelText(/subscription id/i));
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(ansibleCredentialsApi.update).toHaveBeenCalledWith(
+      'cred-1', expect.objectContaining({ azure_subscription_id: '' })));
   });
 
   it('leaves the field out when the API does not answer the attribute', async () => {

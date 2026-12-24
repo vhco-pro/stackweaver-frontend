@@ -24,6 +24,8 @@ interface PlaybookSourcePickerProps {
   playbooks: AnsiblePlaybook[];
   value: PlaybookSelection;
   onChange: (selection: PlaybookSelection) => void;
+  /** Set together with a disabled fieldset around the picker, while the form saves. */
+  disabled?: boolean;
 }
 
 /**
@@ -36,7 +38,7 @@ interface PlaybookSourcePickerProps {
  * parents should remount the picker per dialog open (key it on the dialog-open
  * flag) so a stale browse tree never survives a cancel.
  */
-export function PlaybookSourcePicker({ organizationName, playbooks, value, onChange }: PlaybookSourcePickerProps) {
+export function PlaybookSourcePicker({ organizationName, playbooks, value, onChange, disabled }: PlaybookSourcePickerProps) {
   const [mode, setMode] = useState<'registered' | 'browse'>(value?.kind === 'file' ? 'browse' : 'registered');
   // The last file picked in browse mode, kept for display even when the pick
   // resolved to an already-registered playbook (a registered selection).
@@ -114,7 +116,7 @@ export function PlaybookSourcePicker({ organizationName, playbooks, value, onCha
 
       {mode === 'browse' && (
         <>
-          <VcsRepoBranchPicker organizationName={organizationName} browser={browser} />
+          <VcsRepoBranchPicker organizationName={organizationName} browser={browser} disabled={disabled} />
 
           {/* Playbook file - same searchable select as the playbook create dialog */}
           {browser.connectionId && browser.repository && browser.branch && (

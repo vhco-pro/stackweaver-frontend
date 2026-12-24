@@ -11,6 +11,7 @@ import {
   type CredentialType,
   type CreateCredentialInput 
 } from '@/api/ansible';
+import { projectsApi } from '@/api/client';
 import { getAnsibleCredentialFromJsonApi } from '@/utils/ansible-jsonapi';
 import { fetchAllPages } from '@/lib/pagination';
 import { Pager } from '@/components/ui/pager';
@@ -91,6 +92,48 @@ function normalizePrivateKey(key: string): string {
   return key.replace(/\r\n/g, '\n').replace(/\r/g, '').trim() + '\n';
 }
 
+const WHOLE_ORGANIZATION = 'organization';
+
+/** Whether a credential serves the whole organization (null) or one project. */
+function AvailabilityField({ id, value, onChange, projects, loadFailed, organizationWide }: {
+  id: string;
+  /** Undefined until one is chosen. */
+  value: string | null | undefined;
+  onChange: (projectId: string | null) => void;
+  projects: { id: string; name: string }[];
+  loadFailed: boolean;
+  /** Whether the caller may make a credential serve the whole organization. */
+  organizationWide: boolean;
+}) {
+  const hint = value === undefined
+    ? 'The whole organization, or one project.'
+    : value === null ? 'Every project can use it.' : 'Job templates of other projects cannot use it.';
+  return (
+    <Field
+      label="Available to"
+      htmlFor={id}
+      hint={hint}
+      hintSize="sm"
+      error={loadFailed ? 'The projects could not be loaded. Close this dialog and open it again to retry.' : undefined}
+    >
+      <Select
+        value={value === undefined ? '' : value ?? WHOLE_ORGANIZATION}
+        onValueChange={(selected) => { onChange(selected === WHOLE_ORGANIZATION ? null : selected); }}
+      >
+        <SelectTrigger id={id} aria-describedby={`${id}-hint`}>
+          <SelectValue placeholder={value === undefined ? 'Choose who can use it' : 'A project'} />
+        </SelectTrigger>
+        <SelectContent>
+          {organizationWide && <SelectItem value={WHOLE_ORGANIZATION}>Whole organization</SelectItem>}
+          {projects.map((project) => (
+            <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </Field>
+  );
+}
+
 /** An API that does not store the subscription leaves the attribute out, and would drop the value. */
 function canEditAzureSubscription(credential: AnsibleCredential): boolean {
   return credential.type === 'azure' && credential.azure_subscription_id !== undefined;
@@ -100,7 +143,10 @@ export default function Credentials() {
   const { orgName } = useParams<{ orgName: string }>();
   const { currentOrg } = useOrganization();
   const selectedOrg = orgName || currentOrg?.name || '';
-  const { canManageCredentials } = usePermissions(selectedOrg);
+  const { canManageCredentials, canManageAnsible } = usePermissions(selectedOrg);
+  // One that serves the whole organization takes the organization's own permission.
+  const canEdit = (credential: AnsibleCredential) =>
+    credential.project_id === null ? canManageAnsible : canManageCredentials;
 
   const [searchQuery, setSearchQuery] = useState('');
   const [typeFilter, setTypeFilter] = useState<CredentialType | 'all'>('all');
@@ -126,7 +172,7 @@ export default function Credentials() {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [credentialToEdit, setCredentialToEdit] = useState<AnsibleCredential | null>(null);
   const [saving, setSaving] = useState(false);
-  const [editForm, setEditForm] = useState({ name: '', description: '', username: '', azureSubscriptionId: '', newPassword: '', confirmPassword: '' });
+  const [editForm, setEditForm] = useState({ name: '', description: '', username: '', azureSubscriptionId: '', newPassword: '', confirmPassword: '', projectId: undefined as string | null | undefined });
   const [showEditPassword, setShowEditPassword] = useState(false);
 
   // Password visibility state
@@ -140,6 +186,12 @@ export default function Credentials() {
     name: '',
     description: '',
     type: 'ssh',
+  });
+
+  const { data: projects = [], isError: projectsFailed } = useQuery({
+    queryKey: ['credentialProjects', selectedOrg],
+    queryFn: () => projectsApi.listAll(selectedOrg),
+    enabled: !!selectedOrg && (createDialogOpen || editDialogOpen),
   });
 
   // Filter credentials
@@ -159,6 +211,10 @@ export default function Credentials() {
   const handleCreate = async () => {
     if (!formData.name.trim()) {
       toast.error('Name is required');
+      return;
+    }
+    if (formData.project_id === undefined) {
+      toast.error('Choose who can use the credential');
       return;
     }
 
@@ -222,6 +278,9 @@ export default function Credentials() {
         name: editForm.name,
         description: editForm.description || undefined,
       };
+      if (editForm.projectId !== credentialToEdit.project_id) {
+        payload.project_id = editForm.projectId;
+      }
       const isSshOrMachineSsh = credentialToEdit.type === 'ssh' || isMachineSsh;
       if (isSshOrMachineSsh && editForm.username !== undefined) {
         payload.username = editForm.username;
@@ -229,7 +288,8 @@ export default function Credentials() {
       if (isMachineSsh && editForm.newPassword !== '') {
         payload.password = editForm.newPassword;
       }
-      if (canEditAzureSubscription(credentialToEdit)) {
+      // Sent only when changed, so another edit cannot put back a value someone has replaced meanwhile.
+      if (canEditAzureSubscription(credentialToEdit) && editForm.azureSubscriptionId !== credentialToEdit.azure_subscription_id) {
         payload.azure_subscription_id = editForm.azureSubscriptionId;
       }
       const res = await ansibleCredentialsApi.update(credentialToEdit.id, payload);
@@ -237,7 +297,7 @@ export default function Credentials() {
       void refetchCredentials();
       setEditDialogOpen(false);
       setCredentialToEdit(null);
-      setEditForm({ name: '', description: '', username: '', azureSubscriptionId: '', newPassword: '', confirmPassword: '' });
+      setEditForm({ name: '', description: '', username: '', azureSubscriptionId: '', newPassword: '', confirmPassword: '', projectId: undefined });
       toast.success('Credential updated successfully');
     } catch (err: unknown) {
       console.error('Failed to update credential:', err);
@@ -257,6 +317,7 @@ export default function Credentials() {
       azureSubscriptionId: credential.azure_subscription_id ?? '',
       newPassword: '',
       confirmPassword: '',
+      projectId: credential.project_id,
     });
     setShowEditPassword(false);
     setEditDialogOpen(true);
@@ -576,7 +637,7 @@ export default function Credentials() {
 
   // Defined once and handed to both the header and the empty-state card: the header does not
   // render it while there is nothing to list, so the action never appears twice.
-  const newCredentialAction = canManageCredentials ? (
+  const newCredentialAction = canManageAnsible ? (
     <GradientButton ramp="app" onClick={() => setCreateDialogOpen(true)} className="w-auto px-4 py-2">
       <Plus className="h-4 w-4 mr-2" />
       New Credential
@@ -667,6 +728,14 @@ export default function Credentials() {
                 </SelectContent>
               </Select>
             </Field>
+            <AvailabilityField
+              id="available-to"
+              value={formData.project_id}
+              onChange={(projectId) => setFormData({ ...formData, project_id: projectId })}
+              projects={projects}
+              loadFailed={projectsFailed}
+              organizationWide={canManageAnsible}
+            />
             {renderCredentialFields()}
           </div>
           <DialogFooter>
@@ -751,25 +820,23 @@ export default function Credentials() {
                     {credential.description || 'No description'}
                   </CardDescription>
                 </div>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label="Credential actions"
-                      className="opacity-0 group-hover:opacity-100 transition-opacity"
-                    >
-                      <MoreVertical className="h-4 w-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    {canManageCredentials && (
+                {canEdit(credential) && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Credential actions"
+                        className="opacity-0 group-hover:opacity-100 transition-opacity"
+                      >
+                        <MoreVertical className="h-4 w-4" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
                       <DropdownMenuItem onClick={() => openEditDialog(credential)}>
                         <Edit className="h-4 w-4 mr-2" />
                         Edit
                       </DropdownMenuItem>
-                    )}
-                    {canManageCredentials && (
                       <DropdownMenuItem
                         className="text-destructive"
                         onClick={() => {
@@ -780,9 +847,9 @@ export default function Credentials() {
                         <Trash2 className="h-4 w-4 mr-2" />
                         Delete
                       </DropdownMenuItem>
-                    )}
-                  </DropdownMenuContent>
-                </DropdownMenu>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
               </CardHeader>
               <CardContent>
                 <div className="flex items-center gap-2">
@@ -918,6 +985,16 @@ export default function Credentials() {
                   />
                 </div>
               </>
+            )}
+            {editForm.projectId !== undefined && (
+              <AvailabilityField
+                id="edit-available-to"
+                value={editForm.projectId}
+                onChange={(projectId) => setEditForm({ ...editForm, projectId })}
+                projects={projects}
+                loadFailed={projectsFailed}
+                organizationWide={canManageAnsible}
+              />
             )}
             {credentialToEdit && (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">

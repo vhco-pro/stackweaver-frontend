@@ -356,6 +356,27 @@ describe('ansibleJobsApi.listByOrganization filters', () => {
   });
 });
 
+describe('ansibleCredentialsApi project', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['null for an organization-wide credential', null, { project: { data: null } }],
+    ['a project', 'prj-1', { project: { data: { id: 'prj-1', type: 'projects' } } }],
+    ['nothing when the caller names none', undefined, undefined],
+  ])('sends %s', async (_, projectId, relationships) => {
+    const relationshipsOf = (rawBody?: string) => (JSON.parse(rawBody ?? '{}') as { data: { relationships?: unknown } }).data.relationships;
+    let sent = captureRequest();
+    await ansibleCredentialsApi.create('acme', { name: 'key', type: 'ssh', project_id: projectId });
+    expect(relationshipsOf(sent().rawBody)).toEqual(relationships);
+    sent = captureRequest();
+    await ansibleCredentialsApi.update('cred-1', { name: 'key', project_id: projectId });
+    expect(relationshipsOf(sent().rawBody)).toEqual(relationships);
+  });
+});
+
 describe('ansibleCredentialsApi with an Azure subscription ID', () => {
   afterEach(() => {
     vi.unstubAllGlobals();

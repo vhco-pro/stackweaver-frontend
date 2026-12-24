@@ -14,8 +14,8 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ansibleAdHocApi } from '@/api/ansible';
-import { agentPoolsApi } from '@/api/client';
+import { ansibleAdHocApi, type AnsibleCredential } from '@/api/ansible';
+import { agentPoolsApi, projectsApi } from '@/api/client';
 import { RunCommandDialog } from './RunCommandDialog';
 
 const launchPools = vi.hoisted(() => ({ forProject: vi.fn(), forInventory: vi.fn() }));
@@ -24,7 +24,7 @@ vi.mock('@/api/ansible', () => ({
   ansibleAdHocApi: { listModules: vi.fn(), runCommand: vi.fn() },
   ansibleLaunchPoolsApi: launchPools,
 }));
-vi.mock('@/api/client', () => ({ agentPoolsApi: { list: vi.fn() } }));
+vi.mock('@/api/client', () => ({ agentPoolsApi: { list: vi.fn() }, projectsApi: { get: vi.fn() } }));
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const retired = /built-in runner|server-side|platform runner|platform managed|runner pool|\brunner\b/i;
@@ -73,6 +73,9 @@ beforeEach(() => {
   vi.mocked(agentPoolsApi.list).mockReset();
   vi.mocked(agentPoolsApi.list).mockResolvedValue({ data: [{ id: 'pool-1', name: 'edge-pool' }] } as never);
   launchPools.forInventory.mockReset();
+  launchPools.forInventory.mockRejectedValue(notFound());
+  vi.mocked(projectsApi.get).mockReset();
+  vi.mocked(projectsApi.get).mockResolvedValue({ id: 'prj-default', name: 'default' } as never);
 });
 
 describe('RunCommandDialog placement against an API without launch pools', () => {
@@ -87,6 +90,88 @@ describe('RunCommandDialog placement against an API without launch pools', () =>
     expect(await screen.findByRole('option', { name: 'edge-pool (agent pool)' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /project default/i })).toBeNull();
     expect(document.body.textContent).not.toMatch(retired);
+  });
+});
+
+describe('RunCommandDialog credentials', () => {
+  const credential = (name: string, project_id: string | null) => ({ id: name, name, type: 'ssh', project_id }) as AnsibleCredential;
+  const credentials = [credential('shared', null), credential('web-key', 'prj-1'), credential('default-key', 'prj-default')];
+  const failure = (status: number) => Object.assign(new Error('refused'), { status });
+
+  // The client the app uses: a value read moments ago counts as fresh.
+  const client = () => new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+  const dialog = (c: QueryClient, props: { open?: boolean; projectId?: string } = {}) => (
+    <QueryClientProvider client={c}>
+      <MemoryRouter>
+        <RunCommandDialog open onOpenChange={vi.fn()} inventoryId="inv-1" orgName="acme" credentials={credentials} {...props} />
+      </MemoryRouter>
+    </QueryClientProvider>
+  );
+  const run = () => screen.getByRole('button', { name: 'Run' });
+  const offered = async () => {
+    await userEvent.click(screen.getByRole('combobox', { name: 'Machine credential' }));
+    const names = (await screen.findAllByRole('option')).map((option) => option.textContent);
+    await userEvent.keyboard('{Escape}');
+    return names;
+  };
+
+  beforeEach(() => {
+    vi.mocked(ansibleAdHocApi.listModules).mockResolvedValue({ data: { attributes: { modules: ['ping'] } } });
+    vi.mocked(ansibleAdHocApi.runCommand).mockResolvedValue({ data: { id: 'job-1' } } as never);
+    vi.mocked(agentPoolsApi.list).mockResolvedValue({ data: [] } as never);
+  });
+
+  it("are the inventory's project's, without a lookup", async () => {
+    render(dialog(client(), { projectId: 'prj-1' }));
+    expect(await offered()).toEqual(['None', 'shared', 'web-key']);
+    expect(projectsApi.get).not.toHaveBeenCalled();
+  });
+
+  // The API picks the default project at launch, so the command names none.
+  it('are those of the default project for an organization-wide inventory, which runs there', async () => {
+    render(dialog(client()));
+    await waitFor(() => expect(run()).toBeEnabled());
+    expect(await offered()).toEqual(['None', 'shared', 'default-key']);
+    await userEvent.click(screen.getByRole('combobox', { name: 'Machine credential' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'default-key' }));
+    await userEvent.click(run());
+    await waitFor(() => expect(ansibleAdHocApi.runCommand).toHaveBeenCalledWith(
+      'inv-1', expect.objectContaining({ credential_id: 'default-key', project_id: undefined })));
+  });
+
+  it('are the organization-wide ones when there is no default project', async () => {
+    vi.mocked(projectsApi.get).mockRejectedValue(failure(404));
+    render(dialog(client()));
+    await waitFor(() => expect(run()).toBeEnabled());
+    expect(await offered()).toEqual(['None', 'shared']);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('are the organization-wide ones, with a retry, when the lookup fails', async () => {
+    vi.mocked(projectsApi.get).mockRejectedValueOnce(failure(500));
+    render(dialog(client()));
+    expect(await screen.findByRole('alert')).toHaveTextContent('could not be loaded');
+    expect(await offered()).toEqual(['None', 'shared']);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    expect(await offered()).toEqual(['None', 'shared', 'default-key']);
+  });
+
+  it('are looked up again, and a pick that no longer fits is dropped, when the dialog reopens', async () => {
+    const c = client();
+    const view = render(dialog(c));
+    await waitFor(() => expect(run()).toBeEnabled());
+    await userEvent.click(screen.getByRole('combobox', { name: 'Machine credential' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'default-key' }));
+
+    view.rerender(dialog(c, { open: false }));
+    vi.mocked(projectsApi.get).mockResolvedValue({ id: 'prj-1', name: 'default' } as never);
+    view.rerender(dialog(c));
+
+    await waitFor(() => expect(projectsApi.get).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(run()).toBeEnabled());
+    expect(screen.getByRole('combobox', { name: 'Machine credential' })).toHaveTextContent('None');
+    expect(await offered()).toEqual(['None', 'shared', 'web-key']);
   });
 });
 
