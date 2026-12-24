@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { textScale } from '@/lib/controlStyles';
+import { AnsibleValueHint } from '@/components/variables/AnsibleValueHint';
 import { 
   ansibleJobTemplatesApi,
   ansibleJobsApi,
@@ -978,11 +979,13 @@ export default function JobTemplateDetail() {
               <Label htmlFor="var-value">Value</Label>
               <Input
                 id="var-value"
+                aria-describedby="var-value-hint"
                 type={variableForm.sensitive ? 'password' : 'text'}
                 value={variableForm.value}
                 onChange={(e) => setVariableForm({ ...variableForm, value: e.target.value })}
                 placeholder={editingTemplateVariable?.sensitive ? 'Enter new value (current value is hidden)' : 'variable_value'}
               />
+              <AnsibleValueHint id="var-value-hint" category={variableForm.category} />
             </div>
             <div>
               <Label htmlFor="var-description">Description (optional)</Label>

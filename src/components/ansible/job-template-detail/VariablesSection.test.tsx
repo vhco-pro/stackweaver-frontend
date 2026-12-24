@@ -96,6 +96,17 @@ describe('All', () => {
     expect(platform.closest('details')).not.toHaveAttribute('open');
   });
 
+  it('tells a number from the text of that number', async () => {
+    vi.mocked(ansibleJobTemplatesApi.effectiveVariables).mockResolvedValue({
+      meta: { 'effective-variables': { ...preview, entries: [entry('retries', 'variable-set', 3), entry('code', 'variable-set', '3'), entry('ports', 'variable-set', [80, 443])] } },
+    });
+    renderSection();
+    const table = await screen.findByTestId('variables-all');
+    expect(within(within(table).getByTestId('effective-row-retries')).getByText('3')).toBeInTheDocument();
+    expect(within(within(table).getByTestId('effective-row-code')).getByText('"3"')).toBeInTheDocument();
+    expect(within(within(table).getByTestId('effective-row-ports')).getByText('[80,443]')).toBeInTheDocument();
+  });
+
   it('lists what a name replaced when its replaces control opens', async () => {
     const user = userEvent.setup();
     renderSection();
