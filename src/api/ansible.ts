@@ -98,7 +98,8 @@ export interface AnsibleInventoryGroup {
 export interface AnsibleCredential {
   id: string;
   organization_id: string;
-  project_id?: string;
+  /** Null for an organization-wide credential; absent when the API does not say. */
+  project_id?: string | null;
   name: string;
   description?: string;
   type: CredentialType;
@@ -113,7 +114,8 @@ export interface CreateCredentialInput {
   name: string;
   description?: string;
   type: CredentialType;
-  project_id?: string;
+  /** Null makes the credential organization-wide; absent leaves the choice to the API. */
+  project_id?: string | null;
   username?: string;
   password?: string;
   ssh_private_key?: string;
@@ -132,7 +134,7 @@ export interface CreateCredentialInput {
   vmware_password?: string;
 }
 
-export type UpdateCredentialInput = Partial<CreateCredentialInput> & { project_id?: string };
+export type UpdateCredentialInput = Partial<CreateCredentialInput>;
 
 export interface AnsiblePlaybook {
   id: string;
@@ -674,6 +676,13 @@ export const ansibleGroupsApi = {
 };
 
 // Credential API
+/** The project relationship of a credential write: null is sent as null, absent is left out. */
+function credentialProject(projectId?: string | null) {
+  return projectId === undefined
+    ? undefined
+    : { project: { data: projectId === null ? null : { id: projectId, type: 'projects' } } };
+}
+
 export const ansibleCredentialsApi = {
   list: (organizationName: string, type?: CredentialType, params?: PageParams) => {
     const query = pageQuery(params, type ? { type } : undefined);
@@ -710,14 +719,7 @@ export const ansibleCredentialsApi = {
             'azure-subscription-id': (data.type === 'azure' && data.azure_subscription_id?.trim()) || '',
             'gcp-service-account': data.gcp_service_account || '',
           },
-          relationships: data.project_id ? {
-            project: {
-              data: {
-                id: data.project_id,
-                type: 'projects',
-              },
-            },
-          } : undefined,
+          relationships: credentialProject(data.project_id),
         },
       }
     ),
@@ -742,14 +744,7 @@ export const ansibleCredentialsApi = {
         data: {
           type: 'credentials',
           attributes,
-          relationships: data.project_id ? {
-            project: {
-              data: {
-                id: data.project_id,
-                type: 'projects',
-              },
-            },
-          } : undefined,
+          relationships: credentialProject(data.project_id),
         },
       }
     );

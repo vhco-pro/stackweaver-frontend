@@ -39,6 +39,13 @@ vi.mock('@/api/client', () => ({
   permissionsApi: { getEffective: vi.fn() },
 }));
 
+// The dialog shows which credentials and project the page handed it.
+vi.mock('@/components/ansible/RunCommandDialog', () => ({
+  RunCommandDialog: ({ projectId, credentials }: { projectId?: string; credentials: { name: string }[] }) => (
+    <div data-testid="run-command">{projectId ?? 'no project'}: {credentials.map((c) => c.name).join(', ')}</div>
+  ),
+}));
+
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 type InventoryType = 'static' | 'constructed' | 'vcs' | 'dynamic';
@@ -352,5 +359,31 @@ describe('InventoryDetail source schedules', () => {
     await user.click(within(first).getByRole('button', { name: 'Source actions' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Schedule syncs' }));
     expect(await screen.findByText('schedule editor ?type=inventory_source&target=src-1')).toBeInTheDocument();
+  });
+});
+
+describe('InventoryDetail ad hoc command credentials', () => {
+  const credential = (name: string, projectId?: string) => ({
+    id: name, type: 'ansible-credentials', attributes: { name, 'credential-type': 'ssh' },
+    relationships: projectId ? { project: { data: { id: projectId, type: 'projects' } } } : {},
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockInventory('static', true);
+    vi.mocked(ansibleInventoriesApi.list).mockResolvedValue(page([]) as never);
+    vi.mocked(ansibleInventorySourcesApi.list).mockResolvedValue(page([]) as never);
+    vi.mocked(ansibleCredentialsApi.list).mockResolvedValue({
+      data: [credential('shared'), credential('web-key', 'prj-1'), credential('default-key', 'prj-default')],
+    } as never);
+    vi.mocked(vcsConnectionsApi.list).mockResolvedValue([] as never);
+    vi.mocked(azureOIDCConfigApi.list).mockResolvedValue({ data: [] });
+    vi.mocked(permissionsApi.getEffective).mockResolvedValue({} as EffectivePermissions);
+  });
+
+  // The dialog narrows them to the project the command runs in.
+  it("are all of the organization's, with no project for an organization-wide inventory", async () => {
+    renderPage();
+    expect(await screen.findByTestId('run-command')).toHaveTextContent('no project: shared, web-key, default-key');
   });
 });

@@ -23,6 +23,8 @@ interface VcsRepoBranchPickerProps {
   organizationName: string;
   /** Cascading browser state from useVcsRepoBrowser - the parent owns the hook. */
   browser: ReturnType<typeof useVcsRepoBrowser>;
+  /** Locks the connection cards, which a disabled fieldset around the picker does not reach. */
+  disabled?: boolean;
 }
 
 /**
@@ -31,7 +33,7 @@ interface VcsRepoBranchPickerProps {
  * connection cards with provider icons, progressive disclosure, and a
  * searchable repository dropdown.
  */
-export function VcsRepoBranchPicker({ organizationName, browser }: VcsRepoBranchPickerProps) {
+export function VcsRepoBranchPicker({ organizationName, browser, disabled = false }: VcsRepoBranchPickerProps) {
   const [repositorySelectOpen, setRepositorySelectOpen] = useState(false);
   const [repositorySearch, setRepositorySearch] = useState('');
   const repositorySearchInputRef = useRef<HTMLInputElement>(null);
@@ -62,13 +64,16 @@ export function VcsRepoBranchPicker({ organizationName, browser }: VcsRepoBranch
             {browser.connections.map((conn) => (
               <div
                 key={conn.id}
+                aria-disabled={disabled || undefined}
                 className={cn(
-                  'p-3 border-2 rounded-lg cursor-pointer transition-all',
+                  'p-3 border-2 rounded-lg transition-colors',
+                  disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
                   browser.connectionId === conn.id
                     ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/20'
-                    : 'border-gray-200 dark:border-white/10 hover:border-blue-300'
+                    : cn('border-gray-200 dark:border-white/10', !disabled && 'hover:border-blue-300')
                 )}
                 onClick={() => {
+                  if (disabled) return;
                   browser.selectConnection(browser.connectionId === conn.id ? '' : conn.id);
                 }}
               >

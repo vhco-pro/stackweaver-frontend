@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ansibleAdHocApi, ansibleLaunchPoolsApi, type AnsibleCredential } from '@/api/ansible';
 import { namedLaunchPoolChoices, projectDefaultPoolLabel, readLaunchPools } from '@/utils/ansible-jsonapi';
 import { agentPoolsApi } from '@/api/client';
+import { credentialsForProject, defaultProjectId } from '@/components/ansible/playbook-selection';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import {
@@ -34,7 +35,9 @@ interface RunCommandDialogProps {
   onOpenChange: (open: boolean) => void;
   inventoryId: string;
   orgName: string;
+  /** The inventory's project; without one the command runs in the organization's default project. */
   projectId?: string;
+  /** The organization's; the dialog offers those the command's project may use. */
   credentials: AnsibleCredential[];
   /** Prefill for the limit field (e.g. a selected host). */
   initialLimit?: string;
@@ -68,7 +71,18 @@ export function RunCommandDialog({ open, onOpenChange, inventoryId, orgName, pro
     enabled: !!orgName && open,
   });
 
-  const machineCredentials = credentials.filter((c) => c.type === 'ssh' || c.type === 'machine-ssh');
+  // The API settles the default project at launch, so it is looked up again each time the dialog
+  // opens. Until it is known, only the organization-wide credentials are offered.
+  const { data: defaultProject, isFetching: lookingUp, isError: lookupFailed, refetch: lookUpAgain } = useQuery({
+    queryKey: ['runCommandDefaultProject', orgName],
+    queryFn: () => defaultProjectId(orgName),
+    enabled: !!orgName && open && !projectId,
+    staleTime: 0,
+  });
+  const commandProject = projectId ?? (lookingUp || lookupFailed ? null : defaultProject ?? null);
+  const machineCredentials = credentialsForProject(credentials, commandProject)
+    .filter((c) => c.type === 'ssh' || c.type === 'machine-ssh');
+  const credentialId = machineCredentials.some((c) => c.id === form.credential_id) ? form.credential_id : '';
 
   // The pools a Run Command on this inventory may use (#1376), readable without pool management.
   // Null is an API without the read, which keeps the earlier choices: Hosted capacity and the
@@ -100,7 +114,7 @@ export function RunCommandDialog({ open, onOpenChange, inventoryId, orgName, pro
         module_args: form.module_args,
         limit: form.limit,
         project_id: projectId,
-        credential_id: form.credential_id || undefined,
+        credential_id: credentialId || undefined,
         agent_pool_id: form.agent_pool_id || undefined,
         verbosity: form.verbosity,
         forks: form.forks,
@@ -163,7 +177,7 @@ export function RunCommandDialog({ open, onOpenChange, inventoryId, orgName, pro
           </Field>
           <div className="space-y-2">
             <Label htmlFor="adhoc-credential">Machine credential</Label>
-            <Select value={form.credential_id || 'none'} onValueChange={(v) => { setForm({ ...form, credential_id: v === 'none' ? '' : v }); }}>
+            <Select value={credentialId || 'none'} onValueChange={(v) => { setForm({ ...form, credential_id: v === 'none' ? '' : v }); }}>
               <SelectTrigger id="adhoc-credential">
                 <SelectValue placeholder="None" />
               </SelectTrigger>
@@ -174,6 +188,14 @@ export function RunCommandDialog({ open, onOpenChange, inventoryId, orgName, pro
                 ))}
               </SelectContent>
             </Select>
+            {lookupFailed && !lookingUp && (
+              <div role="alert" className="flex items-center justify-between gap-4 text-sm text-destructive">
+                <span>The default project&apos;s credentials could not be loaded.</span>
+                <Button variant="outline" size="sm" onClick={() => { void lookUpAgain(); }}>
+                  Try again
+                </Button>
+              </div>
+            )}
           </div>
           <div className="space-y-2">
             <Label htmlFor="adhoc-pool">Runs on</Label>
@@ -239,7 +261,7 @@ export function RunCommandDialog({ open, onOpenChange, inventoryId, orgName, pro
         </div>
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={() => { onOpenChange(false); }}>Cancel</Button>
-          <GradientButton ramp="app" className="w-auto" disabled={busy || !form.module} onClick={() => { void handleRun(); }}>
+          <GradientButton ramp="app" className="w-auto" disabled={busy || lookingUp || !form.module} onClick={() => { void handleRun(); }}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Terminal className="h-4 w-4 mr-2" />}
             Run
           </GradientButton>

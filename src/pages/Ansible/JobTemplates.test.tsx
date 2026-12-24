@@ -14,6 +14,7 @@
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
+import { toast } from '@/lib/toast';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -25,7 +26,7 @@ import {
   ansibleJobsApi,
   type AnsiblePlaybook,
 } from '@/api/ansible';
-import { agentPoolsApi } from '@/api/client';
+import { agentPoolsApi, projectsApi } from '@/api/client';
 import type { PlaybookSelection } from '@/components/ansible/playbook-selection';
 import type { JsonApiResource } from '@/utils/jsonapi';
 import JobTemplates from './JobTemplates';
@@ -41,13 +42,13 @@ vi.mock('@/api/ansible', () => ({
     delete: vi.fn(),
     launch: vi.fn(),
   },
-  ansiblePlaybooksApi: { listByOrganization: vi.fn() },
+  ansiblePlaybooksApi: { findOrCreate: vi.fn(), listByOrganization: vi.fn() },
   ansibleInventoriesApi: { list: vi.fn() },
   ansibleCredentialsApi: { list: vi.fn() },
   ansibleJobsApi: { listByOrganization: vi.fn() },
 }));
 
-vi.mock('@/api/client', () => ({ agentPoolsApi: { list: vi.fn() } }));
+vi.mock('@/api/client', () => ({ agentPoolsApi: { list: vi.fn() }, projectsApi: { get: vi.fn() } }));
 
 vi.mock('@/contexts/OrganizationContext', () => ({
   useOrganization: () => ({ currentOrg: { id: 'org-1', name: 'acme' } }),
@@ -57,7 +58,7 @@ vi.mock('@/hooks/usePermissions', () => ({
   usePermissions: () => ({ canManageJobTemplates: true, canExecuteJobs: true }),
 }));
 
-vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
 // The real picker walks VCS connections and repositories. Here it only has to show which
 // playbooks the page handed it, and let one be chosen.
@@ -79,6 +80,12 @@ vi.mock('@/components/ansible/PlaybookSourcePicker', () => ({
           {playbook.name}
         </button>
       ))}
+      <button
+        type="button"
+        onClick={() => { onChange({ kind: 'file', connectionId: 'vcs-1', repository: 'acme/web', branch: 'main', path: 'new.yml' }); }}
+      >
+        a repository file
+      </button>
     </div>
   ),
 }));
@@ -216,13 +223,13 @@ beforeEach(() => {
   vi.mocked(ansibleJobsApi.listByOrganization).mockImplementation(() =>
     Promise.resolve({ data: [...serverJobs] }));
   vi.mocked(ansiblePlaybooksApi.listByOrganization).mockResolvedValue({
-    data: [named('pb-1', 'ansible-playbooks', 'site.yml')],
-  });
-  vi.mocked(ansibleInventoriesApi.list).mockResolvedValue({
     data: [{
-      ...named('inv-1', 'ansible-inventories', 'production'),
+      ...named('pb-1', 'ansible-playbooks', 'site.yml'),
       relationships: { project: { data: { id: 'proj-1', type: 'projects' } } },
     }],
+  });
+  vi.mocked(ansibleInventoriesApi.list).mockResolvedValue({
+    data: [named('inv-1', 'ansible-inventories', 'production')],
   });
   // An API without the launch-pools read, unless a test says otherwise.
   launchPools.forProject.mockReset();
@@ -230,6 +237,7 @@ beforeEach(() => {
   vi.mocked(ansibleCredentialsApi.list).mockResolvedValue({
     data: [named('cred-1', 'ansible-credentials', 'deploy-key')],
   });
+  vi.mocked(projectsApi.get).mockResolvedValue({ id: 'prj-default', name: 'default' } as Awaited<ReturnType<typeof projectsApi.get>>);
   vi.mocked(agentPoolsApi.list).mockResolvedValue({
     data: [{
       id: 'pool-1', name: 'edge-pool', organization_scoped: true, agent_count: 1, created_at: '',
@@ -380,6 +388,256 @@ describe('JobTemplates: a return inside the stale window', () => {
     expect(ansibleJobTemplatesApi.listByOrganization).toHaveBeenCalledTimes(1);
   });
 
+  it('clears a credential the newly picked playbook\'s project may not use, and says so', async () => {
+    const user = userEvent.setup();
+    const inProject = (id: string, type: string, name: string, projectId: string) => ({
+      ...named(id, type, name), relationships: { project: { data: { id: projectId, type: 'projects' } } },
+    });
+    vi.mocked(ansiblePlaybooksApi.listByOrganization).mockResolvedValue({
+      data: [inProject('pb-1', 'ansible-playbooks', 'site.yml', 'prj-1'), inProject('pb-2', 'ansible-playbooks', 'other.yml', 'prj-2')],
+    });
+    vi.mocked(ansibleCredentialsApi.list).mockResolvedValue({
+      data: [inProject('cred-1', 'ansible-credentials', 'deploy-key', 'prj-1')],
+    });
+    renderPage(cachingClient());
+
+    await user.click(await screen.findByRole('button', { name: 'New Job Template' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(await dialog.findByRole('button', { name: 'site.yml' }));
+    await user.click(selectShowing(dialog, 'None'));
+    await user.click(await screen.findByRole('option', { name: 'deploy-key' }));
+    expect(selectShowing(dialog, 'deploy-key')).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'other.yml' }));
+
+    expect(selectShowing(dialog, 'None')).toBeInTheDocument();
+    expect(toast.info).toHaveBeenCalledWith(expect.stringContaining('credential was cleared'));
+  });
+
+  it('creates the template in the playbook\'s project, with its credentials and pools, for an inventory of another project', async () => {
+    const user = userEvent.setup();
+    const inProject = (id: string, type: string, name: string, projectId: string) => ({
+      ...named(id, type, name), relationships: { project: { data: { id: projectId, type: 'projects' } } },
+    });
+    vi.mocked(ansiblePlaybooksApi.listByOrganization).mockResolvedValue({
+      data: [inProject('pb-1', 'ansible-playbooks', 'site.yml', 'prj-1')],
+    });
+    vi.mocked(ansibleInventoriesApi.list).mockResolvedValue({
+      data: [inProject('inv-2', 'ansible-inventories', 'staging', 'prj-2')],
+    });
+    vi.mocked(ansibleCredentialsApi.list).mockResolvedValue({
+      data: [inProject('cred-1', 'ansible-credentials', 'deploy-key', 'prj-1'), inProject('cred-2', 'ansible-credentials', 'staging-key', 'prj-2')],
+    });
+    launchPools.forProject.mockResolvedValue(launchPoolsDoc([
+      { id: 'pool-hosted', name: 'Hosted capacity', kind: 'hosted', default: true },
+    ], 'hosted'));
+    vi.mocked(ansibleJobTemplatesApi.create).mockResolvedValue({ data: template('tpl-3', 'rotate-certs') });
+    renderPage(cachingClient());
+
+    await user.click(await screen.findByRole('button', { name: 'New Job Template' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText('Name *'), 'rotate-certs');
+    await user.click(await dialog.findByRole('button', { name: 'site.yml' }));
+    await user.click(selectShowing(dialog, 'Select an inventory'));
+    await user.click(await screen.findByRole('option', { name: 'staging' }));
+    await waitFor(() => { expect(launchPools.forProject).toHaveBeenCalledWith('prj-1'); });
+    expect(launchPools.forProject).not.toHaveBeenCalledWith('prj-2');
+
+    // A job runs a playbook of its own project only, so the inventory's project decides nothing.
+    await user.click(selectShowing(dialog, 'None'));
+    expect(screen.queryByRole('option', { name: 'staging-key' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('option', { name: 'deploy-key' }));
+    await user.click(dialog.getByRole('button', { name: 'Create Template' }));
+    await waitFor(() => {
+      expect(ansibleJobTemplatesApi.create).toHaveBeenCalledWith('acme', expect.objectContaining({
+        project_id: 'prj-1', inventory_id: 'inv-2', credential_ids: ['cred-1'],
+      }));
+    });
+  });
+
+  it('registers a repository file in the project whose credentials it offers', async () => {
+    const user = userEvent.setup();
+    const inProject = (id: string, type: string, name: string, projectId: string) => ({
+      ...named(id, type, name), relationships: { project: { data: { id: projectId, type: 'projects' } } },
+    });
+    vi.mocked(ansiblePlaybooksApi.listByOrganization).mockResolvedValue({
+      data: [inProject('pb-1', 'ansible-playbooks', 'site.yml', 'prj-1')],
+    });
+    vi.mocked(ansiblePlaybooksApi.findOrCreate).mockResolvedValue({ data: named('pb-9', 'ansible-playbooks', 'new.yml') });
+    vi.mocked(ansibleCredentialsApi.list).mockResolvedValue({
+      data: [inProject('cred-1', 'ansible-credentials', 'web-key', 'prj-1'), inProject('cred-2', 'ansible-credentials', 'default-key', 'prj-default')],
+    });
+    vi.mocked(ansibleJobTemplatesApi.create).mockResolvedValue({ data: template('tpl-3', 'rotate-certs') });
+    renderPage(cachingClient());
+
+    await user.click(await screen.findByRole('button', { name: 'New Job Template' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText('Name *'), 'rotate-certs');
+    await user.click(await dialog.findByRole('button', { name: 'site.yml' }));
+    await user.click(selectShowing(dialog, 'None'));
+    await user.click(await screen.findByRole('option', { name: 'web-key' }));
+    await user.click(dialog.getByRole('button', { name: 'a repository file' }));
+
+    await user.click(selectShowing(dialog, 'None'));
+    expect(screen.queryByRole('option', { name: 'web-key' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('option', { name: 'default-key' }));
+    await user.click(selectShowing(dialog, 'Select an inventory'));
+    await user.click(await screen.findByRole('option', { name: 'production' }));
+    await user.click(dialog.getByRole('button', { name: 'Create Template' }));
+
+    await waitFor(() => {
+      expect(ansibleJobTemplatesApi.create).toHaveBeenCalledWith('acme', expect.objectContaining({
+        project_id: 'prj-default', playbook_id: 'pb-9', credential_ids: ['cred-2'],
+      }));
+    });
+    expect(ansiblePlaybooksApi.findOrCreate).toHaveBeenCalledWith('acme', expect.objectContaining({ project_id: 'prj-default' }));
+  });
+
+  it('uses the project the API registered a repository file in when there is no default project', async () => {
+    const user = userEvent.setup();
+    vi.mocked(projectsApi.get).mockRejectedValue(Object.assign(new Error('not found'), { status: 404 }));
+    vi.mocked(ansiblePlaybooksApi.findOrCreate).mockResolvedValue({
+      data: { ...named('pb-9', 'ansible-playbooks', 'new.yml'), relationships: { project: { data: { id: 'prj-first', type: 'projects' } } } },
+    });
+    vi.mocked(ansibleJobTemplatesApi.create).mockResolvedValue({ data: template('tpl-3', 'rotate-certs') });
+    renderPage(cachingClient());
+
+    await user.click(await screen.findByRole('button', { name: 'New Job Template' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText('Name *'), 'rotate-certs');
+    await user.click(await dialog.findByRole('button', { name: 'a repository file' }));
+    await user.click(selectShowing(dialog, 'Select an inventory'));
+    await user.click(await screen.findByRole('option', { name: 'production' }));
+    await user.click(dialog.getByRole('button', { name: 'Create Template' }));
+
+    await waitFor(() => {
+      expect(ansibleJobTemplatesApi.create).toHaveBeenCalledWith('acme', expect.objectContaining({ project_id: 'prj-first', playbook_id: 'pb-9' }));
+    });
+  });
+
+  it('offers a retry when the form\'s options cannot be loaded', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansiblePlaybooksApi.listByOrganization).mockRejectedValueOnce(Object.assign(new Error('unavailable'), { status: 500 }));
+    renderPage(cachingClient());
+
+    await user.click(await screen.findByRole('button', { name: 'New Job Template' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const retry = await dialog.findByRole('button', { name: 'Try again' });
+    expect(dialog.getByRole('button', { name: 'Create Template' })).toBeDisabled();
+    await user.click(retry);
+
+    expect(await dialog.findByRole('button', { name: 'site.yml' })).toBeInTheDocument();
+    expect(dialog.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+  });
+
+  it('does not register a repository file on options that could not be refreshed', async () => {
+    const user = userEvent.setup();
+    const client = cachingClient();
+    renderPage(client);
+    await user.click(await screen.findByRole('button', { name: 'New Job Template' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await dialog.findByRole('button', { name: 'site.yml' });
+    const save = dialog.getByRole('button', { name: 'Create Template' });
+
+    vi.mocked(projectsApi.get).mockRejectedValueOnce(Object.assign(new Error('unavailable'), { status: 500 }));
+    await client.invalidateQueries({ queryKey: ['jobTemplateDefaultProject'] });
+    expect(await dialog.findByRole('alert')).toHaveTextContent('could not be loaded');
+    await user.click(dialog.getByRole('button', { name: 'site.yml' }));
+    expect(save).toBeEnabled();
+    await user.click(dialog.getByRole('button', { name: 'a repository file' }));
+    expect(save).toBeDisabled();
+
+    await user.click(dialog.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(save).toBeEnabled());
+    expect(dialog.queryByRole('alert')).toBeNull();
+  });
+
+  it('looks the default project up again when the dialog reopens', async () => {
+    const user = userEvent.setup();
+    renderPage(cachingClient());
+    await user.click(await screen.findByRole('button', { name: 'New Job Template' }));
+    await within(await screen.findByRole('dialog')).findByRole('button', { name: 'site.yml' });
+    const lookups = vi.mocked(projectsApi.get).mock.calls.length;
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    await user.click(screen.getByRole('button', { name: 'New Job Template' }));
+    await waitFor(() => expect(vi.mocked(projectsApi.get).mock.calls.length).toBeGreaterThan(lookups));
+  });
+
+  // A repository-file draft with the default project's credential, reopened once that project is another.
+  const reopenDraft = async (user: ReturnType<typeof userEvent.setup>) => {
+    vi.mocked(ansibleCredentialsApi.list).mockResolvedValue({
+      data: [{ ...named('cred-1', 'ansible-credentials', 'default-key'), relationships: { project: { data: { id: 'prj-default', type: 'projects' } } } }],
+    });
+    renderPage(cachingClient());
+    await user.click(await screen.findByRole('button', { name: 'New Job Template' }));
+    let dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText('Name *'), 'rotate-certs');
+    await dialog.findByRole('button', { name: 'site.yml' });
+    await user.click(dialog.getByRole('button', { name: 'a repository file' }));
+    await user.click(selectShowing(dialog, 'None'));
+    await user.click(await screen.findByRole('option', { name: 'default-key' }));
+    await user.click(selectShowing(dialog, 'Select an inventory'));
+    await user.click(await screen.findByRole('option', { name: 'production' }));
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    vi.mocked(projectsApi.get).mockResolvedValue({ id: 'prj-new', name: 'default' } as Awaited<ReturnType<typeof projectsApi.get>>);
+    vi.mocked(ansiblePlaybooksApi.findOrCreate).mockClear().mockResolvedValue({ data: named('pb-9', 'ansible-playbooks', 'new.yml') });
+    vi.mocked(ansibleJobTemplatesApi.create).mockClear().mockResolvedValue({ data: template('tpl-3', 'rotate-certs') });
+    await user.click(screen.getByRole('button', { name: 'New Job Template' }));
+    dialog = within(await screen.findByRole('dialog'));
+    const save = dialog.getByRole('button', { name: 'Create Template' });
+    await waitFor(() => expect(save).toBeEnabled());
+    return { dialog, save };
+  };
+
+  it('does not save a draft with a credential its project may no longer use', async () => {
+    const user = userEvent.setup();
+    const { dialog, save } = await reopenDraft(user);
+    await user.click(save);
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('credential was cleared')));
+    expect(ansiblePlaybooksApi.findOrCreate).not.toHaveBeenCalled();
+    expect(selectShowing(dialog, 'None')).toBeInTheDocument();
+  });
+
+  it('keeps the credential of a draft that has been made organization-wide meanwhile', async () => {
+    const user = userEvent.setup();
+    const { save } = await reopenDraft(user);
+    vi.mocked(ansibleCredentialsApi.list).mockResolvedValue({ data: [named('cred-1', 'ansible-credentials', 'default-key')] });
+    await user.click(save);
+
+    await waitFor(() => expect(ansibleJobTemplatesApi.create).toHaveBeenCalledWith('acme', expect.objectContaining({ credential_ids: ['cred-1'] })));
+  });
+
+  it('takes no edits to a draft while it is being saved', async () => {
+    const user = userEvent.setup();
+    const { dialog, save } = await reopenDraft(user);
+    let answer: (list: Awaited<ReturnType<typeof ansibleCredentialsApi.list>>) => void = () => {};
+    vi.mocked(ansibleCredentialsApi.list).mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    await user.click(save);
+    expect(dialog.getByLabelText('Name *')).toBeDisabled();
+    expect(selectShowing(dialog, 'production')).toBeDisabled();
+
+    answer({ data: [] });
+    await waitFor(() => expect(dialog.getByLabelText('Name *')).toBeEnabled());
+    expect(dialog.getByLabelText('Name *')).toHaveValue('rotate-certs');
+  });
+
+  it('keeps a draft whose credential could not be looked up again', async () => {
+    const user = userEvent.setup();
+    const { dialog, save } = await reopenDraft(user);
+    vi.mocked(ansibleCredentialsApi.list).mockRejectedValueOnce(Object.assign(new Error('unavailable'), { status: 500 }));
+    vi.mocked(toast.error).mockClear();
+    await user.click(save);
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent('could not be loaded');
+    expect(ansiblePlaybooksApi.findOrCreate).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalledWith(expect.stringContaining('credential was cleared'));
+    expect(dialog.getByLabelText('Name *')).toHaveValue('rotate-certs');
+  });
+
   // #914: each select of the create dialog is named by its label.
   it('names the create dialog selects by their labels', async () => {
     const user = userEvent.setup();
@@ -522,8 +780,7 @@ describe('JobTemplates: job type and launch pools in the create dialog', () => {
 
     await user.click(await screen.findByRole('button', { name: 'New Job Template' }));
     const dialog = within(await screen.findByRole('dialog'));
-    await user.click(selectShowing(dialog, 'Select an inventory'));
-    await user.click(await screen.findByRole('option', { name: 'production' }));
+    await user.click(await dialog.findByRole('button', { name: 'site.yml' }));
 
     const pool = dialog.getByRole('combobox', { name: 'Agent pool (optional)' });
     await waitFor(() => { expect(pool).toHaveTextContent('Project default (hosted capacity)'); });
@@ -554,8 +811,10 @@ describe('JobTemplates: job type and launch pools in the create dialog', () => {
     await user.click(dialog.getByRole('button', { name: 'Create Template' }));
     await waitFor(() => { expect(ansibleJobTemplatesApi.create).toHaveBeenCalledTimes(1); });
     const input = vi.mocked(ansibleJobTemplatesApi.create).mock.calls[0][1];
-    for (const key of ['job_type', 'diff_mode', 'ask_job_type_on_launch', 'ask_diff_mode_on_launch', 'project_id']) {
+    for (const key of ['job_type', 'diff_mode', 'ask_job_type_on_launch', 'ask_diff_mode_on_launch']) {
       expect(input).not.toHaveProperty(key);
     }
+    // The credentials the dialog offered are that project's.
+    expect(input.project_id).toBe('proj-1');
   });
 });

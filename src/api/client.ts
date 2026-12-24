@@ -677,6 +677,13 @@ export const projectsApi = {
         meta: res.meta,
       };
     }),
+  /** Every project the caller may read, across all pages. */
+  listAll: async (organizationName: string): Promise<Project[]> => {
+    const { items } = await fetchAllPages((page, pageSize) =>
+      apiClient.get<JsonApiListResponse<JsonApiResource>>(
+        `/organizations/${encodeURIComponent(organizationName)}/projects?page[number]=${page}&page[size]=${pageSize}`));
+    return items.map(projectFromJsonApi);
+  },
   get: (organizationName: string, projectName: string) =>
     apiClient.get<{ data: JsonApiResource }>(`/organizations/${encodeURIComponent(organizationName)}/projects/${encodeURIComponent(projectName)}`).then(res => projectFromJsonApi(res.data)),
   create: (organizationName: string, data: { name: string; description?: string }) =>

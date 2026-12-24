@@ -226,7 +226,7 @@ export function getAnsibleCredentialFromJsonApi(resource: JsonApiResource): Ansi
   return {
     id: resource.id,
     organization_id: getRelationship(resource, 'organization')?.id || '',
-    project_id: getRelationship(resource, 'project')?.id,
+    project_id: resource.relationships?.project ? getRelationship(resource, 'project')?.id ?? null : undefined,
     name: getAttribute<string>(resource, 'name', '') || '',
     description: getAttribute<string>(resource, 'description'),
     type: (getAttribute<string>(resource, 'credential-type') || getAttribute<string>(resource, 'type')) as CredentialType,

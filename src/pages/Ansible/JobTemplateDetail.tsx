@@ -70,7 +70,7 @@ import { TemplateCredentialsCard } from '@/components/ansible/TemplateCredential
 import { TemplateNotificationsCard } from '@/components/ansible/TemplateNotificationsCard';
 import { TemplateAccessCard } from '@/components/ansible/TemplateAccessCard';
 import { PlaybookSourcePicker } from '@/components/ansible/PlaybookSourcePicker';
-import { resolvePlaybookSelection, type PlaybookSelection } from '@/components/ansible/playbook-selection';
+import { credentialsForProject, resolvePlaybookSelection, type PlaybookSelection } from '@/components/ansible/playbook-selection';
 import { AgentPoolSelect } from '@/components/ansible/AgentPoolSelect';
 import { TemplateRunModeFields, type TemplateRunMode } from '@/components/ansible/TemplateRunModeFields';
 import { Button } from '@/components/ui/button';
@@ -358,7 +358,7 @@ export default function JobTemplateDetail() {
         inventory: fetchedInventory,
         recentJobs: relatedJobs,
         failedJob,
-        credentials: fetchedCredentials,
+        credentials: credentialsForProject(fetchedCredentials, tmpl.project_id),
         inventories: fetchedInventories,
         variableSets: fetchedVariableSets,
         templateVariables: fetchedTemplateVariables,
@@ -530,7 +530,7 @@ export default function JobTemplateDetail() {
     setSaving(true);
     try {
       // A repository-file selection registers the playbook now (find-or-create).
-      const playbookId = await resolvePlaybookSelection(orgName || '', editPlaybookSelection, template.project_id);
+      const { playbookId } = await resolvePlaybookSelection(orgName || '', editPlaybookSelection, template.project_id);
       const updateData = {
         name: editForm.name,
         description: editForm.description || undefined,

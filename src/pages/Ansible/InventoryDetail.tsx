@@ -19,6 +19,7 @@ import {
   type InventorySourceType,
   type CreateInventorySourceInput,
 } from '@/api/ansible';
+import { credentialsForProject } from '@/components/ansible/playbook-selection';
 import { 
   getAnsibleInventoryFromJsonApi,
   getAnsibleHostFromJsonApi,
@@ -123,7 +124,8 @@ interface InventoryDetailData {
   groupsTotal: number;
   sources: AnsibleInventorySource[];
   credentials: AnsibleCredential[];
-  allCredentials: AnsibleCredential[];
+  // The credentials an ad hoc command may use in the project it runs in.
+  commandCredentials: AnsibleCredential[];
   hasAzureOIDC: boolean;
   azureOIDCConfig: AzureOIDCConfiguration | null;
 }
@@ -407,7 +409,8 @@ export default function InventoryDetail() {
       const hasOIDC = azureOIDCData.length > 0;
       const oidcConfig = hasOIDC ? azureOIDCData[0] : null;
 
-      const allCreds = (credsResult.data || []).map(getAnsibleCredentialFromJsonApi);
+      const orgCreds = (credsResult.data || []).map(getAnsibleCredentialFromJsonApi);
+      const allCreds = credentialsForProject(orgCreds, inv.project_id || undefined);
       const filteredCreds = allCreds.filter(c => ['aws', 'azure', 'gcp', 'vmware'].includes(c.type));
 
       return {
@@ -419,7 +422,7 @@ export default function InventoryDetail() {
         groupsTotal: groupsAll.total,
         sources: sourcesData,
         credentials: filteredCreds,
-        allCredentials: allCreds,
+        commandCredentials: orgCreds,
         hasAzureOIDC: hasOIDC,
         azureOIDCConfig: oidcConfig,
       };
@@ -450,7 +453,7 @@ export default function InventoryDetail() {
     enabled: !!orgName && queryData?.inventory.type === 'dynamic' && sourceIds.length > 0,
   });
   const credentials = queryData?.credentials ?? [];
-  const allCredentials = queryData?.allCredentials ?? [];
+  const commandCredentials = queryData?.commandCredentials ?? [];
   const hasAzureOIDC = queryData?.hasAzureOIDC ?? false;
   const azureOIDCConfig = queryData?.azureOIDCConfig ?? null;
 
@@ -1276,7 +1279,7 @@ export default function InventoryDetail() {
               inventoryId={inventoryId!}
               orgName={orgName || ''}
               projectId={inventory.project_id || undefined}
-              credentials={allCredentials}
+              credentials={commandCredentials}
               initialLimit={runCommandLimit}
             />
             {inventory.type === 'vcs' && (
