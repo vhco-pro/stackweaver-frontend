@@ -22,9 +22,12 @@ vi.mock('@/lib/toast', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
-/** A state shaped like the one the server issues; the signature is the server's to check. */
+const STARTED_BY = '0b7c1a52-6f0e-4b0e-9a55-3d1f7a2c9e10';
+const NONCE = 'c2a4f7de-1b1d-4a53-8f39-55c1c9a0b6e4';
+
+/** A state shaped like the one mintAzureDevOpsInstallState issues; the signature is the server's to check. */
 function issuedState(orgName: string, adoOrg: string, returnPath: string): string {
-  const payload = [orgName, adoOrg, encodeURIComponent(returnPath), 'nonce'].join('|');
+  const payload = [orgName, adoOrg, encodeURIComponent(returnPath), `${STARTED_BY}.${NONCE}`].join('|');
   const b64 = btoa(payload).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   return `${b64}.1792108636.c2lnbmF0dXJl`;
 }
@@ -60,6 +63,18 @@ describe('AzureDevOpsCallback', () => {
       expect(vcsConnectionsApi.completeAzureDevOpsInstallation).toHaveBeenCalledWith('abc', state);
     });
     expect(await screen.findByTestId('where')).toHaveTextContent('/app/acme/settings/vcs-connections');
+    expect(toast.success).toHaveBeenCalled();
+  });
+
+  // A start asked of the API without a return path still ends on the organization's page.
+  it('returns to the organization when the start named no page', async () => {
+    vi.mocked(vcsConnectionsApi.completeAzureDevOpsInstallation).mockResolvedValue({} as never);
+    const state = issuedState('acme', 'acme-ado', '');
+
+    renderAt(`?code=abc&state=${encodeURIComponent(state)}`);
+
+    expect((await screen.findByTestId('where')).textContent).toBe('/app/acme/settings/vcs-connections');
+    expect(vcsConnectionsApi.completeAzureDevOpsInstallation).toHaveBeenCalledWith('abc', state);
     expect(toast.success).toHaveBeenCalled();
   });
 
