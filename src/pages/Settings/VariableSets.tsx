@@ -62,6 +62,7 @@ import {
 import { PickerBox } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
 import { dangerGhostIcon } from '@/lib/surfaces';
+import { AnsibleValueHint } from '@/components/variables/AnsibleValueHint';
 import { ImportEnvDialog, type ImportedVariable, type ImportAction } from '@/components/variables/ImportEnvDialog';
 
 type Assignments = Record<'projects' | 'workspaces', string[]>;
@@ -1059,12 +1060,14 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                     <Label htmlFor="create-var-value">Value *</Label>
                     <Input
                       id="create-var-value"
+                      aria-describedby="create-var-value-hint"
                       type={variableForm.sensitive ? 'password' : 'text'}
                       value={variableForm.value}
                       onChange={(e) => setVariableForm({ ...variableForm, value: e.target.value })}
                       placeholder="variable_value"
                       disabled={creating}
                     />
+                    <AnsibleValueHint id="create-var-value-hint" category={variableForm.category} />
                   </div>
                   <div>
                     <Label htmlFor="create-var-description">Description</Label>
@@ -1293,12 +1296,14 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                   <Label htmlFor="manage-var-value">Value *</Label>
                   <Input
                     id="manage-var-value"
+                    aria-describedby="manage-var-value-hint"
                     type={variableForm.sensitive ? 'password' : 'text'}
                     value={variableForm.value}
                     onChange={(e) => setVariableForm({ ...variableForm, value: e.target.value })}
                     placeholder="variable_value"
                     disabled={saving}
                   />
+                  <AnsibleValueHint id="manage-var-value-hint" category={variableForm.category} />
                 </div>
                 <div>
                   <Label htmlFor="manage-var-description">Description</Label>

@@ -69,9 +69,14 @@ const sourceMeta = (s: EffectiveVariableSource) => SOURCES.find((x) => x.value =
 const FOOTNOTE =
   'This previews what a launch without overrides passes to Ansible as extra vars. Platform variables come first. A priority variable set overrides everything, and among priority sets the last by name wins. A regular variable set fills only names nothing earlier set, so platform variables win over it and the first set by name wins among regular sets. Template variables, then the template\'s extra vars, override everything but priority sets. A launch\'s own extra vars come last, and a machine credential can add the become password at run time.';
 
+/** A value as text. A string that reads as another type, such as "3", keeps its quotes. */
 function valueText(v: unknown): string {
-  if (typeof v === 'string') return v;
-  return JSON.stringify(v);
+  if (typeof v !== 'string') return JSON.stringify(v);
+  try {
+    return typeof JSON.parse(v) === 'string' ? v : JSON.stringify(v);
+  } catch {
+    return v;
+  }
 }
 
 /** A source chip in the colour of its filter, linking a variable set to its page. */
