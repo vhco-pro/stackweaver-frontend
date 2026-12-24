@@ -7,7 +7,7 @@
 
 import { describe, it, expect } from 'vitest';
 import type { Run } from '@/api/client';
-import { calculateRunDuration, formatDuration, isRunActive, RUN_ACTIVE_STATUSES } from './WorkspaceDetail.helpers';
+import { calculateRunDuration, formatDuration, isRunActive, RUN_ACTIVE_STATUSES, workspaceRunsPollInterval } from './WorkspaceDetail.helpers';
 
 const T0 = Date.parse('2026-06-13T10:00:00.000Z');
 
@@ -91,5 +91,30 @@ describe('calculateRunDuration', () => {
 
   it('returns null when no usable timestamps exist', () => {
     expect(calculateRunDuration(mkRun({ operation: 'plan-and-apply' }), T0)).toBeNull();
+  });
+});
+
+// FDC-25 (docs/internal/analysis/frontend-data-correctness-analysis.md): the workspace page polled
+// on its own list of statuses, two of which do not exist, and stopped during run tasks.
+describe('workspaceRunsPollInterval', () => {
+  const runs = (...statuses: string[]) => statuses.map((status) => ({ status }) as Pick<Run, 'status'>);
+
+  it.each(['pending', 'planning', 'applying', 'pre_plan_running', 'pre_plan_completed', 'post_plan_running', 'pre_apply_running', 'post_apply_running', 'post_apply_completed'])(
+    'polls every 5 seconds while a run is %s',
+    (status) => {
+      expect(workspaceRunsPollInterval(runs('applied', status))).toBe(5000);
+    },
+  );
+
+  it('stops when every run is final', () => {
+    expect(workspaceRunsPollInterval(runs('applied', 'errored', 'canceled', 'discarded'))).toBe(false);
+    expect(workspaceRunsPollInterval([])).toBe(false);
+  });
+
+  // An auto-apply run goes straight from planning (or a passed post-plan stage) to applying, so a
+  // run that rests at planned waits for a person, whatever the workspace's auto-apply setting.
+  it('stops for a plan that waits for confirmation', () => {
+    expect(workspaceRunsPollInterval(runs('planned'))).toBe(false);
+    expect(workspaceRunsPollInterval(runs('post_plan_completed'))).toBe(false);
   });
 });

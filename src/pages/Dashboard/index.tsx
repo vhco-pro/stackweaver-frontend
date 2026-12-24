@@ -18,7 +18,8 @@ import { useDashboardStats } from './useDashboardData';
  * The post-login landing page: the one screen that spans organizations.
  *
  * Its job is to tell you *which* organization needs you, and hand you off - so it is deliberately
- * scoped to everything the reader can reach, with no organization selector. An organization-scoped
+ * scoped to everything the reader can reach, never filtered to one organization: the top bar's
+ * selector reads "All organizations" here. An organization-scoped
  * dashboard can only ever be a lesser copy of that organization's own pages, which are one click
  * away and better at it; spanning tenants is the only thing this page can do that they cannot.
  *

@@ -17,7 +17,7 @@ import {
   type VariableSet
 } from '@/api/client';
 import { getRunFromJsonApi, type JsonApiResource } from '@/utils/jsonapi';
-import { calculateRunDuration, isRunActive, runMatchesStatusFilter } from './WorkspaceDetail.helpers';
+import { calculateRunDuration, isRunActive, runMatchesStatusFilter, workspaceRunsPollInterval } from './WorkspaceDetail.helpers';
 import { useNow } from '@/hooks/useNow';
 // READMEs are untrusted: vhcopress renders them without raw HTML (no trustedHtml).
 import { MarkdownRenderer } from 'vhcopress/renderer';
@@ -409,8 +409,7 @@ export default function WorkspaceDetail() {
     refetchInterval: (query) => {
       const data = query.state.data;
       if (!data?.runs) return false;
-      const activeStatuses = ['running', 'pending', 'planning', 'applying', 'plan_queued', 'apply_queued'];
-      return data.runs.some((r: Run) => activeStatuses.includes(r.status)) ? 5000 : false;
+      return workspaceRunsPollInterval(data.runs);
     },
   });
 

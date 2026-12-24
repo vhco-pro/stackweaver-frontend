@@ -8,7 +8,7 @@ import { ThemeToggle } from '@/components/ThemeToggle';
 import { NotificationBell } from '@/components/NotificationBell';
 import { OrganizationSelector } from '@/components/OrganizationSelector';
 import { UserAvatar } from '@/components/UserAvatar';
-import { Link, useLocation } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 
 interface NavbarProps {
   onMenuClick?: () => void;
@@ -16,10 +16,6 @@ interface NavbarProps {
 
 export function Navbar({ onMenuClick }: NavbarProps) {
   const { session, logout } = useAuth();
-  const location = useLocation();
-  
-  // Only show organization selector when in org-scoped routes
-  const isOrgScopedRoute = location.pathname.startsWith('/app/');
 
   return (
     <nav className="h-16 border-b border-border/40 bg-white/10 dark:bg-black/10 backdrop-blur-xs">
@@ -46,7 +42,8 @@ export function Navbar({ onMenuClick }: NavbarProps) {
             </div>
         {/* Right side items - pushed to the right, hidden on mobile (moved to sidebar) */}
         <div className="hidden md:flex items-center space-x-4 ml-auto">
-            {isOrgScopedRoute && <OrganizationSelector />}
+            {/* On every view: an organization inside /app/, "All organizations" on the user-level views (#629) */}
+            <OrganizationSelector />
             {session?.user && (
             <Link
               to="/settings/profile"
