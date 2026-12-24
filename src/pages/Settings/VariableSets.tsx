@@ -1,6 +1,6 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { Layers, Package, Plus, Trash2, Settings, Users, ChevronDown, FileUp } from 'lucide-react';
@@ -64,9 +64,15 @@ import { cn } from '@/lib/utils';
 import { dangerGhostIcon } from '@/lib/surfaces';
 import { ImportEnvDialog, type ImportedVariable, type ImportAction } from '@/components/variables/ImportEnvDialog';
 
+type Assignments = Record<'projects' | 'workspaces', string[]>;
+
+/** Everything here, an open dialog and a save under way included, belongs to one organization. */
 export default function VariableSets() {
   const { orgName } = useParams<{ orgName: string }>();
+  return <OrganizationVariableSets key={orgName} orgName={orgName} />;
+}
 
+function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) {
   const { data: variableSets = [], isLoading: loading, isError: loadFailed, refetch: refetchVariableSets } = useQuery({
     queryKey: ['variable-sets', orgName],
     queryFn: async () => {
@@ -97,6 +103,9 @@ export default function VariableSets() {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [manageDialogOpen, setManageDialogOpen] = useState(false);
   const [selectedVariableSet, setSelectedVariableSet] = useState<VariableSet | null>(null);
+  // The assignments that the manage dialog knows to be saved: those it was opened with, moved only by
+  // its own writes. What somebody else changed meanwhile is not an edit made here.
+  const [savedAssignments, setSavedAssignments] = useState<Assignments>({ projects: [], workspaces: [] });
   const [saving, setSaving] = useState(false);
   const [manageDialogTab, setManageDialogTab] = useState<'general' | 'variables' | 'assignment'>('general');
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -142,6 +151,41 @@ export default function VariableSets() {
     category: string;
     description: string;
   }>>([]);
+
+  // Counts the dialogs opened. An answer that belongs to an earlier one is ignored, so a slow answer
+  // never swaps the set under a dialog that was opened for another.
+  const dialogNumber = useRef(0);
+  const selectedId = useRef<string | null>(null);
+
+  /** The set that the manage and delete dialogs write to. Every choice of a set goes through here. */
+  const selectSet = (set: VariableSet | null) => {
+    dialogNumber.current++;
+    selectedId.current = set?.id ?? null;
+    setSelectedVariableSet(set);
+  };
+
+  /**
+   * Shows the set as it is now. A write can end after its dialog closed and another set was chosen,
+   * so the set is compared before the read, and the dialog after it.
+   */
+  const refreshSet = async (setId: string) => {
+    if (selectedId.current !== setId) return;
+    const dialog = dialogNumber.current;
+    const fresh = await variableSetsApi.get(orgName!, setId);
+    if (dialog === dialogNumber.current) setSelectedVariableSet(fresh);
+  };
+
+  const closeManage = () => {
+    selectSet(null);
+    setManageDialogOpen(false);
+    setVariableSetForm({ name: '', description: '', global: true, priority: false, selectedProjects: [], selectedWorkspaces: [] });
+    setVariableForm({ key: '', value: '', sensitive: false, encrypted: false, category: 'terraform', description: '' });
+    setShowSelectedProjects(false);
+    setShowSelectedWorkspaces(false);
+    setAssignedProjects([]);
+    setAssignedWorkspaces([]);
+    setManageDialogTab('general');
+  };
 
   const handleCreateVariableSet = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -254,71 +298,54 @@ export default function VariableSets() {
 
     setSaving(true);
     try {
-      // Update basic info
+      const setId = selectedVariableSet.id;
+      const wanted: Assignments = variableSetForm.global
+        ? { projects: [], workspaces: [] }
+        : { projects: assignedProjects, workspaces: assignedWorkspaces };
+      const added = (list: keyof Assignments) => wanted[list].filter(id => !savedAssignments[list].includes(id));
+      const removed = (list: keyof Assignments) => savedAssignments[list].filter(id => !wanted[list].includes(id));
+
+      // Every write ends before the dialog can be used again, and the ones that succeeded are
+      // remembered, so the next save sends only what is still missing.
+      const settle = async (writes: { list: keyof Assignments; id: string; assigned: boolean; sent: Promise<unknown> }[]) => {
+        const results = await Promise.allSettled(writes.map(write => write.sent));
+        const done = writes.filter((_, i) => results[i].status === 'fulfilled');
+        setSavedAssignments(saved => done.reduce((next, { list, id, assigned }) => {
+          const others = next[list].filter(other => other !== id);
+          return { ...next, [list]: assigned ? [...others, id] : others };
+        }, saved));
+        const refused = results.find(result => result.status === 'rejected');
+        if (refused) throw refused.reason;
+      };
+
+      // The set reaches its new targets before it leaves the old ones, so a refused target does not
+      // cost it the ones it had.
+      await settle([
+        ...added('projects').map(id => ({ list: 'projects' as const, id, assigned: true, sent: variableSetsApi.assignProject(orgName, setId, id) })),
+        ...added('workspaces').map(id => ({ list: 'workspaces' as const, id, assigned: true, sent: variableSetsApi.assignWorkspace(orgName, setId, id) })),
+      ]);
       // Note: Parent cannot be changed in TFE - it's inferred from creation context
-      await variableSetsApi.update(orgName, selectedVariableSet.id, {
+      await variableSetsApi.update(orgName, setId, {
         name: variableSetForm.name.trim(),
         description: variableSetForm.description.trim() || undefined,
         scope: variableSetForm.global ? 'organization' : 'workspace', // AUD-150: maps to global flag; 'workspace' = non-global (scoped to specific projects/workspaces), still org-owned via parent
         priority: variableSetForm.priority,
         // Don't send parent - it cannot be changed after creation
       });
-
-      // Update assignments based on global flag
-      const currentProjects = selectedVariableSet.projects?.map(p => p.id) || [];
-      const currentWorkspaces = selectedVariableSet.workspaces?.map(w => w.id) || [];
-      
-      const promises: Promise<unknown>[] = [];
-      
-      if (variableSetForm.global) {
-        // Remove all project and workspace assignments when global
-        const removeProjectPromises = currentProjects.map(projectId =>
-          variableSetsApi.unassignProject(orgName, selectedVariableSet.id, projectId)
-        );
-        const removeWorkspacePromises = currentWorkspaces.map(workspaceId =>
-          variableSetsApi.unassignWorkspace(orgName, selectedVariableSet.id, workspaceId)
-        );
-        promises.push(...removeProjectPromises, ...removeWorkspacePromises);
-      } else {
-        // Handle project assignments
-        const toAddProjects = assignedProjects.filter(id => !currentProjects.includes(id));
-        const toRemoveProjects = currentProjects.filter(id => !assignedProjects.includes(id));
-        
-        // Handle workspace assignments
-        const toAddWorkspaces = assignedWorkspaces.filter(id => !currentWorkspaces.includes(id));
-        const toRemoveWorkspaces = currentWorkspaces.filter(id => !assignedWorkspaces.includes(id));
-        
-        // Add/remove projects
-        promises.push(...toAddProjects.map(projectId =>
-          variableSetsApi.assignProject(orgName, selectedVariableSet.id, projectId)
-        ));
-        promises.push(...toRemoveProjects.map(projectId =>
-          variableSetsApi.unassignProject(orgName, selectedVariableSet.id, projectId)
-        ));
-        
-        // Add/remove workspaces
-        promises.push(...toAddWorkspaces.map(workspaceId =>
-          variableSetsApi.assignWorkspace(orgName, selectedVariableSet.id, workspaceId)
-        ));
-        promises.push(...toRemoveWorkspaces.map(workspaceId =>
-          variableSetsApi.unassignWorkspace(orgName, selectedVariableSet.id, workspaceId)
-        ));
-      }
-      
-      await Promise.all(promises);
+      await settle([
+        ...removed('projects').map(id => ({ list: 'projects' as const, id, assigned: false, sent: variableSetsApi.unassignProject(orgName, setId, id) })),
+        ...removed('workspaces').map(id => ({ list: 'workspaces' as const, id, assigned: false, sent: variableSetsApi.unassignWorkspace(orgName, setId, id) })),
+      ]);
       toast.success('Variable set updated successfully');
-      void refetchVariableSets();
-      // Reload the variable set to get updated data
-      const fullSet = await variableSetsApi.get(orgName, selectedVariableSet.id);
-      setSelectedVariableSet(fullSet);
-      // Close the detail view after successful save
-      setManageDialogOpen(false);
+      closeManage();
     } catch (err: unknown) {
       const errorMessage = err && typeof err === 'object' && 'message' in err
         ? String((err).message)
         : 'Failed to update variable set';
       toast.error(errorMessage);
     } finally {
+      // A save that failed can have changed the set too.
+      void refetchVariableSets();
       setSaving(false);
     }
   };
@@ -330,7 +357,7 @@ export default function VariableSets() {
     try {
       await variableSetsApi.delete(orgName, selectedVariableSet.id);
       toast.success('Variable set deleted successfully');
-      setSelectedVariableSet(null);
+      selectSet(null);
       void refetchVariableSets();
       setDeleteDialogOpen(false);
     } catch (err: unknown) {
@@ -345,36 +372,33 @@ export default function VariableSets() {
 
   const handleOpenManage = async (variableSet: VariableSet) => {
     if (!orgName) return;
+    const dialog = ++dialogNumber.current;
     try {
       const fullSet = await variableSetsApi.get(orgName, variableSet.id);
-      setSelectedVariableSet(fullSet);
-      // Determine if it's global based on scope and assignments
-      const isGlobal = fullSet.scope === 'organization' && (!fullSet.projects || fullSet.projects.length === 0) && (!fullSet.workspaces || fullSet.workspaces.length === 0);
+      if (dialog !== dialogNumber.current) return;
+      selectSet(fullSet);
+      const assignments: Assignments = {
+        projects: fullSet.projects?.map(p => p.id) ?? [],
+        workspaces: fullSet.workspaces?.map(w => w.id) ?? [],
+      };
       setVariableSetForm({
         name: fullSet.name,
         description: fullSet.description || '',
-        global: isGlobal,
+        global: fullSet.scope === 'organization',
         priority: fullSet.priority || false,
-        selectedProjects: fullSet.projects?.map(p => p.id) || [],
-        selectedWorkspaces: fullSet.workspaces?.map(w => w.id) || [],
+        selectedProjects: assignments.projects,
+        selectedWorkspaces: assignments.workspaces,
       });
 
-      // Load currently assigned projects and workspaces
-      if (fullSet.projects && fullSet.projects.length > 0) {
-        setAssignedProjects(fullSet.projects.map(p => p.id));
-        setAssignedWorkspaces(fullSet.workspaces?.map(w => w.id) || []);
-      } else if (fullSet.workspaces && fullSet.workspaces.length > 0) {
-        setAssignedWorkspaces(fullSet.workspaces.map(w => w.id));
-        setAssignedProjects([]);
-      } else {
-        setAssignedProjects([]);
-        setAssignedWorkspaces([]);
-      }
-      
+      setSavedAssignments(assignments);
+      setAssignedProjects(assignments.projects);
+      setAssignedWorkspaces(assignments.workspaces);
+
       setVariableForm({ key: '', value: '', sensitive: false, encrypted: false, category: 'terraform', description: '' });
       setManageDialogTab('general');
       setManageDialogOpen(true);
     } catch (err) {
+      if (dialog !== dialogNumber.current) return;
       console.error('Failed to load variable set details:', err);
       toast.error('Failed to load variable set details');
     }
@@ -395,6 +419,7 @@ export default function VariableSets() {
       return;
     }
 
+    const dialog = dialogNumber.current;
     try {
       await variableSetsApi.createVariable(orgName, selectedVariableSet.id, {
         key: variableForm.key.trim(),
@@ -405,10 +430,9 @@ export default function VariableSets() {
         description: variableForm.description.trim() || undefined,
       });
       toast.success('Variable added successfully');
-      setVariableForm({ key: '', value: '', sensitive: false, encrypted: false, category: 'terraform', description: '' });
+      if (dialog === dialogNumber.current) setVariableForm({ key: '', value: '', sensitive: false, encrypted: false, category: 'terraform', description: '' });
       // Reload variable set to get updated variables
-      const fullSet = await variableSetsApi.get(orgName, selectedVariableSet.id);
-      setSelectedVariableSet(fullSet);
+      await refreshSet(selectedVariableSet.id);
     } catch (err: unknown) {
       // The API client already extracts the error detail from the backend response
       // Backend returns: { errors: [{ detail: "A variable with the key 'X' already exists..." }] }
@@ -466,8 +490,7 @@ export default function VariableSets() {
   const handleImportedVariables = async () => {
     if (!orgName || !selectedVariableSet) return;
     try {
-      const fullSet = await variableSetsApi.get(orgName, selectedVariableSet.id);
-      setSelectedVariableSet(fullSet);
+      await refreshSet(selectedVariableSet.id);
       void refetchVariableSets();
     } catch (err) {
       console.error('Failed to reload variable set after import:', err);
@@ -482,8 +505,7 @@ export default function VariableSets() {
       await variableSetsApi.deleteVariable(orgName, selectedVariableSet.id, variableId);
       toast.success('Variable deleted successfully');
       // Reload variable set
-      const fullSet = await variableSetsApi.get(orgName, selectedVariableSet.id);
-      setSelectedVariableSet(fullSet);
+      await refreshSet(selectedVariableSet.id);
       setDeleteVariableDialogOpen(false);
       setVariableToDelete(null);
     } catch (err: unknown) {
@@ -507,6 +529,7 @@ export default function VariableSets() {
         setVariableSetForm({ name: '', description: '', global: true, priority: false, selectedProjects: [], selectedWorkspaces: [] });
         setShowSelectedProjects(false);
         setShowSelectedWorkspaces(false);
+        selectSet(null);
         setCreateDialogOpen(true);
       }}
       className="w-auto px-4 py-2"
@@ -577,7 +600,7 @@ export default function VariableSets() {
                       // applies to All; a scoped set lists its attached projects and/or workspaces.
                       const projectCount = variableSet.projects?.length ?? 0;
                       const workspaceCount = variableSet.workspaces?.length ?? 0;
-                      if (variableSet.scope === 'organization' && projectCount === 0 && workspaceCount === 0) {
+                      if (variableSet.scope === 'organization') {
                         return 'All';
                       }
                       const parts: string[] = [];
@@ -606,7 +629,7 @@ export default function VariableSets() {
                         aria-label={`Delete variable set ${variableSet.name}`}
                         className={dangerGhostIcon}
                         onClick={() => {
-                          setSelectedVariableSet(variableSet);
+                          selectSet(variableSet);
                           setDeleteDialogOpen(true);
                         }}
                       >
@@ -623,6 +646,7 @@ export default function VariableSets() {
 
       {/* Create Variable Set Dialog */}
       <Dialog open={createDialogOpen} onOpenChange={(open) => {
+        if (creating) return;
         setCreateDialogOpen(open);
         if (!open) {
           setVariableSetForm({ name: '', description: '', global: true, priority: false, selectedProjects: [], selectedWorkspaces: [] });
@@ -632,7 +656,7 @@ export default function VariableSets() {
           setShowSelectedWorkspaces(false);
         }
       }}>
-        <PageDialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+        <PageDialogContent hideCloseButton={creating} className="max-w-4xl max-h-[90vh] overflow-y-auto">
           <form onSubmit={(e) => { void handleCreateVariableSet(e); }}>
             <DialogHeader>
               <DialogTitle>Create Variable Set</DialogTitle>
@@ -1095,20 +1119,8 @@ export default function VariableSets() {
       </Dialog>
 
       {/* Unified Manage Variable Set Dialog */}
-      <Dialog open={manageDialogOpen} onOpenChange={(open) => {
-        setManageDialogOpen(open);
-        if (!open) {
-          setSelectedVariableSet(null);
-          setVariableSetForm({ name: '', description: '', global: true, priority: false, selectedProjects: [], selectedWorkspaces: [] });
-          setVariableForm({ key: '', value: '', sensitive: false, encrypted: false, category: 'terraform', description: '' });
-          setShowSelectedProjects(false);
-          setShowSelectedWorkspaces(false);
-          setAssignedProjects([]);
-          setAssignedWorkspaces([]);
-          setManageDialogTab('general');
-        }
-      }}>
-        <PageDialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+      <Dialog open={manageDialogOpen} onOpenChange={(open) => { if (!open && !saving) closeManage(); }}>
+        <PageDialogContent hideCloseButton={saving} className="max-w-4xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Manage Variable Set: {selectedVariableSet?.name}</DialogTitle>
             <DialogDescription>
@@ -1189,6 +1201,7 @@ export default function VariableSets() {
                   variant="outline"
                   size="sm"
                   onClick={() => { setImportEnvManageOpen(true); }}
+                  disabled={saving}
                 >
                   <FileUp className="mr-2 h-4 w-4" />
                   Import .env
@@ -1225,6 +1238,7 @@ export default function VariableSets() {
                               size="icon"
                               aria-label={`Delete variable ${variable.key}`}
                               className={dangerGhostIcon}
+                              disabled={saving}
                               onClick={() => {
                                 setVariableToDelete(variable.id);
                                 setDeleteVariableDialogOpen(true);
@@ -1255,6 +1269,7 @@ export default function VariableSets() {
                       value={variableForm.key}
                       onChange={(e) => setVariableForm({ ...variableForm, key: e.target.value })}
                       placeholder="variable_name"
+                      disabled={saving}
                     />
                   </div>
                   <div>
@@ -1262,6 +1277,7 @@ export default function VariableSets() {
                     <Select
                       value={variableForm.category}
                       onValueChange={(value) => setVariableForm({ ...variableForm, category: value })}
+                      disabled={saving}
                     >
                       <SelectTrigger id="manage-var-category">
                         <SelectValue />
@@ -1281,6 +1297,7 @@ export default function VariableSets() {
                     value={variableForm.value}
                     onChange={(e) => setVariableForm({ ...variableForm, value: e.target.value })}
                     placeholder="variable_value"
+                    disabled={saving}
                   />
                 </div>
                 <div>
@@ -1291,6 +1308,7 @@ export default function VariableSets() {
                     onChange={(e) => setVariableForm({ ...variableForm, description: e.target.value })}
                     placeholder="Optional description"
                     rows={2}
+                    disabled={saving}
                   />
                 </div>
                 <div className="flex items-center space-x-2">
@@ -1298,6 +1316,7 @@ export default function VariableSets() {
                     id="manage-var-sensitive"
                     checked={variableForm.sensitive}
                     onCheckedChange={(checked) => setVariableForm({ ...variableForm, sensitive: checked as boolean })}
+                    disabled={saving}
                   />
                   <Label variant="choice" htmlFor="manage-var-sensitive">
                     Sensitive - Variable value will be hidden in the UI
@@ -1307,7 +1326,7 @@ export default function VariableSets() {
                   type="button" 
                   onClick={() => { void handleAddVariable(); }} 
                   className="w-auto w-full"
-                  disabled={!variableForm.key.trim()}
+                  disabled={!variableForm.key.trim() || saving}
                 >
                   <Plus className="mr-2 h-4 w-4" />
                   Add Variable
@@ -1390,7 +1409,7 @@ export default function VariableSets() {
                       All current and future workspaces in the selected projects will access this variable set.
                     </FieldHint>
                     <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
+                      <DropdownMenuTrigger asChild disabled={saving}>
                         <PickerBox>
                           <ChevronDown className="mr-2 h-4 w-4 shrink-0" />
                           {assignedProjects.length > 0 ? (
@@ -1477,7 +1496,7 @@ export default function VariableSets() {
                       Only the selected workspaces will access this variable set.
                     </FieldHint>
                     <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
+                      <DropdownMenuTrigger asChild disabled={saving}>
                         <PickerBox>
                           <ChevronDown className="mr-2 h-4 w-4 shrink-0" />
                           {assignedWorkspaces.length > 0 ? (
@@ -1564,7 +1583,7 @@ export default function VariableSets() {
           </Tabs>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setManageDialogOpen(false)} disabled={saving}>
+            <Button variant="outline" onClick={closeManage} disabled={saving}>
               Cancel
             </Button>
             <GradientButton
@@ -1581,8 +1600,8 @@ export default function VariableSets() {
       </Dialog>
 
       {/* Delete Variable Set Confirmation Dialog */}
-      <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
-        <PageDialogContent>
+      <Dialog open={deleteDialogOpen} onOpenChange={(open) => { if (!deleting) setDeleteDialogOpen(open); }}>
+        <PageDialogContent hideCloseButton={deleting}>
           <DialogHeader>
             <DialogTitle>Delete Variable Set</DialogTitle>
             <DialogDescription>
@@ -1602,8 +1621,8 @@ export default function VariableSets() {
       </Dialog>
 
       {/* Delete Variable Confirmation Dialog */}
-      <Dialog open={deleteVariableDialogOpen} onOpenChange={setDeleteVariableDialogOpen}>
-        <PageDialogContent>
+      <Dialog open={deleteVariableDialogOpen} onOpenChange={(open) => { if (!deleting) setDeleteVariableDialogOpen(open); }}>
+        <PageDialogContent hideCloseButton={deleting}>
           <DialogHeader>
             <DialogTitle>Delete Variable</DialogTitle>
             <DialogDescription>
