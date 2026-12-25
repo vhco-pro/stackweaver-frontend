@@ -1305,10 +1305,18 @@ export default function JobTemplateDetail() {
             <PlaybookSourcePicker
               key={String(editDialogOpen)}
               organizationName={orgName || ''}
-              playbooks={editPlaybooks}
+              // A job runs a playbook of its own project only.
+              playbooks={editPlaybooks.filter((pb) => pb.project_id === template.project_id)}
+              offeredOnly
               value={editPlaybookSelection}
               onChange={setEditPlaybookSelection}
             />
+            {playbook && playbook.project_id !== template.project_id
+              && editPlaybookSelection?.kind === 'registered' && editPlaybookSelection.playbookId === playbook.id && (
+              <p className="text-sm text-destructive">
+                The current playbook belongs to another project, so this template cannot be launched. Choose a playbook of this project.
+              </p>
+            )}
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="inventory_id">Inventory *</Label>

@@ -22,6 +22,12 @@ interface PlaybookSourcePickerProps {
   organizationName: string;
   /** Registered playbooks for the registered-mode dropdown. */
   playbooks: AnsiblePlaybook[];
+  /**
+   * For a form whose project is fixed: a repository file counts as registered only when its playbook
+   * is one of `playbooks`. The file list names a playbook of any project of the organization, and
+   * another project's cannot be used, so such a file is registered in the form's project instead.
+   */
+  offeredOnly?: boolean;
   value: PlaybookSelection;
   onChange: (selection: PlaybookSelection) => void;
   /** Set together with a disabled fieldset around the picker, while the form saves. */
@@ -38,7 +44,7 @@ interface PlaybookSourcePickerProps {
  * parents should remount the picker per dialog open (key it on the dialog-open
  * flag) so a stale browse tree never survives a cancel.
  */
-export function PlaybookSourcePicker({ organizationName, playbooks, value, onChange, disabled }: PlaybookSourcePickerProps) {
+export function PlaybookSourcePicker({ organizationName, playbooks, offeredOnly, value, onChange, disabled }: PlaybookSourcePickerProps) {
   const [mode, setMode] = useState<'registered' | 'browse'>(value?.kind === 'file' ? 'browse' : 'registered');
   // The last file picked in browse mode, kept for display even when the pick
   // resolved to an already-registered playbook (a registered selection).
@@ -55,10 +61,15 @@ export function PlaybookSourcePicker({ organizationName, playbooks, value, onCha
       : undefined,
   );
 
-  const registeredValue = value?.kind === 'registered' ? value.playbookId : '';
+  // A selected playbook the form does not offer shows the prompt to pick one, not an empty field.
+  const registeredValue = value?.kind === 'registered' && (!offeredOnly || playbooks.some((pb) => pb.id === value.playbookId))
+    ? value.playbookId
+    : '';
   // A registered file names its playbook by id only; the name comes from the
   // registered playbooks this field already lists, when it is among them.
   const registeredLabel = (playbookId?: string) => registeredPlaybookLabel(playbooks, playbookId);
+  const registeredId = (file?: { registered: boolean; playbook_id?: string }) =>
+    file?.registered && (!offeredOnly || playbooks.some((pb) => pb.id === file.playbook_id)) ? file.playbook_id : undefined;
   const pickedEntry = browser.files.find((f) => f.path === pickedPath);
   const filteredFiles = browser.files.filter((f) =>
     f.path.toLowerCase().includes(fileSearch.toLowerCase())
@@ -66,10 +77,10 @@ export function PlaybookSourcePicker({ organizationName, playbooks, value, onCha
 
   const handleFilePick = (path: string) => {
     setPickedPath(path);
-    const entry = browser.files.find((f) => f.path === path);
-    if (entry?.registered && entry.playbook_id) {
+    const playbookId = registeredId(browser.files.find((f) => f.path === path));
+    if (playbookId) {
       // Already registered: behave exactly like picking it from the dropdown.
-      onChange({ kind: 'registered', playbookId: entry.playbook_id });
+      onChange({ kind: 'registered', playbookId });
     } else {
       onChange({
         kind: 'file',
@@ -164,7 +175,7 @@ export function PlaybookSourcePicker({ organizationName, playbooks, value, onCha
                         <SelectItem key={f.path} value={f.path}>
                           <span className="flex items-center gap-2">
                             {f.path}
-                            {f.registered && (
+                            {registeredId(f) && (
                               <Badge variant="outline" className="text-xs">
                                 {registeredLabel(f.playbook_id)}
                               </Badge>
@@ -187,10 +198,10 @@ export function PlaybookSourcePicker({ organizationName, playbooks, value, onCha
                   “{value.path}” will be registered as a playbook when you save.
                 </div>
               )}
-              {value?.kind === 'registered' && pickedEntry?.registered && (
+              {value?.kind === 'registered' && registeredId(pickedEntry) && (
                 <div className="text-xs text-muted-foreground">
                   <Badge variant="outline" className="mr-1">existing</Badge>
-                  “{pickedPath}” is {registeredLabel(pickedEntry.playbook_id)} - the existing playbook will be used.
+                  “{pickedPath}” is {registeredLabel(registeredId(pickedEntry))} - the existing playbook will be used.
                 </div>
               )}
             </div>
