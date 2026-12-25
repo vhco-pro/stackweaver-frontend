@@ -61,7 +61,13 @@ export default function PasswordReset() {
       }
 
       setSent(true);
-    } catch {
+    } catch (err) {
+      // Too many resets for this user: a neutral message, which says nothing about whether the
+      // user exists (the cap is the same for an id no user has).
+      if (err && typeof err === 'object' && 'code' in err && (err as { code?: number }).code === 429) {
+        setError('Too many attempts. Please try again later.');
+        return;
+      }
       // Don't reveal whether the user exists (anti-enumeration)
       setSent(true);
     } finally {
