@@ -236,3 +236,74 @@ describe('InventoryDetail source address and grouping options', () => {
     expect(vi.mocked(ansibleInventorySourcesApi.create).mock.calls[0][1].hostname_var).not.toBe('auto');
   });
 });
+
+// An Azure source stored without an authentication method lets a sync try the organization's OIDC
+// configuration first and its credential second. The edit dialog shows a method for it, and stores
+// one only when the user picks it.
+describe('InventoryDetail Azure source authentication on edit', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(ansibleInventoriesApi.list).mockResolvedValue(page([]) as never);
+    vi.mocked(ansibleInventoriesApi.get).mockResolvedValue({
+      data: { id: 'inv-1', type: 'ansible-inventories', attributes: { name: 'cloud', 'inventory-type': 'dynamic' } },
+    });
+    vi.mocked(ansibleHostsApi.list).mockResolvedValue(page([]) as never);
+    vi.mocked(ansibleGroupsApi.list).mockResolvedValue(page([]) as never);
+    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue(page([]) as never);
+    vi.mocked(ansibleCredentialsApi.list).mockResolvedValue({
+      data: [{ id: 'cred-1', type: 'ansible-credentials', attributes: { name: 'azure-sp', 'credential-type': 'azure' } }],
+    });
+    vi.mocked(vcsConnectionsApi.list).mockResolvedValue([] as never);
+    vi.mocked(azureOIDCConfigApi.list).mockResolvedValue({ data: [] });
+    vi.mocked(permissionsApi.getEffective).mockResolvedValue({} as EffectivePermissions);
+    vi.mocked(ansibleInventorySourcesApi.update).mockResolvedValue({ data: source('azure') });
+  });
+
+  // An Azure source that holds a credential.
+  function azureSource(config: Record<string, unknown>) {
+    const base = source('azure', { config });
+    return { ...base, relationships: { ...base.relationships, credential: { data: { id: 'cred-1', type: 'ansible-credentials' } } } };
+  }
+  const sent = () => vi.mocked(ansibleInventorySourcesApi.update).mock.calls[0][1];
+
+  async function renameAndSave(user: User, dialog: HTMLElement) {
+    const name = within(dialog).getByRole('textbox', { name: 'Name *' });
+    await user.clear(name);
+    await user.type(name, 'renamed');
+    await user.click(within(dialog).getByRole('button', { name: /Save/ }));
+    await waitFor(() => expect(ansibleInventorySourcesApi.update).toHaveBeenCalled());
+  }
+
+  it('stores no method for a source that has none when only its name changes', async () => {
+    const user = userEvent.setup();
+    mockSources(azureSource({ include_vm_resource_groups: ['rg-a'] }));
+    await openSources(user);
+    const dialog = await openEdit(user);
+    expect(within(dialog).getByRole('combobox', { name: 'Authentication Method' })).toHaveTextContent('Cloud Credential');
+    await renameAndSave(user, dialog);
+    expect(sent().name).toBe('renamed');
+    expect(sent().config).toEqual({ include_vm_resource_groups: ['rg-a'] });
+    expect(sent().credential_id).toBe('cred-1');
+  });
+
+  it('stores the method the user picks', async () => {
+    const user = userEvent.setup();
+    mockSources(azureSource({ include_vm_resource_groups: ['rg-a'] }));
+    await openSources(user);
+    const dialog = await openEdit(user);
+    await choose(user, dialog, 'Authentication Method', 'Managed Identity');
+    await renameAndSave(user, dialog);
+    expect(sent().config).toEqual({ include_vm_resource_groups: ['rg-a'], auth_method: 'managed_identity' });
+    expect(sent().credential_id).toBe('');
+  });
+
+  it('keeps sending the method of a source that has one', async () => {
+    const user = userEvent.setup();
+    mockSources(azureSource({ auth_method: 'credential' }));
+    await openSources(user);
+    const dialog = await openEdit(user);
+    await renameAndSave(user, dialog);
+    expect(sent().config).toEqual({ auth_method: 'credential' });
+    expect(sent().credential_id).toBe('cred-1');
+  });
+});
