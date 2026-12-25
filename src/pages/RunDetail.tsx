@@ -51,6 +51,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { isRunSettled } from '@/lib/runSettled';
+import { runErrorPhase } from '@/components/runs/runErrorPhase';
 
 const opentofuBrand = brandById('opentofu');
 
@@ -185,16 +186,22 @@ export default function RunDetail() {
   // Check if plan has changes (add/change/destroy/outputs) - used for apply button and "No changes" message
   const planHasChanges = useMemo(() => {
     if (!planOutput) return false;
+    // The plan resource's own answer, the API's change predicate, when it rode along.
+    if (planOutput['has-changes'] === true) return true;
     // Summary counts from API (hyphenated) or stored plan (PascalCase)
     const add = (planOutput['resource-additions'] as number) ?? (planOutput.AddCount as number) ?? 0;
     const change = (planOutput['resource-changes'] as number) ?? (planOutput.ChangeCount as number) ?? 0;
     const destroy = (planOutput['resource-destructions'] as number) ?? (planOutput.DestroyCount as number) ?? 0;
     if (add > 0 || change > 0 || destroy > 0) return true;
     // Fallback: derive from resource_changes array
-    const resourceChanges = (planOutput.resource_changes as Array<{ change?: { actions?: string[] } }>) ?? [];
+    // A resource a moved block renames or an import block brings in has only no-op actions, yet
+    // applying it changes the state.
+    const resourceChanges = (planOutput.resource_changes as Array<{ address?: string; previous_address?: string; change?: { actions?: string[]; importing?: object } }>) ?? [];
     const hasResourceChanges = resourceChanges.some(resource => {
       const actions = resource.change?.actions ?? [];
-      return actions.length > 0 && !actions.every(a => a === 'no-op');
+      if (actions.length > 0 && !actions.every(a => a === 'no-op')) return true;
+      if (resource.previous_address && resource.address && resource.previous_address !== resource.address) return true;
+      return resource.change?.importing != null && typeof resource.change.importing === 'object';
     });
     if (hasResourceChanges) return true;
     // Check for output changes
@@ -367,7 +374,9 @@ export default function RunDetail() {
 
   // A plan waiting for its confirmation. A plan with nothing to apply is planned_and_finished
   // and never confirmable.
-  const canApply = run.actions?.['is-confirmable'] === true && run.permissions?.['can-apply'] === true && planHasChanges;
+  // The API decides whether the plan can be confirmed (is-confirmable), with the same change
+  // predicate the plan's completion used, so the button does not second-guess it.
+  const canApply = run.actions?.['is-confirmable'] === true && run.permissions?.['can-apply'] === true;
 
   // Discarding is offered beside the confirmation, for a plan the caller decides not to apply.
   const canDiscard = run.actions?.['is-confirmable'] === true
@@ -450,6 +459,8 @@ export default function RunDetail() {
       </div>
     );
   }
+
+  const errorPlacement = runErrorPhase(run);
 
   return (
     <Page>
@@ -625,12 +636,10 @@ export default function RunDetail() {
                     <p>{run.status === 'pending' ? 'Waiting to start...' : 'Planning in progress...'}</p>
                   </div>
                 ) : null}
-                {/* Show errors if plan failed - only when plan has NOT completed (no planned-at timestamp) */}
-                {run.status === 'errored' &&
-                  !run['status-timestamps']?.['planned-at'] &&
-                  (run.error_message || runLogs) && (
-                    <ErrorDisplay logs={run.error_message || runLogs || ''} title="Plan Error" />
-                  )}
+                {/* The plan phase shows why a run errored before any apply started, including after its plan finished */}
+                {errorPlacement?.phase === 'plan' && (run.error_message || runLogs) && (
+                  <ErrorDisplay logs={run.error_message || runLogs || ''} title={errorPlacement.title} />
+                )}
                 {/* Hide OutputViewer if plan failed (no planned-at timestamp) to avoid showing "No changes detected" alongside errors */}
                 {/* Only show plan output/no changes message when plan has actually completed (has planned-at timestamp) */}
                 {/* This ensures we don't show "No changes detected" while plan is still pending/planning */}
@@ -677,12 +686,10 @@ export default function RunDetail() {
                 )}
                 {/* A lost apply is re-queued by a person, never on its own (decision 16) */}
                 {id && isLostApply(run) && <LostApplyRequeue runId={id} onRequeued={() => { refetchRun(); }} />}
-                {/* Show errors if apply/destroy failed - when plan phase completed (has planned-at timestamp) */}
-                {run.status === 'errored' &&
-                  run['status-timestamps']?.['planned-at'] &&
-                  (run.error_message || runLogs) && (
-                    <ErrorDisplay logs={run.error_message || runLogs || ''} title={run.operation === 'destroy' ? 'Destroy Error' : 'Apply Error'} />
-                  )}
+                {/* The apply phase shows why a run errored once its apply started */}
+                {errorPlacement?.phase === 'apply' && (run.error_message || runLogs) && (
+                  <ErrorDisplay logs={run.error_message || runLogs || ''} title={errorPlacement.title} />
+                )}
                 {/* Show ApplyOutputViewer if we have planOutput, runLogs, or applyState (for cancelled runs) */}
                 {/* Only pass apply logs (runLogs) - never pass plan logs to ApplyOutputViewer */}
                 {(planOutput || runLogs || polledApplyState) ? (

@@ -13,11 +13,14 @@ import {
   ChevronDown,
   RotateCw,
   Copy,
-  ArrowLeftRight
+  ArrowLeftRight,
+  MoveRight,
+  Import
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { toast } from '@/lib/toast';
 import { JsonViewer } from './JsonViewer';
+import { isImported, isMoved } from './planStateChanges';
 import { ResourceDiffView } from './ResourceDiffView';
 import { OpenTofuIcon, ProviderIcon } from './ProviderIcon';
 import { TerminalOutput } from './TerminalOutput';
@@ -41,8 +44,10 @@ interface ResourceChange {
   name: string;
   mode: string;
   provider_name?: string;
+  previous_address?: string;
   change: {
     actions: string[];
+    importing?: unknown;
     before: unknown;
     after: unknown;
     after_unknown?: Record<string, unknown>;
@@ -63,6 +68,8 @@ interface PlanSummary {
   change: number;
   destroy: number;
   replace: number;
+  move: number; // Resources moved to a new address
+  import: number; // Resources imported into the state
   total: number; // Total number of changes (sum of all change types)
   resourceCount: number; // Total number of resources being changed
   outputChanges: number; // Number of output changes
@@ -78,6 +85,10 @@ function getActionColor(action: string): string {
       return 'text-red-600 dark:text-red-400 bg-red-500/10';
     case 'replace':
       return 'text-orange-600 dark:text-orange-400 bg-orange-500/10';
+    case 'move':
+      return 'text-cyan-600 dark:text-cyan-400 bg-cyan-500/10';
+    case 'import':
+      return 'text-teal-600 dark:text-teal-400 bg-teal-500/10';
     default:
       return 'text-gray-600 dark:text-gray-400 bg-gray-500/10';
   }
@@ -94,6 +105,10 @@ function getActionIcon(action: string) {
     case 'replace':
       // Use RotateCw icon for replace/recreate operations
       return <RotateCw className="h-4 w-4" />;
+    case 'move':
+      return <MoveRight className="h-4 w-4" />;
+    case 'import':
+      return <Import className="h-4 w-4" />;
     default:
       return <Package className="h-4 w-4" />;
   }
@@ -124,7 +139,12 @@ function ResourceChangeCard({ resource }: { resource: ResourceChange }) {
   // - Otherwise use the first action
   const hasReplace = actions.includes('delete') && actions.includes('create');
   const hasUpdate = actions.includes('update');
-  const primaryAction = hasReplace ? 'replace' : hasUpdate ? 'update' : (actions[0] || 'unknown');
+  const moved = isMoved(resource);
+  const imported = isImported(resource);
+  // A no-op resource that the plan moves or imports shows that instead of no-op.
+  const onlyNoOp = actions.length > 0 && actions.every(a => a === 'no-op');
+  const stateAction = onlyNoOp && imported ? 'import' : onlyNoOp && moved ? 'move' : null;
+  const primaryAction = stateAction ?? (hasReplace ? 'replace' : hasUpdate ? 'update' : (actions[0] || 'unknown'));
   const hasChanges = resource.change?.before !== null || resource.change?.after !== null;
   const isCreate = actions.includes('create') && !hasReplace;
   const isDelete = actions.includes('delete') && !hasReplace;
@@ -159,7 +179,7 @@ function ResourceChangeCard({ resource }: { resource: ResourceChange }) {
                   getActionColor(primaryAction)
                 )}>
                   {getActionIcon(primaryAction)}
-                  {preferences.showActionText && formatAction(actions)}
+                  {preferences.showActionText && (stateAction ? formatAction([stateAction]) : formatAction(actions))}
                 </span>
               )}
 
@@ -168,6 +188,11 @@ function ResourceChangeCard({ resource }: { resource: ResourceChange }) {
                 {resource.address}
               </span>
             </div>
+            {moved && (
+              <p className="mt-1 text-xs text-muted-foreground truncate">
+                Moved from <span className="font-mono">{resource.previous_address}</span>
+              </p>
+            )}
           </div>
           {(hasChanges || (isDataSource && resource.change?.after !== null && resource.change?.after !== undefined)) && (
             <div className="flex items-center gap-2 shrink-0">
@@ -409,6 +434,8 @@ export function OutputViewer({ data, showJsonViewer = true, title = "OpenTofu Pl
       change: 0,
       destroy: 0,
       replace: 0,
+      move: 0,
+      import: 0,
       total: 0, // Will be calculated as sum of all changes
       resourceCount: resourceChanges.length, // Number of resources
       outputChanges: 0, // Will be calculated from output_changes
@@ -433,10 +460,14 @@ export function OutputViewer({ data, showJsonViewer = true, title = "OpenTofu Pl
           });
         }
       }
+      if (resource.mode !== 'data') {
+        if (isMoved(resource)) summary.move++;
+        if (isImported(resource)) summary.import++;
+      }
     });
 
     // Total changes is the sum of all change types (not the number of resources)
-    summary.total = summary.add + summary.change + summary.destroy + summary.replace;
+    summary.total = summary.add + summary.change + summary.destroy + summary.replace + summary.move + summary.import;
 
     // Count output changes
     const outputChangesMap = data.output_changes as Record<string, { actions: string[] }> | undefined;
@@ -650,9 +681,9 @@ export function OutputViewer({ data, showJsonViewer = true, title = "OpenTofu Pl
         return showDataSources;
       }
       
-      // Managed resources: filter out no-op resources
+      // Managed resources: filter out no-op resources, except one the plan moves or imports
       const actions = resource.change?.actions || [];
-      if (actions.length === 0 || actions.every(a => a === 'no-op')) {
+      if ((actions.length === 0 || actions.every(a => a === 'no-op')) && !isMoved(resource) && !isImported(resource)) {
         return false;
       }
       
@@ -727,6 +758,20 @@ export function OutputViewer({ data, showJsonViewer = true, title = "OpenTofu Pl
                 <RotateCw className="h-4 w-4 text-orange-600 dark:text-orange-400" />
                 <span className="text-xl font-bold text-orange-600 dark:text-orange-400">{summary.replace}</span>
                 <span className="text-sm text-muted-foreground">To Replace</span>
+              </div>
+            )}
+            {summary.move > 0 && (
+              <div className="flex items-center gap-2 px-3 py-2 border rounded-md bg-cyan-500/10 border-cyan-500/20">
+                <MoveRight className="h-4 w-4 text-cyan-600 dark:text-cyan-400" />
+                <span className="text-xl font-bold text-cyan-600 dark:text-cyan-400">{summary.move}</span>
+                <span className="text-sm text-muted-foreground">To Move</span>
+              </div>
+            )}
+            {summary.import > 0 && (
+              <div className="flex items-center gap-2 px-3 py-2 border rounded-md bg-teal-500/10 border-teal-500/20">
+                <Import className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+                <span className="text-xl font-bold text-teal-600 dark:text-teal-400">{summary.import}</span>
+                <span className="text-sm text-muted-foreground">To Import</span>
               </div>
             )}
             {summary.outputChanges > 0 && (

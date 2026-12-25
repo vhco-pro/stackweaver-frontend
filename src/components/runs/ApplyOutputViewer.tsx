@@ -2,6 +2,7 @@
 
 import { useMemo, useState, useEffect, useRef } from 'react';
 import { ActionFilterSelect } from '@/components/runs/ActionFilterSelect';
+import { isImported, isMoved, type StateChangeResource } from './planStateChanges';
 import { resolveTerminalResourceStatus, type ResourceStatus } from './applyResourceStatus';
 import { ADDRESS_CHARS, extractResourceId, providerFromAddress } from './applyOutputParsing';
 import {
@@ -114,6 +115,14 @@ function getActionIcon(action: string) {
 
 function formatAction(action: string): string {
   return action.charAt(0).toUpperCase() + action.slice(1);
+}
+
+// describeStateOnlyChanges is the sentence for an apply whose plan only moves or imports resources.
+function describeStateOnlyChanges({ moved, imported }: { moved: number; imported: number }): string {
+  const parts: string[] = [];
+  if (moved > 0) parts.push(`moves ${moved} resource${moved === 1 ? '' : 's'} to a new address`);
+  if (imported > 0) parts.push(`imports ${imported} resource${imported === 1 ? '' : 's'}`);
+  return `The plan ${parts.join(' and ')} in the state.`;
 }
 
 function AppliedResourceCard({ resource }: { resource: AppliedResource }) {
@@ -438,6 +447,22 @@ export function ApplyOutputViewer({ logs, showJsonViewer = true, planOutput, isA
         name: resource.name,
         actions: resource.change?.actions || [],
       }));
+  }, [planOutput]);
+
+  // Resources the plan only moves or imports: no action of their own and no line in the apply
+  // log, but the apply still changes the state for them, so the view must not say it changed
+  // nothing.
+  const stateOnlyChanges = useMemo(() => {
+    const resourceChanges = (planOutput?.resource_changes as Array<StateChangeResource & { change?: { actions?: string[] } }> | undefined) || [];
+    let moved = 0;
+    let imported = 0;
+    for (const resource of resourceChanges) {
+      const actions = resource.change?.actions || [];
+      if (actions.length > 0 && !actions.every(a => a === 'no-op')) continue;
+      if (isImported(resource)) imported++;
+      else if (isMoved(resource)) moved++;
+    }
+    return { moved, imported };
   }, [planOutput]);
 
   // Strip ANSI escape codes from logs
@@ -1318,8 +1343,17 @@ export function ApplyOutputViewer({ logs, showJsonViewer = true, planOutput, isA
       ) : (
         <div className="border rounded-lg p-8 text-center text-muted-foreground">
           <CheckCircle2 className="h-12 w-12 mx-auto mb-3 opacity-50" />
-          <p className="font-medium">No resources were modified</p>
-          <p className="text-sm mt-1">This apply made no changes to your infrastructure.</p>
+          {stateOnlyChanges.moved + stateOnlyChanges.imported > 0 ? (
+            <>
+              <p className="font-medium">No resources to create, change or destroy</p>
+              <p className="text-sm mt-1">{describeStateOnlyChanges(stateOnlyChanges)}</p>
+            </>
+          ) : (
+            <>
+              <p className="font-medium">No resources were modified</p>
+              <p className="text-sm mt-1">This apply made no changes to your infrastructure.</p>
+            </>
+          )}
         </div>
       )}
 

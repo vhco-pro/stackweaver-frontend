@@ -123,7 +123,8 @@ export function UnifiedPhaseTimeline({
   // apply), collapsed once the apply is the story.
   const getPlanPhaseDefaultExpanded = () => {
     if ((canceled || discarded) && !plannedAt) return true;
-    if (errored) return !plannedAt;
+    // An error before any apply shows in the plan phase, so it opens there.
+    if (errored) return !applyStarted;
     return ['pending', 'planning', 'planned', 'post_plan_completed', 'planned_and_finished'].includes(run.status);
   };
 

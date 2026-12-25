@@ -21,6 +21,28 @@ describe('RunSourceDisplay', () => {
     expect(screen.getByTitle('Triggered via UI').textContent).toBe('via UI');
   });
 
+  it.each([
+    ['tfe-ui', 'tfe-vcs', 'UI'],
+    ['tfe-api', 'tfe-vcs', 'API'],
+    ['tfe-configuration-version', 'tfe-vcs', 'VCS'],
+    ['tfe-api', 'tfe-cli', 'CLI'],
+    ['tfe-configuration-version', 'tfe-api', 'API'],
+  ] as const)('names who queued a %s run of a %s configuration version', (source, cvSource, label) => {
+    render(<RunSourceDisplay run={run({ source, 'configuration-version-source': cvSource })} />);
+    expect(screen.getByTitle(`Triggered via ${label}`).textContent).toBe(`via ${label}`);
+  });
+
+  it('keeps the commit of a VCS configuration on a run queued from the UI', () => {
+    render(
+      <RunSourceDisplay
+        run={run({ source: 'tfe-ui', 'configuration-version-source': 'tfe-vcs', 'commit-hash': '7f3c9a1e0b2d' })}
+        workspace={workspace}
+      />,
+    );
+    expect(screen.getByTitle('Triggered via UI').textContent).toBe('via UI');
+    expect(screen.getByTitle('Open commit 7f3c9a1').textContent).toBe('7f3c9a1');
+  });
+
   it('renders nothing when the trigger is unknown', () => {
     const { container } = render(<RunSourceDisplay run={run({})} />);
     expect(container.innerHTML).toBe('');

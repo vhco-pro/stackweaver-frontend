@@ -26,33 +26,45 @@ const TRIGGERS: Record<DisplaySource, { icon: LucideIcon; label: string; tone: s
 
 const iconClass = 'h-3.5 w-3.5 shrink-0';
 
+/** The trigger a configuration version's source names. */
+function configurationTrigger(cvSource: string): DisplaySource {
+  if (cvSource === 'tfe-vcs') return 'vcs';
+  if (cvSource === 'tfe-cli') return 'cli';
+  if (cvSource === 'tfe-ui') return 'ui';
+  return 'api';
+}
+
+/**
+ * Who queued the run. The run's own source says it: a person in the UI, an API caller, or a
+ * configuration version (a VCS push or pull request). A configuration version's source names the
+ * trigger of a run queued from it, and tells a CLI upload apart from other API callers. An API
+ * that does not report the run's source leaves the configuration version's to decide.
+ */
+function runTrigger(runSource: string | undefined, cvSource: string | undefined): DisplaySource | null {
+  switch (runSource) {
+    case 'tfe-ui':
+      return 'ui';
+    case 'tfe-api':
+      return cvSource === 'tfe-cli' ? 'cli' : 'api';
+    case 'tfe-configuration-version':
+      return cvSource ? configurationTrigger(cvSource) : 'api';
+    default:
+      return cvSource ? configurationTrigger(cvSource) : null;
+  }
+}
+
 /**
  * How a run was triggered, as meta chips: "via CLI", "via UI", "via API", or "via VCS" followed by
  * the pull request, source branch, commit and committer when the run came from a VCS capture.
  */
 export function RunSourceDisplay({ run, workspace, className }: RunSourceDisplayProps) {
-  // Prefer the configuration version's source, which says how the configuration was created;
-  // fall back to the run's own source.
-  const configVersionSource = run['configuration-version-source'];
-  const runSource = run.source;
-
-  let displaySource: DisplaySource | null = null;
-  if (configVersionSource) {
-    if (configVersionSource === 'tfe-vcs') displaySource = 'vcs';
-    else if (configVersionSource === 'tfe-cli') displaySource = 'cli';
-    else if (configVersionSource === 'tfe-ui') displaySource = 'ui';
-    else displaySource = 'api';
-  } else if (runSource === 'tfe-ui') {
-    displaySource = 'ui';
-  } else if (runSource === 'tfe-api' || runSource === 'tfe-configuration-version') {
-    displaySource = 'api';
-  }
-
+  const displaySource = runTrigger(run.source, run['configuration-version-source']);
   if (!displaySource) {
     return null;
   }
 
-  const isVcs = displaySource === 'vcs';
+  // The commit facts describe the configuration, so a VCS configuration keeps them whoever queued it.
+  const isVcs = run['configuration-version-source'] === 'tfe-vcs';
   const commitHash = isVcs ? run['commit-hash'] : undefined;
   const committer = isVcs ? run.committer : undefined;
   const committerName = committer?.replace(/\s+<[^<>]*>$/, '') || committer;

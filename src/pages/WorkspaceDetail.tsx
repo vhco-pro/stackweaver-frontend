@@ -6,6 +6,7 @@ import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom'
 import {
   workspacesApi,
   runsApi,
+  offersRunCreateAttribute,
   stateVersionsApi,
   variablesApi,
   variableSetsApi,
@@ -24,7 +25,7 @@ import { MarkdownRenderer } from 'vhcopress/renderer';
 import { RunCard } from '@/components/runs/RunCard';
 import { RunSourceDisplay } from '@/components/runs/RunSourceDisplay';
 import { EditWorkspaceDialog } from '@/components/workspace/EditWorkspaceDialog';
-import { CreateRunDialog } from '@/components/workspace/CreateRunDialog';
+import { CreateRunDialog, type ApplyableRunOptions, type RunOperation } from '@/components/workspace/CreateRunDialog';
 import { WorkspaceTags } from '@/components/workspace/WorkspaceTags';
 import { WorkspaceNotifications } from '@/components/workspace/WorkspaceNotifications';
 import { WorkspaceChangeRequests } from '@/components/workspace/WorkspaceChangeRequests';
@@ -402,6 +403,7 @@ export default function WorkspaceDetail() {
         variables: Array.isArray(varsRes) ? varsRes as Variable[] : [],
         variableSets: filteredSets,
         platformVariableKeys: Array.isArray(platformKeysRes) ? platformKeysRes as string[] : [],
+        offersEmptyApply: offersRunCreateAttribute(runsRes?.meta, 'allow-empty-apply'),
       };
     },
     enabled: !!orgName && !!workspaceName,
@@ -482,7 +484,7 @@ export default function WorkspaceDetail() {
 
   // TFE-compatible: Support "Plan only", "Plan and Apply", and "Destroy"
   // "Plan and Apply" is a single run that goes through both phases (planning → planned → applying → applied)
-  const handleCreateRun = (operation: 'plan-only' | 'plan-and-apply' | 'destroy') => {
+  const handleCreateRun = (operation: RunOperation, options?: ApplyableRunOptions) => {
     if (!workspace || isCreatingRun) return; // Prevent duplicate calls
 
     setIsCreatingRun(true);
@@ -495,7 +497,9 @@ export default function WorkspaceDetail() {
     // finishes.
     const autoApply = workspace.auto_apply === true;
     const intent: RunIntent =
-      operation === 'plan-only' ? { kind: 'plan-only' } : { kind: operation, autoApply };
+      operation === 'plan-only'
+        ? { kind: 'plan-only' }
+        : { kind: operation, autoApply, allowEmptyApply: options?.allowEmptyApply === true };
 
     void runsApi.create({ workspaceId: workspace.id, intent })
       .then((runRes) => {
@@ -2126,6 +2130,7 @@ export default function WorkspaceDetail() {
           workspace={workspace}
           isCreatingRun={isCreatingRun}
           onCreateRun={handleCreateRun}
+          offersEmptyApply={workspaceData?.offersEmptyApply === true}
         />
       )}
 
