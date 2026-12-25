@@ -1447,6 +1447,7 @@ export interface AnsibleInventorySource {
   group_by_region: boolean;
   group_by_availability_zone: boolean;
   group_by_tag?: string;
+  /** The address hosts are connected to: auto (cloud sources only), public_ip, private_ip, name or dns_name. */
   hostname_var: string;
   instance_filters?: string;
   // Sync status
@@ -1625,7 +1626,8 @@ export const ansibleInventorySourcesApi = {
             'group-by-region': data.group_by_region ?? true,
             'group-by-availability-zone': data.group_by_availability_zone ?? false,
             'group-by-tag': data.group_by_tag || '',
-            'hostname-var': data.hostname_var || 'public_ip',
+            // Left empty, the API applies the default of the source type.
+            'hostname-var': data.hostname_var || '',
             'instance-filters': data.instance_filters || '',
             enabled: data.enabled ?? true,
           },

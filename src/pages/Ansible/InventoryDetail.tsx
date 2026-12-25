@@ -96,6 +96,7 @@ import { vcsConnectionsApi, azureOIDCConfigApi, type VCSConnection, type AzureOI
 import { effectivePermissionsQuery } from '@/hooks/usePermissions';
 import { InventorySyncsCard } from '@/components/ansible/InventorySyncsCard';
 import { RunCommandDialog } from '@/components/ansible/RunCommandDialog';
+import { SourceAddressAndGroups } from '@/components/ansible/SourceAddressAndGroups';
 import { changedHostFields, type HostEditForm } from './hostEditChanges';
 import { getVcsProviderIcon, getVcsRepoUrl, getVcsFileUrl } from '@/lib/vcs';
 import { InventoryFileViewer } from '@/components/code/InventoryFileViewer';
@@ -326,7 +327,6 @@ export default function InventoryDetail() {
     config: {},
     update_on_launch: true,
     group_by_region: true,
-    hostname_var: 'public_ip',
     enabled: true,
   });
   const [editAzureAuthMethod, setEditAzureAuthMethod] = useState<AzureAuthMethod>('credential');
@@ -351,7 +351,6 @@ export default function InventoryDetail() {
     config: {},
     update_on_launch: true,
     group_by_region: true,
-    hostname_var: 'public_ip',
     enabled: true,
   });
 
@@ -887,7 +886,6 @@ export default function InventoryDetail() {
         config: {},
         update_on_launch: true,
         group_by_region: true,
-        hostname_var: 'public_ip',
         enabled: true,
       });
       toast.success('Inventory source added successfully');
@@ -2419,7 +2417,12 @@ export default function InventoryDetail() {
                       <Label htmlFor="source-type">Source Type</Label>
                       <Select 
                         value={sourceForm.type} 
-                        onValueChange={(value: InventorySourceType) => setSourceForm({ ...sourceForm, type: value })}
+                        onValueChange={(value: InventorySourceType) => setSourceForm({
+                          ...sourceForm,
+                          type: value,
+                          // Only a cloud source has the automatic address; left out, each type gets its default.
+                          hostname_var: sourceForm.hostname_var === 'auto' ? undefined : sourceForm.hostname_var,
+                        })}
                       >
                         <SelectTrigger>
                           <SelectValue placeholder="Select source type" />
@@ -2524,58 +2527,10 @@ export default function InventoryDetail() {
                         </FieldHint>
                       </div>
                     )}
-                    <div className="space-y-2">
-                      <Label htmlFor="source-hostname">Hostname Variable</Label>
-                      <Select 
-                        value={sourceForm.hostname_var || 'public_ip'} 
-                        onValueChange={(value) => setSourceForm({ ...sourceForm, hostname_var: value })}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Select hostname source" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="public_ip">Public IP</SelectItem>
-                          <SelectItem value="private_ip">Private IP</SelectItem>
-                          <SelectItem value="name">Instance Name</SelectItem>
-                          <SelectItem value="dns_name">DNS Name</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-3">
-                      <Label>Grouping Options</Label>
-                      <div className="flex items-center space-x-2">
-                        <Checkbox classicLook="native"
-                          id="group-by-region"
-                          checked={sourceForm.group_by_region}
-                          onCheckedChange={(v) => setSourceForm({ ...sourceForm, group_by_region: v === true })}
-                        />
-                        <Label variant="choice" htmlFor="group-by-region">Group by region</Label>
-                      </div>
-                      <div className="flex items-center space-x-2">
-                        <Checkbox classicLook="native"
-                          id="group-by-az"
-                          checked={sourceForm.group_by_availability_zone}
-                          onCheckedChange={(v) => setSourceForm({ ...sourceForm, group_by_availability_zone: v === true })}
-                        />
-                        <Label variant="choice" htmlFor="group-by-az">Group by availability zone</Label>
-                      </div>
-                      <div className="flex items-center space-x-2">
-                        <Checkbox classicLook="native"
-                          id="group-by-instance-id"
-                          checked={sourceForm.group_by_instance_id}
-                          onCheckedChange={(v) => setSourceForm({ ...sourceForm, group_by_instance_id: v === true })}
-                        />
-                        <Label variant="choice" htmlFor="group-by-instance-id">Group by instance ID</Label>
-                      </div>
-                    </div>
-                    <Field label="Group by Tag" hint={<>Tag key to use for grouping (e.g., "Environment" creates groups like "Environment_production").</>} hintSize="sm">
-                      <Input
-                        id="group-by-tag"
-                        placeholder="Environment"
-                        value={sourceForm.group_by_tag || ''}
-                        onChange={(e) => setSourceForm({ ...sourceForm, group_by_tag: e.target.value })}
-                      />
-                    </Field>
+                    <SourceAddressAndGroups
+                      form={sourceForm}
+                      onChange={(changes) => setSourceForm({ ...sourceForm, ...changes })}
+                    />
                     <div className="flex items-center space-x-2">
                       <Checkbox classicLook="native"
                         id="update-on-launch"
@@ -3008,61 +2963,11 @@ export default function InventoryDetail() {
               </div>
             )}
 
-            <div className="space-y-2">
-              <Label htmlFor="edit-source-hostname">Hostname Variable</Label>
-              <Select
-                value={editSourceForm.hostname_var || 'public_ip'}
-                onValueChange={(value) => setEditSourceForm({ ...editSourceForm, hostname_var: value })}
-              >
-                <SelectTrigger>
-                  <SelectValue placeholder="Select hostname source" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="public_ip">Public IP</SelectItem>
-                  <SelectItem value="private_ip">Private IP</SelectItem>
-                  <SelectItem value="name">Instance Name</SelectItem>
-                  <SelectItem value="dns_name">DNS Name</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-3">
-              <Label>Grouping Options</Label>
-              <div className="flex items-center space-x-2">
-                <Checkbox classicLook="native"
-                  id="edit-group-by-region"
-                  checked={editSourceForm.group_by_region}
-                  onCheckedChange={(v) => setEditSourceForm({ ...editSourceForm, group_by_region: v === true })}
-                />
-                <Label variant="choice" htmlFor="edit-group-by-region">Group by region</Label>
-              </div>
-              <div className="flex items-center space-x-2">
-                <Checkbox classicLook="native"
-                  id="edit-group-by-az"
-                  checked={editSourceForm.group_by_availability_zone}
-                  onCheckedChange={(v) => setEditSourceForm({ ...editSourceForm, group_by_availability_zone: v === true })}
-                />
-                <Label variant="choice" htmlFor="edit-group-by-az">Group by availability zone</Label>
-              </div>
-              <div className="flex items-center space-x-2">
-                <Checkbox classicLook="native"
-                  id="edit-group-by-instance-id"
-                  checked={editSourceForm.group_by_instance_id}
-                  onCheckedChange={(v) => setEditSourceForm({ ...editSourceForm, group_by_instance_id: v === true })}
-                />
-                <Label variant="choice" htmlFor="edit-group-by-instance-id">Group by instance ID</Label>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="edit-group-by-tag">Group by Tag</Label>
-              <Input
-                id="edit-group-by-tag"
-                placeholder="Environment"
-                value={editSourceForm.group_by_tag || ''}
-                onChange={(e) => setEditSourceForm({ ...editSourceForm, group_by_tag: e.target.value })}
-              />
-            </div>
+            <SourceAddressAndGroups
+              form={editSourceForm}
+              onChange={(changes) => setEditSourceForm({ ...editSourceForm, ...changes })}
+              idPrefix="edit-"
+            />
 
             <div className="flex items-center space-x-2">
               <Checkbox classicLook="native"
