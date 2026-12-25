@@ -3895,7 +3895,6 @@ export interface AnalyticsFailure {
   detail: string;
   /** Present for Terraform runs only - the run detail route is keyed by workspace. */
   workspace_name?: string;
-  error_message: string;
   failed_at: string;
 }
 

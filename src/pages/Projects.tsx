@@ -229,7 +229,7 @@ export default function Projects() {
             <DialogTitle>Delete Project</DialogTitle>
             <DialogDescription>
               Are you sure you want to delete the project "{projectToDelete?.name}"? 
-              This action cannot be undone and will delete all associated workspaces, runs, and resources.
+              This action cannot be undone. A project that still has workspaces is not deleted: delete its workspaces first.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
