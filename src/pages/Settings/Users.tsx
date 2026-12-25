@@ -14,6 +14,7 @@ import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Badge } from '@/components/ui/badge';
 import { organizationMembershipsApi, teamsApi, type OrganizationMembership, type Team } from '@/api/client';
 import { toast } from '@/lib/toast';
+import { usePermissions } from '@/hooks/usePermissions';
 import { Loader2 } from 'lucide-react';
 import {
   Table,
@@ -459,7 +460,19 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
   
   // Form state
   const [newTeamName, setNewTeamName] = useState('');
-  const [newTeamVisibility, setNewTeamVisibility] = useState<'organization' | 'secret'>('secret');
+  // A new team is secret unless its creator says otherwise, and creating a secret team takes the
+  // secret teams permission beside one that manages teams (owners hold both). The dialog starts on
+  // what the user may create, and keeps a choice once the user makes one.
+  // Until the permissions are known the dialog offers no visibility to submit: a guess of
+  // Organization would show a team to more people than its creator may have meant.
+  const { permissions, loading: permissionsLoading, error: permissionsError, refresh: retryPermissions } = usePermissions(orgName);
+  const permissionsKnown = permissions !== null;
+  const mayCreateSecretTeams = Boolean(
+    permissions?.['org:access-secret-teams'] &&
+    (permissions['org:manage-teams'] || permissions['org:manage-membership'] || permissions['org:manage-organization-access']),
+  );
+  const [chosenTeamVisibility, setChosenTeamVisibility] = useState<'organization' | 'secret' | null>(null);
+  const newTeamVisibility = mayCreateSecretTeams ? (chosenTeamVisibility ?? 'secret') : 'organization';
   const [newTeamSSOID, setNewTeamSSOID] = useState<string>('');
   const [newTeamAllowTokenMgmt, setNewTeamAllowTokenMgmt] = useState<boolean>(true);
   const [newTeamOrgAccess, setNewTeamOrgAccess] = useState<Record<string, boolean>>({
@@ -546,7 +559,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
       toast.success('Team created successfully');
       setShowCreateDialog(false);
       setNewTeamName('');
-      setNewTeamVisibility('secret');
+      setChosenTeamVisibility(null);
       setNewTeamSSOID('');
       setNewTeamAllowTokenMgmt(true);
       setNewTeamOrgAccess({
@@ -898,15 +911,33 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
               </div>
               <div className="space-y-2">
                 <Label htmlFor="team-visibility">Visibility</Label>
-                <Select value={newTeamVisibility} onValueChange={(value) => setNewTeamVisibility(value as 'organization' | 'secret')}>
-                  <SelectTrigger id="team-visibility">
+                <Select
+                  value={permissionsKnown ? newTeamVisibility : ''}
+                  disabled={!permissionsKnown}
+                  onValueChange={(value) => setChosenTeamVisibility(value as 'organization' | 'secret')}
+                >
+                  <SelectTrigger id="team-visibility" aria-describedby={mayCreateSecretTeams ? undefined : 'team-visibility-hint'}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="organization">Organization</SelectItem>
-                    <SelectItem value="secret">Secret</SelectItem>
+                    <SelectItem value="secret" disabled={!mayCreateSecretTeams}>Secret</SelectItem>
                   </SelectContent>
                 </Select>
+                {permissionsKnown && !mayCreateSecretTeams && (
+                  <FieldHint id="team-visibility-hint">
+                    Every member of the organization sees this team. Secret teams take the Access secret teams permission, which an organization owner can give your team.
+                  </FieldHint>
+                )}
+                {!permissionsKnown && permissionsLoading && (
+                  <FieldHint id="team-visibility-hint">Checking which visibility you may choose.</FieldHint>
+                )}
+                {!permissionsKnown && !permissionsLoading && permissionsError && (
+                  <div className="flex items-center gap-2">
+                    <FieldHint id="team-visibility-hint">Your permissions could not be read, so no visibility can be chosen yet.</FieldHint>
+                    <Button type="button" variant="outline" size="sm" onClick={retryPermissions}>Try again</Button>
+                  </div>
+                )}
               </div>
               <Field label="SSO Team ID (Optional)" hint="SSO team ID for OIDC/SAML integration">
                 <Input
@@ -1100,7 +1131,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
               ramp="app"
               className="w-auto px-4 py-2"
               onClick={() => { void handleCreate(); }}
-              disabled={saving || !newTeamName.trim()}
+              disabled={saving || !newTeamName.trim() || !permissionsKnown}
             >
               {saving ? (
                 <>

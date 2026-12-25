@@ -330,6 +330,9 @@ export default function InventoryDetail() {
     enabled: true,
   });
   const [editAzureAuthMethod, setEditAzureAuthMethod] = useState<AzureAuthMethod>('credential');
+  // Whether the user picked an authentication method in the edit dialog. A source stored without
+  // one gets the method the dialog shows for it only then.
+  const [editAzureAuthChosen, setEditAzureAuthChosen] = useState(false);
 
   // Azure auth method state
   const [azureAuthMethod, setAzureAuthMethod] = useState<AzureAuthMethod>('credential');
@@ -1056,6 +1059,7 @@ export default function InventoryDetail() {
     // Auth method is persisted in the config; fall back to inferring from credential presence for
     // sources created before auth_method existed.
     const storedMethod = (source.config?.auth_method as AzureAuthMethod | undefined);
+    setEditAzureAuthChosen(false);
     if (source.type === 'azure') {
       if (storedMethod) {
         setEditAzureAuthMethod(storedMethod);
@@ -1075,7 +1079,13 @@ export default function InventoryDetail() {
     setEditingSource(true);
     try {
       // Persist auth_method into config and clear the credential for keyless modes ('' = clear).
-      const updateData: Partial<CreateInventorySourceInput> = withAzureAuth(editSourceForm, editAzureAuthMethod, '');
+      // A source stored without a method keeps none until the user picks one: without a method a
+      // sync tries the organization's OIDC configuration before the credential, which is not what
+      // any single method does.
+      const keepsNoMethod = editSourceForm.type === 'azure' && !sourceToEdit.config?.auth_method && !editAzureAuthChosen;
+      const updateData: Partial<CreateInventorySourceInput> = keepsNoMethod
+        ? editSourceForm
+        : withAzureAuth(editSourceForm, editAzureAuthMethod, '');
       await ansibleInventorySourcesApi.update(sourceToEdit.id, updateData);
       await refetch();
       setEditSourceDialogOpen(false);
@@ -2877,18 +2887,19 @@ export default function InventoryDetail() {
             {/* Azure Auth Method Selection */}
             {editSourceForm.type === 'azure' && (
               <div className="space-y-2">
-                <Label>Authentication Method</Label>
+                <Label htmlFor="edit-source-auth-method">Authentication Method</Label>
                 <Select
                   value={editAzureAuthMethod}
                   onValueChange={(value) => {
                     const method = value as AzureAuthMethod;
                     setEditAzureAuthMethod(method);
+                    setEditAzureAuthChosen(true);
                     if (method !== 'credential') {
                       setEditSourceForm({ ...editSourceForm, credential_id: undefined });
                     }
                   }}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="edit-source-auth-method">
                     <SelectValue placeholder="Select authentication method" />
                   </SelectTrigger>
                   <SelectContent>

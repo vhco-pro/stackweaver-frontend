@@ -9,12 +9,13 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { organizationMembershipsApi, teamsApi, type Team } from '@/api/client';
+import { organizationMembershipsApi, permissionsApi, teamsApi, type EffectivePermissions, type Team } from '@/api/client';
 import UsersPage from './Users';
 
 vi.mock('@/api/client', () => ({
   organizationMembershipsApi: { list: vi.fn(), create: vi.fn(), delete: vi.fn() },
-  teamsApi: { list: vi.fn(), update: vi.fn(), listOrganizationMemberships: vi.fn() },
+  teamsApi: { list: vi.fn(), create: vi.fn(), update: vi.fn(), listOrganizationMemberships: vi.fn() },
+  permissionsApi: { getEffective: vi.fn() },
 }));
 
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -63,6 +64,7 @@ describe('editing a team', () => {
     vi.mocked(organizationMembershipsApi.list).mockResolvedValue({ data: [] } as never);
     vi.mocked(teamsApi.list).mockResolvedValue({ data: [owners, ansibleReaders] } as never);
     vi.mocked(teamsApi.update).mockResolvedValue(owners as never);
+    vi.mocked(permissionsApi.getEffective).mockResolvedValue({} as EffectivePermissions);
   });
 
   it('leaves the organization access out when only the SSO team id changes', async () => {
@@ -125,5 +127,116 @@ describe('editing a team', () => {
       'read-ansible': false, 'read-ansible-playbooks': false, 'read-ansible-jobs': true,
       'manage-ansible-inventories': true, 'read-ansible-inventories': false,
     });
+  });
+});
+
+// A new team is secret unless its creator says otherwise, and creating a secret team takes the secret
+// teams permission beside one that manages teams. The dialog starts on what the user may create.
+describe('creating a team', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(organizationMembershipsApi.list).mockResolvedValue({ data: [] } as never);
+    vi.mocked(teamsApi.list).mockResolvedValue({ data: [owners] } as never);
+    vi.mocked(teamsApi.create).mockResolvedValue(owners as never);
+  });
+
+  async function openCreate(permissions: Record<string, boolean>) {
+    vi.mocked(permissionsApi.getEffective).mockResolvedValue(permissions as EffectivePermissions);
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/app/acme/settings/users']}>
+          <Routes>
+            <Route path="/app/:orgName/settings/users" element={<UsersPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await user.click(await screen.findByRole('tab', { name: /Teams/ }));
+    await waitFor(() => { expect(permissionsApi.getEffective).toHaveBeenCalled(); });
+    await user.click(await screen.findByRole('button', { name: 'Create Team' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByPlaceholderText('engineering-team'), 'platform');
+    return { user, dialog };
+  }
+
+  it('starts on Organization and explains Secret for a team manager without the secret teams permission', async () => {
+    const { user, dialog } = await openCreate({ 'org:manage-teams': true });
+    const visibility = within(dialog).getByRole('combobox', { name: 'Visibility' });
+    await waitFor(() => { expect(visibility).toHaveTextContent('Organization'); });
+    expect(visibility).toHaveAccessibleDescription(/Secret teams take the Access secret teams permission/);
+    await user.click(visibility);
+    expect(await screen.findByRole('option', { name: 'Secret' })).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Escape}');
+    await user.click(within(dialog).getByRole('button', { name: 'Create Team' }));
+    await waitFor(() => { expect(teamsApi.create).toHaveBeenCalledTimes(1); });
+    expect(vi.mocked(teamsApi.create).mock.calls[0][1].visibility).toBe('organization');
+  });
+
+  it('starts on Secret for someone who may create secret teams', async () => {
+    const { user, dialog } = await openCreate({ 'org:manage-teams': true, 'org:access-secret-teams': true });
+    const visibility = within(dialog).getByRole('combobox', { name: 'Visibility' });
+    await waitFor(() => { expect(visibility).toHaveTextContent('Secret'); });
+    expect(visibility).not.toHaveAccessibleDescription();
+    await user.click(within(dialog).getByRole('button', { name: 'Create Team' }));
+    await waitFor(() => { expect(teamsApi.create).toHaveBeenCalledTimes(1); });
+    expect(vi.mocked(teamsApi.create).mock.calls[0][1].visibility).toBe('secret');
+  });
+
+  it('offers no visibility to submit until the permissions are known', async () => {
+    let settle: (permissions: EffectivePermissions) => void = () => {};
+    vi.mocked(permissionsApi.getEffective).mockReturnValue(new Promise((resolve) => { settle = resolve; }));
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/app/acme/settings/users']}>
+          <Routes>
+            <Route path="/app/:orgName/settings/users" element={<UsersPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await user.click(await screen.findByRole('tab', { name: /Teams/ }));
+    await user.click(await screen.findByRole('button', { name: 'Create Team' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByPlaceholderText('engineering-team'), 'platform');
+    expect(within(dialog).getByRole('combobox', { name: 'Visibility' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Create Team' })).toBeDisabled();
+
+    settle({ 'org:manage-teams': true, 'org:access-secret-teams': true } as unknown as EffectivePermissions);
+    await waitFor(() => { expect(within(dialog).getByRole('combobox', { name: 'Visibility' })).toHaveTextContent('Secret'); });
+    expect(within(dialog).getByRole('button', { name: 'Create Team' })).toBeEnabled();
+  });
+
+  it('says so when the permissions cannot be read, and creates nothing', async () => {
+    vi.mocked(permissionsApi.getEffective).mockRejectedValue(new Error('unavailable'));
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/app/acme/settings/users']}>
+          <Routes>
+            <Route path="/app/:orgName/settings/users" element={<UsersPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await user.click(await screen.findByRole('tab', { name: /Teams/ }));
+    await user.click(await screen.findByRole('button', { name: 'Create Team' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.type(within(dialog).getByPlaceholderText('engineering-team'), 'platform');
+    await waitFor(() => {
+      expect(within(dialog).getByRole('combobox', { name: 'Visibility' })).toHaveAccessibleDescription(/could not be read/);
+    });
+    expect(within(dialog).getByRole('button', { name: 'Create Team' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('keeps a choice the user makes', async () => {
+    const { user, dialog } = await openCreate({ 'org:manage-teams': true, 'org:access-secret-teams': true });
+    await user.click(within(dialog).getByRole('combobox', { name: 'Visibility' }));
+    await user.click(await screen.findByRole('option', { name: 'Organization' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Create Team' }));
+    await waitFor(() => { expect(teamsApi.create).toHaveBeenCalledTimes(1); });
+    expect(vi.mocked(teamsApi.create).mock.calls[0][1].visibility).toBe('organization');
   });
 });
