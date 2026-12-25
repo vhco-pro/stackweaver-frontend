@@ -14,6 +14,7 @@ import {
   registryApi,
   runnersApi,
   runsApi,
+  offersRunCreateAttribute,
   settingsApi,
   tokensApi,
   adminUsersApi,
@@ -332,6 +333,32 @@ describe('workspacesApi: execution setting-overwrites', () => {
   });
 });
 
+describe('runsApi.list', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  // The workspace run list leaves plan-only runs out unless filter[operation] names them, as
+  // Terraform Enterprise's does, so the workspace page asks for every operation it shows.
+  it('asks for every operation, plan-only runs included', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ data: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await runsApi.list('ws-abc');
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const url = new URL((fetchMock.mock.calls[0] as [string])[0], 'http://localhost');
+    expect(url.pathname).toMatch(/\/workspaces\/ws-abc\/runs$/);
+    expect(url.searchParams.get('filter[operation]')).toBe('plan_only,plan_and_apply,destroy,empty_apply');
+  });
+});
+
 describe('runsApi.create', () => {
   beforeEach(() => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
@@ -362,6 +389,16 @@ describe('runsApi.create', () => {
       name: 'destroy',
       intent: { kind: 'destroy', autoApply: false },
       attributes: { 'is-destroy': true, 'auto-apply': false },
+    },
+    {
+      name: 'plan-and-apply that applies an empty plan',
+      intent: { kind: 'plan-and-apply', autoApply: false, allowEmptyApply: true },
+      attributes: { 'auto-apply': false, 'allow-empty-apply': true },
+    },
+    {
+      name: 'destroy that applies an empty plan',
+      intent: { kind: 'destroy', autoApply: true, allowEmptyApply: true },
+      attributes: { 'is-destroy': true, 'auto-apply': true, 'allow-empty-apply': true },
     },
   ];
 
@@ -1167,5 +1204,17 @@ describe('the session cookie', () => {
     await organizationsApi.create({ name: 'acme' }).catch(() => undefined);
     stop();
     expect(ended).not.toHaveBeenCalled();
+  });
+});
+
+// The workspace run list names the optional run-create attributes the API honours, so the
+// new-run dialog can hide an option an older API would ignore (#1076).
+describe('offersRunCreateAttribute', () => {
+  it('is true only when the run list meta names the attribute', () => {
+    expect(offersRunCreateAttribute({ 'run-create-attributes': ['allow-empty-apply'] }, 'allow-empty-apply')).toBe(true);
+    expect(offersRunCreateAttribute({ 'run-create-attributes': [] }, 'allow-empty-apply')).toBe(false);
+    expect(offersRunCreateAttribute({ pagination: {} }, 'allow-empty-apply')).toBe(false);
+    expect(offersRunCreateAttribute({ 'run-create-attributes': 'allow-empty-apply' }, 'allow-empty-apply')).toBe(false);
+    expect(offersRunCreateAttribute(undefined, 'allow-empty-apply')).toBe(false);
   });
 });

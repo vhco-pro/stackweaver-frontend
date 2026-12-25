@@ -16,10 +16,10 @@ const manual: CreateRunDialogWorkspace = { name: 'network-prod', auto_apply: fal
 const autoApply: CreateRunDialogWorkspace = { name: 'network-prod', auto_apply: true, allow_destroy_plan: true };
 const destroyOff: CreateRunDialogWorkspace = { name: 'network-prod', auto_apply: false, allow_destroy_plan: false };
 
-function setup(workspace: CreateRunDialogWorkspace = manual, isCreatingRun = false) {
+function setup(workspace: CreateRunDialogWorkspace = manual, isCreatingRun = false, offersEmptyApply = true) {
   const onCreateRun = vi.fn();
   const onOpenChange = vi.fn();
-  const props = { onOpenChange, workspace, onCreateRun };
+  const props = { onOpenChange, workspace, onCreateRun, offersEmptyApply };
   const view = render(<CreateRunDialog open isCreatingRun={isCreatingRun} {...props} />);
   const rerender = (next: { open?: boolean; isCreatingRun?: boolean }) => {
     view.rerender(
@@ -49,7 +49,7 @@ describe('CreateRunDialog: the three choices', () => {
     await user.click(dialog().getByRole('button', { name: /^Plan & Apply/ }));
     await user.click(dialog().getByRole('button', { name: /^Plan Only/ }));
 
-    expect(onCreateRun.mock.calls).toEqual([['plan-and-apply'], ['plan-only']]);
+    expect(onCreateRun.mock.calls).toEqual([['plan-and-apply', { allowEmptyApply: false }], ['plan-only']]);
   });
 
   it('disables every choice while a run is being created', () => {
@@ -117,7 +117,7 @@ describe('CreateRunDialog: confirming a destroy (AC14)', () => {
     await user.click(queueButton());
 
     expect(onCreateRun).toHaveBeenCalledTimes(1);
-    expect(onCreateRun).toHaveBeenCalledWith('destroy');
+    expect(onCreateRun).toHaveBeenCalledWith('destroy', { allowEmptyApply: false });
   });
 
   it('disables the queue button and Back, and shows progress, while the run is being created', async () => {
@@ -219,7 +219,7 @@ describe('CreateRunDialog: a workspace that does not allow destroy plans (AC15)'
     await user.click(dialog().getByRole('button', { name: /^Plan & Apply/ }));
     await user.click(dialog().getByRole('button', { name: /^Plan Only/ }));
 
-    expect(onCreateRun.mock.calls).toEqual([['plan-and-apply'], ['plan-only']]);
+    expect(onCreateRun.mock.calls).toEqual([['plan-and-apply', { allowEmptyApply: false }], ['plan-only']]);
   });
 
   it('treats a workspace that does not report the setting as allowing destroy plans', () => {
@@ -227,5 +227,55 @@ describe('CreateRunDialog: a workspace that does not allow destroy plans (AC15)'
     setup({ name: 'network-prod', auto_apply: false });
     expect(destroyChoice()).toBeEnabled();
     expect(dialog().getByText('Remove all managed resources')).toBeInTheDocument();
+  });
+});
+
+describe('CreateRunDialog: allow empty apply (#1076)', () => {
+  const option = () => dialog().getByRole('checkbox', { name: 'Apply even if the plan has no changes' });
+
+  it('is off by default and says an empty apply never waits for a confirmation', () => {
+    setup();
+    expect(option()).not.toBeChecked();
+    expect(dialog().getByText(/applies without a confirmation/)).toBeInTheDocument();
+  });
+
+  it('is sent with Plan & Apply and Destroy, never with Plan Only', async () => {
+    const { user, onCreateRun } = setup();
+
+    await user.click(option());
+    await user.click(dialog().getByRole('button', { name: /^Plan & Apply/ }));
+    await user.click(dialog().getByRole('button', { name: /^Plan Only/ }));
+    await user.click(destroyChoice());
+    await user.type(nameInput(), 'network-prod');
+    await user.click(queueButton());
+
+    expect(onCreateRun.mock.calls).toEqual([
+      ['plan-and-apply', { allowEmptyApply: true }],
+      ['plan-only'],
+      ['destroy', { allowEmptyApply: true }],
+    ]);
+  });
+
+  it('is hidden, and never sent, when the API does not honour it', async () => {
+    const { user, onCreateRun } = setup(manual, false, false);
+
+    expect(dialog().queryByRole('checkbox', { name: 'Apply even if the plan has no changes' })).toBeNull();
+    await user.click(dialog().getByRole('button', { name: /^Plan & Apply/ }));
+    await user.click(destroyChoice());
+    await user.type(nameInput(), 'network-prod');
+    await user.click(queueButton());
+
+    expect(onCreateRun.mock.calls).toEqual([
+      ['plan-and-apply', { allowEmptyApply: false }],
+      ['destroy', { allowEmptyApply: false }],
+    ]);
+  });
+
+  it('is cleared when the dialog closes', async () => {
+    const { user, rerender } = setup();
+    await user.click(option());
+    rerender({ open: false });
+    rerender({ open: true });
+    expect(option()).not.toBeChecked();
   });
 });

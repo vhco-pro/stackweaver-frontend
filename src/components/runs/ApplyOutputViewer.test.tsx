@@ -195,3 +195,38 @@ describe('ApplyOutputViewer: the statuses the other outcomes keep', () => {
     expect(screen.getByText('Added').parentElement).toHaveTextContent('2');
   });
 });
+
+// A plan that only moves or imports resources lists nothing to create, change or destroy, yet the
+// apply changes the state, so the view must not say that it changed nothing.
+describe('ApplyOutputViewer: an apply whose plan only moves or imports resources', () => {
+  const noOp = { actions: ['no-op'] };
+  const stateOnlyApply = 'Apply complete! Resources: 0 added, 0 changed, 0 destroyed.';
+
+  it('says what the plan moved and imported', () => {
+    setup({
+      logs: stateOnlyApply,
+      planOutput: {
+        resource_changes: [
+          { address: 'terraform_data.renamed', previous_address: 'terraform_data.original', type: 'terraform_data', name: 'renamed', change: noOp },
+          { address: 'terraform_data.adopted', type: 'terraform_data', name: 'adopted', change: { ...noOp, importing: { id: 'abc' } } },
+        ],
+      },
+    });
+
+    expect(screen.queryByText('No resources were modified')).toBeNull();
+    expect(screen.getByText('The plan moves 1 resource to a new address and imports 1 resource in the state.')).toBeInTheDocument();
+  });
+
+  it('still says nothing changed for a plan of unchanged resources', () => {
+    setup({
+      logs: stateOnlyApply,
+      planOutput: {
+        resource_changes: [
+          { address: 'terraform_data.same', previous_address: 'terraform_data.same', type: 'terraform_data', name: 'same', change: noOp },
+        ],
+      },
+    });
+
+    expect(screen.getByText('No resources were modified')).toBeInTheDocument();
+  });
+});

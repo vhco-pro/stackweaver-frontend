@@ -12,10 +12,18 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import type { Workspace } from '@/api/client';
 
 export type RunOperation = 'plan-only' | 'plan-and-apply' | 'destroy';
+
+/** The options of a run that can apply. */
+export interface ApplyableRunOptions {
+  /** Apply the plan even when it has no changes (TFE's `allow-empty-apply`). */
+  allowEmptyApply: boolean;
+}
 
 /** The three workspace fields the dialog reads. */
 export type CreateRunDialogWorkspace = Pick<Workspace, 'name' | 'auto_apply' | 'allow_destroy_plan'>;
@@ -26,7 +34,10 @@ interface CreateRunDialogProps {
   workspace: CreateRunDialogWorkspace;
   /** True while the page is creating the run; every way forward is disabled meanwhile. */
   isCreatingRun: boolean;
-  onCreateRun: (operation: RunOperation) => void;
+  /** Plan & Apply and Destroy carry their options; Plan Only never applies and has none. */
+  onCreateRun: (operation: RunOperation, options?: ApplyableRunOptions) => void;
+  /** Whether the API honours `allow-empty-apply`; without it the option is hidden and never sent. */
+  offersEmptyApply: boolean;
 }
 
 /**
@@ -40,10 +51,22 @@ interface CreateRunDialogProps {
  *
  * When the workspace does not allow destroy plans the choice is disabled with the reason, so the
  * API's refusal of such a run is never reached from here.
+ *
+ * "Apply even if the plan has no changes" goes with Plan & Apply and Destroy. Such an empty apply
+ * always applies without a confirmation, which is how it upgrades a state version. It shows only
+ * when the API says it honours the attribute, so an older API never receives an option it ignores.
  */
-export function CreateRunDialog({ open, onOpenChange, workspace, isCreatingRun, onCreateRun }: CreateRunDialogProps) {
+export function CreateRunDialog({
+  open,
+  onOpenChange,
+  workspace,
+  isCreatingRun,
+  onCreateRun,
+  offersEmptyApply,
+}: CreateRunDialogProps) {
   const [confirmingDestroy, setConfirmingDestroy] = useState(false);
   const [confirmName, setConfirmName] = useState('');
+  const [allowEmptyApply, setAllowEmptyApply] = useState(false);
 
   // Reset whenever the dialog closes, by whatever route: Escape, the overlay, the close button,
   // or the page closing it after the run was created (which sends no event through here). This
@@ -55,6 +78,7 @@ export function CreateRunDialog({ open, onOpenChange, workspace, isCreatingRun, 
     if (!open) {
       setConfirmingDestroy(false);
       setConfirmName('');
+      setAllowEmptyApply(false);
     }
   }
 
@@ -99,7 +123,7 @@ export function CreateRunDialog({ open, onOpenChange, workspace, isCreatingRun, 
               </Button>
               <Button
                 variant="destructive"
-                onClick={() => { onCreateRun('destroy'); }}
+                onClick={() => { onCreateRun('destroy', { allowEmptyApply: offersEmptyApply && allowEmptyApply }); }}
                 disabled={isCreatingRun || !nameMatches}
               >
                 {isCreatingRun && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
@@ -119,7 +143,7 @@ export function CreateRunDialog({ open, onOpenChange, workspace, isCreatingRun, 
               <Button
                 className="w-full h-auto py-3 px-4 justify-start text-left"
                 variant="default"
-                onClick={() => { onCreateRun('plan-and-apply'); }}
+                onClick={() => { onCreateRun('plan-and-apply', { allowEmptyApply: offersEmptyApply && allowEmptyApply }); }}
                 disabled={isCreatingRun}
               >
                 <PlayCircle className="mr-3 h-5 w-5 shrink-0" />
@@ -162,6 +186,26 @@ export function CreateRunDialog({ open, onOpenChange, workspace, isCreatingRun, 
                   </span>
                 </div>
               </Button>
+              {offersEmptyApply && (
+              <div className="flex items-start gap-2 pt-1">
+                <Checkbox
+                  id="allow-empty-apply"
+                  checked={allowEmptyApply}
+                  onCheckedChange={(checked) => { setAllowEmptyApply(checked === true); }}
+                  disabled={isCreatingRun}
+                  aria-describedby="allow-empty-apply-description"
+                  className="mt-0.5"
+                />
+                <div className="grid gap-0.5">
+                  <Label variant="choice" htmlFor="allow-empty-apply">
+                    Apply even if the plan has no changes
+                  </Label>
+                  <p id="allow-empty-apply-description" className="text-xs text-muted-foreground">
+                    For Plan &amp; Apply and Destroy. An empty plan then applies without a confirmation, which upgrades the state version.
+                  </p>
+                </div>
+              </div>
+              )}
             </div>
           </>
         )}

@@ -2220,31 +2220,50 @@ const readLogChunk = async (response: Response): Promise<LogChunk> =>
 /**
  * What a new run is for. `autoApply` is the workspace's auto-apply setting: true applies the run
  * as soon as its plan finishes, false leaves it waiting at `planned` for a confirmation.
+ * `allowEmptyApply` applies a plan with no changes too, which always happens without a
+ * confirmation; it is how an empty apply upgrades a state version.
  */
 export type RunIntent =
   | { kind: 'plan-only' }
-  | { kind: 'plan-and-apply'; autoApply: boolean }
-  | { kind: 'destroy'; autoApply: boolean };
+  | { kind: 'plan-and-apply'; autoApply: boolean; allowEmptyApply?: boolean }
+  | { kind: 'destroy'; autoApply: boolean; allowEmptyApply?: boolean };
 
 // The run-create attributes for an intent, in Terraform Enterprise's vocabulary. A speculative
 // run opts in with `plan-only`; a destroy with `is-destroy`; anything else is an applyable run,
 // so plan-and-apply needs no marker of its own, only whether to apply without confirmation.
+// `allow-empty-apply` is sent only when it is asked for.
 function runIntentAttributes(intent: RunIntent): Record<string, boolean> {
-  switch (intent.kind) {
-    case 'plan-only':
-      return { 'plan-only': true };
-    case 'plan-and-apply':
-      return { 'auto-apply': intent.autoApply };
-    case 'destroy':
-      return { 'is-destroy': true, 'auto-apply': intent.autoApply };
-  }
+  if (intent.kind === 'plan-only') return { 'plan-only': true };
+  const attributes: Record<string, boolean> =
+    intent.kind === 'destroy'
+      ? { 'is-destroy': true, 'auto-apply': intent.autoApply }
+      : { 'auto-apply': intent.autoApply };
+  if (intent.allowEmptyApply) attributes['allow-empty-apply'] = true;
+  return attributes;
 }
+
+/**
+ * Whether the API honours an optional run-create attribute. The workspace run list names those
+ * attributes in `meta['run-create-attributes']`; an API without that list honours none of them,
+ * so the new-run dialog hides an option such an API would silently ignore.
+ */
+export function offersRunCreateAttribute(meta: unknown, attribute: string): boolean {
+  if (typeof meta !== 'object' || meta === null) return false;
+  const offered = (meta as Record<string, unknown>)['run-create-attributes'];
+  return Array.isArray(offered) && offered.includes(attribute);
+}
+
+// The workspace run list leaves plan-only runs out unless filter[operation] names them, as
+// Terraform Enterprise's does, so the workspace page asks for every operation it shows.
+const ALL_RUN_OPERATIONS = 'plan_only,plan_and_apply,destroy,empty_apply';
 
 export const runsApi = {
   // TFE-compatible: List runs by workspace ID
   // Returns JSON:API format directly - pages should use helper functions
   list: (workspaceId: string) =>
-    apiClient.get<JsonApiResponse<JsonApiResource[]>>(`/workspaces/${workspaceId}/runs`),
+    apiClient.get<JsonApiResponse<JsonApiResource[]>>(
+      `/workspaces/${workspaceId}/runs?filter%5Boperation%5D=${ALL_RUN_OPERATIONS}`,
+    ),
   
   // TFE-compatible: Get run by ID (not workspace-scoped)
   // Returns JSON:API format directly - pages should use helper functions
