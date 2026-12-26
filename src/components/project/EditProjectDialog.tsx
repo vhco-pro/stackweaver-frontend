@@ -15,7 +15,7 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { attributeRefusal } from '@/lib/attributeRefusal';
-import { MAX_RUN_TIMEOUT_MINUTES, minutesText, parseTimeoutMinutes } from '@/lib/runTimeout';
+import { TIMEOUT_HINT, minutesText, parseTimeoutMinutes } from '@/lib/runTimeout';
 import { cn } from '@/lib/utils';
 import { FieldHint, FieldError } from '@/components/ui/field';
 
@@ -69,6 +69,7 @@ function EditProjectForm({ orgName, project, onOpenChange, onUpdated }: Omit<Edi
   const [imageCollections, setImageCollections] = useState(project.ansible_image_collections?.join('\n'));
 
   const timeout = parseTimeoutMinutes(timeoutMinutes);
+  const timeoutChanged = timeout.seconds !== parseTimeoutMinutes(minutesText(project.run_timeout)).seconds;
 
   const { data: pools = [] } = useQuery({
     queryKey: ['agentPools', orgName],
@@ -84,7 +85,9 @@ function EditProjectForm({ orgName, project, onOpenChange, onUpdated }: Omit<Edi
         ...(mode === INHERIT_MODE
           ? { settings_overwritten: false }
           : { default_execution_mode: mode, default_agent_pool_id: mode === 'agent' ? poolId : '' }),
-        run_timeout: timeout.seconds ?? 0,
+        // Only a changed timeout is sent: one stored above a maximum that was lowered since would be
+        // refused, and with it whatever else is saved.
+        ...(timeoutChanged && { run_timeout: timeout.seconds ?? 0 }),
         tofu_run_image_id: tofuImage,
         ansible_run_image_id: ansibleImage,
         identity_binding_id: bindingId,
@@ -99,12 +102,13 @@ function EditProjectForm({ orgName, project, onOpenChange, onUpdated }: Omit<Edi
       onOpenChange(false);
     },
     onError: (e: unknown) => {
-      if (attributeRefusal(e, IMAGE_COLLECTIONS)) return; // shown at the field
+      if (attributeRefusal(e, 'run-timeout') || attributeRefusal(e, IMAGE_COLLECTIONS)) return; // shown at the field
       toast.error(e instanceof Error ? e.message : 'Failed to update the project');
     },
   });
   const imageCollectionsRefusal = attributeRefusal(save.error, IMAGE_COLLECTIONS);
 
+  const timeoutError = timeout.error ?? attributeRefusal(save.error, 'run-timeout');
   const needsPool = mode === 'agent' && !poolId;
   const canSave = name.trim() !== '' && !needsPool && !timeout.error && !save.isPending;
 
@@ -148,18 +152,14 @@ function EditProjectForm({ orgName, project, onOpenChange, onUpdated }: Omit<Edi
         <Label htmlFor="project-run-timeout">Run timeout (minutes)</Label>
         <Input
           id="project-run-timeout"
-          type="number"
-          min={0}
-          max={MAX_RUN_TIMEOUT_MINUTES}
-          step="any"
-          aria-invalid={!!timeout.error}
-          inputMode="numeric"
+          aria-invalid={!!timeoutError}
+          inputMode="decimal"
           value={timeoutMinutes}
-          onChange={e => { setTimeoutMinutes(e.target.value); }}
+          onChange={e => { setTimeoutMinutes(e.target.value); save.reset(); }}
           placeholder="Inherit from the organization"
         />
-        <FieldHint size="sm">Empty or 0 inherits the organization's, then the platform default.</FieldHint>
-        {timeout.error && <FieldError size="sm" data-testid="project-run-timeout-error">{timeout.error}</FieldError>}
+        <FieldHint size="sm">{TIMEOUT_HINT}</FieldHint>
+        {timeoutError && <FieldError size="sm" data-testid="project-run-timeout-error">{timeoutError}</FieldError>}
       </div>
       <RunImageSelect
         id="project-tofu-run-image"

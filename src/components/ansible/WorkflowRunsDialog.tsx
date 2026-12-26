@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ansibleWorkflowsApi } from '@/api/ansible';
+import { ansibleSchedulesApi, ansibleWorkflowsApi } from '@/api/ansible';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -13,8 +13,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { CheckCircle, ChevronLeft, Clock, Loader2, ThumbsDown, ThumbsUp, XCircle } from 'lucide-react';
+import { Ban, CheckCircle, ChevronLeft, Clock, Loader2, ThumbsDown, ThumbsUp, XCircle } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { zoneAbbreviation } from '@/lib/schedules/status';
+import { longDay, showClock, zonedParts } from '@/lib/schedules/time';
+import { getAnsibleScheduleFromJsonApi } from '@/utils/ansible-jsonapi';
+import { getRelationship } from '@/utils/jsonapi';
 
 interface WorkflowRun {
   id: string;
@@ -22,6 +26,16 @@ interface WorkflowRun {
   status: string;
   started_at?: string;
   finished_at?: string;
+}
+
+/** One run as its own page of the dialog shows it. */
+interface WorkflowRunDetail {
+  status: string;
+  /** The schedule that started the run; undefined for a direct launch and for a caller who may not read schedules. */
+  scheduleId?: string;
+  /** The due time the run was started for: null for Run now, undefined when no schedule started it. */
+  scheduledFor?: string | null;
+  nodes: WorkflowNodeRun[];
 }
 
 interface WorkflowNodeRun {
@@ -40,6 +54,8 @@ interface WorkflowRunsDialogProps {
   workflowName: string;
   orgName: string;
   canExecute: boolean;
+  /** The run the dialog opens on, instead of the list. */
+  initialRunId?: string;
 }
 
 function statusBadge(status: string) {
@@ -50,6 +66,8 @@ function statusBadge(status: string) {
       return <Badge variant="destructive" className="gap-1"><XCircle className="h-3 w-3" />failed</Badge>;
     case 'running':
       return <Badge variant="outline" className="gap-1"><Loader2 className="h-3 w-3 animate-spin" />running</Badge>;
+    case 'canceled':
+      return <Badge variant="outline" className="gap-1"><Ban className="h-3 w-3" />canceled</Badge>;
     case 'skipped':
       return <Badge variant="outline">skipped</Badge>;
     default:
@@ -58,13 +76,44 @@ function statusBadge(status: string) {
 }
 
 /**
+ * What started a scheduled run: the schedule, linked, and the time it was due in the schedule's zone.
+ * The run outlives its schedule, and a caller may read the one without the other.
+ */
+function StartedBySchedule({ orgName, scheduleId, scheduledFor }: { orgName: string; scheduleId?: string; scheduledFor: string | null }) {
+  const { data: schedule, error } = useQuery({
+    queryKey: ['schedule', scheduleId],
+    enabled: !!scheduleId,
+    queryFn: async () => getAnsibleScheduleFromJsonApi((await ansibleSchedulesApi.get(scheduleId!)).data),
+    retry: false,
+  });
+  const deleted = (error as { status?: number } | null)?.status === 404;
+  const zone = schedule?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const due = scheduledFor ? zonedParts(scheduledFor, zone) : null;
+  return (
+    <p className="text-sm text-muted-foreground">
+      Started by schedule
+      {deleted ? ' (deleted)' : scheduleId ? (
+        <>
+          {' '}
+          <Link to={`/app/${orgName}/ansible/schedules/${scheduleId}`} className="font-medium text-foreground underline underline-offset-2">
+            {schedule?.name || scheduleId.slice(0, 8)}
+          </Link>
+        </>
+      ) : null}
+      {' · '}
+      {due && scheduledFor ? `due ${longDay(due.day)}, ${showClock(due.time)} ${zoneAbbreviation(scheduledFor, zone)}` : 'Run now'}
+    </p>
+  );
+}
+
+/**
  * Run history for a workflow: list of runs, drill-down into one run's node
  * statuses, and approve/deny actions for approval gates. Polls while open so
  * progression is visible live.
  */
-export function WorkflowRunsDialog({ open, onOpenChange, workflowId, workflowName, orgName, canExecute }: WorkflowRunsDialogProps) {
+export function WorkflowRunsDialog({ open, onOpenChange, workflowId, workflowName, orgName, canExecute, initialRunId }: WorkflowRunsDialogProps) {
   const queryClient = useQueryClient();
-  const [selectedRun, setSelectedRun] = useState<string | null>(null);
+  const [selectedRun, setSelectedRun] = useState<string | null>(initialRunId ?? null);
   const [deciding, setDeciding] = useState(false);
 
   const runsKey = ['workflowRuns', workflowId];
@@ -85,11 +134,11 @@ export function WorkflowRunsDialog({ open, onOpenChange, workflowId, workflowNam
   });
 
   const nodesKey = ['workflowRunNodes', selectedRun];
-  const { data: nodeRuns = [] } = useQuery({
+  const { data: runDetail, isLoading: runLoading, refetch: refetchRun } = useQuery({
     queryKey: nodesKey,
-    queryFn: async () => {
+    queryFn: async (): Promise<WorkflowRunDetail> => {
       const res = await ansibleWorkflowsApi.getJob(selectedRun!);
-      return (res.included || []).map((n): WorkflowNodeRun => {
+      const nodes = (res.included || []).map((n): WorkflowNodeRun => {
         const rel = n.relationships?.job as { data?: { id?: string } } | undefined;
         return {
           id: n.id,
@@ -100,6 +149,12 @@ export function WorkflowRunsDialog({ open, onOpenChange, workflowId, workflowNam
           denied: Boolean(n.attributes?.denied),
         };
       });
+      return {
+        status: (res.data.attributes?.status as string) || '',
+        scheduleId: getRelationship(res.data, 'schedule')?.id,
+        scheduledFor: res.data.attributes?.['scheduled-for'] as string | null | undefined,
+        nodes,
+      };
     },
     enabled: open && !!selectedRun,
     refetchInterval: open && selectedRun ? 5000 : false,
@@ -170,9 +225,24 @@ export function WorkflowRunsDialog({ open, onOpenChange, workflowId, workflowNam
               ))}
             </div>
           )
+        ) : runLoading ? (
+          <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
+            <Loader2 className="h-4 w-4 animate-spin" /> Loading the run...
+          </div>
+        ) : !runDetail ? (
+          <div className="flex items-center justify-between gap-3 py-4 text-sm text-muted-foreground">
+            <span>This run could not be loaded. It may have been deleted.</span>
+            <Button size="sm" variant="outline" onClick={() => { void refetchRun(); }}>Retry</Button>
+          </div>
         ) : (
           <div className="space-y-2">
-            {nodeRuns.map((node) => (
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 pb-1" data-testid="workflow-run" data-run-id={selectedRun}>
+              {runDetail.scheduledFor !== undefined
+                ? <StartedBySchedule orgName={orgName} scheduleId={runDetail.scheduleId} scheduledFor={runDetail.scheduledFor} />
+                : <span />}
+              {statusBadge(runDetail.status)}
+            </div>
+            {runDetail.nodes.map((node) => (
               <div key={node.id} className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="truncate font-medium">{node.identifier || node.node_type}</span>

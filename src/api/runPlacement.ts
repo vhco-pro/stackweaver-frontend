@@ -288,8 +288,8 @@ export const pullSecretsApi = {
   delete: (id: string) => apiClient.delete(`/pull-secrets/${encodeURIComponent(id)}`),
 };
 
-/** A level of the level rule a setting resolved at. */
-export type SettingLevel = 'workspace' | 'job-template' | 'inventory-source' | 'inventory' | 'project' | 'organization' | 'deployment';
+/** A level of the level rule a setting resolved at; `maximum` is a time limit the operator's maximum reduced. */
+export type SettingLevel = 'workspace' | 'job-template' | 'inventory-source' | 'inventory' | 'project' | 'organization' | 'deployment' | 'maximum';
 
 /** One resolved setting and the level it came from; level is null when nothing sets it. */
 export interface EffectiveSetting<T> {
@@ -307,7 +307,7 @@ export interface EffectiveSettings {
   identity_binding_id?: EffectiveSetting<string | null>;
 }
 
-const LEVELS: readonly SettingLevel[] = ['workspace', 'job-template', 'inventory-source', 'inventory', 'project', 'organization', 'deployment'];
+const LEVELS: readonly SettingLevel[] = ['workspace', 'job-template', 'inventory-source', 'inventory', 'project', 'organization', 'deployment', 'maximum'];
 
 function setting<T>(raw: unknown, read: (v: unknown) => T): EffectiveSetting<T> | undefined {
   if (!raw || typeof raw !== 'object') return undefined;

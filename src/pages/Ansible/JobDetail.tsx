@@ -8,6 +8,7 @@ import {
   ansiblePlaybooksApi,
   ansibleInventoriesApi,
   type AnsibleAgentPoolSource,
+  type AnsibleJobWait,
   type AnsibleJob,
   type AnsibleJobEvent,
   type AnsiblePlaybook,
@@ -55,12 +56,13 @@ import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { dangerOutline } from '@/lib/surfaces';
 import { HostStatusRow } from '@/components/ansible/HostStatus';
+import { JobTimeLimit, JobTimedOutNotice } from '@/components/ansible/JobTimeLimit';
 import { InventorySyncWarningsAlert } from '@/components/ansible/InventorySyncWarningsAlert';
 import { MetaChip } from '@/components/runs/MetaChip';
 import { metaIconTone } from '@/lib/metaChip';
 import { JobPlaybookLabel } from '@/components/ansible/JobPlaybookLabel';
 import { JobTypeBadge } from '@/components/ansible/JobTypeBadge';
-import { canRelaunchJob, jobPlaybookState } from '@/components/ansible/jobPlaybook';
+import { canRelaunchJob, jobPlaybookState, relaunchRefusal } from '@/components/ansible/jobPlaybook';
 import { PlacementRecord, QueueReasonNotice } from '@/components/runners/PlacementRecord';
 import { hasPlacement } from '@/lib/placement';
 import { ANSIBLE_HOST_STATUSES, type HostStatus } from '@/components/ansible/hostStatus';
@@ -129,6 +131,43 @@ function recapCount(stats: PlaybookStats | undefined, status: HostStatus): numbe
     case 'ignored':
       return stats.ignored;
   }
+}
+
+/** How the page words each thing a job waits for. */
+const WAIT_LABELS: Record<AnsibleJobWait, string> = {
+  'inventory-refresh': 'an inventory refresh',
+  'playbook-capture': "the playbook's capture",
+  'template-job': 'another job of this template',
+  'template-disabled': 'its template to be enabled',
+  launcher: 'a launcher',
+};
+
+const waitList = new Intl.ListFormat('en-GB', { type: 'conjunction' });
+
+/** What a pending job waits for, in one line. Renders nothing when nothing holds the job. */
+function WaitingLine({ waits }: { waits: AnsibleJobWait[] }) {
+  if (waits.length === 0) return null;
+  return (
+    <div
+      role="status"
+      data-testid="waiting-for"
+      className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-300"
+    >
+      <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
+      <span>Waiting for {waitList.format(waits.map((wait) => WAIT_LABELS[wait]))}</span>
+    </div>
+  );
+}
+
+/** Whether only a launcher keeps the job; true too for an API that does not say what a job waits for. */
+function waitsForLauncherOnly(job: AnsibleJob): boolean {
+  return job.waiting_for === undefined || (job.waiting_for.length === 1 && job.waiting_for[0] === 'launcher');
+}
+
+/** Whether the job failed without running, because its inventory requires a successful refresh. */
+function stoppedByInventory(job: AnsibleJob): boolean {
+  return job.status === 'failed' &&
+    (job.error_message ?? '').startsWith('This job did not run. Its inventory requires a successful refresh');
 }
 
 export default function JobDetail() {
@@ -326,7 +365,7 @@ export default function JobDetail() {
       void Promise.resolve(navigate(`/app/${orgName}/ansible/jobs/${newJob.id}`));
     } catch (err) {
       console.error('Failed to relaunch job:', err);
-      toast.error('Failed to relaunch job');
+      toast.error('Failed to relaunch job', { description: relaunchRefusal(err) });
     } finally {
       setRelaunching(false);
     }
@@ -691,7 +730,7 @@ export default function JobDetail() {
               {getStatusIcon(job.status)}
               <span className="ml-1">{job.status}</span>
             </Badge>
-            <JobTypeBadge jobType={job.job_type} />
+            <JobTypeBadge jobType={job.job_type} checkMode={job.check_mode} />
 
             <MetaChip title="Duration" icon={<Clock className={cn('h-3.5 w-3.5 shrink-0', metaIconTone.person)} />}>
               {formatDuration(job.started_at, job.finished_at)}
@@ -753,8 +792,11 @@ export default function JobDetail() {
         }
       />
 
+      {/* Stopped by its time limit: said in place of the failure banner, whose message says the same */}
+      <JobTimedOutNotice job={job} />
+
       {/* Failure banner - the job's own error, not any host's */}
-      {['failed', 'error'].includes(job.status) && job.error_message && (
+      {['failed', 'error'].includes(job.status) && job.error_message && !(job.timed_out && job.timeout_seconds) && (
         <div className="flex items-start gap-2 rounded-lg border border-red-500/30 bg-red-500/5 px-4 py-3 text-red-700 dark:text-red-400">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <div className="flex-1 text-sm">
@@ -774,11 +816,13 @@ export default function JobDetail() {
         </div>
       )}
 
-      {/* Ran on inventory its update-on-launch syncs did not refresh */}
-      <InventorySyncWarningsAlert warnings={job.inventory_sync_warnings ?? []} />
+      {/* Ran on inventory a refresh before it did not update, or was stopped because of that */}
+      <InventorySyncWarningsAlert warnings={job.inventory_sync_warnings ?? []} didNotRun={stoppedByInventory(job)} />
 
-      {/* Why the job waits on its hosted pool (#933, AC56); where it ran is on the Details tab */}
-      <QueueReasonNotice placement={job.placement} />
+      {/* What the job waits for (#1610), then why it waits on its hosted pool (#933, AC56), which says
+          nothing true of a job another gate holds. Where it ran is on the Details tab */}
+      {job.status === 'pending' && <WaitingLine waits={job.waiting_for ?? []} />}
+      {waitsForLauncherOnly(job) && <QueueReasonNotice placement={job.placement} />}
 
       {/* Warnings Banner (collapsible) */}
       {parsedWarnings.length > 0 && (
@@ -882,6 +926,7 @@ export default function JobDetail() {
                   <dt className="text-muted-foreground">Finished</dt>
                   <dd className="mt-0.5">{job.finished_at ? formatDateTime(job.finished_at) : '-'}</dd>
                 </div>
+                <JobTimeLimit job={job} />
                 <div>
                   <dt className="text-muted-foreground">Playbook</dt>
                   <dd className="mt-0.5">

@@ -7,14 +7,52 @@ import type { AnsibleSchedule, ScheduleFailure } from '@/api/ansible';
 import type { Upcoming } from './api';
 import { dayLabel, showClock, wallDayAt, wallTimeAt, zonedParts } from './time';
 
-/** Whether the schedule's last run is still on its way, so a page showing it asks again. */
+/**
+ * Whether the schedule's last run is still on its way, so a page showing it asks again. Runs of a
+ * workflow may overlap, so an older one that is still running counts too.
+ */
 export function isRunInProgress(schedule: AnsibleSchedule): boolean {
+  const counts = schedule.type === 'workflow' ? schedule.recent_run_counts : undefined;
+  if (counts && counts.pending + counts.running > 0) return true;
   return schedule.last_run_status === 'pending' || schedule.last_run_status === 'running';
 }
 
-/** A launch the scheduler refused before any job or work item existed (#1318). */
+/**
+ * How often a page showing these schedules asks for them again: quickly while a run is on its way,
+ * slowly while an enabled schedule may start one, and not at all otherwise.
+ */
+export function scheduleRefreshInterval(schedules: AnsibleSchedule[]): number | false {
+  if (schedules.some(isRunInProgress)) return 5000;
+  return schedules.some((s) => s.status === 'enabled') ? 60_000 : false;
+}
+
+/**
+ * Whether the API withholds a workflow schedule's runs: the caller may not read them, or the workflow
+ * was deleted. It then sends neither last-workflow-job nor recent runs. An API older than that key
+ * sends recent runs, and one older than those does not send last-run-followed either.
+ */
+export function areRunsWithheld(schedule: AnsibleSchedule): boolean {
+  return schedule.type === 'workflow' && schedule.last_workflow_job_id === undefined && !schedule.recent_run_counts && schedule.last_run_followed !== undefined;
+}
+
+/**
+ * The workflow run to link the schedule's last run to. None when the run is missing from the complete
+ * history of the last 24 hours that should list it, because it was deleted.
+ */
+export function lastWorkflowRunOf(schedule: AnsibleSchedule, now: number): string | undefined {
+  const id = schedule.last_workflow_job_id;
+  if (!id) return undefined;
+  const listed = schedule.recent_runs && !schedule.recent_runs_truncated && now - Date.parse(schedule.last_run_at ?? '') < 23 * 3600_000;
+  return listed && !schedule.recent_runs?.some((r) => r.id === id) ? undefined : id;
+}
+
+/**
+ * A launch the scheduler refused before any job, work item or workflow run existed (#1318). When the
+ * runs are withheld it cannot be told from a run that failed, so it reads as a failure.
+ */
 export function isLaunchRefused(schedule: AnsibleSchedule): boolean {
-  return schedule.last_run_status === 'failed' && !schedule.last_job_id && !schedule.last_work_item_id;
+  if (areRunsWithheld(schedule)) return false;
+  return schedule.last_run_status === 'failed' && !schedule.last_job_id && !schedule.last_work_item_id && !schedule.last_workflow_job_id;
 }
 
 /**

@@ -22,6 +22,8 @@ vi.mock('@/api/runPlacement', () => ({
 }));
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
+const refused = (message: string, attribute: string) => Object.assign(new Error(message), { status: 422, pointer: `/data/attributes/${attribute}` });
+
 const project: Project = {
   id: 'prj-1', organization_id: 'org-1', name: 'platform', description: 'Shared infra',
   default_execution_mode: 'agent', default_agent_pool_id: 'pool-1', settings_overwritten: true,
@@ -52,7 +54,7 @@ describe('EditProjectDialog', () => {
         <EditProjectDialog open onOpenChange={() => undefined} orgName="acme" project={project} onUpdated={onUpdated} />
       </QueryClientProvider>,
     );
-    expect(screen.getByLabelText('Run timeout (minutes)')).toHaveValue(60);
+    expect(screen.getByLabelText('Run timeout (minutes)')).toHaveValue('60');
     await user.click(screen.getByRole('combobox', { name: 'Default execution mode' }));
     await user.click(await screen.findByRole('option', { name: 'Inherit from the organization' }));
     await user.clear(screen.getByLabelText('Run timeout (minutes)'));
@@ -66,7 +68,7 @@ describe('EditProjectDialog', () => {
     expect(onUpdated).toHaveBeenCalled();
   });
 
-  it('refuses a negative or over-long timeout instead of saving it as inherit', async () => {
+  it('refuses a negative timeout or text instead of saving it as inherit', async () => {
     const user = userEvent.setup();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -75,13 +77,60 @@ describe('EditProjectDialog', () => {
       </QueryClientProvider>,
     );
     const field = screen.getByLabelText('Run timeout (minutes)');
-    for (const bad of ['-10', '100000']) {
+    for (const bad of ['-10', 'abc']) {
       await user.clear(field);
       await user.type(field, bad);
       expect(screen.getByTestId('project-run-timeout-error')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     }
     expect(projectsApi.update).not.toHaveBeenCalled();
+  });
+
+  it('saves a timeout above 24 hours and shows the API\'s refusal at the field', async () => {
+    const user = userEvent.setup();
+    const refusal = 'the largest value is 86400 (24 hours)';
+    vi.mocked(projectsApi.update).mockRejectedValueOnce(refused(refusal, 'run-timeout'));
+    const onUpdated = vi.fn();
+    const onOpenChange = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <EditProjectDialog open onOpenChange={onOpenChange} orgName="acme" project={project} onUpdated={onUpdated} />
+      </QueryClientProvider>,
+    );
+    const field = screen.getByLabelText('Run timeout (minutes)');
+    expect(screen.getByText("Empty uses the next level's limit. There is no unlimited.")).toBeInTheDocument();
+    await user.clear(field);
+    await user.type(field, '2880');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => { expect(projectsApi.update).toHaveBeenCalledWith('acme', 'platform', expect.objectContaining({ run_timeout: 172800 })); });
+    expect(await screen.findByTestId('project-run-timeout-error')).toHaveTextContent(refusal);
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(onUpdated).not.toHaveBeenCalled();
+    await user.type(field, '{Backspace}');
+    expect(screen.queryByTestId('project-run-timeout-error')).not.toBeInTheDocument();
+
+    await user.type(field, '0');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => { expect(onUpdated).toHaveBeenCalledTimes(1); });
+    expect(projectsApi.update).toHaveBeenLastCalledWith('acme', 'platform', expect.objectContaining({ run_timeout: 172800 }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('leaves the timeout out of a save that did not change it', async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <EditProjectDialog open onOpenChange={() => undefined} orgName="acme" project={{ ...project, run_timeout: 172800 }} onUpdated={vi.fn()} />
+      </QueryClientProvider>,
+    );
+    await user.type(screen.getByLabelText('Description'), ' two');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => { expect(projectsApi.update).toHaveBeenCalledTimes(1); });
+    const sent = vi.mocked(projectsApi.update).mock.calls[0][2];
+    expect(sent).toMatchObject({ description: 'Shared infra two' });
+    expect(sent).not.toHaveProperty('run_timeout');
   });
 
   describe('collections from the job image', () => {

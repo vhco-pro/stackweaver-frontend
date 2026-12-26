@@ -1,0 +1,75 @@
+// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+
+// How a workflow schedule's last run reads, with and without last-workflow-job: a workflow that ran
+// and failed is a failure, and a launch that started none is refused.
+
+import { describe, it, expect } from 'vitest';
+import type { AnsibleSchedule, ScheduleRunCounts } from '@/api/ansible';
+import { areRunsWithheld, isLaunchRefused, isRunInProgress, lastWorkflowRunOf, latestFailureOf, scheduleRefreshInterval } from './status';
+
+const counts = (o: Partial<ScheduleRunCounts> = {}): ScheduleRunCounts => ({ pending: 0, running: 0, successful: 0, failed: 0, canceled: 0, ...o });
+
+const workflowSchedule = (o: Partial<AnsibleSchedule>): AnsibleSchedule => ({
+  id: 's', organization_id: 'o', name: 'nightly', type: 'workflow', status: 'enabled', workflow_id: 'wf-1', cron: '0 2 * * *', timezone: 'UTC',
+  run_count: 1, created_at: '', updated_at: '', last_run_status: 'failed', last_run_at: '2027-03-27T02:00:00Z', ...o,
+});
+
+describe("a workflow schedule's last run", () => {
+  it('is a failure when its workflow ran and failed', () => {
+    const failure = { kind: 'workflow' as const, id: 'run-1', createdAt: '2027-03-27T02:00:00Z' };
+    const schedule = workflowSchedule({ last_workflow_job_id: 'run-1', recent_run_counts: counts({ failed: 1 }), latest_failure: failure });
+    expect(isLaunchRefused(schedule)).toBe(false);
+    expect(latestFailureOf(schedule)).toEqual(failure);
+  });
+
+  it('is refused when the launch started no workflow job', () => {
+    const schedule = workflowSchedule({ last_workflow_job_id: null, recent_run_counts: counts(), latest_failure: null });
+    expect(isLaunchRefused(schedule)).toBe(true);
+    expect(latestFailureOf(schedule)).toBeNull();
+  });
+
+  it('reads as before without the key', () => {
+    const schedule = workflowSchedule({ recent_run_counts: counts(), latest_failure: null });
+    expect(isLaunchRefused(schedule)).toBe(true);
+    expect(latestFailureOf(schedule)).toBeNull();
+  });
+
+  it('is a failure, not a refusal, when the API withholds the runs', () => {
+    const schedule = workflowSchedule({ run_count: 0, last_run_followed: false });
+    expect(areRunsWithheld(schedule)).toBe(true);
+    expect(isLaunchRefused(schedule)).toBe(false);
+    expect(latestFailureOf(schedule)).toBeNull();
+  });
+
+  it('withholds nothing on an API without the key, with recent runs or before them', () => {
+    expect(areRunsWithheld(workflowSchedule({ last_run_followed: false, recent_run_counts: counts() }))).toBe(false);
+    expect(areRunsWithheld(workflowSchedule({}))).toBe(false);
+    expect(isLaunchRefused(workflowSchedule({}))).toBe(true);
+    expect(areRunsWithheld(workflowSchedule({ type: 'job_template', last_run_followed: false }))).toBe(false);
+  });
+
+  it('links to its workflow run unless the history shows that the run was deleted', () => {
+    const now = Date.parse('2027-03-27T03:00:00Z');
+    const listed = { kind: 'workflow' as const, id: 'run-1', status: 'failed' as const, createdAt: '2027-03-27T02:00:00Z', scheduledFor: null, finishedAt: null };
+    const ran = workflowSchedule({ last_workflow_job_id: 'run-1', recent_run_counts: counts(), recent_runs: [listed] });
+    expect(lastWorkflowRunOf(ran, now)).toBe('run-1');
+    expect(lastWorkflowRunOf({ ...ran, recent_runs: [] }, now)).toBeUndefined();
+    expect(lastWorkflowRunOf({ ...ran, recent_runs: [], recent_runs_truncated: true }, now)).toBe('run-1');
+    expect(lastWorkflowRunOf({ ...ran, recent_runs: [] }, Date.parse('2027-03-28T03:00:00Z'))).toBe('run-1');
+    expect(lastWorkflowRunOf(workflowSchedule({ last_workflow_job_id: null, recent_run_counts: counts(), recent_runs: [] }), now)).toBeUndefined();
+  });
+
+  it('is asked for again quickly while a run is on its way, slowly while the schedule may start one', () => {
+    const settled = workflowSchedule({ last_workflow_job_id: 'run-1', last_run_status: 'successful' });
+    expect(scheduleRefreshInterval([{ ...settled, last_run_status: 'running' }, settled])).toBe(5000);
+    expect(scheduleRefreshInterval([{ ...settled, status: 'disabled' }, settled])).toBe(60_000);
+    expect(scheduleRefreshInterval([{ ...settled, status: 'disabled' }])).toBe(false);
+    expect(scheduleRefreshInterval([])).toBe(false);
+  });
+
+  it('is in progress while an older run of the workflow is, so the page follows both', () => {
+    const settled = workflowSchedule({ last_workflow_job_id: 'run-2', last_run_status: 'successful' });
+    expect(isRunInProgress({ ...settled, recent_run_counts: counts({ successful: 1, running: 1 }) })).toBe(true);
+    expect(isRunInProgress({ ...settled, recent_run_counts: counts({ successful: 2 }) })).toBe(false);
+  });
+});

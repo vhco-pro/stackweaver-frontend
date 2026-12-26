@@ -12,6 +12,7 @@ import {
   ansiblePlaybooksApi,
   ansibleWorkflowsApi,
   type AnsibleSchedule,
+  type ScheduleRunKind,
   type ScheduleType,
 } from '@/api/ansible';
 import { hasLaunchPrompts, launchPromptsOf, type TemplateLaunchPrompts } from '@/components/ansible/launch-prompts';
@@ -103,6 +104,21 @@ function useScheduleSources(schedules: AnsibleSchedule[]) {
       queryFn: async () => getAnsibleInventorySourceFromJsonApi((await ansibleInventorySourcesApi.get(id)).data),
     })),
   });
+}
+
+/** The page of one run of a workflow: its run history, opened on that run. */
+export function workflowRunHref(orgName: string, workflowId: string, runId: string): string {
+  return `/app/${orgName}/ansible/workflows?workflow=${workflowId}&run=${runId}`;
+}
+
+/**
+ * The page of a run a schedule started: the job's output or the workflow's run. Undefined for a sync,
+ * whose target's own page lists it, and for a run of a deleted workflow.
+ */
+export function scheduleRunHref(orgName: string, schedule: AnsibleSchedule, run: { kind: ScheduleRunKind; id: string }): string | undefined {
+  if (run.kind === 'job') return `/app/${orgName}/ansible/jobs/${run.id}`;
+  if (run.kind === 'workflow' && schedule.workflow_id) return workflowRunHref(orgName, schedule.workflow_id, run.id);
+  return undefined;
 }
 
 /** Resolves each schedule's target. Unknown while loading: the name is empty and nothing is missing. */

@@ -49,7 +49,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
-import { canRelaunchJob } from '@/components/ansible/jobPlaybook';
+import { canRelaunchJob, relaunchRefusal } from '@/components/ansible/jobPlaybook';
 
 
 /** Job statuses the URL may deep-link into, so `?status=failed` from the dashboard lands here. */
@@ -191,7 +191,7 @@ export default function Jobs() {
       toast.success('Job relaunched successfully');
     } catch (err) {
       console.error('Failed to relaunch job:', err);
-      toast.error('Failed to relaunch job');
+      toast.error('Failed to relaunch job', { description: relaunchRefusal(err) });
     } finally {
       setRelaunching(null);
     }

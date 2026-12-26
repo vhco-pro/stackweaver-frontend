@@ -36,13 +36,13 @@ import { RecentJobsTable } from '@/components/ansible/RecentJobsTable';
 import { RunPill, RunStrip } from '@/components/ansible/playbook-detail/RunStatus';
 import { useFailureDismissal } from '@/components/ansible/playbook-detail/failureDismissal';
 import { outcomeOf } from '@/components/ansible/playbook-detail/model';
-import { th as labTh, td as labTd, foot as labFoot } from '@/components/ansible/playbook-detail/tableStyle';
+import { th as labTh, td as labTd, row as labRow, foot as labFoot } from '@/components/ansible/playbook-detail/tableStyle';
 import { FailureActions, LastStatus } from '@/components/ansible/schedules/ScheduleBits';
 import { pillBase, pillTone } from '@/components/ansible/playbook-detail/pillStyle';
 import { describeRecurrence } from '@/lib/schedules/recurrence';
 import { fetchScheduleUpcoming, hasRecentRuns } from '@/lib/schedules/api';
-import { SCHEDULE_TYPE_LABEL, useScheduleTargets } from '@/lib/schedules/targets';
-import { followedSync, isLaunchRefused, isRunInProgress, latestFailureOf, nextRunOf, zoneAbbreviation } from '@/lib/schedules/status';
+import { SCHEDULE_TYPE_LABEL, scheduleRunHref, useScheduleTargets, workflowRunHref } from '@/lib/schedules/targets';
+import { areRunsWithheld, followedSync, isLaunchRefused, lastWorkflowRunOf, latestFailureOf, nextRunOf, scheduleRefreshInterval, zoneAbbreviation } from '@/lib/schedules/status';
 import { distance, showClock, utcOffsetLabel, utcOffsetSecondsAt, zonedParts } from '@/lib/schedules/time';
 import { upcomingFootnote, upcomingItems } from '@/lib/schedules/upcomingRows';
 import { dangerQuietIcon } from '@/lib/surfaces';
@@ -92,7 +92,7 @@ export default function ScheduleDetail() {
     queryKey: ['schedule', scheduleId],
     enabled: !!scheduleId,
     queryFn: async () => getAnsibleScheduleFromJsonApi((await ansibleSchedulesApi.get(scheduleId)).data),
-    refetchInterval: (query) => (query.state.data && isRunInProgress(query.state.data) ? 5000 : false),
+    refetchInterval: (query) => scheduleRefreshInterval(query.state.data ? [query.state.data] : []),
   });
   const schedule = scheduleQuery.data;
   const upcomingQuery = useQuery({
@@ -150,6 +150,7 @@ export default function ScheduleDetail() {
       refresh();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to run the schedule');
+      refresh(); // the schedule records a refused launch as its last run
     } finally {
       setBusy(false);
     }
@@ -204,11 +205,18 @@ export default function ScheduleDetail() {
   const recentOk = recent.filter((r) => r.status === 'successful').length;
   const latest = latestFailureOf(schedule);
   const failure = latest && dismissed !== latest.id ? latest : null;
+  const failureHref = failure ? scheduleRunHref(orgName, schedule, failure) : undefined;
   const failureJob = failure && failure.kind === 'job' ? jobs.find((j) => j.id === failure.id) : undefined;
   const items = upcoming ? upcomingItems(upcoming, now) : [];
   const footnote = upcoming ? upcomingFootnote(upcoming, now) : null;
   const targetWord = schedule.type === 'job_template' ? 'job template' : schedule.type === 'inventory_source' ? 'inventory source' : 'target';
-  const runCount = hasRecentRuns(schedule) ? schedule.run_count : jobs.length;
+  const isWorkflow = schedule.type === 'workflow';
+  // The API leaves a workflow schedule's runs out for a caller who may not read the workflow's.
+  const runsHidden = isWorkflow && schedule.last_workflow_job_id === undefined;
+  const withheld = areRunsWithheld(schedule);
+  const withheldWhy = withheld && !schedule.workflow_id ? 'The workflow was deleted' : 'Needs read access to the workflow';
+  const lastWorkflowRun = lastWorkflowRunOf(schedule, now);
+  const runCount = withheld ? undefined : hasRecentRuns(schedule) || isWorkflow ? schedule.run_count : jobs.length;
 
   return (
     <Page>
@@ -343,8 +351,8 @@ export default function ScheduleDetail() {
                 </>
               ) : (
                 <>
-                  <span className={cn(cellValue, 'font-normal text-muted-foreground')}>No runs in 24 hours</span>
-                  <span className={cellSub}>{hasRecentRuns(schedule) ? 'Runs appear here as they start' : 'Runs are recorded from this version on'}</span>
+                  <span className={cn(cellValue, 'font-normal text-muted-foreground')}>{!hasRecentRuns(schedule) && runsHidden ? 'Not shown' : 'No runs in 24 hours'}</span>
+                  <span className={cellSub}>{hasRecentRuns(schedule) ? 'Runs appear here as they start' : runsHidden ? withheldWhy : 'Runs are recorded from this version on'}</span>
                 </>
               )}
             </button>
@@ -363,6 +371,11 @@ export default function ScheduleDetail() {
                     {schedule.last_job_id && (
                       <Link to={`/app/${orgName}/ansible/jobs/${schedule.last_job_id}`} onClick={(e) => { e.stopPropagation(); }} className={cn('font-mono font-semibold hover:underline', textScale.mono)}>
                         {schedule.last_job_id.slice(0, 12)}
+                      </Link>
+                    )}
+                    {lastWorkflowRun && schedule.workflow_id && (
+                      <Link to={workflowRunHref(orgName, schedule.workflow_id, lastWorkflowRun)} onClick={(e) => { e.stopPropagation(); }} className={cn('font-mono font-semibold hover:underline', textScale.mono)}>
+                        {lastWorkflowRun.slice(0, 12)}
                       </Link>
                     )}
                   </span>
@@ -413,7 +426,7 @@ export default function ScheduleDetail() {
               <div className={cn('flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5', textScale.control)}>
                 <span className="font-[650]">
                   Latest failure{' '}
-                  {failure.kind === 'job' ? <Link to={`/app/${orgName}/ansible/jobs/${failure.id}`} className={cn('font-mono hover:underline', textScale.mono)}>{failure.id.slice(0, 12)}</Link> : <span className={cn('font-mono', textScale.mono)}>{failure.id}</span>}
+                  {failureHref ? <Link to={failureHref} className={cn('font-mono hover:underline', textScale.mono)}>{failure.id.slice(0, 12)}</Link> : <span className={cn('font-mono', textScale.mono)}>{failure.id}</span>}
                 </span>
                 <span className="text-muted-foreground">
                   {distance(failure.createdAt, now)}
@@ -425,7 +438,7 @@ export default function ScheduleDetail() {
                   </span>
                 )}
               </div>
-              <FailureActions orgName={orgName} jobId={failure.kind === 'job' ? failure.id : undefined} onDismiss={() => { dismiss(failure.id); }} />
+              <FailureActions failure={failure} href={failureHref} onDismiss={() => { dismiss(failure.id); }} />
             </div>
           )}
           {isLaunchRefused(schedule) && schedule.last_run_at && (
@@ -522,7 +535,7 @@ export default function ScheduleDetail() {
                     {jobsQuery.isLoading ? 'Loading runs…' : jobsQuery.data && jobsQuery.data.length > 0 ? 'Runs are recorded from this version on.' : 'No runs yet.'}
                   </div>
                 )
-              ) : schedule.type === 'workflow' ? (
+              ) : runsHidden ? (
                 <div className={cn('px-4 py-4', textScale.control)}>
                   {schedule.last_run_at ? <>Last run <LastStatus schedule={schedule} now={now} /></> : <span className="text-muted-foreground">No runs yet.</span>}
                 </div>
@@ -530,31 +543,34 @@ export default function ScheduleDetail() {
                 <Table>
                   <TableHeader className="max-sm:hidden">
                     <TableRow>
-                      <TableHead className={thCls}>Sync</TableHead>
+                      <TableHead className={thCls}>{isWorkflow ? 'Run' : 'Sync'}</TableHead>
                       <TableHead className={thCls}>Status</TableHead>
                       <TableHead className={cn(thCls, 'text-right')}>Started</TableHead>
                       <TableHead className={cn(thCls, 'text-right')}>Duration</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {recent.map((r) => (
-                      <TableRow key={r.id}>
-                        <TableCell className={tdCls}>
-                          {target.href ? <Link to={target.href} className={cn('font-mono hover:underline', textScale.mono)}>{r.id.slice(0, 16)}</Link> : <span className="font-mono">{r.id}</span>}
-                          <div className={cellSub}>{r.scheduledFor ? `scheduled ${showClock(zonedParts(r.scheduledFor, schedule.timezone).time)} ${zoneAbbreviation(r.scheduledFor, schedule.timezone)}` : 'Run now'}</div>
-                        </TableCell>
-                        <TableCell className={tdCls}><RunPill outcome={outcomeOf(r.status)} /></TableCell>
-                        <TableCell className={cn(tdCls, 'text-right text-muted-foreground')}>{distance(r.createdAt, now)}</TableCell>
-                        <TableCell className={cn(tdCls, 'text-right tabular-nums text-muted-foreground')}>
-                          {r.finishedAt ? `${Math.max(1, Math.round((Date.parse(r.finishedAt) - Date.parse(r.createdAt)) / 1000))} s` : '…'}
-                        </TableCell>
-                      </TableRow>
-                    ))}
+                    {recent.map((r) => {
+                      const href = isWorkflow ? scheduleRunHref(orgName, schedule, r) : target.href;
+                      return (
+                        <TableRow key={r.id} className={labRow}>
+                          <TableCell className={tdCls}>
+                            {href ? <Link to={href} className={cn('font-mono hover:underline', textScale.mono)}>{r.id.slice(0, 16)}</Link> : <span className="font-mono">{r.id}</span>}
+                            <div className={cellSub}>{r.scheduledFor ? `scheduled ${showClock(zonedParts(r.scheduledFor, schedule.timezone).time)} ${zoneAbbreviation(r.scheduledFor, schedule.timezone)}` : 'Run now'}</div>
+                          </TableCell>
+                          <TableCell className={tdCls}><RunPill outcome={outcomeOf(r.status)} /></TableCell>
+                          <TableCell className={cn(tdCls, 'text-right text-muted-foreground max-sm:text-left')}>{distance(r.createdAt, now)}</TableCell>
+                          <TableCell className={cn(tdCls, 'text-right tabular-nums text-muted-foreground')}>
+                            {r.finishedAt ? `${Math.max(1, Math.round((Date.parse(r.finishedAt) - Date.parse(r.createdAt)) / 1000))} s` : '…'}
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
                   </TableBody>
                 </Table>
               ) : (
                 <div className={cn('px-4 py-6 text-muted-foreground', textScale.control)}>
-                  {hasRecentRuns(schedule) ? 'No syncs in the last 24 hours.' : 'Runs are recorded from this version on.'}
+                  {hasRecentRuns(schedule) ? `No ${isWorkflow ? 'runs' : 'syncs'} in the last 24 hours.` : 'Runs are recorded from this version on.'}
                 </div>
               )}
             </Card>

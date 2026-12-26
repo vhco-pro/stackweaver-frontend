@@ -7,7 +7,7 @@
 
 import { AlertTriangle, Database, FileCode2, FileText, Globe, Play, Workflow, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import type { AnsibleSchedule, ScheduleType } from '@/api/ansible';
+import type { AnsibleSchedule, ScheduleRunKind, ScheduleType } from '@/api/ansible';
 import { Button } from '@/components/ui/button';
 import { RunPill } from '@/components/ansible/playbook-detail/RunStatus';
 import type { RunOutcome } from '@/components/ansible/playbook-detail/model';
@@ -141,15 +141,16 @@ export function NextRun({
   );
 }
 
-/** The failure notice's actions: open the failed job's output (when a job failed) and dismiss. */
-export function FailureActions({ orgName, jobId, onDismiss }: { orgName: string; jobId?: string; onDismiss: () => void }) {
+/** The failure notice's actions: open the failed job's output or the failed workflow run, and dismiss. */
+export function FailureActions({ failure, href, onDismiss }: { failure?: { kind: ScheduleRunKind; id: string }; href?: string; onDismiss: () => void }) {
+  const isJob = failure?.kind === 'job';
   return (
     <>
-      {jobId && (
+      {failure && href && (
         <Button asChild variant="outline" size="sm">
-          <Link to={`/app/${orgName}/ansible/jobs/${jobId}`} aria-label={`Open the output of job ${jobId}`}>
+          <Link to={href} aria-label={isJob ? `Open the output of job ${failure.id}` : `Open workflow run ${failure.id}`}>
             <FileText className="h-4 w-4" />
-            <span className="max-sm:sr-only">Open output</span>
+            <span className="max-sm:sr-only">{isJob ? 'Open output' : 'Open run'}</span>
           </Link>
         </Button>
       )}

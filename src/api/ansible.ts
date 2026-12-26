@@ -66,6 +66,8 @@ export interface AnsibleInventory {
   update_on_launch?: boolean;
   /** How old, in seconds, a successful sync a launch may reuse; 0 reuses no finished sync. */
   update_cache_timeout?: number;
+  /** A job fails when a refresh before it did not succeed; undefined from an API without the setting (#1610). */
+  require_refresh?: boolean;
   /** Whether an inventory_sync schedule may target the inventory; undefined from an API without it (#1333). */
   sync_schedulable?: boolean;
   // Constructed inventory fields
@@ -128,6 +130,8 @@ export interface AnsibleCredential {
   has_password?: boolean;
   has_become_password?: boolean;
   applies_connection_settings?: boolean;
+  /** The label of a vault credential, empty for none. Fixed at creation. */
+  vault_id?: string;
   created_at: string;
   updated_at: string;
 }
@@ -150,6 +154,8 @@ export interface CreateCredentialInput {
   /** Empty removes the stored one. */
   become_password?: string;
   vault_password?: string;
+  /** The label of a vault credential. An update cannot change it. */
+  vault_id?: string;
   aws_access_key_id?: string;
   aws_secret_access_key?: string;
   azure_subscription_id?: string;
@@ -371,6 +377,8 @@ export interface AnsibleJob {
    */
   playbook_name?: string;
   job_type?: AnsibleJobType;
+  /** Launched with `--check` (#1400); undefined from an API that does not report it. */
+  check_mode?: boolean;
   inventory_id: string;
   job_template_id?: string;
   /** The schedule that started the job, by cron or Run now (the `schedule` relationship). */
@@ -402,6 +410,14 @@ export interface AnsibleJob {
   finished_at?: string;
   output?: string;
   error_message?: string;
+  /** The time limit the job was launched with, in seconds; undefined when the API does not report it. */
+  timeout_seconds?: number;
+  /** Where the limit was set; empty when the caller may not read that setting. */
+  timeout_level?: string;
+  /** True for a job its time limit stopped. */
+  timed_out?: boolean;
+  /** What had run for the whole limit of a timed-out job: the job itself or its play. */
+  timeout_phase?: 'job' | 'play' | '';
   created_by?: string;
   created_at: string;
   updated_at: string;
@@ -428,19 +444,30 @@ export interface AnsibleJob {
   slice_group_id?: string;
   slice_number?: number;
   slice_count?: number;
-  /** Update-on-launch sources whose sync did not refresh the inventory before the job ran. */
+  /** Update-on-launch sources whose sync did not refresh the inventory. A job its inventory stopped has them too, and never ran. */
   inventory_sync_warnings?: AnsibleJobInventorySyncWarning[];
+  /**
+   * What a job that has not started waits for; empty when nothing holds it. Only the read of one job
+   * reports it: undefined in a list, and from an API without it (#1610).
+   */
+  waiting_for?: AnsibleJobWait[];
   /** Where the job's latest attempt ran, and why it waits on a hosted pool (#933, AC56, AC77). */
   placement?: Placement;
 }
 
+/** One thing a job waits for: a refresh, its playbook's capture, its template, or a launcher. */
+export type AnsibleJobWait = 'inventory-refresh' | 'playbook-capture' | 'template-job' | 'template-disabled' | 'launcher';
+
 /**
  * One inventory source, or the inventory's own repository file, that did not refresh the inventory
  * before the job was released: its sync failed, was canceled, never finished or could not be
- * requested. The job ran on the hosts the inventory held.
+ * requested. A job that ran used the hosts the inventory held.
  */
 export interface AnsibleJobInventorySyncWarning {
-  /** `inventory_file` for the inventory's own file, which has no source; empty for a source. */
+  /**
+   * `inventory_file` for the inventory's own file and `constructed_rebuild` for a constructed
+   * inventory's rebuild, which have no source; empty for a source.
+   */
   kind: string;
   source_id: string;
   source_name: string;
@@ -582,6 +609,7 @@ export const ansibleInventoriesApi = {
             'identity-binding-id': data.identity_binding_id === undefined ? undefined : (data.identity_binding_id || null),
             'update-on-launch': data.update_on_launch,
             'update-cache-timeout': data.update_cache_timeout,
+            'require-refresh': data.require_refresh,
           },
           relationships: data.project_id ? {
             project: {
@@ -764,6 +792,7 @@ export const ansibleCredentialsApi = {
             'become-password': (machine && data.become_password) || undefined,
             password: data.password || '',
             'vault-password': data.vault_password || '',
+            'vault-id': (data.type === 'vault' && data.vault_id) || undefined,
             'aws-access-key-id': data.aws_access_key_id || '',
             'aws-secret-access-key': data.aws_secret_access_key || '',
             'azure-tenant-id': data.azure_tenant_id || '',
@@ -1597,6 +1626,12 @@ export interface AnsibleSchedule {
   last_job_id?: string;
   /** The sync work item the last run requested (the `last-work-item` relationship). */
   last_work_item_id?: string;
+  /**
+   * The workflow run the last run of a workflow schedule started (the `last-workflow-job`
+   * relationship), null when it started none. Undefined when the API does not report the workflow's
+   * runs: another schedule type, a caller who may not read them, or an API without them.
+   */
+  last_workflow_job_id?: string | null;
   last_run_status?: string;
   /** Why the last run of an inventory_sync schedule requested no sync (#1112). */
   last_run_error?: string;
@@ -1617,10 +1652,10 @@ export interface AnsibleSchedule {
   updated_at: string;
 }
 
-export type ScheduleRunKind = 'job' | 'inventory-sync' | 'playbook-sync' | 'inventory-file-sync';
+export type ScheduleRunKind = 'job' | 'inventory-sync' | 'playbook-sync' | 'inventory-file-sync' | 'workflow';
 export type ScheduleRunStatus = 'pending' | 'running' | 'successful' | 'failed' | 'canceled';
 
-/** One run a schedule created: a job (a sliced launch once) or a sync work item. */
+/** One run a schedule created: a job (a sliced launch once), a sync work item or a workflow run. */
 export interface ScheduleRun {
   kind: ScheduleRunKind;
   id: string;
@@ -1773,7 +1808,17 @@ export interface RunAdHocCommandInput {
   verbosity?: number;
   forks?: number;
   become_enabled?: boolean;
+  /** Ansible's --check and --diff (#1400). Sent only when on, so an API without them sees no change. */
+  check_mode?: boolean;
+  diff_mode?: boolean;
   extra_vars?: Record<string, unknown>;
+}
+
+/** The organization's module allowlist, with the support members an earlier API leaves out (#1400). */
+export interface AdHocModulesAttributes {
+  modules: string[];
+  'supports-check-mode'?: boolean;
+  'supports-diff-mode'?: boolean;
 }
 
 export const ansibleAdHocApi = {
@@ -1793,6 +1838,8 @@ export const ansibleAdHocApi = {
             verbosity: data.verbosity ?? 0,
             forks: data.forks ?? 5,
             'become-enabled': data.become_enabled ?? false,
+            ...(data.check_mode ? { 'check-mode': true } : {}),
+            ...(data.diff_mode ? { 'diff-mode': true } : {}),
             'extra-vars': data.extra_vars || {},
           },
         },
@@ -1800,7 +1847,7 @@ export const ansibleAdHocApi = {
     ),
 
   listModules: (organizationName: string) =>
-    apiClient.get<{ data: { attributes: { modules: string[] } } }>(
+    apiClient.get<{ data: { attributes: AdHocModulesAttributes } }>(
       `/organizations/${organizationName}/ansible/adhoc-modules`
     ),
 };

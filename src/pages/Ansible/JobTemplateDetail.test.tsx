@@ -519,6 +519,44 @@ describe('variables management (AC-03)', () => {
   });
 });
 
+describe('the timeout field (#1618, AC-11)', () => {
+  it('saves a timeout above 24 hours, shows the API\'s refusal at the field and refuses text itself', async () => {
+    const user = userEvent.setup();
+    const refusal = 'the largest value is 86400 (24 hours)';
+    template = templateResource({ 'timeout-seconds': 5400 });
+    serve();
+    vi.mocked(ansibleJobTemplatesApi.update)
+      .mockRejectedValueOnce(Object.assign(new Error(refusal), { status: 422, pointer: '/data/attributes/timeout-seconds' }))
+      .mockResolvedValueOnce({ data: template });
+    renderPage();
+    await loaded();
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const field = dialog.getByLabelText('Timeout (minutes)');
+    expect(field).toHaveValue('90');
+    expect(dialog.getByText(/Empty uses the next level's limit\. There is no unlimited\./)).toBeInTheDocument();
+    for (const bad of ['-10', 'abc']) {
+      await user.clear(field);
+      await user.type(field, bad);
+      expect(dialog.getByTestId('template-timeout-error')).toBeInTheDocument();
+      expect(dialog.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
+    }
+    await user.clear(field);
+    await user.type(field, '2880');
+    await user.click(dialog.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => { expect(ansibleJobTemplatesApi.update).toHaveBeenCalledWith('tpl-1', expect.objectContaining({ timeout_seconds: 172800 })); });
+    expect(await dialog.findByTestId('template-timeout-error')).toHaveTextContent(refusal);
+    await user.type(field, '{Backspace}');
+    expect(dialog.queryByTestId('template-timeout-error')).not.toBeInTheDocument();
+
+    await user.type(field, '0');
+    await user.click(dialog.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => { expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); });
+    expect(ansibleJobTemplatesApi.update).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(ansibleJobTemplatesApi.update).mock.calls[1]).toEqual(['tpl-1', { timeout_seconds: 172800 }]);
+  });
+});
+
 // #1118, AC-13 and AC-22: the edit dialog sets which launch values a template prompts for, and the
 // launch dialog lets a person change only those. An API without the prompts keeps the earlier page.
 describe('edit dialog', () => {

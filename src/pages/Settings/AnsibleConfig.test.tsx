@@ -15,6 +15,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { organizationsApi, projectsApi } from '@/api/client';
 import { ansibleConfigApi } from '@/api/ansible';
+import { toast } from '@/lib/toast';
 import AnsibleConfiguration from './AnsibleConfig';
 
 vi.mock('@/api/client', () => ({
@@ -140,5 +141,73 @@ describe('AnsibleConfig: a return inside the stale window', () => {
 
     expect(await allowlist()).toHaveValue('ping,setup,command');
     expect(screen.getAllByRole('button', { name: 'Save' })[2]).toBeEnabled();
+  });
+});
+
+// The API checks a file's Galaxy servers on save (#1648, D5). What it refuses is said at the editor,
+// where the line it names is, and nothing the user typed is lost.
+describe('AnsibleConfig: a save the API refuses', () => {
+  const detail = 'The Galaxy settings cannot be used: section [galaxy_server.hub], line 4: a server needs a url';
+  const refusal = () => Object.assign(new Error(detail), { status: 422 });
+  const cfg = '[galaxy]\nserver_list = hub\n[galaxy_server.hub]\ntoken = abcdefgh\n';
+
+  const typeAndSave = async (user: ReturnType<typeof userEvent.setup>) => {
+    const editor = await screen.findByLabelText('ansible.cfg content');
+    await user.click(editor);
+    await user.paste(cfg);
+    await user.click(screen.getAllByRole('button', { name: 'Save' })[0]);
+    return editor;
+  };
+
+  const expectRefusalAt = async (editor: HTMLElement) => {
+    expect(await screen.findByRole('alert')).toHaveTextContent(detail);
+    expect(editor).toHaveAccessibleDescription(detail);
+    expect(editor).toBeInvalid();
+    expect(editor).toHaveValue(cfg);
+    expect(toast.error).not.toHaveBeenCalled();
+  };
+
+  beforeEach(() => {
+    vi.mocked(toast.error).mockClear();
+    vi.mocked(projectsApi.list).mockResolvedValue({
+      data: [{ id: 'prj-1', name: 'alpha' }, { id: 'prj-2', name: 'beta' }],
+    } as unknown as Awaited<ReturnType<typeof projectsApi.list>>);
+    vi.mocked(ansibleConfigApi.getByProject).mockRejectedValue(Object.assign(new Error('not found'), { status: 404 }));
+  });
+
+  it("shows the section, line and rule at the organization's editor until it is edited", async () => {
+    vi.mocked(ansibleConfigApi.upsertByOrganization).mockRejectedValue(refusal());
+    const user = userEvent.setup();
+    renderPage(cachingClient());
+    const editor = await typeAndSave(user);
+    await expectRefusalAt(editor);
+
+    await user.type(editor, 'x');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(editor).toBeValid();
+  });
+
+  it("shows it at the project's editor, and not at another project's", async () => {
+    vi.mocked(ansibleConfigApi.upsertByProject).mockRejectedValue(refusal());
+    const user = userEvent.setup();
+    renderPage(cachingClient());
+    await user.click(await screen.findByRole('tab', { name: 'Project' }));
+    const choose = async (name: string) => {
+      await user.click(screen.getByRole('combobox', { name: 'Select Project' }));
+      await user.click(await screen.findByRole('option', { name }));
+    };
+    await choose('alpha');
+    await expectRefusalAt(await typeAndSave(user));
+
+    await choose('beta');
+    await waitFor(() => { expect(screen.queryByRole('alert')).not.toBeInTheDocument(); });
+  });
+
+  it('keeps the general message for any other failure', async () => {
+    vi.mocked(ansibleConfigApi.upsertByOrganization).mockRejectedValue(Object.assign(new Error('boom'), { status: 500 }));
+    renderPage(cachingClient());
+    await typeAndSave(userEvent.setup());
+    await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('Failed to save configuration'); });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

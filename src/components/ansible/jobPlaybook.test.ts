@@ -5,7 +5,7 @@
 // which has no playbook link either.
 
 import { describe, it, expect } from 'vitest';
-import { canRelaunchJob, jobPlaybookState } from './jobPlaybook';
+import { canRelaunchJob, jobPlaybookState, relaunchRefusal } from './jobPlaybook';
 
 const playbook = { id: 'pb-1', name: 'site' };
 
@@ -49,5 +49,16 @@ describe('canRelaunchJob', () => {
 
   it('does not relaunch a job whose playbook was deleted', () => {
     expect(canRelaunchJob({ playbook_id: '', job_type: 'run' })).toBe(false);
+  });
+});
+
+describe('relaunchRefusal', () => {
+  const answer = (status: number) => Object.assign(new Error('The host calls again.'), { status });
+
+  it('is the reason the API gives, and nothing for a failure of another kind', () => {
+    expect(relaunchRefusal(answer(409))).toBe('The host calls again.');
+    expect(relaunchRefusal(answer(500))).toBeUndefined();
+    expect(relaunchRefusal(new Error('Failed to fetch'))).toBeUndefined();
+    expect(relaunchRefusal(null)).toBeUndefined();
   });
 });

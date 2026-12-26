@@ -278,8 +278,9 @@ export default function Credentials() {
     } catch (err: unknown) {
       console.error('Failed to create credential:', err);
       const errorMessage = err instanceof Error ? err.message : 'Failed to create credential';
-      const attribute = withSettings ? refusedAttribute(err) : undefined;
-      if (attribute && FORM_ATTRIBUTES.has(attribute)) setCreateRefusal({ attribute, message: errorMessage });
+      const attribute = refusedAttribute(err);
+      const shown = withSettings ? FORM_ATTRIBUTES.has(attribute ?? '') : formData.type === 'vault' && attribute === 'vault-id';
+      if (attribute && shown) setCreateRefusal({ attribute, message: errorMessage });
       else toast.error(errorMessage);
     } finally {
       setCreating(false);
@@ -538,24 +539,41 @@ export default function Credentials() {
         );
       case 'vault':
         return (
-          <div className="space-y-2">
-            <Label htmlFor="vault_password">Vault Password</Label>
-            <Input
-              id="vault_password"
-              type={showVaultPassword ? 'text' : 'password'}
-              placeholder="••••••••"
-              value={formData.vault_password || ''}
-              onChange={(e) => setFormData({ ...formData, vault_password: e.target.value })}
-              trailing={
-                <InputAction
-                  onClick={() => setShowVaultPassword(!showVaultPassword)}
-                  aria-label={showVaultPassword ? 'Hide vault password' : 'Show vault password'}
-                >
-                  {showVaultPassword ? <EyeOff /> : <Eye />}
-                </InputAction>
-              }
-            />
-          </div>
+          <>
+            <Field
+              label="Vault ID"
+              hint="Optional. The label of this vault, as in --vault-id. A job template can hold several vault credentials when their vault IDs differ. It cannot be changed later."
+              hintSize="sm"
+              error={errorAt('vault-id')}
+            >
+              <Input
+                id="vault_id"
+                value={formData.vault_id || ''}
+                onChange={(e) => {
+                  setFormData({ ...formData, vault_id: e.target.value });
+                  setCreateRefusal(undefined);
+                }}
+              />
+            </Field>
+            <div className="space-y-2">
+              <Label htmlFor="vault_password">Vault Password</Label>
+              <Input
+                id="vault_password"
+                type={showVaultPassword ? 'text' : 'password'}
+                placeholder="••••••••"
+                value={formData.vault_password || ''}
+                onChange={(e) => setFormData({ ...formData, vault_password: e.target.value })}
+                trailing={
+                  <InputAction
+                    onClick={() => setShowVaultPassword(!showVaultPassword)}
+                    aria-label={showVaultPassword ? 'Hide vault password' : 'Show vault password'}
+                  >
+                    {showVaultPassword ? <EyeOff /> : <Eye />}
+                  </InputAction>
+                }
+              />
+            </div>
+          </>
         );
       case 'aws':
         return (
@@ -944,6 +962,7 @@ export default function Credentials() {
                   {connectionSettings && credential.applies_connection_settings && (
                     <Badge variant="outline" title={describeConnection(credential)}>Connection settings</Badge>
                   )}
+                  {credential.vault_id && <Badge variant="secondary" className="rounded-xl break-all">vault-id: {credential.vault_id}</Badge>}
                   {credential.username && (
                     <span className="text-xs text-muted-foreground">
                       @{credential.username}
@@ -1019,6 +1038,11 @@ export default function Credentials() {
                   placeholder={credentialToEdit.type === 'registry' ? 'Registry user' : 'SSH login user'}
                 />
               </div>
+            )}
+            {credentialToEdit?.type === 'vault' && (
+              <Field label="Vault ID" hint="The label of this vault. It cannot be changed." hintSize="sm">
+                <Input id="edit-vault-id" value={credentialToEdit.vault_id ?? ''} placeholder="None" disabled />
+              </Field>
             )}
             {credentialToEdit && canEditAzureSubscription(credentialToEdit) && (
               <div className="space-y-2">

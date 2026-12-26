@@ -38,13 +38,13 @@ function OutcomeIcon({ outcome }: { outcome: RunOutcome }) {
   }
 }
 
-/** A run's status as a small tinted pill with its icon. */
-export function RunPill({ outcome, className }: { outcome: RunOutcome; className?: string }) {
+/** A run's status as a small tinted pill with its icon; `label` says more than the outcome's own word. */
+export function RunPill({ outcome, label, className }: { outcome: RunOutcome; label?: string; className?: string }) {
   const meta = OUTCOME[outcome];
   return (
     <span className={cn(pillBase, meta.pill, className)}>
       <OutcomeIcon outcome={outcome} />
-      {meta.label}
+      {label ?? meta.label}
     </span>
   );
 }

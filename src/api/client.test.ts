@@ -700,6 +700,7 @@ describe('platform documents (Phase 3)', () => {
                 'images-allowed-registries': ['ghcr.io/acme'],
                 'hosted-default-max-concurrent-jobs': 4,
                 'run-timeout-default': 7200,
+                'run-timeout-max': 172800,
                 'sync-timeout': 3600,
                 'job-log-max-bytes': 67108864,
                 'cache-size-limit': 53687091200,
@@ -737,6 +738,7 @@ describe('platform documents (Phase 3)', () => {
       images_allowed_registries: ['ghcr.io/acme'],
       hosted_default_max_concurrent_jobs: 4,
       run_timeout_default: 7200,
+      run_timeout_max: 172800,
       cache_size_limit: 53687091200,
       job_rate_limit: { rps: 10, burst: 20 },
     });

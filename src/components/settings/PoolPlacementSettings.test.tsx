@@ -52,6 +52,22 @@ describe('DeploymentSettingsPanel', () => {
     expect(await screen.findByText('Launcher request limit')).toBeInTheDocument();
     expect(screen.getByText('5 per second, bursts of 10')).toBeInTheDocument();
     expect(screen.queryByText(/runner/i)).not.toBeInTheDocument();
+    // An API that does not report the maximum shows no row for it.
+    expect(screen.queryByText('Run timeout maximum')).not.toBeInTheDocument();
+  });
+
+  it('shows the largest run timeout the operator allows', async () => {
+    vi.mocked(platformSettingsApi.get).mockResolvedValue({
+      organization_creation: 'everyone',
+      deployment: {
+        images_allowed_registries: [], hosted_default_max_concurrent_jobs: 0, run_timeout_default: 3600, run_timeout_max: 172800,
+        sync_timeout: 600, job_log_max_bytes: 1024, cache_size_limit: 1024,
+        runner_rate_limit: { rps: 5, burst: 10 }, job_rate_limit: { rps: 2, burst: 4 }, mirror: null,
+      },
+    } as unknown as Awaited<ReturnType<typeof platformSettingsApi.get>>);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><DeploymentSettingsPanel /></QueryClientProvider>);
+    expect((await screen.findByText('Run timeout maximum')).parentElement).toHaveTextContent('48h');
   });
 });
 

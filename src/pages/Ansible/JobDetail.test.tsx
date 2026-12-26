@@ -7,11 +7,12 @@
 // it, and no relaunch.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ansibleInventoriesApi, ansibleJobsApi, ansiblePlaybooksApi } from '@/api/ansible';
+import { toast } from '@/lib/toast';
 import JobDetail from './JobDetail';
 
 vi.mock('@/api/ansible', () => ({
@@ -225,6 +226,29 @@ describe('JobDetail playbook of a job', () => {
   });
 });
 
+describe('JobDetail relaunch', () => {
+  beforeEach(() => {
+    vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: finishedJob({ 'job-type': 'adhoc' }) });
+    vi.mocked(toast.error).mockReset();
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+
+  it.each([
+    { name: 'the reason of a refusal', status: 409, description: 'A provisioning callback started this job.' },
+    { name: 'no detail of a server error', status: 500, description: undefined },
+  ])('shows $name', async ({ status, description }) => {
+    const answer = Object.assign(new Error('A provisioning callback started this job.'), { status });
+    vi.mocked(ansibleJobsApi.relaunch).mockRejectedValue(answer);
+
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: /relaunch/i }));
+
+    await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('Failed to relaunch job', { description }); });
+    expect(screen.getByRole('button', { name: /relaunch/i })).toBeEnabled();
+  });
+});
+
 // The Details tab names where the job ran with the standard names (one-launcher spec, AC28): a job
 // on no agent pool ran on Hosted capacity, and the process that started it is its launcher.
 describe('JobDetail placement', () => {
@@ -295,6 +319,20 @@ describe('JobDetail job type and pool source', () => {
     expect(document.querySelector('[data-slot="job-type-badge"]')).toBeNull();
   });
 
+  // #1400, AC-09: the badge says how the job was launched, not what it did to its hosts.
+  it.each([
+    ['adhoc', true, 'Check mode: launched with --check'],
+    ['check', true, 'Check job: launched with --check'],
+    ['adhoc', false, null],
+  ])('titles the badge of a job of type %s with check mode %s', async (jobType, checkMode, title) => {
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({
+      data: finishedJob({ 'job-type': jobType, 'check-mode': checkMode }),
+    });
+    renderPage();
+    await screen.findByText('deploy web');
+    expect(document.querySelector('[data-slot="job-type-badge"]')?.getAttribute('title') ?? null).toBe(title);
+  });
+
   it('names the pool source beside the pool', async () => {
     vi.mocked(ansibleJobsApi.get).mockResolvedValue({
       data: finishedJob({ 'job-type': 'check', 'agent-pool-name': 'production-agents', 'agent-pool-source': 'project' }),
@@ -317,4 +355,118 @@ describe('JobDetail job type and pool source', () => {
     const pool = (await screen.findByText('Agent pool', { selector: 'dt' })).parentElement!;
     expect(pool.querySelector('dd')?.textContent?.trim()).toBe('production-agents');
   });
+});
+
+describe('JobDetail time limit (#1618, AC-10)', () => {
+  const EVIDENCE = 'Nothing is rolled back: hosts may be partly changed. Check the output and the hosts before running it again.';
+
+  function serve(attributes: Record<string, unknown>) {
+    const resource = jobResource([]);
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: { ...resource, attributes: { ...resource.attributes, ...attributes } } });
+  }
+
+  async function openDetails() {
+    renderPage();
+    await userEvent.setup().click(await screen.findByRole('tab', { name: 'Details' }));
+  }
+
+  beforeEach(() => {
+    vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
+  });
+
+  it.each(['pending', 'running'])('shows the limit of a %s job and who set it', async (status) => {
+    serve({ status, 'timeout-seconds': 7200, 'timeout-level': 'organization', 'timed-out': false, 'timeout-phase': '' });
+    await openDetails();
+    const line = await screen.findByTestId('job-time-limit');
+    expect(line.textContent).toBe('Time limit: 2 h from its start, set by the organization');
+    expect(line).toHaveAttribute('title', 'The job is stopped when it has run this long, preparation included');
+    expect(screen.queryByTestId('job-timed-out')).not.toBeInTheDocument();
+  });
+
+  it('leaves out who set it when the caller may not know', async () => {
+    serve({ status: 'running', 'timeout-seconds': 5400, 'timeout-level': '', 'timed-out': false, 'timeout-phase': '' });
+    await openDetails();
+    expect((await screen.findByTestId('job-time-limit')).textContent).toBe('Time limit: 1 h 30 m from its start');
+  });
+
+  it.each([
+    ['job', 'project', `This job was stopped when it reached its time limit of 2 h. ${EVIDENCE} The limit is set by the project.`],
+    ['play', '', `This job was stopped when its play had run for its whole time limit of 2 h. ${EVIDENCE}`],
+    ['job', 'maximum', `This job was stopped when it reached its time limit of 2 h. ${EVIDENCE} The limit is the installation's maximum; only its operator can raise it.`],
+  ])('explains a job stopped in phase %s with level %j', async (phase, level, text) => {
+    serve({ status: 'failed', 'error-message': 'The API message', 'timeout-seconds': 7200, 'timeout-level': level, 'timed-out': true, 'timeout-phase': phase });
+    renderPage();
+    expect((await screen.findByTestId('job-timed-out')).textContent).toBe(text);
+    // The notice says what the stored message says, so the failure banner is not shown as well.
+    expect(screen.queryByText('The API message')).not.toBeInTheDocument();
+  });
+
+  it('shows none of it against an API without the members', async () => {
+    serve({ status: 'failed', 'error-message': 'boom' });
+    await openDetails();
+    expect(await screen.findByText('boom')).toBeInTheDocument();
+    expect(screen.queryByTestId('job-time-limit')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('job-timed-out')).not.toBeInTheDocument();
+  });
+});
+
+describe('JobDetail waiting line', () => {
+  beforeEach(() => {
+    vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
+  });
+
+  const hostedHint = { 'queue-reason': 'hosted_capacity_cap', 'queue-in-flight': 3, 'queue-cap': 5 };
+
+  async function renderPending(attributes: Record<string, unknown>) {
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: finishedJob({ status: 'pending', ...attributes }) });
+    renderPage();
+    await screen.findByText('deploy web');
+  }
+
+  it.each([
+    [['inventory-refresh'], 'Waiting for an inventory refresh'],
+    [['playbook-capture'], "Waiting for the playbook's capture"],
+    [['template-job'], 'Waiting for another job of this template'],
+    [['template-disabled'], 'Waiting for its template to be enabled'],
+    [['launcher'], 'Waiting for a launcher'],
+    [['inventory-refresh', 'playbook-capture'], "Waiting for an inventory refresh and the playbook's capture"],
+    [['inventory-refresh', 'template-job', 'template-disabled'], 'Waiting for an inventory refresh, another job of this template and its template to be enabled'],
+  ])('says what a job with %j waits for', async (waitingFor, text) => {
+    await renderPending({ 'waiting-for': waitingFor });
+    expect(screen.getByTestId('waiting-for')).toHaveTextContent(new RegExp(`^${text}$`));
+  });
+
+  it.each([
+    ['an empty list', { 'waiting-for': [] }],
+    ['an API without the member', {}],
+  ])('shows no line for %s', async (_, attributes) => {
+    await renderPending(attributes);
+    expect(screen.queryByTestId('waiting-for')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['a held job', { 'waiting-for': ['inventory-refresh'] }, false],
+    ['a held job the next pass releases', { 'waiting-for': [] }, false],
+    ['a job that waits for a launcher', { 'waiting-for': ['launcher'] }, true],
+    ['a job of an API without the member', {}, true],
+  ])('shows the hosted queue hint for %s: %s', async (_, attributes, shown) => {
+    await renderPending({ ...attributes, placement: hostedHint });
+    expect(screen.queryAllByTestId('queue-reason')).toHaveLength(shown ? 1 : 0);
+  });
+});
+
+it('says that a job its inventory stopped did not run', async () => {
+  vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
+  vi.mocked(ansibleJobsApi.get).mockResolvedValue({
+    data: finishedJob({
+      status: 'failed',
+      'error-message': 'This job did not run. Its inventory requires a successful refresh, and this was not refreshed: aws-prod (the sync failed)',
+      'inventory-sync-warnings': [
+        { kind: '', 'source-id': 'src-1', 'source-name': 'aws-prod', 'failed-at': '2026-12-26T09:59:00Z', error: 'the sync failed', 'last-successful-sync-at': null },
+      ],
+    }),
+  });
+  renderPage();
+  expect(await screen.findByRole('alert', { name: 'This job did not run. Its inventory requires a successful refresh:' })).toBeInTheDocument();
+  expect(screen.queryByText(/ran on inventory that was not refreshed/)).not.toBeInTheDocument();
 });

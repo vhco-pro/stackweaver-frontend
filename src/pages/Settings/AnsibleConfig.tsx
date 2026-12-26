@@ -10,7 +10,7 @@ import { Page, PageDialogContent } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { dangerOutline } from '@/lib/surfaces';
 import { Label } from '@/components/ui/label';
-import { FieldHint } from '@/components/ui/field';
+import { FieldError, FieldHint } from '@/components/ui/field';
 import { Textarea } from '@/components/ui/textarea';
 import { Input } from '@/components/ui/input';
 import {
@@ -65,6 +65,10 @@ pipelining = True
 # Control persist for connection reuse
 ssh_args = -o ControlMaster=auto -o ControlPersist=60s
 `;
+
+/** What the API says of a file it refuses to store, or null for a save that failed otherwise. */
+const refusalOf = (err: unknown): string | null =>
+  err instanceof Error && (err as { status?: number }).status === 422 ? err.message : null;
 
 /** The organization's Ansible settings as the two inputs on this page show them. */
 interface OrgAnsibleSettings {
@@ -165,6 +169,9 @@ export default function AnsibleConfiguration() {
   const [selectedProjectId, setSelectedProjectId] = useState<string>('');
   const [projectContent, setProjectContent] = useState('');
   const [projectDirty, setProjectDirty] = useState(false);
+  // Why the API refused the last save, shown at the editor until it is edited.
+  const [orgRefusal, setOrgRefusal] = useState<string | null>(null);
+  const [projectRefusal, setProjectRefusal] = useState<string | null>(null);
   const [lastSyncedProjectDataKey, setLastSyncedProjectDataKey] = useState<string | undefined>(undefined);
 
   // JSON:API resource (#608): content under attributes['config-content'],
@@ -210,6 +217,7 @@ export default function AnsibleConfiguration() {
     setLastSyncedOrgDataKey(orgDataKey);
     setOrgContent(orgConfig?.content ?? '');
     setOrgDirty(false);
+    setOrgRefusal(null);
   }
 
   const { data: projects = [] } = useQuery({
@@ -246,6 +254,7 @@ export default function AnsibleConfiguration() {
     setLastSyncedProjectDataKey(projectDataKey);
     setProjectContent(projectConfig?.content ?? '');
     setProjectDirty(false);
+    setProjectRefusal(null);
   }
 
   const handleSaveOrg = async () => {
@@ -257,6 +266,9 @@ export default function AnsibleConfiguration() {
       setOrgDirty(false);
       toast.success('Organization Ansible configuration saved');
     } catch (err) {
+      const refusal = refusalOf(err);
+      setOrgRefusal(refusal);
+      if (refusal) return;
       console.error('Failed to save org ansible config:', err);
       toast.error('Failed to save configuration');
     } finally {
@@ -272,6 +284,9 @@ export default function AnsibleConfiguration() {
       await refetchProjectConfig();
       toast.success('Project Ansible configuration saved');
     } catch (err) {
+      const refusal = refusalOf(err);
+      setProjectRefusal(refusal);
+      if (refusal) return;
       console.error('Failed to save project ansible config:', err);
       toast.error('Failed to save configuration');
     } finally {
@@ -389,11 +404,15 @@ export default function AnsibleConfiguration() {
                   onChange={(e) => {
                     setOrgContent(e.target.value);
                     setOrgDirty(true);
+                    setOrgRefusal(null);
                   }}
                   placeholder="# Enter ansible.cfg content here..."
                   mono
                   className="min-h-[400px]"
+                  aria-invalid={!!orgRefusal}
+                  aria-describedby={orgRefusal ? 'org-ansible-cfg-error' : undefined}
                 />
+                {orgRefusal && <FieldError id="org-ansible-cfg-error">{orgRefusal}</FieldError>}
               </div>
               <div className="flex items-center justify-between">
                 <div className="text-sm text-muted-foreground">
@@ -485,7 +504,8 @@ export default function AnsibleConfiguration() {
               </CardTitle>
               <CardDescription>
                 Modules members may run as ad hoc commands against inventories (comma-separated).
-                Leave empty to use the built-in default list.
+                Leave empty to use the built-in default list. A module that writes files also lets its
+                users read files, through Show differences in Run Command.
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2">
@@ -576,11 +596,15 @@ export default function AnsibleConfiguration() {
                         onChange={(e) => {
                           setProjectContent(e.target.value);
                           setProjectDirty(true);
+                          setProjectRefusal(null);
                         }}
                         placeholder="# Enter ansible.cfg content here..."
                         mono
                         className="min-h-[400px]"
+                        aria-invalid={!!projectRefusal}
+                        aria-describedby={projectRefusal ? 'project-ansible-cfg-error' : undefined}
                       />
+                      {projectRefusal && <FieldError id="project-ansible-cfg-error">{projectRefusal}</FieldError>}
                     </div>
                     <div className="flex items-center justify-between">
                       <div className="text-sm text-muted-foreground">

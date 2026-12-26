@@ -10,8 +10,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { attributeRefusal } from '@/lib/attributeRefusal';
 import { formatBytes, formatSeconds, parseGiB } from '@/lib/runPlacement';
-import { MAX_RUN_TIMEOUT_MINUTES, minutesText, parseTimeoutMinutes } from '@/lib/runTimeout';
+import { TIMEOUT_HINT, minutesText, parseTimeoutMinutes } from '@/lib/runTimeout';
 import { FieldHint, FieldError } from '@/components/ui/field';
 
 const GIB = 1024 ** 3;
@@ -54,6 +55,7 @@ export function OrgRunDefaults({ orgName, org }: { orgName: string; org: Organiz
   });
 
   const timeout = parseTimeoutMinutes(form.timeoutMinutes);
+  const timeoutChanged = timeout.seconds !== parseTimeoutMinutes(minutesText(org.run_timeout)).seconds;
   const cache = parseGiB(form.cacheGiB);
   const deploymentCache = platform?.deployment?.cache_size_limit;
 
@@ -63,7 +65,9 @@ export function OrgRunDefaults({ orgName, org }: { orgName: string; org: Organiz
         data: {
           type: 'organizations',
           attributes: {
-            'run-timeout': timeout.seconds ?? 0,
+            // Only a changed timeout is sent: one stored above a maximum that was lowered since would be
+            // refused, and with it whatever else is saved.
+            ...(timeoutChanged && { 'run-timeout': timeout.seconds ?? 0 }),
             'tofu-run-image-id': form.tofuImage,
             'ansible-run-image-id': form.ansibleImage,
             'identity-binding-id': form.bindingId,
@@ -76,11 +80,21 @@ export function OrgRunDefaults({ orgName, org }: { orgName: string; org: Organiz
       void queryClient.invalidateQueries({ queryKey: ['organization', orgName] });
       toast.success('Run defaults saved');
     },
-    onError: (e: unknown) => { toast.error(e instanceof Error ? e.message : 'Failed to save the run defaults'); },
+    onError: (e: unknown) => {
+      if (!attributeRefusal(e, 'run-timeout')) toast.error(e instanceof Error ? e.message : 'Failed to save the run defaults');
+    },
   });
 
+  const timeoutError = timeout.error ?? attributeRefusal(save.error, 'run-timeout');
   const dirty = JSON.stringify(form) !== savedKey;
   const deployment = platform?.deployment;
+  // What an empty field gives: the installation's default, held to its maximum.
+  const maximum = deployment?.run_timeout_max;
+  const platformTimeout = !deployment
+    ? 'Platform default'
+    : maximum && deployment.run_timeout_default > maximum
+      ? `Platform default: ${formatSeconds(maximum)} (the maximum)`
+      : `Platform default: ${formatSeconds(deployment.run_timeout_default)}`;
 
   return (
     <Card data-testid="org-run-defaults">
@@ -99,17 +113,14 @@ export function OrgRunDefaults({ orgName, org }: { orgName: string; org: Organiz
             <Label htmlFor="org-run-timeout">Run timeout (minutes)</Label>
             <Input
               id="org-run-timeout"
-              type="number"
-              min={0}
-              max={MAX_RUN_TIMEOUT_MINUTES}
-              step="any"
               inputMode="decimal"
-              aria-invalid={!!timeout.error}
+              aria-invalid={!!timeoutError}
               value={form.timeoutMinutes}
-              onChange={e => { set({ timeoutMinutes: e.target.value }); }}
-              placeholder={deployment ? `Platform default: ${formatSeconds(deployment.run_timeout_default)}` : 'Platform default'}
+              onChange={e => { set({ timeoutMinutes: e.target.value }); save.reset(); }}
+              placeholder={platformTimeout}
             />
-            {timeout.error && <FieldError size="sm" data-testid="org-run-timeout-error">{timeout.error}</FieldError>}
+            <FieldHint size="sm">{TIMEOUT_HINT}</FieldHint>
+            {timeoutError && <FieldError size="sm" data-testid="org-run-timeout-error">{timeoutError}</FieldError>}
           </div>
           <div className="space-y-2">
             <Label htmlFor="org-cache-size-limit">Cache size limit (GiB)</Label>

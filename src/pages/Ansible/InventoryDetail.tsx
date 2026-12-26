@@ -254,6 +254,9 @@ export default function InventoryDetail() {
   const [updateOnLaunch, setUpdateOnLaunch] = useState<InventoryUpdateOnLaunch | null>(null);
   // The settings as they were when the edit form opened: a save sends only what the user changed.
   const [openedUpdateOnLaunch, setOpenedUpdateOnLaunch] = useState<InventoryUpdateOnLaunch | null>(null);
+  // The refresh requirement in the edit form and the value it opened with; null while the inventory
+  // offers no such setting.
+  const [requireRefresh, setRequireRefresh] = useState<{ stored: boolean; value: boolean } | null>(null);
   // All org inventories, fetched lazily when editing a constructed inventory's inputs.
   const { data: allInventories = [] } = useQuery({
     queryKey: ['allInventoriesForConstructed', orgName],
@@ -618,12 +621,13 @@ export default function InventoryDetail() {
           ? { update_on_launch: updateOnLaunch.update_on_launch } : {}),
         ...(updateOnLaunch && updateOnLaunch.update_cache_timeout !== openedUpdateOnLaunch?.update_cache_timeout
           ? { update_cache_timeout: updateOnLaunch.update_cache_timeout } : {}),
+        ...(requireRefresh && requireRefresh.value !== requireRefresh.stored ? { require_refresh: requireRefresh.value } : {}),
       });
       // A refetch that fails does not throw and leaves the old page data, which the form would open with.
-      const { update_on_launch, update_cache_timeout } = getAnsibleInventoryFromJsonApi(saved.data);
+      const { update_on_launch, update_cache_timeout, require_refresh } = getAnsibleInventoryFromJsonApi(saved.data);
       if (update_on_launch !== undefined) {
         queryClient.setQueryData<InventoryDetailData>(inventoryDetailKey, (data) =>
-          data && { ...data, inventory: { ...data.inventory, update_on_launch, update_cache_timeout } });
+          data && { ...data, inventory: { ...data.inventory, update_on_launch, update_cache_timeout, require_refresh } });
       }
       await refetch();
       setEditDialogOpen(false);
@@ -1179,7 +1183,11 @@ export default function InventoryDetail() {
       const updateData: Partial<CreateInventorySourceInput> = keepsNoMethod
         ? editSourceForm
         : withAzureAuth(editSourceForm, editAzureAuthMethod, '');
-      await ansibleInventorySourcesApi.update(sourceToEdit.id, updateData);
+      // Only a changed timeout is sent: one stored above a maximum that was lowered since would be
+      // refused, and with it whatever else is saved.
+      const { sync_timeout, ...others } = updateData;
+      const changedTimeout = sync_timeout === sourceToEdit.sync_timeout ? {} : { sync_timeout };
+      await ansibleInventorySourcesApi.update(sourceToEdit.id, { ...others, ...changedTimeout });
       await refetch();
       setEditSourceDialogOpen(false);
       setSourceToEdit(null);
@@ -1427,6 +1435,9 @@ export default function InventoryDetail() {
                     : null;
                   setOpenedUpdateOnLaunch(settings);
                   setUpdateOnLaunch(settings);
+                  setRequireRefresh(inventory.require_refresh !== undefined
+                    ? { stored: inventory.require_refresh, value: inventory.require_refresh }
+                    : null);
                 }
                 setEditDialogOpen(open);
               }}>
@@ -1508,6 +1519,22 @@ export default function InventoryDetail() {
                     </>
                   )}
                   {updateOnLaunch && <InventoryUpdateOnLaunchFields value={updateOnLaunch} onChange={setUpdateOnLaunch} />}
+                  {requireRefresh && (
+                    <div className="space-y-1 rounded-xl border border-gray-200 dark:border-white/10 p-4">
+                      <div className="flex items-center justify-between gap-4">
+                        <Label htmlFor="edit-inventory-require-refresh">Require a successful refresh for jobs</Label>
+                        <Switch
+                          id="edit-inventory-require-refresh"
+                          aria-describedby="edit-inventory-require-refresh-hint"
+                          checked={requireRefresh.value}
+                          onCheckedChange={(value) => { setRequireRefresh({ ...requireRefresh, value }); }}
+                        />
+                      </div>
+                      <FieldHint id="edit-inventory-require-refresh-hint" size="sm">
+                        A job fails instead of running on stored hosts when a refresh before it fails, is canceled or does not finish.
+                      </FieldHint>
+                    </div>
+                  )}
                   {inventory.type === 'vcs' && (
                     /* Placement (#1113, D1): the identity this inventory's file syncs run with. */
                     <div className="space-y-4 rounded-xl border border-gray-200 dark:border-white/10 p-4">
@@ -1647,6 +1674,13 @@ export default function InventoryDetail() {
                   </Badge>
                 )}
               </div>
+
+              {inventory.require_refresh && (
+                <div className="flex items-center gap-1.5 text-sm">
+                  <span className="text-muted-foreground">Jobs</span>
+                  <Badge variant="outline" title="A job fails when a refresh before it does not succeed">Refresh required</Badge>
+                </div>
+              )}
 
               {inventory.type === 'constructed' && (inventory.input_inventories?.length ?? 0) > 0 && (
                 <div className="flex items-center gap-1.5 text-sm min-w-0">

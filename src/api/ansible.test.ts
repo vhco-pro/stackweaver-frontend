@@ -6,6 +6,7 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  ansibleAdHocApi,
   ansibleCredentialsApi,
   ansibleJobsApi,
   ansibleJobTemplatesApi,
@@ -14,6 +15,7 @@ import {
   ansibleSchedulesApi,
   ansibleWorkflowsApi,
 } from './ansible';
+import { getAnsibleCredentialFromJsonApi } from '../utils/ansible-jsonapi';
 
 
 interface Captured {
@@ -404,5 +406,58 @@ describe('ansibleCredentialsApi with an Azure subscription ID', () => {
     sent = captureRequest();
     await ansibleCredentialsApi.update('cred-1', { name: 'az' });
     expect(attributesOf(sent())).not.toHaveProperty('azure-subscription-id');
+  });
+});
+
+describe('ansibleCredentialsApi with a vault ID', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+  const attributesOf = (sent: Captured) =>
+    (JSON.parse(sent.rawBody ?? '{}') as { data: { attributes: Record<string, unknown> } }).data.attributes;
+
+  it('sends the one of a vault credential', async () => {
+    const sent = captureRequest();
+    await ansibleCredentialsApi.create('acme', { name: 'prod', type: 'vault', vault_id: 'prod' });
+    expect(attributesOf(sent())['vault-id']).toBe('prod');
+  });
+
+  it.each([
+    ['an empty field', { type: 'vault', vault_id: '' }],
+    ['a field nobody filled', { type: 'vault' }],
+    ['one typed before the credential type was changed', { type: 'ssh', vault_id: 'prod' }],
+  ] as const)('sends no member for %s', async (_, input) => {
+    const sent = captureRequest();
+    await ansibleCredentialsApi.create('acme', { name: 'key', ...input });
+    expect(attributesOf(sent())).not.toHaveProperty('vault-id');
+  });
+
+  it('maps the stored one, empty when the credential has none', () => {
+    const read = (attributes: Record<string, unknown>) =>
+      getAnsibleCredentialFromJsonApi({ id: 'cred-1', type: 'ansible-credentials', attributes }).vault_id;
+    expect(read({ 'vault-id': 'prod' })).toBe('prod');
+    expect(read({ 'vault-id': '' })).toBe('');
+  });
+});
+
+// #1400, AC-08.
+describe('ansibleAdHocApi.runCommand', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    [{}, {}],
+    [{ check_mode: false, diff_mode: false }, {}],
+    [{ check_mode: true }, { 'check-mode': true }],
+    [{ diff_mode: true }, { 'diff-mode': true }],
+  ])('given %o sends the modes %o', async (modes, expected) => {
+    const sent = captureRequest();
+    await ansibleAdHocApi.runCommand('inv-1', { module: 'ping', ...modes });
+    const body = JSON.parse(sent().rawBody ?? '') as { data: { attributes: Record<string, unknown> } };
+    const { 'check-mode': check, 'diff-mode': diff } = body.data.attributes;
+    expect({ ...(check === undefined ? {} : { 'check-mode': check }), ...(diff === undefined ? {} : { 'diff-mode': diff }) }).toEqual(expected);
   });
 });

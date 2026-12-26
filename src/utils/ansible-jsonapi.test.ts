@@ -331,6 +331,14 @@ describe('getAnsibleInventorySourceFromJsonApi', () => {
 });
 
 describe('getAnsibleScheduleFromJsonApi', () => {
+  it('tells a workflow schedule that started no run from one whose runs the API does not report', () => {
+    const read = (relationships: Record<string, unknown>) =>
+      getAnsibleScheduleFromJsonApi(makeResource('schedules', { name: 'nightly', 'schedule-type': 'workflow' }, relationships as never)).last_workflow_job_id;
+    expect(read({ 'last-workflow-job': { data: { type: 'ansible-workflow-jobs', id: 'run-1' } } })).toBe('run-1');
+    expect(read({ 'last-workflow-job': { data: null } })).toBeNull();
+    expect(read({})).toBeUndefined();
+  });
+
   it('transforms a schedule resource', () => {
     const resource = makeResource('ansible-schedules', {
       name: 'Nightly Deploy',
