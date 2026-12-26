@@ -71,6 +71,7 @@ function templateRuns(resource: JsonApiResource): AnsibleTemplateRun[] | null | 
 
 /** One inventory-sync warning as the job resource's `inventory-sync-warnings` attribute carries it. */
 interface InventorySyncWarningAttributes {
+  kind?: string;
   'source-id'?: string;
   'source-name'?: string;
   'failed-at'?: string;
@@ -129,6 +130,7 @@ export function getAnsibleJobFromJsonApi(resource: JsonApiResource): AnsibleJob 
     slice_number: getAttribute<number>(resource, 'slice-number'),
     slice_count: getAttribute<number>(resource, 'slice-count'),
     inventory_sync_warnings: (getAttribute<InventorySyncWarningAttributes[]>(resource, 'inventory-sync-warnings') || []).map(w => ({
+      kind: w.kind ?? '',
       source_id: w['source-id'] ?? '',
       source_name: w['source-name'] ?? '',
       failed_at: w['failed-at'] ?? '',
@@ -199,6 +201,7 @@ export function getAnsibleInventoryFromJsonApi(resource: JsonApiResource): Ansib
     description: getAttribute<string>(resource, 'description'),
     type: type as InventoryType,
     variables: getAttribute<Record<string, unknown>>(resource, 'variables'),
+    synced_variables: getAttribute<Record<string, unknown>>(resource, 'synced-variables'),
     vcs_connection_id: getAttribute<string>(resource, 'vcs_connection_id'),
     vcs_repository: getAttribute<string>(resource, 'vcs_repository'),
     vcs_branch: getAttribute<string>(resource, 'vcs_branch'),
@@ -209,6 +212,8 @@ export function getAnsibleInventoryFromJsonApi(resource: JsonApiResource): Ansib
     last_sync_error: getAttribute<string>(resource, 'last-sync-error'),
     last_sync_hosts_discovered: getAttribute<number>(resource, 'last-sync-hosts-discovered'),
     last_sync_log: getAttribute<string>(resource, 'last-sync-log'),
+    update_on_launch: getAttribute<boolean>(resource, 'update-on-launch'),
+    update_cache_timeout: getAttribute<number>(resource, 'update-cache-timeout'),
     sync_schedulable: getAttribute<boolean>(resource, 'sync-schedulable'),
     source_vars: getAttribute<string>(resource, 'source-vars'),
     constructed_limit: getAttribute<string>(resource, 'constructed-limit'),
@@ -232,6 +237,14 @@ export function getAnsibleCredentialFromJsonApi(resource: JsonApiResource): Ansi
     type: (getAttribute<string>(resource, 'credential-type') || getAttribute<string>(resource, 'type')) as CredentialType,
     username: getAttribute<string>(resource, 'username'),
     azure_subscription_id: getAttribute<string>(resource, 'azure-subscription-id'),
+    ssh_become_user: getAttribute<string>(resource, 'ssh-become-user'),
+    become_method: getAttribute<string>(resource, 'become-method'),
+    ssh_port: getAttribute<number | null>(resource, 'ssh-port'),
+    has_ssh_private_key: getAttribute<boolean>(resource, 'has-ssh-private-key'),
+    has_ssh_passphrase: getAttribute<boolean>(resource, 'has-ssh-passphrase'),
+    has_password: getAttribute<boolean>(resource, 'has-password'),
+    has_become_password: getAttribute<boolean>(resource, 'has-become-password'),
+    applies_connection_settings: getAttribute<boolean>(resource, 'applies-connection-settings'),
     created_at: getAttribute<string>(resource, 'created-at', '') || '',
     updated_at: getAttribute<string>(resource, 'updated-at', '') || '',
   };
@@ -308,6 +321,7 @@ export function getAnsibleGroupFromJsonApi(resource: JsonApiResource): AnsibleIn
     name: getAttribute<string>(resource, 'name', '') || '',
     description: getAttribute<string>(resource, 'description'),
     variables: getAttribute<Record<string, unknown>>(resource, 'variables'),
+    synced_variables: getAttribute<Record<string, unknown>>(resource, 'synced-variables'),
     created_at: getAttribute<string>(resource, 'created-at', '') || '',
     updated_at: getAttribute<string>(resource, 'updated-at', '') || '',
   };

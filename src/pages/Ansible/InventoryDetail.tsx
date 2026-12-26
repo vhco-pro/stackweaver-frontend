@@ -95,6 +95,8 @@ import {
 import { vcsConnectionsApi, azureOIDCConfigApi, type VCSConnection, type AzureOIDCConfiguration } from '@/api/client';
 import { effectivePermissionsQuery } from '@/hooks/usePermissions';
 import { InventorySyncsCard } from '@/components/ansible/InventorySyncsCard';
+import { LevelVariables } from '@/components/ansible/LevelVariables';
+import { InventoryUpdateOnLaunchFields, type InventoryUpdateOnLaunch } from '@/components/ansible/InventoryUpdateOnLaunchFields';
 import { RunCommandDialog } from '@/components/ansible/RunCommandDialog';
 import { SourceAddressAndGroups } from '@/components/ansible/SourceAddressAndGroups';
 import { changedHostFields, type HostEditForm } from './hostEditChanges';
@@ -241,6 +243,10 @@ export default function InventoryDetail() {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editForm, setEditForm] = useState({ name: '', description: '', source_vars: '', constructed_limit: '', input_inventory_ids: [] as string[], identity_binding_id: '' });
+  // Update on launch in the edit form; null while the inventory offers no such setting.
+  const [updateOnLaunch, setUpdateOnLaunch] = useState<InventoryUpdateOnLaunch | null>(null);
+  // The settings as they were when the edit form opened: a save sends only what the user changed.
+  const [openedUpdateOnLaunch, setOpenedUpdateOnLaunch] = useState<InventoryUpdateOnLaunch | null>(null);
   // All org inventories, fetched lazily when editing a constructed inventory's inputs.
   const { data: allInventories = [] } = useQuery({
     queryKey: ['allInventoriesForConstructed', orgName],
@@ -370,8 +376,9 @@ export default function InventoryDetail() {
     if (!permissions?.['org:manage-vcs-settings']) return none;
     return azureOIDCConfigApi.list(orgName!).catch(() => none);
   };
+  const inventoryDetailKey = ['inventoryDetail', inventoryId, orgName];
   const { isLoading: loading, data: queryData, refetch } = useQuery({
-    queryKey: ['inventoryDetail', inventoryId, orgName],
+    queryKey: inventoryDetailKey,
     refetchInterval: (query) => {
       const data = query.state.data;
       if (!data) return false;
@@ -580,7 +587,7 @@ export default function InventoryDetail() {
 
     setSaving(true);
     try {
-      await ansibleInventoriesApi.update(inventory.id, {
+      const saved = await ansibleInventoriesApi.update(inventory.id, {
         name: editForm.name,
         description: editForm.description || undefined,
         ...(inventory.type === 'constructed' ? {
@@ -589,7 +596,17 @@ export default function InventoryDetail() {
           input_inventory_ids: editForm.input_inventory_ids,
         } : {}),
         ...(inventory.type === 'vcs' ? { identity_binding_id: editForm.identity_binding_id } : {}),
+        ...(updateOnLaunch && updateOnLaunch.update_on_launch !== openedUpdateOnLaunch?.update_on_launch
+          ? { update_on_launch: updateOnLaunch.update_on_launch } : {}),
+        ...(updateOnLaunch && updateOnLaunch.update_cache_timeout !== openedUpdateOnLaunch?.update_cache_timeout
+          ? { update_cache_timeout: updateOnLaunch.update_cache_timeout } : {}),
       });
+      // A refetch that fails does not throw and leaves the old page data, which the form would open with.
+      const { update_on_launch, update_cache_timeout } = getAnsibleInventoryFromJsonApi(saved.data);
+      if (update_on_launch !== undefined) {
+        queryClient.setQueryData<InventoryDetailData>(inventoryDetailKey, (data) =>
+          data && { ...data, inventory: { ...data.inventory, update_on_launch, update_cache_timeout } });
+      }
       await refetch();
       setEditDialogOpen(false);
       toast.success('Inventory updated successfully');
@@ -1323,6 +1340,11 @@ export default function InventoryDetail() {
             <Dialog open={editDialogOpen} onOpenChange={(open) => {
                 if (open && inventory) {
                   setEditForm({ name: inventory.name, description: inventory.description || '', source_vars: inventory.source_vars || '', constructed_limit: inventory.constructed_limit || '', input_inventory_ids: (inventory.input_inventories || []).map((i) => i.id), identity_binding_id: inventory.identity_binding_id || '' });
+                  const settings = inventory.type === 'vcs' && inventory.update_on_launch !== undefined
+                    ? { update_on_launch: inventory.update_on_launch, update_cache_timeout: inventory.update_cache_timeout ?? 0 }
+                    : null;
+                  setOpenedUpdateOnLaunch(settings);
+                  setUpdateOnLaunch(settings);
                 }
                 setEditDialogOpen(open);
               }}>
@@ -1403,6 +1425,7 @@ export default function InventoryDetail() {
                       </div>
                     </>
                   )}
+                  {updateOnLaunch && <InventoryUpdateOnLaunchFields value={updateOnLaunch} onChange={setUpdateOnLaunch} />}
                   {inventory.type === 'vcs' && (
                     /* Placement (#1113, D1): the identity this inventory's file syncs run with. */
                     <div className="space-y-4 rounded-xl border border-gray-200 dark:border-white/10 p-4">
@@ -2166,6 +2189,15 @@ export default function InventoryDetail() {
               </Dialog>
           )}
 
+          {(Object.keys(inventory.variables ?? {}).length > 0 || Object.keys(inventory.synced_variables ?? {}).length > 0) && (
+            <Card>
+              <CardContent className="p-4">
+                <div className="font-medium text-base">All hosts</div>
+                <LevelVariables level="All hosts" variables={inventory.variables} synced={inventory.synced_variables} />
+              </CardContent>
+            </Card>
+          )}
+
           {groups.length === 0 ? (
             <Card>
               <CardContent className="flex flex-col items-center justify-center py-12">
@@ -2309,6 +2341,7 @@ export default function InventoryDetail() {
                           <span>No hosts</span>
                         </div>
                       )}
+                      <LevelVariables level={group.name} variables={group.variables} synced={group.synced_variables} />
                     </CardContent>
                   </Card>
                 );

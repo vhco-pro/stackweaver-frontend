@@ -14,6 +14,31 @@ import {
 import { projectsApi } from '@/api/client';
 import { getAnsibleCredentialFromJsonApi } from '@/utils/ansible-jsonapi';
 import { fetchAllPages } from '@/lib/pagination';
+import { refusedAttribute } from '@/lib/refusedAttribute';
+import {
+  BecomePasswordInput,
+  ConnectionSettingsFields,
+  PassphraseInput,
+  PrivateKeyInput,
+  StoredBecomePasswordField,
+  StoredKeyFields,
+} from '@/components/ansible/CredentialConnectionFields';
+import {
+  CONNECTION_SETTINGS,
+  KEEP_BECOME_PASSWORD,
+  KEEP_KEY,
+  NO_CONNECTION_SETTINGS,
+  canRemoveKey,
+  changedBecomePassword,
+  changedConnection,
+  changedKey,
+  connectionFormOf,
+  describeConnection,
+  draftForType,
+  isMachineType,
+  refusalOf,
+  type FieldRefusal,
+} from '@/components/ansible/credentialConnection';
 import { Pager } from '@/components/ui/pager';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
@@ -92,6 +117,9 @@ function normalizePrivateKey(key: string): string {
   return key.replace(/\r\n/g, '\n').replace(/\r/g, '').trim() + '\n';
 }
 
+/** The attributes whose refusal has a field to be shown at. */
+const FORM_ATTRIBUTES = new Set(['ssh-private-key', 'ssh-passphrase', 'ssh-become-user', 'become-method', 'ssh-port', 'become-password']);
+
 const WHOLE_ORGANIZATION = 'organization';
 
 /** Whether a credential serves the whole organization (null) or one project. */
@@ -139,6 +167,8 @@ function canEditAzureSubscription(credential: AnsibleCredential): boolean {
   return credential.type === 'azure' && credential.azure_subscription_id !== undefined;
 }
 
+const NO_CREDENTIALS: { credentials: AnsibleCredential[]; connectionSettings: boolean } = { credentials: [], connectionSettings: false };
+
 export default function Credentials() {
   const { orgName } = useParams<{ orgName: string }>();
   const { currentOrg } = useOrganization();
@@ -152,12 +182,19 @@ export default function Credentials() {
   const [typeFilter, setTypeFilter] = useState<CredentialType | 'all'>('all');
   const [credPage, setCredPage] = useState(1);
 
-  const { data: credentials = [], isLoading: loading, isError: loadFailed, refetch: refetchCredentials } = useQuery({
+  const { data: { credentials, connectionSettings } = NO_CREDENTIALS, isLoading: loading, isError: loadFailed, refetch: refetchCredentials } = useQuery({
     queryKey: ['credentials', selectedOrg, typeFilter],
     queryFn: async () => {
-      const { items } = await fetchAllPages((page, pageSize) =>
-        ansibleCredentialsApi.list(selectedOrg, typeFilter === 'all' ? undefined : typeFilter, { page, pageSize }));
-      return items.map(getAnsibleCredentialFromJsonApi);
+      let capabilities: string[] | undefined;
+      const { items } = await fetchAllPages(
+        (page, pageSize) => ansibleCredentialsApi.list(selectedOrg, typeFilter === 'all' ? undefined : typeFilter, { page, pageSize }),
+        (meta) => { capabilities = meta?.capabilities; },
+      );
+      return {
+        credentials: items.map(getAnsibleCredentialFromJsonApi),
+        // An API without the settings would drop them, so the form leaves their fields out.
+        connectionSettings: capabilities?.includes(CONNECTION_SETTINGS) ?? false,
+      };
     },
     enabled: !!selectedOrg,
   });
@@ -174,10 +211,13 @@ export default function Credentials() {
   const [saving, setSaving] = useState(false);
   const [editForm, setEditForm] = useState({ name: '', description: '', username: '', azureSubscriptionId: '', newPassword: '', confirmPassword: '', projectId: undefined as string | null | undefined });
   const [showEditPassword, setShowEditPassword] = useState(false);
+  const [editKey, setEditKey] = useState(KEEP_KEY);
+  const [editBecomePassword, setEditBecomePassword] = useState(KEEP_BECOME_PASSWORD);
+  const [editConnection, setEditConnection] = useState(NO_CONNECTION_SETTINGS);
+  const [editRefusal, setEditRefusal] = useState<FieldRefusal>();
 
   // Password visibility state
   const [showPassword, setShowPassword] = useState(false);
-  const [showKeyPassphrase, setShowKeyPassphrase] = useState(false);
   const [showVaultPassword, setShowVaultPassword] = useState(false);
   const [showSecretKey, setShowSecretKey] = useState(false);
 
@@ -187,6 +227,8 @@ export default function Credentials() {
     description: '',
     type: 'ssh',
   });
+  const [connection, setConnection] = useState(NO_CONNECTION_SETTINGS);
+  const [createRefusal, setCreateRefusal] = useState<FieldRefusal>();
 
   const { data: projects = [], isError: projectsFailed } = useQuery({
     queryKey: ['credentialProjects', selectedOrg],
@@ -218,11 +260,15 @@ export default function Credentials() {
       return;
     }
 
+    const withSettings = connectionSettings && isMachineType(formData.type);
+    const refusal = withSettings ? refusalOf(connection) : undefined;
+    setCreateRefusal(refusal);
+    if (refusal) return;
+
     setCreating(true);
     try {
-      const payload: CreateCredentialInput = formData.ssh_private_key
-        ? { ...formData, ssh_private_key: normalizePrivateKey(formData.ssh_private_key) }
-        : formData;
+      const payload: CreateCredentialInput = withSettings ? { ...formData, ...changedConnection(connection) } : { ...formData };
+      if (payload.ssh_private_key) payload.ssh_private_key = normalizePrivateKey(payload.ssh_private_key);
       const res = await ansibleCredentialsApi.create(selectedOrg, payload);
       getAnsibleCredentialFromJsonApi(res.data);
       void refetchCredentials();
@@ -232,7 +278,9 @@ export default function Credentials() {
     } catch (err: unknown) {
       console.error('Failed to create credential:', err);
       const errorMessage = err instanceof Error ? err.message : 'Failed to create credential';
-      toast.error(errorMessage);
+      const attribute = withSettings ? refusedAttribute(err) : undefined;
+      if (attribute && FORM_ATTRIBUTES.has(attribute)) setCreateRefusal({ attribute, message: errorMessage });
+      else toast.error(errorMessage);
     } finally {
       setCreating(false);
     }
@@ -272,6 +320,11 @@ export default function Credentials() {
       }
     }
 
+    const withSettings = connectionSettings && isMachineType(credentialToEdit.type);
+    const refusal = withSettings ? refusalOf(editConnection, editKey, editBecomePassword) : undefined;
+    setEditRefusal(refusal);
+    if (refusal) return;
+
     setSaving(true);
     try {
       const payload: Parameters<typeof ansibleCredentialsApi.update>[1] = {
@@ -292,17 +345,30 @@ export default function Credentials() {
       if (canEditAzureSubscription(credentialToEdit) && editForm.azureSubscriptionId !== credentialToEdit.azure_subscription_id) {
         payload.azure_subscription_id = editForm.azureSubscriptionId;
       }
+      if (withSettings) {
+        Object.assign(
+          payload,
+          changedConnection(editConnection, connectionFormOf(credentialToEdit)),
+          changedKey(editKey, credentialToEdit),
+          changedBecomePassword(editBecomePassword),
+        );
+        if (payload.ssh_private_key) payload.ssh_private_key = normalizePrivateKey(payload.ssh_private_key);
+      }
       const res = await ansibleCredentialsApi.update(credentialToEdit.id, payload);
       getAnsibleCredentialFromJsonApi(res.data);
       void refetchCredentials();
       setEditDialogOpen(false);
       setCredentialToEdit(null);
       setEditForm({ name: '', description: '', username: '', azureSubscriptionId: '', newPassword: '', confirmPassword: '', projectId: undefined });
+      setEditKey(KEEP_KEY);
+      setEditBecomePassword(KEEP_BECOME_PASSWORD);
       toast.success('Credential updated successfully');
     } catch (err: unknown) {
       console.error('Failed to update credential:', err);
       const errorMessage = err instanceof Error ? err.message : 'Failed to update credential';
-      toast.error(errorMessage);
+      const attribute = withSettings ? refusedAttribute(err) : undefined;
+      if (attribute && FORM_ATTRIBUTES.has(attribute)) setEditRefusal({ attribute, message: errorMessage });
+      else toast.error(errorMessage);
     } finally {
       setSaving(false);
     }
@@ -320,6 +386,10 @@ export default function Credentials() {
       projectId: credential.project_id,
     });
     setShowEditPassword(false);
+    setEditKey(KEEP_KEY);
+    setEditBecomePassword(KEEP_BECOME_PASSWORD);
+    setEditConnection(connectionFormOf(credential));
+    setEditRefusal(undefined);
     setEditDialogOpen(true);
   };
 
@@ -329,9 +399,10 @@ export default function Credentials() {
       description: '',
       type: 'ssh',
     });
+    setConnection(NO_CONNECTION_SETTINGS);
+    setCreateRefusal(undefined);
     // Reset password visibility
     setShowPassword(false);
-    setShowKeyPassphrase(false);
     setShowVaultPassword(false);
     setShowSecretKey(false);
   };
@@ -380,6 +451,39 @@ export default function Credentials() {
 
   // Render credential-type-specific form fields
   const renderCredentialFields = () => {
+    const errorAt = (attribute: string) => (createRefusal?.attribute === attribute ? createRefusal.message : undefined);
+    const keyFields = (
+      <>
+        <PrivateKeyInput
+          id="ssh_private_key"
+          label="SSH Private Key"
+          value={formData.ssh_private_key || ''}
+          onChange={(value) => setFormData({ ...formData, ssh_private_key: value })}
+          error={errorAt('ssh-private-key')}
+        />
+        <PassphraseInput
+          id="ssh_key_passphrase"
+          label="Key Passphrase (optional)"
+          value={formData.ssh_key_passphrase || ''}
+          onChange={(value) => setFormData({ ...formData, ssh_key_passphrase: value })}
+          error={errorAt('ssh-passphrase')}
+        />
+      </>
+    );
+    const settingsFields = connectionSettings && (
+      <ConnectionSettingsFields
+        idPrefix="" form={connection} onChange={setConnection} refusal={createRefusal}
+        becomePassword={
+          <BecomePasswordInput
+            id="become-password"
+            label="Become password"
+            value={formData.become_password || ''}
+            onChange={(value) => setFormData({ ...formData, become_password: value })}
+            error={errorAt('become-password')}
+          />
+        }
+      />
+    );
     switch (formData.type) {
       case 'ssh':
         return (
@@ -393,35 +497,8 @@ export default function Credentials() {
                 onChange={(e) => setFormData({ ...formData, username: e.target.value })}
               />
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="ssh_private_key">SSH Private Key</Label>
-              <Textarea
-                id="ssh_private_key"
-                mono
-                placeholder="-----BEGIN OPENSSH PRIVATE KEY-----"
-                rows={5}
-                value={formData.ssh_private_key || ''}
-                onChange={(e) => setFormData({ ...formData, ssh_private_key: e.target.value })}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="ssh_key_passphrase">Key Passphrase (optional)</Label>
-              <Input
-                id="ssh_key_passphrase"
-                type={showKeyPassphrase ? 'text' : 'password'}
-                placeholder="••••••••"
-                value={formData.ssh_key_passphrase || ''}
-                onChange={(e) => setFormData({ ...formData, ssh_key_passphrase: e.target.value })}
-                trailing={
-                  <InputAction
-                    onClick={() => setShowKeyPassphrase(!showKeyPassphrase)}
-                    aria-label={showKeyPassphrase ? 'Hide key passphrase' : 'Show key passphrase'}
-                  >
-                    {showKeyPassphrase ? <EyeOff /> : <Eye />}
-                  </InputAction>
-                }
-              />
-            </div>
+            {keyFields}
+            {settingsFields}
           </>
         );
       case 'machine-ssh':
@@ -455,6 +532,8 @@ export default function Credentials() {
                 }
               />
             </div>
+            {formData.type === 'machine-ssh' && connectionSettings && keyFields}
+            {formData.type === 'machine-ssh' && settingsFields}
           </>
         );
       case 'vault':
@@ -709,9 +788,11 @@ export default function Credentials() {
             <Field label="Type" htmlFor="type" hint={CREDENTIAL_TYPES.find((t) => t.value === formData.type)?.description} hintSize="sm">
               <Select
                 value={formData.type}
-                onValueChange={(value: CredentialType) =>
-                  setFormData({ ...formData, type: value })
-                }
+                onValueChange={(value: CredentialType) => {
+                  setFormData(draftForType(formData, value));
+                  if (!isMachineType(value)) setConnection(NO_CONNECTION_SETTINGS);
+                  setCreateRefusal(undefined);
+                }}
               >
                 <SelectTrigger id="type" aria-describedby="type-hint">
                   <SelectValue placeholder="Select type" />
@@ -852,7 +933,7 @@ export default function Credentials() {
                 )}
               </CardHeader>
               <CardContent>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <Badge
                     variant="outline"
                     className={getTypeBadgeColor(credential.type)}
@@ -860,12 +941,18 @@ export default function Credentials() {
                     {getTypeIcon(credential.type)}
                     <span className="ml-1">{credential.type.toUpperCase()}</span>
                   </Badge>
+                  {connectionSettings && credential.applies_connection_settings && (
+                    <Badge variant="outline" title={describeConnection(credential)}>Connection settings</Badge>
+                  )}
                   {credential.username && (
                     <span className="text-xs text-muted-foreground">
                       @{credential.username}
                     </span>
                   )}
                 </div>
+                {connectionSettings && credential.applies_connection_settings && (
+                  <p className="mt-2 break-words text-xs text-muted-foreground">{describeConnection(credential)}</p>
+                )}
               </CardContent>
             </Surface>
           ))}
@@ -898,11 +985,11 @@ export default function Credentials() {
 
       {/* Edit Credential Dialog */}
       <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
-        <PageDialogContent>
+        <PageDialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Edit Credential</DialogTitle>
             <DialogDescription>
-              Update the credential name and description. For Machine SSH you can change the username and reset the password below; leave password blank to keep the current one.
+              Stored keys and passwords are never shown. What you leave alone stays as it is.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
@@ -984,6 +1071,22 @@ export default function Credentials() {
                     autoComplete="new-password"
                   />
                 </div>
+              </>
+            )}
+            {credentialToEdit && connectionSettings && isMachineType(credentialToEdit.type) && (
+              <>
+                <StoredKeyFields
+                  credential={credentialToEdit} removable={canRemoveKey(credentialToEdit, editForm.newPassword)}
+                  form={editKey} onChange={setEditKey} refusal={editRefusal}
+                />
+                <ConnectionSettingsFields
+                  idPrefix="edit-" form={editConnection} onChange={setEditConnection} refusal={editRefusal}
+                  becomePassword={
+                    <StoredBecomePasswordField
+                      credential={credentialToEdit} form={editBecomePassword} onChange={setEditBecomePassword} refusal={editRefusal}
+                    />
+                  }
+                />
               </>
             )}
             {editForm.projectId !== undefined && (

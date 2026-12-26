@@ -26,6 +26,7 @@ import {
   workspacesApi,
   type RunIntent,
 } from './client';
+import { refusedAttribute } from '@/lib/refusedAttribute';
 import { onAuthenticationRequired } from '@/lib/zitadel';
 
 
@@ -91,6 +92,16 @@ describe('error messages', () => {
     expect(failure).toBeInstanceOf(Error);
     expect((failure as Error).message).toBe('invalid cron expression: expected exactly 5 fields, found 4: [* * * *]');
     expect((failure as Error & { status?: number }).status).toBe(400);
+  });
+
+  it('carries the attribute the error points at, which a form shows the message at', async () => {
+    const refusedBy = async (error: Record<string, unknown>) => {
+      stubErrorResponse(422, JSON.stringify({ errors: [{ status: '422', detail: 'refused', ...error }] }));
+      return refusedAttribute(await organizationsApi.create({ name: 'acme' }).catch((err: unknown) => err));
+    };
+    expect(await refusedBy({ source: { pointer: '/data/attributes/ssh-port' } })).toBe('ssh-port');
+    expect(await refusedBy({ source: { pointer: '/data/relationships/project' } })).toBeUndefined();
+    expect(await refusedBy({})).toBeUndefined();
   });
 
   it('does not read a flat error key: the message is the status fallback', async () => {
