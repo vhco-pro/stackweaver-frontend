@@ -8,19 +8,13 @@ import { usePermissions } from '@/hooks/usePermissions';
 import {
   ansibleWorkflowsApi,
   type AnsibleWorkflow,
-  type CreateWorkflowInput,
 } from '@/api/ansible';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
-import { Input } from '@/components/ui/input';
 import { SearchField } from '@/components/ui/search-field';
-import { Label } from '@/components/ui/label';
-import { FieldHint } from '@/components/ui/field';
-import { Textarea } from '@/components/ui/textarea';
-import { Checkbox } from '@/components/ui/checkbox';
 import {
   Card,
   CardContent,
@@ -56,12 +50,14 @@ import {
   Plus,
   MoreVertical,
   Trash2,
+  Edit,
   History,
   Loader2,
   GitBranch,
   Play,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { EditWorkflowDialog, LaunchWorkflowDialog, WorkflowSettingsFields, type WorkflowSettings } from '@/components/ansible/WorkflowDialogs';
 import { WorkflowRunsDialog } from '@/components/ansible/WorkflowRunsDialog';
 import type { JsonApiResource } from '@/utils/jsonapi';
 
@@ -87,6 +83,7 @@ function getWorkflowFromJsonApi(resource: JsonApiResource): AnsibleWorkflow {
     ask_inventory_on_launch: (typeof attrs['ask-inventory-on-launch'] === 'boolean' ? attrs['ask-inventory-on-launch'] : false) || false,
     ask_limit_on_launch: (typeof attrs['ask-limit-on-launch'] === 'boolean' ? attrs['ask-limit-on-launch'] : false) || false,
     extra_vars: attrs['extra-vars'] ? (typeof attrs['extra-vars'] === 'string' && attrs['extra-vars'] ? (JSON.parse(attrs['extra-vars']) as Record<string, unknown>) : (typeof attrs['extra-vars'] === 'object' ? attrs['extra-vars'] as Record<string, unknown> : undefined)) : undefined,
+    extra_vars_text: typeof attrs['extra-vars'] === 'string' ? attrs['extra-vars'] : undefined,
     limit: (typeof attrs.limit === 'string' ? attrs.limit : '') || '',
     survey_enabled: (typeof attrs['survey-enabled'] === 'boolean' ? attrs['survey-enabled'] : false) || false,
     survey_spec: (typeof attrs['survey-spec'] === 'object' ? attrs['survey-spec'] as Record<string, unknown> : undefined),
@@ -112,6 +109,13 @@ function formatRelativeTime(dateString: string): string {
   return date.toLocaleDateString();
 }
 
+const NEW_WORKFLOW: WorkflowSettings = {
+  name: '',
+  description: '',
+  allow_simultaneous: false,
+  ask_variables_on_launch: false,
+};
+
 export default function Workflows() {
   const { orgName } = useParams<{ orgName: string }>();
   const { currentOrg } = useOrganization();
@@ -131,12 +135,28 @@ export default function Workflows() {
   const [runsWorkflow, setRunsWorkflow] = useState<{ id: string; name: string } | null>(null);
   const [launchingId, setLaunchingId] = useState<string | null>(null);
 
-  const handleLaunchWorkflow = async (workflow: { id: string; name: string }) => {
+  // The workflow whose edit or launch dialog is open. The last one stays while the dialog closes.
+  const [workflowToEdit, setWorkflowToEdit] = useState<AnsibleWorkflow | null>(null);
+  const [editDialogOpen, setEditDialogOpen] = useState(false);
+  const [workflowToLaunch, setWorkflowToLaunch] = useState<AnsibleWorkflow | null>(null);
+  const [launchDialogOpen, setLaunchDialogOpen] = useState(false);
+
+  const showLaunchedWorkflow = (workflow: AnsibleWorkflow) => {
+    toast.success(`Workflow "${workflow.name}" launched`);
+    setRunsWorkflow({ id: workflow.id, name: workflow.name });
+  };
+
+  // Launches at once, or through the dialog when the workflow prompts for variables.
+  const handleLaunchWorkflow = async (workflow: AnsibleWorkflow) => {
+    if (workflow.ask_variables_on_launch) {
+      setWorkflowToLaunch(workflow);
+      setLaunchDialogOpen(true);
+      return;
+    }
     setLaunchingId(workflow.id);
     try {
       await ansibleWorkflowsApi.launch(workflow.id);
-      toast.success(`Workflow "${workflow.name}" launched`);
-      setRunsWorkflow({ id: workflow.id, name: workflow.name });
+      showLaunchedWorkflow(workflow);
     } catch (err: unknown) {
       console.error('Failed to launch workflow:', err);
       toast.error(err instanceof Error ? err.message : 'Failed to launch workflow');
@@ -150,15 +170,7 @@ export default function Workflows() {
   // Create dialog state
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [createForm, setCreateForm] = useState<CreateWorkflowInput>({
-    name: '',
-    description: '',
-    allow_simultaneous: false,
-    ask_variables_on_launch: false,
-    ask_inventory_on_launch: false,
-    ask_limit_on_launch: false,
-    survey_enabled: false,
-  });
+  const [createForm, setCreateForm] = useState<WorkflowSettings>(NEW_WORKFLOW);
 
   // Filter workflows
   const filteredWorkflows = workflows.filter((wf) =>
@@ -178,15 +190,7 @@ export default function Workflows() {
       const newWorkflow = getWorkflowFromJsonApi(res.data);
       void refetchWorkflows();
       setCreateDialogOpen(false);
-      setCreateForm({
-        name: '',
-        description: '',
-        allow_simultaneous: false,
-        ask_variables_on_launch: false,
-        ask_inventory_on_launch: false,
-        ask_limit_on_launch: false,
-        survey_enabled: false,
-      });
+      setCreateForm(NEW_WORKFLOW);
       toast.success('Workflow template created successfully');
       // Stay on the list (there is no dedicated builder page yet; nodes and
       // edges are managed via the API).
@@ -328,11 +332,6 @@ export default function Workflows() {
                             Concurrent
                           </span>
                         )}
-                        {workflow.survey_enabled && (
-                          <span className="inline-flex items-center px-2 py-0.5 rounded-sm text-xs bg-purple-100 text-purple-700 dark:bg-purple-900 dark:text-purple-300">
-                            Survey
-                          </span>
-                        )}
                         {workflow.ask_variables_on_launch && (
                           <span className="inline-flex items-center px-2 py-0.5 rounded-sm text-xs bg-amber-100 text-amber-700 dark:bg-amber-900 dark:text-amber-300">
                             Prompt Vars
@@ -368,6 +367,15 @@ export default function Workflows() {
                           </DropdownMenuItem>
                           {canManageJobTemplates && (
                             <>
+                              <DropdownMenuItem
+                                onClick={() => {
+                                  setWorkflowToEdit(workflow);
+                                  setEditDialogOpen(true);
+                                }}
+                              >
+                                <Edit className="h-4 w-4 mr-2" />
+                                Edit
+                              </DropdownMenuItem>
                               <DropdownMenuSeparator />
                               <DropdownMenuItem
                                 onClick={() => {
@@ -402,72 +410,7 @@ export default function Workflows() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label htmlFor="name">Name *</Label>
-              <Input
-                id="name"
-                value={createForm.name}
-                onChange={(e) => setCreateForm({ ...createForm, name: e.target.value })}
-                placeholder="My Workflow"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="description">Description</Label>
-              <Textarea
-                id="description"
-                value={createForm.description}
-                onChange={(e) => setCreateForm({ ...createForm, description: e.target.value })}
-                placeholder="Optional description..."
-                rows={3}
-              />
-            </div>
-            <div className="border rounded-lg p-4 space-y-4">
-              <h4 className="font-medium text-sm">Options</h4>
-              <div className="flex items-center space-x-2">
-                <Checkbox
-                  id="allow_simultaneous"
-                  checked={createForm.allow_simultaneous}
-                  onCheckedChange={(checked) => setCreateForm({ ...createForm, allow_simultaneous: checked === true })}
-                />
-                <div>
-                  <Label variant="choice" htmlFor="allow_simultaneous">Allow Simultaneous Runs</Label>
-                  <FieldHint size="sm">Allow multiple runs at the same time</FieldHint>
-                </div>
-              </div>
-              <div className="flex items-center space-x-2">
-                <Checkbox
-                  id="ask_variables"
-                  checked={createForm.ask_variables_on_launch}
-                  onCheckedChange={(checked) => setCreateForm({ ...createForm, ask_variables_on_launch: checked === true })}
-                />
-                <div>
-                  <Label variant="choice" htmlFor="ask_variables">Prompt for Variables</Label>
-                  <FieldHint size="sm">Ask for extra variables on launch</FieldHint>
-                </div>
-              </div>
-              <div className="flex items-center space-x-2">
-                <Checkbox
-                  id="ask_inventory"
-                  checked={createForm.ask_inventory_on_launch}
-                  onCheckedChange={(checked) => setCreateForm({ ...createForm, ask_inventory_on_launch: checked === true })}
-                />
-                <div>
-                  <Label variant="choice" htmlFor="ask_inventory">Prompt for Inventory</Label>
-                  <FieldHint size="sm">Ask to select inventory on launch</FieldHint>
-                </div>
-              </div>
-              <div className="flex items-center space-x-2">
-                <Checkbox
-                  id="survey_enabled"
-                  checked={createForm.survey_enabled}
-                  onCheckedChange={(checked) => setCreateForm({ ...createForm, survey_enabled: checked === true })}
-                />
-                <div>
-                  <Label variant="choice" htmlFor="survey_enabled">Enable Survey</Label>
-                  <FieldHint size="sm">Show a survey form on launch</FieldHint>
-                </div>
-              </div>
-            </div>
+            <WorkflowSettingsFields idPrefix="create_workflow" value={createForm} onChange={setCreateForm} />
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateDialogOpen(false)}>
@@ -480,6 +423,31 @@ export default function Workflows() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {workflowToEdit && (
+        <EditWorkflowDialog
+          workflow={workflowToEdit}
+          open={editDialogOpen}
+          onOpenChange={setEditDialogOpen}
+          onDone={() => {
+            setEditDialogOpen(false);
+            void refetchWorkflows();
+            toast.success('Workflow template updated');
+          }}
+        />
+      )}
+
+      {workflowToLaunch && (
+        <LaunchWorkflowDialog
+          workflow={workflowToLaunch}
+          open={launchDialogOpen}
+          onOpenChange={setLaunchDialogOpen}
+          onDone={() => {
+            setLaunchDialogOpen(false);
+            showLaunchedWorkflow(workflowToLaunch);
+          }}
+        />
+      )}
 
       {/* Delete Confirmation Dialog */}
       <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>

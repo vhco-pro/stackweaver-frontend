@@ -73,6 +73,9 @@ import { PlaybookSourcePicker } from '@/components/ansible/PlaybookSourcePicker'
 import { credentialsForProject, resolvePlaybookSelection, type PlaybookSelection } from '@/components/ansible/playbook-selection';
 import { AgentPoolSelect } from '@/components/ansible/AgentPoolSelect';
 import { TemplateRunModeFields, type TemplateRunMode } from '@/components/ansible/TemplateRunModeFields';
+import { LaunchPromptCheckbox, LaunchPromptGroup } from '@/components/ansible/LaunchPromptFields';
+import { LaunchTemplateDialog } from '@/components/ansible/LaunchTemplateDialog';
+import { hasLaunchPrompts, launchPromptsOf, NO_LAUNCH_PROMPTS, type TemplateLaunchPrompts } from '@/components/ansible/launch-prompts';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Page } from '@/components/layout/Page';
@@ -168,6 +171,46 @@ type TemplateSection = 'jobs' | 'settings' | 'variables' | 'schedules' | 'notifi
 // A stable empty pool list for the time before the read has data.
 const NO_AGENT_POOLS: AgentPool[] = [];
 
+const EMPTY_EDIT_FORM = {
+  name: '',
+  description: '',
+  limit: '',
+  tags: '',
+  skip_tags: '',
+  verbosity: 0,
+  forks: 5,
+  inventory_id: '',
+  agent_pool_id: '',
+  enabled: true,
+  // Minutes as entered, like the project's and the organization's; '' inherits.
+  timeout_minutes: '',
+  // '' inherits from the project, the organization or the platform (#933, D0).
+  run_image_id: '',
+  identity_binding_id: '',
+  allow_simultaneous: false,
+  retention_days: '', // '' = inherit org setting
+  job_slice_count: 1,
+  allow_callbacks: false,
+  launch_on_webhook: false,
+};
+
+/** The values the edit dialog saves, as the API takes them. */
+function templateEdit(form: typeof EMPTY_EDIT_FORM, runMode: TemplateRunMode, prompts: TemplateLaunchPrompts) {
+  const { timeout_minutes, retention_days, ...values } = form;
+  return {
+    ...values,
+    timeout_seconds: parseTimeoutMinutes(timeout_minutes).seconds ?? 0,
+    // '' = inherit org setting; the API clears the override on -1
+    retention_days: retention_days === '' ? -1 : Number(retention_days),
+    // Credentials are managed by the Credentials card (the set is the source
+    // of truth), so the edit dialog deliberately leaves them untouched.
+    ...runMode,
+    ...prompts,
+  };
+}
+
+type TemplateEdit = ReturnType<typeof templateEdit> & { playbook_id: string };
+
 export default function JobTemplateDetail() {
   const { orgName, templateId } = useParams<{ orgName: string; templateId: string }>();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -186,28 +229,7 @@ export default function JobTemplateDetail() {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [editParamHandled, setEditParamHandled] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [editForm, setEditForm] = useState({
-    name: '',
-    description: '',
-    limit: '',
-    tags: '',
-    skip_tags: '',
-    verbosity: 0,
-    forks: 5,
-    inventory_id: '',
-    agent_pool_id: '',
-    enabled: true,
-    // Minutes as entered, like the project's and the organization's; '' inherits.
-    timeout_minutes: '',
-    // '' inherits from the project, the organization or the platform (#933, D0).
-    run_image_id: '',
-    identity_binding_id: '',
-    allow_simultaneous: false,
-    retention_days: '', // '' = inherit org setting
-    job_slice_count: 1,
-    allow_callbacks: false,
-    launch_on_webhook: false,
-  });
+  const [editForm, setEditForm] = useState(EMPTY_EDIT_FORM);
   // The template's job type, diff mode and launch prompts as the edit dialog sets them (#1376).
   const [editRunMode, setEditRunMode] = useState<TemplateRunMode>({
     job_type: 'run',
@@ -215,6 +237,11 @@ export default function JobTemplateDetail() {
     ask_job_type_on_launch: false,
     ask_diff_mode_on_launch: false,
   });
+  // Which launch values the template prompts for, as the edit dialog sets them (#1118).
+  const [editPrompts, setEditPrompts] = useState<TemplateLaunchPrompts>(NO_LAUNCH_PROMPTS);
+  // What the dialog held when it opened. A save sends only what differs from it, so it leaves alone
+  // what someone else saved in the meantime.
+  const [editOpened, setEditOpened] = useState<Partial<TemplateEdit>>({});
   const editTimeout = parseTimeoutMinutes(editForm.timeout_minutes);
   const { data: effective } = useQuery({
     queryKey: ['effectiveSettings', 'job-template', templateId],
@@ -232,15 +259,6 @@ export default function JobTemplateDetail() {
 
   // Launch state
   const [launchDialogOpen, setLaunchDialogOpen] = useState(false);
-  const [launching, setLaunching] = useState(false);
-  const [launchOverrides, setLaunchOverrides] = useState({
-    extra_vars: '',
-    limit: '',
-    tags: '',
-    skip_tags: '',
-    job_type: 'run' as AnsibleTemplateJobType,
-    diff_mode: false,
-  });
 
   // Template Variable state
   const [createVariableDialogOpen, setCreateVariableDialogOpen] = useState(false);
@@ -395,6 +413,7 @@ export default function JobTemplateDetail() {
   // The API has template job types when the template read carries one, or the launch-pools read
   // answered. Against an older API the page shows and sends none of them.
   const jobTypesSupported = template?.job_type !== undefined || !!launchPools;
+  const promptsSupported = !!template && hasLaunchPrompts(template);
   const templateJobType: AnsibleTemplateJobType = template?.job_type ?? 'run';
   // The identity card's reads: the effective pool's name, the inventory's host count (the hosts
   // list's total), and the attached credentials.
@@ -450,7 +469,7 @@ export default function JobTemplateDetail() {
   if (editDialogOpen !== prevEditDialogOpen) {
     setPrevEditDialogOpen(editDialogOpen);
     if (editDialogOpen && template) {
-      setEditForm({
+      const form = {
         name: template.name || '',
         description: template.description || '',
         limit: template.limit || '',
@@ -469,13 +488,18 @@ export default function JobTemplateDetail() {
         job_slice_count: template.job_slice_count || 1,
         allow_callbacks: template.allow_callbacks,
         launch_on_webhook: template.launch_on_webhook,
-      });
-      setEditRunMode({
+      };
+      const runMode: TemplateRunMode = {
         job_type: template.job_type ?? 'run',
         diff_mode: template.diff_mode ?? false,
         ask_job_type_on_launch: template.ask_job_type_on_launch ?? false,
         ask_diff_mode_on_launch: template.ask_diff_mode_on_launch ?? false,
-      });
+      };
+      const prompts = launchPromptsOf(template);
+      setEditForm(form);
+      setEditRunMode(runMode);
+      setEditPrompts(prompts);
+      setEditOpened({ ...templateEdit(form, runMode, prompts), playbook_id: template.playbook_id });
       setEditPlaybookSelection(template.playbook_id ? { kind: 'registered', playbookId: template.playbook_id } : null);
     }
   }
@@ -489,22 +513,6 @@ export default function JobTemplateDetail() {
       .then(({ items }) => setEditPlaybooks(items.map(getAnsiblePlaybookFromJsonApi)))
       .catch((err) => console.error('Failed to load playbooks:', err));
   }, [editDialogOpen, orgName]);
-
-  // Initialize launch overrides each time the launch dialog opens.
-  const [prevLaunchDialogOpen, setPrevLaunchDialogOpen] = useState(launchDialogOpen);
-  if (launchDialogOpen !== prevLaunchDialogOpen) {
-    setPrevLaunchDialogOpen(launchDialogOpen);
-    if (launchDialogOpen && template) {
-      setLaunchOverrides({
-        extra_vars: template.extra_vars ? JSON.stringify(template.extra_vars, null, 2) : '',
-        limit: template.limit || '',
-        tags: template.tags || '',
-        skip_tags: template.skip_tags || '',
-        job_type: template.job_type ?? 'run',
-        diff_mode: template.diff_mode ?? false,
-      });
-    }
-  }
 
   const handleUpdate = async () => {
     if (!template || !editForm.name.trim()) {
@@ -531,32 +539,12 @@ export default function JobTemplateDetail() {
     try {
       // A repository-file selection registers the playbook now (find-or-create).
       const { playbookId } = await resolvePlaybookSelection(orgName || '', editPlaybookSelection, template.project_id);
-      const updateData = {
-        name: editForm.name,
-        description: editForm.description || undefined,
-        limit: editForm.limit || undefined,
-        tags: editForm.tags || undefined,
-        skip_tags: editForm.skip_tags || undefined,
-        verbosity: editForm.verbosity,
-        forks: editForm.forks,
-        enabled: editForm.enabled,
-        timeout_seconds: editTimeout.seconds ?? 0,
-        run_image_id: editForm.run_image_id,
-        identity_binding_id: editForm.identity_binding_id,
-        allow_simultaneous: editForm.allow_simultaneous,
-        // '' = inherit org setting; the API clears the override on -1
-        retention_days: editForm.retention_days === '' ? -1 : Number(editForm.retention_days),
-        job_slice_count: editForm.job_slice_count,
-        allow_callbacks: editForm.allow_callbacks,
-        launch_on_webhook: editForm.launch_on_webhook,
-        playbook_id: playbookId,
-        inventory_id: editForm.inventory_id,
-        // Credentials are managed by the Credentials card (the set is the source
-        // of truth), so the edit dialog deliberately leaves them untouched.
-        agent_pool_id: editForm.agent_pool_id === '' ? '' : (editForm.agent_pool_id || undefined),
-        ...(jobTypesSupported ? editRunMode : {}),
-      };
-      
+      const edit: TemplateEdit = { ...templateEdit(editForm, editRunMode, editPrompts), playbook_id: playbookId };
+      // An emptied field differs from what it held, so it is sent empty and cleared.
+      const updateData: Partial<TemplateEdit> = Object.fromEntries(
+        Object.entries(edit).filter(([key, value]) => value !== editOpened[key as keyof TemplateEdit]),
+      );
+
       // Debug logging (only in development)
       if (import.meta.env.DEV) {
         console.log('[DEBUG] JobTemplateDetail.handleUpdate: Sending update request:', {
@@ -569,6 +557,8 @@ export default function JobTemplateDetail() {
       await refetch();
       // The list shows the name, the description and the enabled badge.
       void queryClient.invalidateQueries({ queryKey: listQueryKey });
+      // The schedule editor offers the launch values the template prompts for.
+      void queryClient.invalidateQueries({ queryKey: ['schedule-targets', orgName] });
       // A repository-file selection registered a playbook, which the Playbooks page lists.
       void queryClient.invalidateQueries({ queryKey: ['playbooks', orgName] });
       setEditDialogOpen(false);
@@ -602,60 +592,15 @@ export default function JobTemplateDetail() {
     }
   };
 
-  const handleLaunch = async () => {
-    if (!template) return;
-
-    setLaunching(true);
-    try {
-      let parsedExtraVars: Record<string, unknown> | undefined = undefined;
-      if (launchOverrides.extra_vars.trim()) {
-        let parsed: unknown;
-        try {
-          parsed = JSON.parse(launchOverrides.extra_vars) as unknown;
-        } catch {
-          toast.error('Invalid JSON in extra variables');
-          setLaunching(false);
-          return;
-        }
-        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-          toast.error('Extra variables must be a JSON object');
-          setLaunching(false);
-          return;
-        }
-        parsedExtraVars = parsed as Record<string, unknown>;
-      }
-
-      // The dialog opens with the template's limit, tags and skip tags filled in, so the three
-      // fields are sent as they stand: the job runs with what the dialog shows, and a field the
-      // user emptied drops the template's value instead of silently falling back to it.
-      // The job type and diff mode go as the dialog shows them (#1376). The API accepts a value
-      // equal to the template's and refuses a different one the template does not prompt for, so a
-      // template changed since this page loaded is refused instead of launched as something the
-      // dialog did not show. An older API refuses both as attributes it does not read.
-      const res = await ansibleJobTemplatesApi.launch(template.id, {
-        extra_vars: parsedExtraVars,
-        limit: launchOverrides.limit,
-        tags: launchOverrides.tags,
-        skip_tags: launchOverrides.skip_tags,
-        ...(jobTypesSupported ? { job_type: launchOverrides.job_type, diff_mode: launchOverrides.diff_mode } : {}),
-      });
-      const job = getAnsibleJobFromJsonApi(res.data);
-      toast.success('Job launched successfully');
-      setLaunchDialogOpen(false);
-      // The launch added a job: this page lists it under "Recent Jobs" and the list shows it as
-      // the template's last run. Without this, the Back button returns to a page that is up to
-      // thirty seconds behind (#896).
-      void queryClient.invalidateQueries({ queryKey: ['jobTemplateDetail', template.id] });
-      void queryClient.invalidateQueries({ queryKey: listQueryKey });
-      // Navigate to the job detail page
-      void Promise.resolve(navigate(`/app/${orgName}/ansible/jobs/${job.id}`));
-    } catch (err: unknown) {
-      console.error('Failed to launch job:', err);
-      const message = err instanceof Error ? err instanceof Error ? err.message : 'Unknown error' : 'Failed to launch job';
-      toast.error(message);
-    } finally {
-      setLaunching(false);
-    }
+  const handleLaunched = (job: AnsibleJob) => {
+    toast.success('Job launched successfully');
+    setLaunchDialogOpen(false);
+    // The launch added a job: this page lists it under "Recent Jobs" and the list shows it as
+    // the template's last run. Without this, the Back button returns to a page that is up to
+    // thirty seconds behind (#896).
+    void queryClient.invalidateQueries({ queryKey: ['jobTemplateDetail', templateId] });
+    void queryClient.invalidateQueries({ queryKey: listQueryKey });
+    void Promise.resolve(navigate(`/app/${orgName}/ansible/jobs/${job.id}`));
   };
 
   if (loading) {
@@ -714,6 +659,14 @@ export default function JobTemplateDetail() {
       ? [
           ['Prompt for job type on launch', template.ask_job_type_on_launch ? 'yes' : 'no'],
           ['Prompt for diff mode on launch', template.ask_diff_mode_on_launch ? 'yes' : 'no'],
+        ] as [string, React.ReactNode][]
+      : []),
+    ...(promptsSupported
+      ? [
+          ['Prompt for variables on launch', template.ask_variables_on_launch ? 'yes' : 'no'],
+          ['Prompt for limit on launch', template.ask_limit_on_launch ? 'yes' : 'no'],
+          ['Prompt for tags on launch', template.ask_tags_on_launch ? 'yes' : 'no'],
+          ['Prompt for skip tags on launch', template.ask_skip_tags_on_launch ? 'yes' : 'no'],
         ] as [string, React.ReactNode][]
       : []),
     ['Timeout', <>{formatTimeout(effective?.run_timeout?.value ?? template.timeout_seconds)}{inherited(effective?.run_timeout?.level)}</>],
@@ -1143,6 +1096,15 @@ export default function JobTemplateDetail() {
                   onChange={(e) => setEditForm({ ...editForm, limit: e.target.value })}
                   placeholder="Host pattern (e.g., webservers)"
                 />
+                {promptsSupported && (
+                  <LaunchPromptCheckbox
+                    idPrefix="edit"
+                    id="edit_ask_limit_on_launch"
+                    field="limit"
+                    checked={editPrompts.ask_limit_on_launch}
+                    onChange={(checked) => { setEditPrompts({ ...editPrompts, ask_limit_on_launch: checked }); }}
+                  />
+                )}
               </div>
             </div>
             <div className="space-y-2">
@@ -1273,7 +1235,7 @@ export default function JobTemplateDetail() {
               <div className="min-w-0">
                 <Label htmlFor="launch_on_webhook">Launch on push (webhook)</Label>
                 <FieldHint size="sm">
-                  Auto-launch this template when its playbook's repository receives a push. Pair with the playbook's "fresh" source mode to always run the pushed commit.
+                  Launches this template on every push to its playbook's repository and branch. The job waits for a new snapshot of the branch, which can be newer than the push.
                 </FieldHint>
               </div>
               <Switch
@@ -1291,6 +1253,15 @@ export default function JobTemplateDetail() {
                   onChange={(e) => setEditForm({ ...editForm, tags: e.target.value })}
                   placeholder="Comma-separated tags"
                 />
+                {promptsSupported && (
+                  <LaunchPromptCheckbox
+                    idPrefix="edit"
+                    id="edit_ask_tags_on_launch"
+                    field="tags"
+                    checked={editPrompts.ask_tags_on_launch}
+                    onChange={(checked) => { setEditPrompts({ ...editPrompts, ask_tags_on_launch: checked }); }}
+                  />
+                )}
               </div>
               <div className="space-y-2">
                 <Label htmlFor="skip_tags">Skip Tags</Label>
@@ -1300,8 +1271,25 @@ export default function JobTemplateDetail() {
                   onChange={(e) => setEditForm({ ...editForm, skip_tags: e.target.value })}
                   placeholder="Comma-separated tags to skip"
                 />
+                {promptsSupported && (
+                  <LaunchPromptCheckbox
+                    idPrefix="edit"
+                    id="edit_ask_skip_tags_on_launch"
+                    field="skip tags"
+                    checked={editPrompts.ask_skip_tags_on_launch}
+                    onChange={(checked) => { setEditPrompts({ ...editPrompts, ask_skip_tags_on_launch: checked }); }}
+                  />
+                )}
               </div>
             </div>
+            {promptsSupported && (
+              <LaunchPromptGroup
+                idPrefix="edit"
+                value={editPrompts}
+                onChange={setEditPrompts}
+                fields={['ask_variables_on_launch']}
+              />
+            )}
             <PlaybookSourcePicker
               key={String(editDialogOpen)}
               organizationName={orgName || ''}
@@ -1390,103 +1378,13 @@ export default function JobTemplateDetail() {
         </DialogContent>
       </Dialog>
 
-      {/* Launch Dialog */}
-      <Dialog open={launchDialogOpen} onOpenChange={setLaunchDialogOpen}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>Launch Job</DialogTitle>
-            <DialogDescription>
-              Launch a job from this template. You can override the default settings.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-4">
-            {jobTypesSupported && (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="launch_job_type">Job type</Label>
-                  <Select
-                    value={launchOverrides.job_type}
-                    onValueChange={(value) => setLaunchOverrides({ ...launchOverrides, job_type: value === 'check' ? 'check' : 'run' })}
-                    disabled={!template.ask_job_type_on_launch}
-                  >
-                    <SelectTrigger id="launch_job_type">
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="run">Run</SelectItem>
-                      <SelectItem value="check">Check</SelectItem>
-                    </SelectContent>
-                  </Select>
-                  {!template.ask_job_type_on_launch && (
-                    <FieldHint size="sm">Set by the template, which does not prompt for it.</FieldHint>
-                  )}
-                </div>
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between gap-3 rounded-md border px-3 py-2">
-                    <Label htmlFor="launch_diff_mode">Diff mode</Label>
-                    <Switch
-                      id="launch_diff_mode"
-                      checked={launchOverrides.diff_mode}
-                      onCheckedChange={(checked) => setLaunchOverrides({ ...launchOverrides, diff_mode: checked })}
-                      disabled={!template.ask_diff_mode_on_launch}
-                    />
-                  </div>
-                  {!template.ask_diff_mode_on_launch && (
-                    <FieldHint size="sm">Set by the template, which does not prompt for it.</FieldHint>
-                  )}
-                </div>
-              </div>
-            )}
-            <div className="space-y-2">
-              <Label htmlFor="launch_limit">Limit (optional)</Label>
-              <Input
-                id="launch_limit"
-                value={launchOverrides.limit}
-                onChange={(e) => setLaunchOverrides({ ...launchOverrides, limit: e.target.value })}
-                placeholder="Host pattern (e.g., webservers)"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="launch_tags">Tags (optional)</Label>
-              <Input
-                id="launch_tags"
-                value={launchOverrides.tags}
-                onChange={(e) => setLaunchOverrides({ ...launchOverrides, tags: e.target.value })}
-                placeholder="Comma-separated tags"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="launch_skip_tags">Skip Tags (optional)</Label>
-              <Input
-                id="launch_skip_tags"
-                value={launchOverrides.skip_tags}
-                onChange={(e) => setLaunchOverrides({ ...launchOverrides, skip_tags: e.target.value })}
-                placeholder="Comma-separated tags to skip"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="launch_extra_vars">Extra Variables (JSON, optional)</Label>
-              <Textarea
-                id="launch_extra_vars"
-                value={launchOverrides.extra_vars}
-                onChange={(e) => setLaunchOverrides({ ...launchOverrides, extra_vars: e.target.value })}
-                placeholder='{"key": "value"}'
-                rows={4}
-                mono
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setLaunchDialogOpen(false)}>
-              Cancel
-            </Button>
-            <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { void handleLaunch(); }} disabled={launching}>
-              {launching && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-              Launch Job
-            </GradientButton>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <LaunchTemplateDialog
+        template={template}
+        jobTypesSupported={jobTypesSupported}
+        open={launchDialogOpen}
+        onOpenChange={setLaunchDialogOpen}
+        onLaunched={handleLaunched}
+      />
 
       {/* Delete Confirmation Dialog */}
       <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>

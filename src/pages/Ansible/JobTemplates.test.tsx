@@ -143,6 +143,8 @@ function launchPoolsDoc(pools: { id: string; name: string; kind: 'hosted' | 'cus
 
 // What the server holds. The list mocks read these, so a test that changes the server's state
 // (a launch adds a job) sees it in the next request and in none before it.
+/** The list features the API names (`meta.supports`); undefined for an API without the member. */
+let serverSupports: string[] | undefined;
 let serverTemplates: JsonApiResource[];
 let serverJobs: JsonApiResource[];
 
@@ -217,9 +219,10 @@ beforeAll(() => {
 
 beforeEach(() => {
   serverTemplates = [template('tpl-1', 'deploy-web'), template('tpl-2', 'patch-fleet')];
+  serverSupports = undefined;
   serverJobs = [job('job-1', 'tpl-1', 'successful')];
   vi.mocked(ansibleJobTemplatesApi.listByOrganization).mockImplementation(() =>
-    Promise.resolve({ data: [...serverTemplates] }));
+    Promise.resolve({ data: [...serverTemplates], meta: serverSupports && { supports: serverSupports } }));
   vi.mocked(ansibleJobsApi.listByOrganization).mockImplementation(() =>
     Promise.resolve({ data: [...serverJobs] }));
   vi.mocked(ansiblePlaybooksApi.listByOrganization).mockResolvedValue({
@@ -816,5 +819,141 @@ describe('JobTemplates: job type and launch pools in the create dialog', () => {
     }
     // The credentials the dialog offered are that project's.
     expect(input.project_id).toBe('proj-1');
+  });
+});
+
+// #1118, AC-13 and AC-22: Launch asks for values exactly when the template prompts for one, and
+// Background Launch never does. A template without the prompts launches as it did.
+describe('JobTemplates: launch prompts', () => {
+  const prompting = (attributes: Record<string, unknown> = {}): JsonApiResource => {
+    const resource = checkTemplate('tpl-2', 'patch-fleet');
+    return {
+      ...resource,
+      attributes: {
+        ...resource.attributes,
+        limit: 'web',
+        tags: 'patch',
+        'skip-tags': '',
+        'ask-variables-on-launch': false,
+        'ask-limit-on-launch': false,
+        'ask-tags-on-launch': false,
+        'ask-skip-tags-on-launch': false,
+        ...attributes,
+      },
+    };
+  };
+
+  beforeEach(() => {
+    vi.mocked(ansibleJobTemplatesApi.launch).mockReset();
+    vi.mocked(ansibleJobTemplatesApi.launch).mockResolvedValue({ data: job('job-2', 'tpl-2', 'pending') });
+    vi.mocked(ansibleJobTemplatesApi.create).mockReset();
+  });
+
+  it('launches at once when the template prompts for nothing', async () => {
+    const user = userEvent.setup();
+    serverTemplates = [prompting()];
+    renderPage(cachingClient());
+
+    await user.click((await card('patch-fleet')).getByRole('button', { name: 'Launch' }));
+
+    await screen.findByRole('heading', { name: 'Job page' });
+    expect(ansibleJobTemplatesApi.launch).toHaveBeenCalledWith('tpl-2');
+  });
+
+  it.each([
+    'ask-variables-on-launch', 'ask-limit-on-launch', 'ask-tags-on-launch', 'ask-skip-tags-on-launch',
+    'ask-job-type-on-launch', 'ask-diff-mode-on-launch',
+  ])('opens the launch dialog when the template has %s', async (flag) => {
+    const user = userEvent.setup();
+    serverTemplates = [prompting({ [flag]: true })];
+    renderPage(cachingClient());
+
+    await user.click((await card('patch-fleet')).getByRole('button', { name: 'Launch' }));
+
+    expect(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Launch Job' })).toBeEnabled();
+    expect(ansibleJobTemplatesApi.launch).not.toHaveBeenCalled();
+  });
+
+  it('launches from the dialog with the prompted value and moves to the job', async () => {
+    const user = userEvent.setup();
+    serverTemplates = [prompting({ 'ask-tags-on-launch': true })];
+    renderPage(cachingClient());
+
+    await user.click((await card('patch-fleet')).getByRole('button', { name: 'Launch' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByLabelText(/^Limit/)).toHaveAttribute('readonly');
+    const tags = dialog.getByLabelText(/^Tags/);
+    await user.clear(tags);
+    await user.type(tags, 'reboot');
+    await user.click(dialog.getByRole('button', { name: 'Launch Job' }));
+
+    await screen.findByRole('heading', { name: 'Job page' });
+    const [id, overrides] = vi.mocked(ansibleJobTemplatesApi.launch).mock.calls[0];
+    expect(id).toBe('tpl-2');
+    expect(overrides?.tags).toBe('reboot');
+    expect(overrides?.limit).toBeUndefined();
+  });
+
+  it('launches in the background with the template\'s values, whatever it prompts for', async () => {
+    const user = userEvent.setup();
+    serverTemplates = [prompting({ 'ask-limit-on-launch': true })];
+    renderPage(cachingClient());
+
+    await chooseAction(user, 'patch-fleet', 'Background Launch');
+
+    await waitFor(() => { expect(ansibleJobTemplatesApi.launch).toHaveBeenCalledWith('tpl-2'); });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('launches a template without the prompts at once, also one that prompts for the job type', async () => {
+    const user = userEvent.setup();
+    const earlier = checkTemplate('tpl-2', 'patch-fleet');
+    serverTemplates = [{ ...earlier, attributes: { ...earlier.attributes, 'ask-job-type-on-launch': true } }];
+    renderPage(cachingClient());
+
+    await user.click((await card('patch-fleet')).getByRole('button', { name: 'Launch' }));
+
+    await screen.findByRole('heading', { name: 'Job page' });
+    expect(ansibleJobTemplatesApi.launch).toHaveBeenCalledWith('tpl-2');
+  });
+
+  it.each([
+    ['sets the four prompts of a new template', () => [prompting()], ['launch-prompts'], true],
+    ['sets the prompts of the first template', () => [], ['launch-prompts'], true],
+    ['offers no prompts against an API without them', () => [checkTemplate('tpl-2', 'patch-fleet')], undefined, false],
+    ['offers no prompts for the first template against an API without them', () => [], undefined, false],
+    ['offers no prompts against an API that names only other features', () => [], ['something-else'], false],
+  ])('%s', async (_name, existing, supports, supported) => {
+    const user = userEvent.setup();
+    serverTemplates = existing();
+    serverSupports = supports;
+    vi.mocked(ansibleJobTemplatesApi.create).mockResolvedValue({ data: template('tpl-3', 'rotate-certs') });
+    renderPage(cachingClient());
+
+    await user.click(await screen.findByRole('button', { name: 'New Job Template' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText('Name *'), 'rotate-certs');
+    await user.click(await dialog.findByRole('button', { name: 'site.yml' }));
+    await user.click(selectShowing(dialog, 'Select an inventory'));
+    await user.click(await screen.findByRole('option', { name: 'production' }));
+    if (supported) {
+      for (const field of ['variables', 'limit', 'tags', 'skip tags']) {
+        expect(dialog.getByRole('checkbox', { name: `Prompt for ${field} on launch` })).not.toBeChecked();
+      }
+      await user.click(dialog.getByRole('checkbox', { name: 'Prompt for limit on launch' }));
+    } else {
+      expect(dialog.queryByRole('checkbox', { name: 'Prompt for limit on launch' })).toBeNull();
+    }
+    await user.click(dialog.getByRole('button', { name: 'Create Template' }));
+
+    await waitFor(() => { expect(ansibleJobTemplatesApi.create).toHaveBeenCalledTimes(1); });
+    const input = vi.mocked(ansibleJobTemplatesApi.create).mock.calls[0][1];
+    if (supported) {
+      expect(input).toEqual(expect.objectContaining({
+        ask_variables_on_launch: false, ask_limit_on_launch: true, ask_tags_on_launch: false, ask_skip_tags_on_launch: false,
+      }));
+    } else {
+      expect(input).not.toHaveProperty('ask_limit_on_launch');
+    }
   });
 });

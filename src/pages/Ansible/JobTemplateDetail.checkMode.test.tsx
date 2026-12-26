@@ -221,12 +221,10 @@ describe('JobTemplateDetail against an API with job types and launch pools', () 
 
     await user.click(dialog.getByRole('button', { name: 'Save Changes' }));
     await waitFor(() => { expect(http.patch).toHaveBeenCalled(); });
-    expect(sentAttributes('patch', '/ansible/job-templates/tpl-1')).toEqual(expect.objectContaining({
+    expect(sentAttributes('patch', '/ansible/job-templates/tpl-1')).toEqual({
       'job-type': 'run',
-      'diff-mode': true,
-      'ask-job-type-on-launch': true,
       'ask-diff-mode-on-launch': true,
-    }));
+    });
   });
 
   it('shows the template values read-only on a launch whose prompts are off, and sends them as shown', async () => {

@@ -286,6 +286,11 @@ export function getAnsibleJobTemplateFromJsonApi(resource: JsonApiResource): Ans
     job_type: presentAttribute<AnsibleTemplateJobType>(resource, 'job-type'),
     ask_job_type_on_launch: presentAttribute<boolean>(resource, 'ask-job-type-on-launch'),
     ask_diff_mode_on_launch: presentAttribute<boolean>(resource, 'ask-diff-mode-on-launch'),
+    // Absent on an API without launch prompts, which is how the pages detect one (#1118).
+    ask_variables_on_launch: presentAttribute<boolean>(resource, 'ask-variables-on-launch'),
+    ask_limit_on_launch: presentAttribute<boolean>(resource, 'ask-limit-on-launch'),
+    ask_tags_on_launch: presentAttribute<boolean>(resource, 'ask-tags-on-launch'),
+    ask_skip_tags_on_launch: presentAttribute<boolean>(resource, 'ask-skip-tags-on-launch'),
     recent_runs: templateRuns(resource),
     created_at: getAttribute<string>(resource, 'created-at', '') || '',
     updated_at: getAttribute<string>(resource, 'updated-at', '') || '',
@@ -305,6 +310,9 @@ export function getAnsibleHostFromJsonApi(resource: JsonApiResource): AnsibleInv
     port: getAttribute<number>(resource, 'port'),
     variables: getAttribute<Record<string, unknown>>(resource, 'variables'),
     enabled: getAttribute<boolean>(resource, 'enabled') ?? true,
+    enabled_by_source_id: resource.relationships && 'enabled-by-source' in resource.relationships
+      ? getRelationship(resource, 'enabled-by-source')?.id ?? null
+      : undefined,
     created_at: getAttribute<string>(resource, 'created-at', '') || '',
     updated_at: getAttribute<string>(resource, 'updated-at', '') || '',
   };
@@ -377,6 +385,8 @@ export function getAnsibleInventorySourceFromJsonApi(resource: JsonApiResource):
     group_by_tag: getAttribute<string>(resource, 'group-by-tag'),
     hostname_var: getAttribute<string>(resource, 'hostname-var', 'public_ip') || 'public_ip',
     instance_filters: getAttribute<string>(resource, 'instance-filters'),
+    enabled_var: presentAttribute<string>(resource, 'enabled-var'),
+    enabled_value: presentAttribute<string>(resource, 'enabled-value'),
     // Sync status
     status: (getAttribute<string>(resource, 'status') || 'never_synced') as InventorySourceStatus,
     last_sync_at: getAttribute<string>(resource, 'last-sync-at'),

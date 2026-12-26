@@ -14,6 +14,7 @@ import {
   type AnsibleSchedule,
   type ScheduleType,
 } from '@/api/ansible';
+import { hasLaunchPrompts, launchPromptsOf, type TemplateLaunchPrompts } from '@/components/ansible/launch-prompts';
 import { fetchAllPages } from '@/lib/pagination';
 import {
   getAnsibleInventoryFromJsonApi,
@@ -59,7 +60,8 @@ export function targetIdOf(schedule: AnsibleSchedule): string | undefined {
 }
 
 export interface TargetCatalogue {
-  templates: { id: string; name: string; enabled: boolean }[];
+  /** prompts is unset when the API does not report launch prompts; such an API takes every launch value (#1118). */
+  templates: { id: string; name: string; enabled: boolean; prompts?: TemplateLaunchPrompts }[];
   playbooks: { id: string; name: string }[];
   workflows: { id: string; name: string }[];
   /** syncSchedulable is unset when the API does not report it; such an API offers every VCS inventory (#1333). */
@@ -80,7 +82,9 @@ export function useTargetCatalogue(orgName: string) {
         fetchAllPages((page, pageSize) => ansibleInventoriesApi.list(orgName, { page, pageSize })),
       ]);
       return {
-        templates: templates.items.map(getAnsibleJobTemplateFromJsonApi).map((t) => ({ id: t.id, name: t.name, enabled: t.enabled !== false })),
+        templates: templates.items.map(getAnsibleJobTemplateFromJsonApi).map((t) => ({
+          id: t.id, name: t.name, enabled: t.enabled !== false, prompts: hasLaunchPrompts(t) ? launchPromptsOf(t) : undefined,
+        })),
         playbooks: playbooks.items.map(getAnsiblePlaybookFromJsonApi).map((p) => ({ id: p.id, name: p.name })),
         workflows: (workflows.data || []).map((w) => ({ id: w.id, name: typeof w.attributes?.name === 'string' ? w.attributes.name : '' })),
         inventories: inventories.items.map(getAnsibleInventoryFromJsonApi).map((i) => ({ id: i.id, name: i.name, type: i.type, syncSchedulable: i.sync_schedulable })),

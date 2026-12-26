@@ -63,7 +63,9 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Textarea } from '@/components/ui/textarea';
+import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import {
   ArrowLeft,
@@ -99,6 +101,9 @@ import { LevelVariables } from '@/components/ansible/LevelVariables';
 import { InventoryUpdateOnLaunchFields, type InventoryUpdateOnLaunch } from '@/components/ansible/InventoryUpdateOnLaunchFields';
 import { RunCommandDialog } from '@/components/ansible/RunCommandDialog';
 import { SourceAddressAndGroups } from '@/components/ansible/SourceAddressAndGroups';
+import { SourceEnabledState } from '@/components/ansible/SourceEnabledState';
+import { enabledRuleRefusal, enabledRuleTooLong, focusRefusedRule } from '@/components/ansible/sourceEnabledRule';
+import type { FieldRefusal } from '@/components/ansible/credentialConnection';
 import { changedHostFields, type HostEditForm } from './hostEditChanges';
 import { getVcsProviderIcon, getVcsRepoUrl, getVcsFileUrl } from '@/lib/vcs';
 import { InventoryFileViewer } from '@/components/code/InventoryFileViewer';
@@ -126,6 +131,8 @@ interface InventoryDetailData {
   hostsTotal: number;
   groupsTotal: number;
   sources: AnsibleInventorySource[];
+  /** The optional settings the API's sources have, from the list's meta. */
+  sourceSupports: string[];
   credentials: AnsibleCredential[];
   // The credentials an ad hoc command may use in the project it runs in.
   commandCredentials: AnsibleCredential[];
@@ -303,12 +310,14 @@ export default function InventoryDetail() {
 
   // Add source state (for dynamic inventories)
   const [addSourceDialogOpen, setAddSourceDialogOpen] = useState(false);
+  const [sourceRefusal, setSourceRefusal] = useState<FieldRefusal>();
   const [runCommandOpen, setRunCommandOpen] = useState(false);
   // Prefills the dialog's limit field when launched from a host card ('' = whole inventory).
   const [runCommandLimit, setRunCommandLimit] = useState('');
   
   // Edit source state
   const [editSourceDialogOpen, setEditSourceDialogOpen] = useState(false);
+  const [editSourceRefusal, setEditSourceRefusal] = useState<FieldRefusal>();
   const [editingSource, setEditingSource] = useState(false);
   const [sourceToEdit, setSourceToEdit] = useState<AnsibleInventorySource | null>(null);
   // What the source inherits where it sets nothing (#933, D0, D15).
@@ -390,10 +399,14 @@ export default function InventoryDetail() {
       const invRes = await ansibleInventoriesApi.get(inventoryId!);
       const inv = getAnsibleInventoryFromJsonApi(invRes.data);
 
+      let sourceSupports: string[] = [];
       const [hostsAll, groupsAll, sourcesRes, vcsConnsResult, azureOIDCResult, credsResult] = await Promise.all([
         fetchAllPages((page, pageSize) => ansibleHostsApi.list(inventoryId!, { page, pageSize })),
         fetchAllPages((page, pageSize) => ansibleGroupsApi.list(inventoryId!, { page, pageSize })),
-        fetchAllPages((page, pageSize) => ansibleInventorySourcesApi.list(inventoryId!, { page, pageSize })),
+        fetchAllPages(
+          (page, pageSize) => ansibleInventorySourcesApi.list(inventoryId!, { page, pageSize }),
+          (meta) => { sourceSupports = meta?.supports ?? []; },
+        ),
         vcsConnectionsApi.list(orgName ?? '').catch(() => [] as VCSConnection[]),
         listAzureOIDCConfigsIfReadable(),
         ansibleCredentialsApi.list(orgName!).catch((err: unknown) => {
@@ -430,6 +443,7 @@ export default function InventoryDetail() {
         hostsTotal: hostsAll.total,
         groupsTotal: groupsAll.total,
         sources: sourcesData,
+        sourceSupports,
         credentials: filteredCreds,
         commandCredentials: orgCreds,
         hasAzureOIDC: hasOIDC,
@@ -449,6 +463,10 @@ export default function InventoryDetail() {
   const hostsTotal = queryData?.hostsTotal ?? 0;
   const groupsTotal = queryData?.groupsTotal ?? 0;
   const sources = queryData?.sources ?? [];
+  // Whether the API has the enabled variable of a source (#1627).
+  const hasEnabledVariable = queryData?.sourceSupports.includes('enabled-variable') ?? false;
+  // A VCS inventory can have sources beside its file, made through the API.
+  const hasSources = queryData?.inventory.type === 'dynamic' || (queryData?.inventory.type === 'vcs' && sources.length > 0);
   // Each source's next scheduled sync, from the inventory_source schedules that name it (the
   // Schedules spec, AC-11). Undefined until it loads, or when the list cannot be read: the row then
   // says nothing rather than a wrong "Not scheduled".
@@ -459,7 +477,7 @@ export default function InventoryDetail() {
       const { items } = await fetchAllPages((page, pageSize) => ansibleSchedulesApi.list(orgName!, { page, pageSize }, { inventorySourceId: id }));
       return [id, nextSyncOf(items.map(getAnsibleScheduleFromJsonApi), id) ?? null] as const;
     }))),
-    enabled: !!orgName && queryData?.inventory.type === 'dynamic' && sourceIds.length > 0,
+    enabled: !!orgName && hasSources && sourceIds.length > 0,
   });
   const credentials = queryData?.credentials ?? [];
   const commandCredentials = queryData?.commandCredentials ?? [];
@@ -816,15 +834,52 @@ export default function InventoryDetail() {
     }
   };
 
+  // The host whose enabled switch waits for a confirmation. It stays set while the dialog closes, so
+  // that its text does not change under the closing animation.
+  const [hostToSwitch, setHostToSwitch] = useState<AnsibleInventoryHost | null>(null);
+  const [switchDialogOpen, setSwitchDialogOpen] = useState(false);
+  const [switchingHost, setSwitchingHost] = useState(false);
+  const [switchError, setSwitchError] = useState<string>();
+  const hostSwitchId = (host: AnsibleInventoryHost) => `host-enabled-${host.id}`;
+  const decidingSourceOf = (host: AnsibleInventoryHost | null) =>
+    host?.enabled_by_source_id ? sources.find((src) => src.id === host.enabled_by_source_id) : undefined;
+
+  const switchDescription = (host: AnsibleInventoryHost | null) => {
+    const source = decidingSourceOf(host);
+    if (source?.enabled_var) {
+      return `Source ${source.name} sets this by ${source.enabled_var}. Your change holds until a sync of the source decides this host again.`;
+    }
+    return host?.enabled ? 'Jobs leave out a disabled host. It stays in the inventory and its groups.' : 'Jobs on this inventory include the host again.';
+  };
+
+  const handleConfirmSwitch = async () => {
+    if (!hostToSwitch) return;
+    setSwitchingHost(true);
+    setSwitchError(undefined);
+    try {
+      await toggleHostEnabled(hostToSwitch);
+      setSwitchDialogOpen(false);
+    } catch (err: unknown) {
+      console.error('Failed to toggle host enabled state:', err);
+      setSwitchError(err instanceof Error ? err.message : 'Failed to update host');
+    } finally {
+      setSwitchingHost(false);
+    }
+  };
+
+  const toggleHostEnabled = async (host: AnsibleInventoryHost) => {
+    // Toggle the enabled state: if enabled (or undefined which means enabled), disable it; otherwise enable it
+    const newEnabledState = host.enabled !== false ? false : true;
+    await ansibleHostsApi.update(host.id, {
+      enabled: newEnabledState,
+    });
+    await refetch();
+    toast.success(`Host ${newEnabledState ? 'enabled' : 'disabled'}`);
+  };
+
   const handleToggleHostEnabled = async (host: AnsibleInventoryHost) => {
     try {
-      // Toggle the enabled state: if enabled (or undefined which means enabled), disable it; otherwise enable it
-      const newEnabledState = host.enabled !== false ? false : true;
-      await ansibleHostsApi.update(host.id, {
-        enabled: newEnabledState,
-      });
-      await refetch();
-      toast.success(`Host ${newEnabledState ? 'enabled' : 'disabled'}`);
+      await toggleHostEnabled(host);
     } catch (err: unknown) {
       console.error('Failed to toggle host enabled state:', err);
       toast.error(err instanceof Error ? err.message : 'Failed to update host');
@@ -893,6 +948,13 @@ export default function InventoryDetail() {
       return;
     }
 
+    const refusal = enabledRuleTooLong(sourceForm);
+    setSourceRefusal(refusal);
+    if (refusal) {
+      focusRefusedRule(refusal);
+      return;
+    }
+
     setAddingSource(true);
     try {
       await ansibleInventorySourcesApi.create(inventoryId, withAzureAuth(sourceForm, azureAuthMethod, undefined));
@@ -911,7 +973,11 @@ export default function InventoryDetail() {
       toast.success('Inventory source added successfully');
     } catch (err: unknown) {
       console.error('Failed to add inventory source:', err);
-      toast.error(err instanceof Error ? err.message : 'Failed to add inventory source');
+      const refused = enabledRuleRefusal(err);
+      if (refused) {
+        setSourceRefusal(refused);
+        focusRefusedRule(refused);
+      } else toast.error(err instanceof Error ? err.message : 'Failed to add inventory source');
     } finally {
       setAddingSource(false);
     }
@@ -1071,6 +1137,8 @@ export default function InventoryDetail() {
       group_by_tag: source.group_by_tag || '',
       hostname_var: source.hostname_var || 'public_ip',
       instance_filters: source.instance_filters || '',
+      enabled_var: source.enabled_var,
+      enabled_value: source.enabled_value,
       enabled: source.enabled,
     });
     // Auth method is persisted in the config; fall back to inferring from credential presence for
@@ -1084,12 +1152,20 @@ export default function InventoryDetail() {
         setEditAzureAuthMethod(source.credential_id ? 'credential' : (hasAzureOIDC ? 'oidc' : 'credential'));
       }
     }
+    setEditSourceRefusal(undefined);
     setEditSourceDialogOpen(true);
   };
 
   const handleUpdateSource = async () => {
     if (!sourceToEdit || !editSourceForm.name.trim()) {
       toast.error('Source name is required');
+      return;
+    }
+
+    const refusal = enabledRuleTooLong(editSourceForm);
+    setEditSourceRefusal(refusal);
+    if (refusal) {
+      focusRefusedRule(refusal, 'edit-');
       return;
     }
 
@@ -1110,7 +1186,11 @@ export default function InventoryDetail() {
       toast.success('Inventory source updated');
     } catch (err: unknown) {
       console.error('Failed to update inventory source:', err);
-      toast.error(err instanceof Error ? err.message : 'Failed to update inventory source');
+      const refused = enabledRuleRefusal(err);
+      if (refused) {
+        setEditSourceRefusal(refused);
+        focusRefusedRule(refused, 'edit-');
+      } else toast.error(err instanceof Error ? err.message : 'Failed to update inventory source');
     } finally {
       setEditingSource(false);
     }
@@ -1185,6 +1265,8 @@ export default function InventoryDetail() {
   };
 
   // Handle tab change
+  // The Sources tab goes away with a VCS inventory's last source.
+  const shownTab = activeTab === 'sources' && !hasSources ? 'hosts' : activeTab;
   const handleTabChange = (tab: string) => {
     setActiveTab(tab);
     if (tab === 'content' && !fileContent && !fileContentLoading) {
@@ -1548,7 +1630,7 @@ export default function InventoryDetail() {
 
       {/* Unified bar: view selector (tabs carry the counts) + Type / Last Sync info + the
           contextual Add action - folds the old stat-card grid and the separate tab row into one. */}
-      <Tabs value={activeTab} onValueChange={handleTabChange} className="space-y-4">
+      <Tabs value={shownTab} onValueChange={handleTabChange} className="space-y-4">
         <SectionSelectorBar
           info={
             <>
@@ -1643,7 +1725,7 @@ export default function InventoryDetail() {
                     Add Group
                   </GradientButton>
                 )}
-                {activeTab === 'sources' && (
+                {shownTab === 'sources' && (
                   <GradientButton ramp="app" emphasis="secondary" className="w-auto" size="sm" onClick={() => setAddSourceDialogOpen(true)}>
                     <Plus className="h-4 w-4 mr-2" />
                     Add Source
@@ -1673,7 +1755,7 @@ export default function InventoryDetail() {
               Content
             </SectionSelectorTrigger>
           )}
-          {inventory.type === 'dynamic' && (
+          {hasSources && (
             <SectionSelectorTrigger value="sources" icon={<Cloud className="h-4 w-4 text-cyan-500" />} count={sources.length}>
               Sources
             </SectionSelectorTrigger>
@@ -2005,6 +2087,8 @@ export default function InventoryDetail() {
                 const visibleGroups = groupsExpanded ? hostGroups : hostGroups.slice(0, MAX_GROUP_BADGES);
                 const groupsOverflow = hostGroups.length - visibleGroups.length;
                 const hostEditable = inventory.type === 'static';
+                const hostSwitchable = hasSources && host.enabled_by_source_id !== undefined;
+                const decidingSource = hostSwitchable ? decidingSourceOf(host) : undefined;
                 return (
                 <Surface
                   variant="card"
@@ -2024,10 +2108,13 @@ export default function InventoryDetail() {
                           <Server className="h-5 w-5 text-blue-500" />
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="font-medium text-base mb-1">{host.name}</div>
+                          <div className="font-medium text-base mb-1 [overflow-wrap:anywhere]">{host.name}</div>
                           <div className="text-sm text-muted-foreground">
                             {host.hostname || host.name}:{host.port || 22}
                           </div>
+                          {decidingSource && (
+                            <div className="text-xs text-muted-foreground mt-1">Set by source {decidingSource.name}</div>
+                          )}
                         </div>
                       </div>
                       <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
@@ -2045,17 +2132,33 @@ export default function InventoryDetail() {
                         >
                           <Terminal className="h-4 w-4" />
                         </Button>
-                        <button
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleToggleHostEnabled(host);
-                          }}
-                          className="cursor-pointer"
-                        >
-                          <Badge variant={host.enabled !== false ? 'default' : 'secondary'} className="text-xs">
-                            {host.enabled !== false ? 'Enabled' : 'Disabled'}
-                          </Badge>
-                        </button>
+                        {hostSwitchable ? (
+                          <>
+                            <span className="text-xs text-muted-foreground">{host.enabled ? 'Enabled' : 'Disabled'}</span>
+                            <Switch
+                              id={hostSwitchId(host)}
+                              checked={host.enabled}
+                              aria-label={`${host.name} enabled`}
+                              onCheckedChange={() => {
+                                setHostToSwitch(host);
+                                setSwitchError(undefined);
+                                setSwitchDialogOpen(true);
+                              }}
+                            />
+                          </>
+                        ) : (
+                          <button
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void handleToggleHostEnabled(host);
+                            }}
+                            className="cursor-pointer"
+                          >
+                            <Badge variant={host.enabled !== false ? 'default' : 'secondary'} className="text-xs">
+                              {host.enabled !== false ? 'Enabled' : 'Disabled'}
+                            </Badge>
+                          </button>
+                        )}
                         {/* Only show edit/delete for static inventories */}
                         {inventory.type === 'static' && (
                           <DropdownMenu>
@@ -2425,8 +2528,8 @@ export default function InventoryDetail() {
           </TabsContent>
         )}
 
-        {/* Sources Tab (for dynamic inventories) */}
-        {inventory.type === 'dynamic' && (
+        {/* Sources Tab (for dynamic inventories, and a VCS inventory that has sources) */}
+        {hasSources && (
           <TabsContent value="sources" className="space-y-4">
             {/* Add Source dialog - opened from the toolbar action in the bar above */}
             <Dialog open={addSourceDialogOpen} onOpenChange={setAddSourceDialogOpen}>
@@ -2465,6 +2568,8 @@ export default function InventoryDetail() {
                           type: value,
                           // Only a cloud source has the automatic address; left out, each type gets its default.
                           hostname_var: sourceForm.hostname_var === 'auto' ? undefined : sourceForm.hostname_var,
+                          // A custom source has no enabled variable.
+                          ...(value === 'custom' ? { enabled_var: undefined, enabled_value: undefined } : {}),
                         })}
                       >
                         <SelectTrigger>
@@ -2574,6 +2679,16 @@ export default function InventoryDetail() {
                       form={sourceForm}
                       onChange={(changes) => setSourceForm({ ...sourceForm, ...changes })}
                     />
+                    {hasEnabledVariable && sourceForm.type !== 'custom' && (
+                      <SourceEnabledState
+                        form={sourceForm}
+                        refusal={sourceRefusal}
+                        onChange={(changes) => {
+                          setSourceRefusal(undefined);
+                          setSourceForm({ ...sourceForm, ...changes });
+                        }}
+                      />
+                    )}
                     <div className="flex items-center space-x-2">
                       <Checkbox classicLook="native"
                         id="update-on-launch"
@@ -2881,6 +2996,21 @@ export default function InventoryDetail() {
         </DialogContent>
       </Dialog>
 
+      <ConfirmDialog
+        open={switchDialogOpen}
+        onOpenChange={(open) => { if (!switchingHost) setSwitchDialogOpen(open); }}
+        title={`${hostToSwitch?.enabled ? 'Disable' : 'Enable'} ${hostToSwitch?.name ?? 'host'}?`}
+        description={switchDescription(hostToSwitch)}
+        confirmLabel={hostToSwitch?.enabled ? 'Disable host' : 'Enable host'}
+        onConfirm={handleConfirmSwitch}
+        loading={switchingHost}
+        error={switchError}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          if (hostToSwitch) document.getElementById(hostSwitchId(hostToSwitch))?.focus();
+        }}
+      />
+
       {/* Edit Source Dialog */}
       <Dialog open={editSourceDialogOpen} onOpenChange={setEditSourceDialogOpen}>
         <DialogContent className="max-w-lg">
@@ -3012,6 +3142,17 @@ export default function InventoryDetail() {
               onChange={(changes) => setEditSourceForm({ ...editSourceForm, ...changes })}
               idPrefix="edit-"
             />
+            {sourceToEdit?.enabled_var !== undefined && sourceToEdit.type !== 'custom' && (
+              <SourceEnabledState
+                form={editSourceForm}
+                refusal={editSourceRefusal}
+                onChange={(changes) => {
+                  setEditSourceRefusal(undefined);
+                  setEditSourceForm({ ...editSourceForm, ...changes });
+                }}
+                idPrefix="edit-"
+              />
+            )}
 
             <div className="flex items-center space-x-2">
               <Checkbox classicLook="native"

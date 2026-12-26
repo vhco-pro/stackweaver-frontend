@@ -320,3 +320,146 @@ describe('Schedule editor create status and schedulable inventories', { timeout:
     expect(await screen.findByRole('option', { name: 'git-hosts' })).toBeInTheDocument();
   });
 });
+
+// #1118, AC-22: the launch values follow the prompts of the chosen template. The config is sent
+// only when a launch value changed, and a stored empty value, which clears the template's own, is
+// not the same as no value.
+describe('Schedule editor launch values and prompts', { timeout: 15_000 }, () => {
+  const prompts = (on: string[]) => Object.fromEntries(
+    ['variables', 'limit', 'tags', 'skip-tags'].map((field) => [`ask-${field}-on-launch`, on.includes(field)]),
+  );
+  const serveTemplate = (attributes: Record<string, unknown>) => {
+    vi.mocked(ansibleJobTemplatesApi.listByOrganization).mockResolvedValue({
+      data: [{ id: 'tpl-1', type: 'ansible-job-templates', attributes: { name: 'baseline-compliance', enabled: true, ...attributes } }],
+    });
+  };
+  const FIELDS = ['Limit', 'Tags', 'Skip tags', 'Extra vars (YAML)'];
+  const disabled = () => FIELDS.map((label) => screen.getByLabelText<HTMLInputElement>(label).disabled);
+  const save = async (user: ReturnType<typeof userEvent.setup>) => {
+    vi.mocked(ansibleSchedulesApi.update).mockResolvedValue(schedule());
+    await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+    await waitFor(() => { expect(ansibleSchedulesApi.update).toHaveBeenCalledTimes(1); });
+    return vi.mocked(ansibleSchedulesApi.update).mock.calls[0][1];
+  };
+  const rename = async (user: ReturnType<typeof userEvent.setup>) => {
+    const name = await screen.findByLabelText(/^Name/);
+    await user.clear(name);
+    await user.type(name, 'renamed');
+  };
+
+  it('disables what the template does not prompt for, and says so', async () => {
+    serveTemplate(prompts(['tags']));
+    renderAt('/app/acme/ansible/schedules/new?type=job_template&target=tpl-1');
+    await waitFor(() => { expect(disabled()).toEqual([true, false, true, true]); });
+    expect(screen.getAllByText('The template does not prompt for it on launch.')).toHaveLength(3);
+  });
+
+  it('leaves every value open for a template without the prompts', async () => {
+    renderAt('/app/acme/ansible/schedules/sched-1/edit');
+    expect(await screen.findByText('baseline-compliance')).toBeInTheDocument();
+    expect(disabled()).toEqual([false, false, false, false]);
+    expect(screen.queryByText('The template does not prompt for it on launch.')).toBeNull();
+  });
+
+  it('keeps a stored value visible that the template stopped prompting for, and removes it', async () => {
+    const user = userEvent.setup();
+    serveTemplate(prompts([]));
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(schedule({ config: { limit: 'web', extra_vars: { color: 'red' } } }));
+    renderAt('/app/acme/ansible/schedules/sched-1/edit');
+    await waitFor(() => { expect(disabled()).toEqual([true, true, true, true]); });
+    expect(screen.getByLabelText('Limit')).toHaveValue('web');
+    expect(screen.getByLabelText('Extra vars (YAML)')).toHaveValue('color: red');
+
+    await user.click(screen.getByRole('button', { name: 'Remove limit' }));
+    expect(screen.getByLabelText('Limit')).toHaveValue('');
+    expect(screen.queryByRole('button', { name: 'Remove limit' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Remove extra vars' }));
+    expect(await save(user)).toEqual({ config: {} });
+  });
+
+  it('keeps a stored empty limit when only the name changes', async () => {
+    const user = userEvent.setup();
+    serveTemplate(prompts([]));
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(schedule({ config: { limit: '' } }));
+    renderAt('/app/acme/ansible/schedules/sched-1/edit');
+    await rename(user);
+    expect(await save(user)).toEqual({ name: 'renamed' });
+  });
+
+  it('shows a stored empty limit apart from none, and removes it', async () => {
+    const user = userEvent.setup();
+    serveTemplate(prompts(['limit', 'tags']));
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(schedule({ config: { limit: '' } }));
+    renderAt('/app/acme/ansible/schedules/sched-1/edit');
+    // One hint: the limit is stored empty, and the tags are not stored.
+    expect(await screen.findAllByText(/^Stored empty/)).toHaveLength(1);
+    await user.click(screen.getByRole('button', { name: 'Remove limit' }));
+    expect(screen.queryByText(/^Stored empty/)).toBeNull();
+    expect(await save(user)).toEqual({ config: {} });
+  });
+
+  it('keeps a stored empty limit when another launch value changes', async () => {
+    const user = userEvent.setup();
+    serveTemplate(prompts(['limit', 'tags']));
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(schedule({ config: { limit: '' } }));
+    renderAt('/app/acme/ansible/schedules/sched-1/edit');
+    await user.type(await screen.findByLabelText('Tags'), 'patch');
+    expect(await save(user)).toEqual({ config: { limit: '', tags: 'patch' } });
+  });
+
+  it.each([
+    ['with pointers', true],
+    ['from an API without pointers', false],
+  ])('shows each refused launch value at its own field, %s', async (_name, pointers) => {
+    const user = userEvent.setup();
+    const cases: [label: string, key: string, detail: string][] = [
+      ['Limit', 'limit', 'limit needs ask-limit-on-launch on the job template'],
+      ['Tags', 'tags', 'tags needs ask-tags-on-launch on the job template'],
+      ['Skip tags', 'skip_tags', 'skip-tags needs ask-skip-tags-on-launch on the job template'],
+      ['Extra vars (YAML)', 'extra_vars', 'extra-vars ("limit") needs ask-variables-on-launch on the job template'],
+    ];
+    renderAt('/app/acme/ansible/schedules/sched-1/edit');
+    await user.type(await screen.findByLabelText('Tags'), 'patch');
+    for (const [label, key, detail] of cases) {
+      const refusals = [{ pointer: `/data/attributes/config/${key}`, detail }];
+      vi.mocked(ansibleSchedulesApi.update).mockRejectedValue(Object.assign(new Error(detail), { status: 400, ...(pointers ? { refusals } : {}) }));
+      await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+      await waitFor(() => { expect(screen.getByLabelText(label)).toHaveAccessibleDescription(detail); });
+      expect(FIELDS.filter((field) => screen.getByLabelText(field).getAttribute('aria-invalid') === 'true')).toEqual([label]);
+      expect(screen.getAllByText(detail)).toHaveLength(1);
+    }
+  });
+
+  it('shows two refused launch values at both fields', async () => {
+    const user = userEvent.setup();
+    renderAt('/app/acme/ansible/schedules/sched-1/edit');
+    await user.type(await screen.findByLabelText('Tags'), 'patch');
+    vi.mocked(ansibleSchedulesApi.update).mockRejectedValue(Object.assign(new Error('no limit'), {
+      status: 400,
+      refusals: [
+        { pointer: '/data/attributes/config/limit', detail: 'no limit' },
+        { pointer: '/data/attributes/config/tags', detail: 'no tags' },
+      ],
+    }));
+    await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+    await waitFor(() => { expect(screen.getByLabelText('Limit')).toHaveAccessibleDescription('no limit'); });
+    expect(screen.getByLabelText('Tags')).toHaveAccessibleDescription('no tags');
+  });
+
+  it('ties the hint of a value the template does not prompt for to its field', async () => {
+    serveTemplate(prompts(['tags']));
+    renderAt('/app/acme/ansible/schedules/new?type=job_template&target=tpl-1');
+    await waitFor(() => { expect(disabled()).toEqual([true, false, true, true]); });
+    expect(screen.getByLabelText('Limit')).toHaveAccessibleDescription('The template does not prompt for it on launch.');
+  });
+
+  it('shows a refused launch value at the launch values', async () => {
+    const user = userEvent.setup();
+    renderAt('/app/acme/ansible/schedules/sched-1/edit');
+    const refusal = 'extra-vars ("timezone") needs ask-variables-on-launch on the job template';
+    await user.type(await screen.findByLabelText('Extra vars (YAML)'), 'timezone: UTC');
+    vi.mocked(ansibleSchedulesApi.update).mockRejectedValue(Object.assign(new Error(refusal), { status: 400 }));
+    await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+    expect(await within(screen.getByRole('region', { name: /Launch values/ })).findByText(refusal)).toBeInTheDocument();
+  });
+});
