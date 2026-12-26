@@ -227,11 +227,15 @@ function EditWorkspaceFormBody({
     }
   }, [repositorySelectOpen]);
 
+  // An update cannot disconnect a workspace yet (#1646), so a saved connection can be replaced and not
+  // deselected. Choosing it again brings back its saved repository and branch.
   const handleVcsConnectionChange = (newId: string) => {
+    if (newId === vcsConnectionId || (!newId && originalVcsConnectionId)) return;
+    const back = !!newId && newId === originalVcsConnectionId;
     setVcsConnectionId(newId);
     setSelectedVcsProject('');
-    setSelectedRepository('');
-    setSelectedBranch('');
+    setSelectedRepository(back ? originalRepository : '');
+    setSelectedBranch(back ? originalBranch : '');
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -255,7 +259,8 @@ function EditWorkspaceFormBody({
         name: name.trim(),
         // An update keeps an attribute it leaves out, so a cleared field sends "" to clear it.
         description: description.trim(),
-        vcs_connection_id: vcsConnectionId || null,
+        // Left out while unchanged; it never becomes empty on a connected workspace.
+        vcs_connection_id: vcsConnectionId === originalVcsConnectionId ? undefined : vcsConnectionId,
         vcs_repository: selectedRepository || undefined,
         vcs_branch: effectiveBranch || undefined,
         working_directory: workingDirectory.trim(),
@@ -266,7 +271,9 @@ function EditWorkspaceFormBody({
         auto_apply: autoApply,
         allow_destroy_plan: allowDestroyPlan,
         execution_mode: executionMode === 'inherit' ? undefined : executionMode,
-        agent_pool_id: executionMode === 'inherit' ? undefined : executionMode === 'agent' && agentPoolId ? agentPoolId : null,
+        // Null clears the pool, which also takes the workspace out of agent mode, so Agent without a
+        // chosen pool leaves it out.
+        agent_pool_id: executionMode === 'inherit' ? undefined : executionMode === 'agent' ? agentPoolId || undefined : null,
         execution_overwritten: inheritSupported ? executionMode !== 'inherit' : undefined,
         force_delete: forceDelete,
         run_image_id: runImageId,
@@ -368,7 +375,8 @@ function EditWorkspaceFormBody({
                   <div
                     key={conn.id}
                     className={cn(
-                      'p-3 border-2 rounded-lg cursor-pointer transition-all',
+                      'p-3 border-2 rounded-lg transition-all',
+                      isSelected && originalVcsConnectionId ? 'cursor-default' : 'cursor-pointer',
                       isSelected
                         ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/20'
                         : 'border-gray-200 dark:border-white/10 hover:border-blue-300'
@@ -405,6 +413,9 @@ function EditWorkspaceFormBody({
                 Connect to a different VCS
               </Button>
             </div>
+          )}
+          {originalVcsConnectionId && (
+            <FieldHint size="sm">You can choose another connection, but disconnecting is not available yet.</FieldHint>
           )}
         </div>
 
