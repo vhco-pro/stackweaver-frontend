@@ -85,7 +85,7 @@ export default function PasswordSet() {
           <Label htmlFor="pw-confirm">Confirm password</Label>
           <Input id="pw-confirm" type="password" autoComplete="new-password" value={confirm} onChange={(e) => { setConfirm(e.target.value); }} disabled={loading} />
         </div>
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <GradientButton type="submit" disabled={loading}>
           {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Saving...</> : 'Save password'}
         </GradientButton>

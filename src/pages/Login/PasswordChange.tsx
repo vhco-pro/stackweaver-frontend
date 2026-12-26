@@ -145,7 +145,7 @@ export default function PasswordChange() {
                         disabled={loading}
                     />
                 </div>
-                {error && <p className="text-sm text-destructive" data-testid="pw-change-error">{error}</p>}
+                {error && <p role="alert" className="text-sm text-destructive" data-testid="pw-change-error">{error}</p>}
                 <GradientButton type="submit" disabled={loading}>
                     {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Saving...</> : 'Change password'}
                 </GradientButton>

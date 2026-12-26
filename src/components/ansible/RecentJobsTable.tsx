@@ -8,7 +8,7 @@
  * check or syntax job carries its job type badge beside the link (#1376).
  */
 
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { AlertTriangle } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { AnsibleJob } from '@/api/ansible';
@@ -26,6 +26,15 @@ import { CommitCell } from './CommitCell';
 import { jobCommitUrl } from './commitUrl';
 import { JobTypeBadge } from './JobTypeBadge';
 
+/** A row that is no job, such as an occurrence a schedule skipped. */
+export interface OtherRow {
+  id: string;
+  /** Its place among the jobs, by their creation. */
+  at: string;
+  /** Renders the row; `between` is how many columns the table has between Status and Started. */
+  render: (between: number) => ReactNode;
+}
+
 export interface RecentJobsTableProps {
   orgName: string;
   jobs: AnsibleJob[];
@@ -34,6 +43,8 @@ export interface RecentJobsTableProps {
   /** The muted line under the link. */
   secondLine: (job: AnsibleJob) => ReactNode;
   /** The page of the job's commit on its provider; the commit stays plain text without one. */
+  /** Rows placed among the jobs by time, newest first. */
+  otherRows?: OtherRow[];
   /** A row's actions; adds a last column, kept visible at the bottom right of a row on a phone. */
   rowActions?: (job: AnsibleJob) => ReactNode;
 }
@@ -47,9 +58,12 @@ const rowText = {
   meta: `${textScale.meta} [[data-control-style=classic]_&]:text-xs`,
 } as const;
 
-export function RecentJobsTable({ orgName, jobs, name, secondLine, rowActions }: RecentJobsTableProps) {
+export function RecentJobsTable({ orgName, jobs, name, secondLine, otherRows, rowActions }: RecentJobsTableProps) {
   // The commit column appears only when the API reports the commit each job ran.
   const showCommit = jobs.some((j) => j.source_commit !== undefined);
+  // The jobs keep the order they came in unless other rows go between them.
+  const timeOf = (entry: AnsibleJob | OtherRow) => Date.parse('render' in entry ? entry.at : entry.created_at);
+  const entries: (AnsibleJob | OtherRow)[] = otherRows?.length ? [...jobs, ...otherRows].sort((a, b) => timeOf(b) - timeOf(a)) : jobs;
   return (
     <Table className={table}>
       <TableHeader className={head}>
@@ -68,7 +82,9 @@ export function RecentJobsTable({ orgName, jobs, name, secondLine, rowActions }:
         </TableRow>
       </TableHeader>
       <TableBody>
-        {jobs.map((job) => {
+        {entries.map((entry) => {
+          if ('render' in entry) return <Fragment key={entry.id}>{entry.render(showCommit ? 2 : 1)}</Fragment>;
+          const job = entry;
           const live = job.status === 'running' || job.status === 'pending';
           const warnings = job.warnings_count ?? 0;
           const elapsed = formatDuration(job.started_at, job.finished_at);

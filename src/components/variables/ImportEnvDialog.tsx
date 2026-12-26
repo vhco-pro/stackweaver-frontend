@@ -550,7 +550,7 @@ export function ImportEnvDialog({
                         const blocked = isBlocked(row);
                         const conflict = isConflict(row);
                         return (
-                          <TableRow key={row.id} className={cn(blocked && 'opacity-70')}>
+                          <TableRow key={row.id}>
                             <TableCell className="px-3 py-2">
                               <Checkbox
                                 checked={!blocked && row.selected}

@@ -171,6 +171,9 @@ export interface ScheduleListCapabilities {
   patchesWindow: boolean;
   /** Whether a create accepts a status, so a schedule can start disabled (#1324). */
   createsDisabled: boolean;
+  /** Whether a create, and whether a PATCH, takes the limit on a late occurrence (misfire-grace). */
+  createsGrace: boolean;
+  patchesGrace: boolean;
 }
 
 /** What the schedule list's meta says the API does; an older API keeps what it always had. */
@@ -182,6 +185,8 @@ export function scheduleListCapabilities(meta: Record<string, unknown> | undefin
     types,
     patchesWindow: patch.includes('start-date-time') && patch.includes('end-date-time'),
     createsDisabled: create.includes('status'),
+    createsGrace: create.includes('misfire-grace'),
+    patchesGrace: patch.includes('misfire-grace'),
   };
 }
 

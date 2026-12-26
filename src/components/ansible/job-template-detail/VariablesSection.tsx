@@ -4,7 +4,8 @@
  * The job template's Variables section, as the job template lab draws it: one table of what a
  * launch without overrides passes to Ansible, from the effective-variables preview, with filters
  * per source. All shows one row per name with the value that wins; "replaces N" opens what it
- * replaced; the platform variables sit behind a disclosure. The Template variables view keeps the
+ * replaced; the variables a job sets itself sit behind a disclosure, by name and condition, and an entry
+ * stored under one of their names is marked. An API without those lists its platform variables there. The Template variables view keeps the
  * existing edit and delete actions for every saved template variable. Against an API without the
  * preview the section falls back to separate lists.
  */
@@ -13,7 +14,7 @@ import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, Edit, Lock, RefreshCw, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { ansibleJobTemplatesApi, type EffectiveVariableEntry, type EffectiveVariableSource } from '@/api/ansible';
+import { ansibleJobTemplatesApi, type EffectiveJobVariable, type EffectiveVariableEntry, type EffectiveVariableSource } from '@/api/ansible';
 import { foot, head, row, table, td, th, tsub } from '@/components/ansible/playbook-detail/tableStyle';
 import { pillBase, pillPlain } from '@/components/ansible/playbook-detail/pillStyle';
 import { textScale } from '@/lib/controlStyles';
@@ -69,6 +70,45 @@ const sourceMeta = (s: EffectiveVariableSource) => SOURCES.find((x) => x.value =
 const FOOTNOTE =
   'This previews what a launch without overrides passes to Ansible as extra vars. Platform variables come first. A priority variable set overrides everything, and among priority sets the last by name wins. A regular variable set fills only names nothing earlier set, so platform variables win over it and the first set by name wins among regular sets. Template variables, then the template\'s extra vars, override everything but priority sets. A launch\'s own extra vars come last, and a machine credential can add the become password at run time.';
 
+const JOB_VARIABLES_FOOTNOTE =
+  'This previews what a launch without overrides passes to Ansible as extra vars. A priority variable set overrides everything, and among priority sets the last by name wins. A regular variable set fills only names nothing earlier set, so the first set by name wins among regular sets. Template variables, then the template\'s extra vars, override everything but priority sets. A launch\'s own extra vars come after those. Last, the job adds the variables that describe it: only Stackweaver gives those names a value, so one stored under a reserved name is not passed to the job. A machine credential can add the become password at run time.';
+
+/** The mark of an entry whose name only the platform gives a value. */
+function ReservedMark() {
+  return <span className={cn(tsub, 'block text-amber-700 dark:text-amber-300')}>Reserved: not passed to the job</span>;
+}
+
+/** The variables a job sets itself, by name and the condition under which a job has each. */
+function JobVariables({ variables }: { variables: EffectiveJobVariable[] }) {
+  return (
+    <details data-testid="job-variables" className="border-t border-slate-200 dark:border-white/8">
+      <summary className={cn("flex min-h-11 cursor-pointer flex-wrap items-center gap-2 px-[18px] font-semibold", textScale.bodySm)}>
+        <ChevronDown aria-hidden="true" className="h-4 w-4" />
+        <span>Set by the job when it runs</span>
+        <span className="font-normal text-muted-foreground">{variables.length} variables</span>
+      </summary>
+      <Table className={table}>
+        <TableHeader className={head}>
+          <TableRow>
+            <TableHead className={th}>Variable</TableHead>
+            <TableHead className={th}>Present</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {variables.map((v) => (
+            <TableRow key={v.name} data-testid={`job-variable-${v.name}`} className={row}>
+              <TableCell className={td}>
+                <span className={cn("font-mono font-semibold [overflow-wrap:anywhere]", textScale.mono)}>{v.name}</span>
+              </TableCell>
+              <TableCell className={td}>{v.condition}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </details>
+  );
+}
+
 /** A value as text. A string that reads as another type, such as "3", keeps its quotes. */
 function valueText(v: unknown): string {
   if (typeof v !== 'string') return JSON.stringify(v);
@@ -121,7 +161,7 @@ function overriddenBy(entry: EffectiveVariableEntry): string {
   return w.source === 'variable-set' ? (w['source-name'] ?? 'a variable set') : sourceMeta(w.source).label;
 }
 
-function AllView({ entries, orgName }: { entries: EffectiveVariableEntry[]; orgName: string }) {
+function AllView({ entries, jobVariables, orgName }: { entries: EffectiveVariableEntry[]; jobVariables?: EffectiveJobVariable[]; orgName: string }) {
   const [open, setOpen] = useState<Set<string>>(new Set());
   const winners = entries.filter((e) => e.wins).sort((a, b) => a.name.localeCompare(b.name));
   const own = winners.filter((e) => e.source !== 'platform');
@@ -160,6 +200,7 @@ function AllView({ entries, orgName }: { entries: EffectiveVariableEntry[]; orgN
                 <ChevronDown aria-hidden="true" className={cn('h-3 w-3 transition-transform', isOpen && 'rotate-180')} />
               </button>
             )}
+            {e.reserved && <ReservedMark />}
           </TableCell>
           <TableCell className={td}>
             <ValueCell entry={e} />
@@ -210,6 +251,7 @@ function AllView({ entries, orgName }: { entries: EffectiveVariableEntry[]; orgN
           </Table>
         </details>
       )}
+      {jobVariables && <JobVariables variables={jobVariables} />}
     </div>
   );
 }
@@ -230,6 +272,7 @@ function SourceView({ entries, source, orgName }: { entries: EffectiveVariableEn
           <TableRow key={`${e.name}-${i}`} className={cn(row, !e.wins && 'text-muted-foreground')}>
             <TableCell className={td}>
               <span className={cn("font-mono font-semibold [overflow-wrap:anywhere]", textScale.mono)}>{e.name}</span>
+              {e.reserved && <ReservedMark />}
             </TableCell>
             <TableCell className={td}>
               <ValueCell entry={e} />
@@ -267,7 +310,8 @@ function TemplateVariablesView<V extends SavedTemplateVariable>({
   return (
     <ul>
       {[...variables].sort((a, b) => a.key.localeCompare(b.key)).map((v) => {
-        const overridden = entries?.find((e) => e.source === 'template-variable' && e.name === v.key && !e.wins);
+        const passed = entries?.find((e) => e.source === 'template-variable' && e.name === v.key);
+        const overridden = passed && !passed.wins ? passed : undefined;
         return (
         <li
           key={v.id}
@@ -291,6 +335,7 @@ function TemplateVariablesView<V extends SavedTemplateVariable>({
                 </>
               )}
             </div>
+            {passed?.reserved && <ReservedMark />}
           </div>
           {canManage && (
             <>
@@ -389,13 +434,15 @@ export function VariablesSection<V extends SavedTemplateVariable>(props: Variabl
   }
   if (!preview.data) return <FallbackLists props={props} />;
 
-  const { entries } = preview.data;
+  const { entries, 'job-variables': jobVariables } = preview.data;
+  // An API whose jobs set their own variables has no entries of the platform's.
+  const sources = SOURCES.filter((s) => s.value !== 'template-variable' && !(jobVariables && s.value === 'platform'));
   const names = (s: EffectiveVariableSource) => new Set(entries.filter((e) => e.source === s).map((e) => e.name)).size;
   const allCount = new Set(entries.filter((e) => e.wins).map((e) => e.name)).size;
   const options = [
     { value: 'all' as Filter, label: 'All', count: allCount },
     { value: 'template-variable' as Filter, label: <SourceLabel source="template-variable" />, count: props.templateVariables.length, 'aria-label': `Template variables ${props.templateVariables.length}` },
-    ...SOURCES.filter((s) => s.value !== 'template-variable').map((s) => ({ value: s.value, label: <SourceLabel source={s.value} />, count: names(s.value), 'aria-label': `${s.label} ${names(s.value)}` })),
+    ...sources.map((s) => ({ value: s.value, label: <SourceLabel source={s.value} />, count: names(s.value), 'aria-label': `${s.label} ${names(s.value)}` })),
   ].sort((a, b) => order(a.value) - order(b.value));
 
   return (
@@ -411,12 +458,12 @@ export function VariablesSection<V extends SavedTemplateVariable>(props: Variabl
       {preview.data.withheld && (
         <p className={cn("mx-[18px] mb-2 text-muted-foreground", textScale.bodySm)}>Some variables come from variable sets you cannot read and are not shown.</p>
       )}
-      {filter === 'all' && <AllView entries={entries} orgName={orgName} />}
+      {filter === 'all' && <AllView entries={entries} jobVariables={jobVariables} orgName={orgName} />}
       {filter === 'template-variable' && (
         <TemplateVariablesView variables={props.templateVariables} entries={entries} canManage={props.canManage} onEdit={props.onEditVariable} onDelete={props.onDeleteVariable} />
       )}
       {filter !== 'all' && filter !== 'template-variable' && <SourceView entries={entries} source={filter} orgName={orgName} />}
-      <div className={foot}>{FOOTNOTE}</div>
+      <div className={foot}>{jobVariables ? JOB_VARIABLES_FOOTNOTE : FOOTNOTE}</div>
     </Card>
   );
 }

@@ -40,6 +40,7 @@ function pastState(status: ScheduleRun['status']): TickState {
     case 'pending':
       return 'run';
     case 'canceled':
+    case 'skipped':
       return 'idle';
   }
 }
@@ -61,9 +62,13 @@ export interface ScheduleLaneProps {
 export function ScheduleLane({ name, timezone, recentRuns, upcoming, off, truncated, now }: ScheduleLaneProps) {
   const today = zonedParts(now, timezone);
   const ticks: Tick[] = [];
+  let skipped = 0;
   for (const run of recentRuns ?? []) {
-    const at = zonedParts(run.createdAt, timezone);
+    // A skipped occurrence stands at the time it was due.
+    const skip = run.kind === 'skipped';
+    const at = zonedParts((skip && run.scheduledFor) || run.createdAt, timezone);
     if (at.day !== today.day) continue;
+    if (skip) skipped += 1;
     ticks.push({ key: `p-${run.id}`, minutes: at.minutes, label: `${showClock(at.time)} ${run.status}`, state: off ? 'off' : pastState(run.status) });
   }
   let nextMarked = false;
@@ -82,7 +87,7 @@ export function ScheduleLane({ name, timezone, recentRuns, upcoming, off, trunca
     <div className="min-w-[150px]">
       <div
         role="img"
-        aria-label={`Today's runs of ${name}: ${ticks.length}${truncatedLabel ? `. ${truncatedLabel}` : ''}`}
+        aria-label={`Today's runs of ${name}: ${ticks.length - skipped}${skipped ? `, ${skipped} skipped` : ''}${truncatedLabel ? `. ${truncatedLabel}` : ''}`}
         className="relative h-[22px] w-full rounded-md border border-slate-200 bg-slate-900/[0.04] dark:border-white/10 dark:bg-white/[0.05]"
       >
         {ticks.map((t) => (

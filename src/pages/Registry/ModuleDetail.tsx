@@ -962,7 +962,7 @@ export default function ModuleDetail() {
                 </p>
                 <Button
                   variant="outline"
-                  className="w-full gap-2 text-destructive hover:text-destructive border-destructive/50 hover:border-destructive hover:bg-destructive/10"
+                  className="w-full gap-2 text-destructive hover:text-destructive border-destructive/70 hover:border-destructive hover:bg-destructive/10"
                   onClick={() => { setConfirmDialog({ kind: 'version', version: selectedVersion.version }); }}
                   disabled={deleting}
                 >

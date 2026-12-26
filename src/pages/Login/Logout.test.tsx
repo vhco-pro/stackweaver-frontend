@@ -29,10 +29,10 @@ function renderLogout() {
 }
 
 /** Records the forms the page submits instead of letting jsdom try to navigate. */
-function captureSubmits(): Array<{ method: string; action: string; fields: number }> {
-  const submitted: Array<{ method: string; action: string; fields: number }> = [];
+function captureSubmits(): Array<{ method: string; action: string; all: unknown; fields: string[] }> {
+  const submitted: Array<{ method: string; action: string; all: unknown; fields: string[] }> = [];
   vi.spyOn(HTMLFormElement.prototype, 'submit').mockImplementation(function (this: HTMLFormElement) {
-    submitted.push({ method: this.method.toLowerCase(), action: this.action, fields: this.elements.length });
+    submitted.push({ method: this.method.toLowerCase(), action: this.action, all: new FormData(this).get('all'), fields: [...new FormData(this).keys()] });
   });
   return submitted;
 }
@@ -51,6 +51,16 @@ describe('Logout', () => {
     expect(submitted).toHaveLength(1);
     expect(submitted[0].method).toBe('post');
     expect(submitted[0].action).toMatch(/\/auth\/session\/end$/);
+    // Every account of the browser goes, not only the signed-in one.
+    expect(submitted[0].all).toBe('true');
+  });
+
+  it('says it signs out of all when the accounts cannot be listed', async () => {
+    authClient.searchSessions.mockRejectedValue(new Error('unavailable'));
+    const submitted = captureSubmits();
+    renderLogout();
+    (await screen.findByRole('button', { name: 'Sign out of all' }, { timeout: 5000 })).click();
+    expect(submitted[0].all).toBe('true');
   });
 
   it('"Sign out of all" signs out through the API', async () => {
@@ -63,6 +73,8 @@ describe('Logout', () => {
     expect(submitted).toHaveLength(1);
     expect(submitted[0].method).toBe('post');
     expect(submitted[0].action).toMatch(/\/auth\/session\/end$/);
-    expect(submitted[0].fields, 'the form carries no ID token or other field').toBe(0);
+    // Every account of the browser goes, not only the signed-in one.
+    expect(submitted[0].all).toBe('true');
+    expect(submitted[0].fields, 'the form carries no ID token or other field').toEqual(['all']);
   });
 });

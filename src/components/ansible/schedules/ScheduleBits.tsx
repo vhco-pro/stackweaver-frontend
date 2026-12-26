@@ -5,18 +5,20 @@
  * with its type icon, its last status, the next-run cell and the failure notice's actions.
  */
 
-import { AlertTriangle, Database, FileCode2, FileText, Globe, Play, Workflow, X } from 'lucide-react';
+import { AlertTriangle, Database, FileCode2, FileText, Globe, Play, SkipForward, Workflow, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import type { AnsibleSchedule, ScheduleRunKind, ScheduleType } from '@/api/ansible';
+import type { AnsibleSchedule, ScheduleRun, ScheduleRunKind, ScheduleType } from '@/api/ansible';
 import { Button } from '@/components/ui/button';
+import { TableCell, TableRow } from '@/components/ui/table';
 import { RunPill } from '@/components/ansible/playbook-detail/RunStatus';
 import type { RunOutcome } from '@/components/ansible/playbook-detail/model';
 import { pillBase, pillPlain, pillTone } from '@/components/ansible/playbook-detail/pillStyle';
+import { row as labRow, td as labTd, tdRight } from '@/components/ansible/playbook-detail/tableStyle';
 import { textScale } from '@/lib/controlStyles';
 import type { Upcoming } from '@/lib/schedules/api';
 import { SCHEDULE_TYPE_LABEL, type ScheduleTarget } from '@/lib/schedules/targets';
-import { distance, showClock } from '@/lib/schedules/time';
-import { followedSync, isLaunchRefused, lastSkipText, nextRunOf } from '@/lib/schedules/status';
+import { dayLabel, distance, showClock, span, zonedParts } from '@/lib/schedules/time';
+import { followedSync, isLastOccurrenceSkipped, isLaunchRefused, lastSkipText, nextRunOf, skipReasonText, zoneAbbreviation } from '@/lib/schedules/status';
 import { cn } from '@/lib/utils';
 
 /** A schedule's zone as a small chip with a globe. */
@@ -75,11 +77,71 @@ function outcomeOfStatus(status: string | undefined): RunOutcome | null {
   }
 }
 
-/** A schedule's last status: the pill and how long ago, "Launch refused" or "No runs yet". */
+/** The status of a skipped occurrence, with the reason as its tooltip; the caller shows it as text too. */
+function SkippedPill({ reason }: { reason?: string }) {
+  return (
+    <span className={cn(pillBase, pillTone.idle)} title={reason}>
+      <SkipForward aria-hidden="true" className="h-3.5 w-3.5" />
+      Skipped
+    </span>
+  );
+}
+
+/**
+ * An occurrence the schedule skipped, as a row among its runs: when it was due, how long after that
+ * the scheduler reached it, and why it did not launch. `between` is how many columns the table has
+ * between Status and Started.
+ */
+export function SkippedRow({ skip, timezone, now, between }: { skip: ScheduleRun; timezone: string; now: number; between: number }) {
+  const due = skip.scheduledFor ? zonedParts(skip.scheduledFor, timezone) : null;
+  const today = zonedParts(now, timezone).day;
+  const reached = skip.scheduledFor ? span(Date.parse(skip.createdAt) - Date.parse(skip.scheduledFor)) : '';
+  const reason = skipReasonText(skip.reason);
+  const td = cn(labTd, textScale.control);
+  const sub = cn('text-muted-foreground', textScale.meta);
+  return (
+    <TableRow data-testid={`skipped-${skip.id}`} className={labRow}>
+      <TableCell className={td}>
+        {due && skip.scheduledFor && (
+          <>
+            <span>{`due ${due.day === today ? '' : `${dayLabel(due.day, today)} `}${showClock(due.time)} ${zoneAbbreviation(skip.scheduledFor, timezone)}`}</span>
+            <div className={sub}>{reached ? `reached ${reached} later` : 'reached within a minute'}</div>
+          </>
+        )}
+      </TableCell>
+      <TableCell className={td}>
+        <SkippedPill />
+        {reason && <div className={cn(sub, 'mt-0.5')}>{reason}</div>}
+      </TableCell>
+      {between > 0 && <TableCell colSpan={between} className="max-sm:hidden" />}
+      {/* As large as the times around it: a job's is a step smaller than a sync's or a workflow run's. */}
+      <TableCell className={cn(labTd, tdRight, 'whitespace-nowrap text-right text-muted-foreground', between > 0 ? textScale.meta : textScale.control)}>
+        {distance(skip.createdAt, now)}
+      </TableCell>
+      <TableCell className="max-sm:hidden" />
+    </TableRow>
+  );
+}
+
+/**
+ * A schedule's last status: the pill and how long ago, "Launch refused" or "No runs yet", and a
+ * "Skipped" mark with the reason while its most recent occurrence is one it skipped. An API that does not
+ * say whether it is gets the last skip in words.
+ */
 export function LastStatus({ schedule, now }: { schedule: AnsibleSchedule; now: number }) {
   const outcome = outcomeOfStatus(schedule.last_run_status);
-  const skipped = lastSkipText(schedule, now);
-  const skippedLine = skipped && <span className={cn('text-muted-foreground', textScale.meta)}>{skipped}</span>;
+  const sub = cn('text-muted-foreground', textScale.meta);
+  const reason = skipReasonText(schedule.last_skip_reason);
+  const lastSkip = schedule.last_occurrence_skipped === undefined ? lastSkipText(schedule, now) : null;
+  const skippedLine = schedule.last_skipped_at && isLastOccurrenceSkipped(schedule) ? (
+    <div className="flex flex-col items-start gap-0.5">
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        <SkippedPill reason={reason} />
+        <span className={sub}>{distance(schedule.last_skipped_at, now)}</span>
+      </span>
+      {reason && <span className={sub}>{reason}</span>}
+    </div>
+  ) : lastSkip && <span className={sub}>{lastSkip}</span>;
   if (!outcome || !schedule.last_run_at) {
     const none = <span className={cn(pillBase, pillTone.idle, textScale.meta)}>No runs yet</span>;
     return skippedLine ? <div className="flex flex-col items-start gap-0.5">{none}{skippedLine}</div> : none;
@@ -94,7 +156,7 @@ export function LastStatus({ schedule, now }: { schedule: AnsibleSchedule; now: 
       ) : (
         <RunPill outcome={outcome} />
       )}
-      <span className={cn('text-muted-foreground', textScale.meta)}>
+      <span className={sub}>
         {followedSync(schedule, now) ? 'Followed a sync already running · ' : ''}
         {distance(schedule.last_run_at, now)}
       </span>

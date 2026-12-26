@@ -52,6 +52,11 @@ const friendlyMessageMap: Record<string, string> = {
     'rate limit exceeded': 'Too many requests. Please try again in a moment.',
 };
 
+// What fetch rejects with when no answer came: Chromium, Firefox and Safari.
+const networkErrorRegex = /^(Failed to fetch|NetworkError when attempting to fetch resource|Load failed)/;
+
+const networkErrorMessage = 'The server could not be reached. Check your connection and try again.';
+
 // Generic fallback returned when the error message is missing,
 // internal, or blocklisted.
 const genericFallback = 'An error occurred. Please try again.';
@@ -67,6 +72,14 @@ export function toFriendlyError(err: unknown, fallback?: string): string {
         return safeFallback;
     }
     const msg = err.message;
+    // The browser's own text for a failed request says nothing a person can act on, and any
+    // other TypeError is a programming error.
+    if (err instanceof TypeError) {
+        if (networkErrorRegex.test(msg)) return networkErrorMessage;
+        console.error('sign-in: unexpected error:', err);
+        return safeFallback;
+    }
+
     if (!msg) {
         return safeFallback;
     }

@@ -3,7 +3,7 @@
 // A schedule's state as the Schedules pages read it: a refused launch, a followed sync and the next
 // run in local time, from the scheduler's upcoming runs when the API serves them.
 
-import type { AnsibleSchedule, ScheduleFailure } from '@/api/ansible';
+import type { AnsibleSchedule, ScheduleFailure, ScheduleRun, ScheduleRunCounts } from '@/api/ansible';
 import type { Upcoming } from './api';
 import { dayLabel, distance, showClock, wallDayAt, wallTimeAt, zonedParts } from './time';
 
@@ -83,15 +83,57 @@ export function followedSync(schedule: AnsibleSchedule, now: number): boolean {
 }
 
 const SKIP_REASONS: Record<string, string> = {
-  previous_occurrence_queued: 'the previous occurrence was still queued',
-  queue_full: "the workflow's queue was full",
+  late: 'Reached too late',
+  previous_occurrence_queued: 'An earlier occurrence had not started',
+  queue_full: "The workflow's queue was full",
 };
 
-/** The last occurrence a workflow schedule skipped and why, or null. A reason this page does not know is left out. */
+/** Why an occurrence was skipped, in words, or undefined for a reason this page does not know. */
+export function skipReasonText(reason: string | undefined): string | undefined {
+  return reason !== undefined && Object.hasOwn(SKIP_REASONS, reason) ? SKIP_REASONS[reason] : undefined;
+}
+
+/** The last occurrence the schedule skipped and why, or null. A reason this page does not know is left out. */
 export function lastSkipText(schedule: AnsibleSchedule, now: number): string | null {
   if (!schedule.last_skipped_at) return null;
-  const reason = SKIP_REASONS[schedule.last_skip_reason ?? ''];
-  return `Skipped ${distance(schedule.last_skipped_at, now)}${reason ? `: ${reason}` : ''}`;
+  const reason = skipReasonText(schedule.last_skip_reason);
+  return `Skipped ${distance(schedule.last_skipped_at, now)}${reason ? `: ${reason.charAt(0).toLowerCase()}${reason.slice(1)}` : ''}`;
+}
+
+/** Whether the schedule's most recent occurrence was skipped, as the API says; a Run now is no occurrence. */
+export function isLastOccurrenceSkipped(schedule: AnsibleSchedule): boolean {
+  return schedule.last_occurrence_skipped === true;
+}
+
+/** The schedule's recent runs without the occurrences it skipped, and those skips; both newest first. */
+export function splitRecentRuns(schedule: AnsibleSchedule): { runs: ScheduleRun[]; skips: ScheduleRun[] } {
+  const recent = schedule.recent_runs ?? [];
+  return { runs: recent.filter((r) => r.kind !== 'skipped'), skips: recent.filter((r) => r.kind === 'skipped') };
+}
+
+/** How many runs the schedule had in the last 24 hours, whatever the list of them leaves out; a skip is none. */
+export function recentRunTotal(counts: ScheduleRunCounts): number {
+  return counts.pending + counts.running + counts.successful + counts.failed + counts.canceled;
+}
+
+/** How many of a job template schedule's jobs the Runs tab leaves out, or null when it lists them all. */
+export function cutJobsNote(listed: number, total: number | null): string | null {
+  return total !== null && listed < total ? `Lists the newest ${listed} of ${total} jobs from this schedule.` : null;
+}
+
+/**
+ * What the Runs tab leaves out of the last 24 hours, or null when it is complete. A job template
+ * schedule's jobs are read apart from the recent runs (cutJobsNote), so there only its skips are cut.
+ */
+export function cutRunsNote(schedule: AnsibleSchedule): string | null {
+  const counts = schedule.recent_run_counts;
+  if (!counts || !schedule.recent_runs_truncated) return null;
+  const skipped = counts.skipped ?? 0;
+  if (schedule.type === 'job_template') {
+    const listed = splitRecentRuns(schedule).skips.length;
+    return listed < skipped ? `Lists the newest ${listed} of ${skipped} skipped occurrences in the last 24 hours.` : null;
+  }
+  return `Lists the newest ${schedule.recent_runs?.length ?? 0} of ${recentRunTotal(counts) + skipped} runs${skipped ? ' and skipped occurrences' : ''} in the last 24 hours.`;
 }
 
 /** The schedule's next run as a local time with its zone abbreviation, from S1 when served. */

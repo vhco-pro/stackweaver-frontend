@@ -226,12 +226,47 @@ describe('the schedules list', () => {
     expect(await screen.findByTestId('schedule-latest-failure')).toHaveTextContent('Launch refused nightly');
   });
 
-  it('shows the last skipped occurrence under the last status', async () => {
-    serve(FAILED, { ...failedRuns, 'last-skipped-at': new Date(NOW - 60_000).toISOString(), 'last-skip-reason': 'queue_full' });
+  // The late and overlapping occurrences spec, AC-15: the mark is for the most recent occurrence.
+  it.each([
+    ['late', 'Reached too late'],
+    ['previous_occurrence_queued', 'An earlier occurrence had not started'],
+    ['queue_full', "The workflow's queue was full"],
+  ])('marks a schedule whose most recent occurrence was skipped, with the reason in view: %s', async (reason, words) => {
+    serve(FAILED, { ...failedRuns, 'last-occurrence-skipped': true, 'last-skipped-at': new Date(NOW - 60_000).toISOString(), 'last-skip-reason': reason });
     renderAt('/app/acme/ansible/schedules');
     const row = await listRow();
     expect(row.getByText('Failed')).toBeInTheDocument();
-    expect(row.getByText("Skipped 1 min ago: the workflow's queue was full")).toBeInTheDocument();
+    expect(row.getByText('Skipped')).toHaveAttribute('title', words);
+    expect(row.getByText(words)).toBeVisible();
+  });
+
+  it('keeps the mark after a Run now, which is no occurrence', async () => {
+    serve(BY_HAND, {
+      ...failedRuns, 'last-run-at': new Date(NOW - 60_000).toISOString(), 'last-run-status': 'successful',
+      'last-occurrence-skipped': true, 'last-skipped-at': new Date(NOW - 7200_000).toISOString(), 'last-skip-reason': 'late',
+    });
+    renderAt('/app/acme/ansible/schedules');
+    const row = await listRow();
+    expect(row.getByText('Successful')).toBeInTheDocument();
+    expect(row.getByText('Skipped')).toBeInTheDocument();
+  });
+
+  const skippedBefore = { ...failedRuns, 'last-run-at': new Date(NOW - 60_000).toISOString(), 'last-skipped-at': new Date(NOW - 7200_000).toISOString(), 'last-skip-reason': 'queue_full' };
+
+  it('marks nothing once the schedule has launched an occurrence again', async () => {
+    serve(FAILED, { ...skippedBefore, 'last-occurrence-skipped': false });
+    renderAt('/app/acme/ansible/schedules');
+    const row = await listRow();
+    expect(row.getByText('Failed')).toBeInTheDocument();
+    expect(row.queryByText(/Skipped/)).toBeNull();
+  });
+
+  it('keeps the last skip in words against an API that does not say whether it was the last occurrence', async () => {
+    serve(FAILED, skippedBefore);
+    renderAt('/app/acme/ansible/schedules');
+    const row = await listRow();
+    expect(row.getByText('Failed')).toBeInTheDocument();
+    expect(row.getByText("Skipped 2 h ago: the workflow's queue was full")).toBeVisible();
   });
 
   it('shows the last status without the key', async () => {

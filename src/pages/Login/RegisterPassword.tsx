@@ -63,7 +63,7 @@ export default function RegisterPassword() {
           <Label htmlFor="confirm-pw">Confirm password</Label>
           <Input id="confirm-pw" type="password" autoComplete="new-password" value={confirm} onChange={(e) => { setConfirm(e.target.value); }} disabled={loading} />
         </div>
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <GradientButton type="submit" disabled={loading}>
           {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Setting password...</> : 'Set password'}
         </GradientButton>

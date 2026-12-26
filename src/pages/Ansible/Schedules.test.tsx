@@ -127,6 +127,17 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe('Schedules list', () => {
+  it("stands a skipped occurrence at its due time on today's lane, apart from the runs", async () => {
+    upcoming = 'absent';
+    schedules = [schedule('nightly', {
+      'recent-runs': [{ kind: 'skipped', id: 'skip-1', status: 'skipped', 'created-at': '2027-03-27T09:30:00Z', 'scheduled-for': '2027-03-27T05:00:00Z', 'finished-at': null, reason: 'late' }],
+      'recent-runs-truncated': false, 'recent-run-counts': { pending: 0, running: 0, successful: 0, failed: 0, canceled: 0, skipped: 1 }, 'latest-failure': null,
+    })];
+    renderPage();
+    const lane = await screen.findByRole('img', { name: "Today's runs of nightly: 0, 1 skipped" });
+    expect([...lane.querySelectorAll('[data-tick]')].map((t) => [t.getAttribute('title'), t.getAttribute('data-tick')])).toEqual([['06:00 skipped', 'idle']]);
+  });
+
   it('reads each row as the lab draws it, with the three tiles and the type chips', async () => {
     renderPage();
     const row = (await screen.findByRole('link', { name: 'web-baseline-check' })).closest('tr')!;

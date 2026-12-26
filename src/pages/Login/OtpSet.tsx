@@ -128,7 +128,7 @@ export default function OtpSet() {
     <LoginLayout title={`Set up ${methodLabel}`} subtitle={isTotp ? 'Scan the QR code with your authenticator app' : `We'll send codes to your ${methodLabel}`}>
       {isTotp && !totpUri ? (
         <div className="space-y-4">
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <Button className="w-full" disabled={loading} onClick={() => { void handleSetup(); }}>
             {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Setting up...</> : 'Start setup'}
           </Button>
@@ -147,14 +147,14 @@ export default function OtpSet() {
             <Label htmlFor="verify-code">Verification code</Label>
             <Input id="verify-code" type="text" inputMode="numeric" maxLength={6} autoFocus value={code} onChange={(e) => { setCode(e.target.value); }} onPaste={handlePaste} placeholder="000000" disabled={loading} size="code" />
           </div>
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <GradientButton type="submit" disabled={loading}>
             {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Verifying...</> : 'Verify'}
           </GradientButton>
         </form>
       ) : (
         <div className="space-y-4">
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           <Button className="w-full" disabled={loading} onClick={() => { void handleSetup(); }}>
             {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Enabling...</> : `Enable ${methodLabel} OTP`}
           </Button>

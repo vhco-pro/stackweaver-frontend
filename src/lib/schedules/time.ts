@@ -46,19 +46,20 @@ export function showClock(hhmm: string): string {
 export function distance(iso: string, now: number = Date.now()): string {
   const diff = Date.parse(iso) - now;
   const future = diff >= 0;
-  const mins = Math.round(Math.abs(diff) / MINUTE);
-  let text: string;
-  if (mins < 1) return future ? 'in under a minute' : 'just now';
-  if (mins < 60) text = `${mins} min`;
-  else if (mins < 48 * 60) {
-    const h = Math.floor(mins / 60);
-    const m = mins % 60;
-    text = m ? `${h} h ${m} min` : `${h} h`;
-  } else {
-    const days = Math.round(mins / (24 * 60));
-    text = `${days} days`;
-  }
+  const text = span(Math.abs(diff));
+  if (!text) return future ? 'in under a minute' : 'just now';
   return future ? `in ${text}` : `${text} ago`;
+}
+
+/** A length of time as "14 min", "2 h 14 min" or "3 days"; empty under a minute. */
+export function span(ms: number): string {
+  const mins = Math.round(ms / MINUTE);
+  if (mins < 1) return '';
+  if (mins < 60) return `${mins} min`;
+  if (mins >= 48 * 60) return `${Math.round(mins / (24 * 60))} days`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return m ? `${h} h ${m} min` : `${h} h`;
 }
 
 const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];

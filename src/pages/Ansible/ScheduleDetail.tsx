@@ -37,12 +37,12 @@ import { RunPill, RunStrip } from '@/components/ansible/playbook-detail/RunStatu
 import { useFailureDismissal } from '@/components/ansible/playbook-detail/failureDismissal';
 import { outcomeOf } from '@/components/ansible/playbook-detail/model';
 import { th as labTh, td as labTd, row as labRow, foot as labFoot } from '@/components/ansible/playbook-detail/tableStyle';
-import { FailureActions, LastStatus } from '@/components/ansible/schedules/ScheduleBits';
+import { FailureActions, LastStatus, SkippedRow } from '@/components/ansible/schedules/ScheduleBits';
 import { pillBase, pillTone } from '@/components/ansible/playbook-detail/pillStyle';
 import { describeRecurrence } from '@/lib/schedules/recurrence';
 import { fetchScheduleUpcoming, hasRecentRuns } from '@/lib/schedules/api';
 import { SCHEDULE_TYPE_LABEL, scheduleRunHref, useScheduleTargets, workflowRunHref } from '@/lib/schedules/targets';
-import { areRunsWithheld, followedSync, isLaunchRefused, lastSkipText, lastWorkflowRunOf, latestFailureOf, nextRunOf, scheduleRefreshInterval, zoneAbbreviation } from '@/lib/schedules/status';
+import { areRunsWithheld, cutJobsNote, cutRunsNote, followedSync, isLaunchRefused, lastSkipText, lastWorkflowRunOf, latestFailureOf, nextRunOf, recentRunTotal, scheduleRefreshInterval, splitRecentRuns, zoneAbbreviation } from '@/lib/schedules/status';
 import { distance, showClock, utcOffsetLabel, utcOffsetSecondsAt, zonedParts } from '@/lib/schedules/time';
 import { upcomingFootnote, upcomingItems } from '@/lib/schedules/upcomingRows';
 import { dangerQuietIcon } from '@/lib/surfaces';
@@ -108,12 +108,14 @@ export default function ScheduleDetail() {
     enabled: !!schedule && isTemplate,
     queryFn: async () => {
       const res = await ansibleJobsApi.listByOrganization(orgName, { page: 1, pageSize: 10 }, { scheduleId });
-      return (res.data ?? []).map(getAnsibleJobFromJsonApi);
+      return { jobs: (res.data ?? []).map(getAnsibleJobFromJsonApi), total: res.meta?.pagination?.['total-count'] ?? null };
     },
-    refetchInterval: (query) => (query.state.data?.some((j) => j.status === 'running' || j.status === 'pending') ? 5000 : false),
+    refetchInterval: (query) => (query.state.data?.jobs.some((j) => j.status === 'running' || j.status === 'pending') ? 5000 : false),
   });
-  // An API that ignores filter[schedule-id] answers other jobs: keep only this schedule's.
-  const jobs = (jobsQuery.data ?? []).filter((j) => j.schedule_id === scheduleId);
+  // An API that ignores filter[schedule-id] answers other jobs, and counts them: keep only this schedule's.
+  const read = jobsQuery.data?.jobs ?? [];
+  const jobs = read.filter((j) => j.schedule_id === scheduleId);
+  const jobsNote = jobs.length === read.length ? cutJobsNote(jobs.length, jobsQuery.data?.total ?? null) : null;
   const templateQuery = useQuery({
     queryKey: ['job-template', schedule?.job_template_id],
     enabled: !!schedule?.job_template_id,
@@ -202,7 +204,10 @@ export default function ScheduleDetail() {
   const offsetNow = utcOffsetSecondsAt(now, schedule.timezone);
   const abbrNow = zoneAbbreviation(new Date(now).toISOString(), schedule.timezone);
   const recent = schedule.recent_runs ?? [];
-  const recentOk = recent.filter((r) => r.status === 'successful').length;
+  const { runs: ran, skips } = splitRecentRuns(schedule);
+  const ranTotal = schedule.recent_run_counts ? recentRunTotal(schedule.recent_run_counts) : 0;
+  const recentOk = schedule.recent_run_counts?.successful ?? 0;
+  const cutNotes = [jobsNote, cutRunsNote(schedule)].filter((note) => note !== null);
   const latest = latestFailureOf(schedule);
   const failure = latest && dismissed !== latest.id ? latest : null;
   const lastSkip = lastSkipText(schedule, now);
@@ -345,10 +350,12 @@ export default function ScheduleDetail() {
           <Card className="p-0">
             <button type="button" onClick={() => { setSection('runs'); }} className="flex w-full flex-col items-start gap-1.5 rounded-xl px-[15px] py-[13px] text-left hover:bg-slate-900/[0.03] dark:hover:bg-white/[0.04]">
               <span className={cellKey}><CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5" />Recent runs</span>
-              {hasRecentRuns(schedule) && recent.length > 0 ? (
+              {ranTotal > 0 ? (
                 <>
-                  <span className={cellValue}><RunStrip outcomes={[...recent].reverse().map((r) => outcomeOf(r.status))} /></span>
-                  <span className={cellSub}>{recentOk} of {recent.length} successful{recent.length - recentOk ? `, ${recent.length - recentOk} not` : ''} · last 24 hours</span>
+                  <span className={cellValue}>
+                    {ran.length > 0 ? <RunStrip outcomes={[...ran].reverse().map((r) => outcomeOf(r.status))} /> : `${ranTotal} ${ranTotal === 1 ? 'run' : 'runs'}`}
+                  </span>
+                  <span className={cellSub}>{recentOk} of {ranTotal} successful{ranTotal - recentOk ? `, ${ranTotal - recentOk} not` : ''} · last 24 hours</span>
                 </>
               ) : (
                 <>
@@ -522,7 +529,7 @@ export default function ScheduleDetail() {
           <TabsContent value="runs" className="mt-0">
             <Card className="overflow-hidden p-0" data-testid="schedule-runs">
               {isTemplate ? (
-                jobs.length ? (
+                jobs.length || skips.length ? (
                   <RecentJobsTable
                     orgName={orgName}
                     jobs={jobs}
@@ -531,10 +538,15 @@ export default function ScheduleDetail() {
                         ? `scheduled ${showClock(zonedParts(job.scheduled_for, schedule.timezone).time)} ${zoneAbbreviation(job.scheduled_for, schedule.timezone)}`
                         : 'Run now'
                     }
+                    otherRows={skips.map((skip) => ({
+                      id: skip.id,
+                      at: skip.createdAt,
+                      render: (between) => <SkippedRow skip={skip} timezone={schedule.timezone} now={now} between={between} />,
+                    }))}
                   />
                 ) : (
                   <div className={cn('px-4 py-6 text-muted-foreground', textScale.control)}>
-                    {jobsQuery.isLoading ? 'Loading runs…' : jobsQuery.data && jobsQuery.data.length > 0 ? 'Runs are recorded from this version on.' : 'No runs yet.'}
+                    {jobsQuery.isLoading ? 'Loading runs…' : read.length > 0 ? 'Runs are recorded from this version on.' : 'No runs yet.'}
                   </div>
                 )
               ) : runsHidden ? (
@@ -553,6 +565,7 @@ export default function ScheduleDetail() {
                   </TableHeader>
                   <TableBody>
                     {recent.map((r) => {
+                      if (r.kind === 'skipped') return <SkippedRow key={r.id} skip={r} timezone={schedule.timezone} now={now} between={0} />;
                       const href = isWorkflow ? scheduleRunHref(orgName, schedule, r) : target.href;
                       return (
                         <TableRow key={r.id} className={labRow}>
@@ -573,6 +586,11 @@ export default function ScheduleDetail() {
               ) : (
                 <div className={cn('px-4 py-6 text-muted-foreground', textScale.control)}>
                   {hasRecentRuns(schedule) ? `No ${isWorkflow ? 'runs' : 'syncs'} in the last 24 hours.` : 'Runs are recorded from this version on.'}
+                </div>
+              )}
+              {cutNotes.length > 0 && (
+                <div className={cn('space-y-1 border-t border-slate-200 dark:border-white/10 px-4 py-2.5 text-muted-foreground', textScale.meta)}>
+                  {cutNotes.map((note) => <p key={note}>{note}</p>)}
                 </div>
               )}
             </Card>

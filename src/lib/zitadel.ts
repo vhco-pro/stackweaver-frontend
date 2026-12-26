@@ -123,13 +123,21 @@ export const signOutUrl = `${authProxyBase}/session/end`;
 /**
  * Signs the browser out: a top-level form POST, not a fetch, so the API can end the session, clear
  * the cookie and send the browser on through Zitadel's end_session. A form POST carries the page's
- * Origin, which the API checks, so no other page can sign the browser out with a link.
+ * Origin, which the API checks, so no other page can sign the browser out with a link. With
+ * allAccounts, the sign-in pages forget every account of this browser, not only the signed-in one.
  */
-export function signOut(): void {
+export function signOut({ allAccounts = false }: { allAccounts?: boolean } = {}): void {
   const form = document.createElement('form');
   form.method = 'POST';
   form.action = signOutUrl;
   form.style.display = 'none';
+  if (allAccounts) {
+    const all = document.createElement('input');
+    all.type = 'hidden';
+    all.name = 'all';
+    all.value = 'true';
+    form.appendChild(all);
+  }
   document.body.appendChild(form);
   form.submit();
 }

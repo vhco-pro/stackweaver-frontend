@@ -252,6 +252,14 @@ export interface EffectiveVariableEntry {
   value: unknown;
   wins: boolean;
   'overridden-by': { source: EffectiveVariableSource; 'source-name': string | null } | null;
+  /** True when only the platform gives a job a value under this name, so the entry is not passed to it. */
+  reserved?: boolean;
+}
+
+/** A variable a job sets itself when it is queued, and when a job has it. */
+export interface EffectiveJobVariable {
+  name: string;
+  condition: string;
 }
 
 /** What a launch of a job template without overrides passes to Ansible, entry by entry. */
@@ -262,6 +270,8 @@ export interface EffectiveVariablesPreview {
   /** True when variable sets the caller may not read were left out, with every name they define. */
   withheld: boolean;
   entries: EffectiveVariableEntry[];
+  /** Absent from an API whose jobs do not set variables; that one lists its platform's among the entries. */
+  'job-variables'?: EffectiveJobVariable[];
 }
 
 export interface AnsibleJobTemplate {
@@ -389,6 +399,10 @@ export interface AnsibleJob {
   schedule_id?: string;
   /** The slot the schedule's tick dispatched the job for; null for Run now. */
   scheduled_for?: string | null;
+  /** How the job was launched, such as `manual`; undefined when the API does not report it. */
+  launch_type?: string;
+  /** The workflow run the job belongs to (the `workflow-job` relationship). */
+  workflow_job_id?: string;
   /** The job's own credential set, snapshotted at launch. */
   credential_ids?: string[];
   name: string;
@@ -1630,6 +1644,11 @@ export interface AnsibleSchedule {
   timezone: string;
   start_date_time?: string;
   end_date_time?: string;
+  /**
+   * How many seconds late an occurrence may be reached and still launch, 0 for however late.
+   * Undefined against an API without the limit.
+   */
+  misfire_grace?: number;
   config?: Record<string, unknown>;
   next_run_at?: string;
   last_run_at?: string;
@@ -1658,20 +1677,28 @@ export interface AnsibleSchedule {
   /** Whether the last work item is a sync the schedule followed, whatever its age; undefined against an API without it. */
   last_run_followed?: boolean;
   /**
-   * When and why a workflow schedule last skipped an occurrence. Undefined when it skipped none, for
-   * a caller who may not read the workflow's runs, and against an API that skips none.
+   * When and why the schedule last skipped an occurrence. Undefined when it skipped none, for a
+   * workflow schedule whose runs the caller may not read, and against an API that skips none.
    */
   last_skipped_at?: string;
   last_skip_reason?: string;
+  /**
+   * Whether the last occurrence the schedule decided was skipped; a Run now leaves it. Undefined for a
+   * workflow schedule whose runs the caller may not read, and against an API that does not say.
+   */
+  last_occurrence_skipped?: boolean;
   created_by?: string;
   created_at: string;
   updated_at: string;
 }
 
-export type ScheduleRunKind = 'job' | 'inventory-sync' | 'playbook-sync' | 'inventory-file-sync' | 'workflow';
-export type ScheduleRunStatus = 'pending' | 'running' | 'successful' | 'failed' | 'canceled';
+export type ScheduleRunKind = 'job' | 'inventory-sync' | 'playbook-sync' | 'inventory-file-sync' | 'workflow' | 'skipped';
+export type ScheduleRunStatus = 'pending' | 'running' | 'successful' | 'failed' | 'canceled' | 'skipped';
 
-/** One run a schedule created: a job (a sliced launch once), a sync work item or a workflow run. */
+/**
+ * One run a schedule created: a job (a sliced launch once), a sync work item or a workflow run. Or an
+ * occurrence it skipped: kind and status `skipped`, created when it was skipped.
+ */
 export interface ScheduleRun {
   kind: ScheduleRunKind;
   id: string;
@@ -1679,6 +1706,8 @@ export interface ScheduleRun {
   createdAt: string;
   scheduledFor: string | null;
   finishedAt: string | null;
+  /** Why the occurrence was skipped; only on a skip. */
+  reason?: string;
 }
 
 export interface ScheduleRunCounts {
@@ -1687,6 +1716,8 @@ export interface ScheduleRunCounts {
   successful: number;
   failed: number;
   canceled: number;
+  /** Absent from an API that records no skips. */
+  skipped?: number;
 }
 
 export interface ScheduleFailure {
@@ -1711,12 +1742,14 @@ export interface CreateScheduleInput {
   config?: Record<string, unknown>;
   /** Sent only when set: an API that does not list status in schedule-create-attributes ignores it (#1324). */
   status?: 'enabled' | 'disabled';
+  /** Seconds, 0 for no limit; sent only to an API that lists misfire-grace for the operation. */
+  misfire_grace?: number;
 }
 
 // UpdateScheduleInput is what a schedule PATCH can change; an omitted field is left as it is. The
 // window's dates take null to clear them, and are sent only to an API that lists them in
 // schedule-patch-attributes (scheduleListCapabilities).
-export type UpdateScheduleInput = Partial<Pick<CreateScheduleInput, 'name' | 'description' | 'cron' | 'timezone' | 'config'>> & {
+export type UpdateScheduleInput = Partial<Pick<CreateScheduleInput, 'name' | 'description' | 'cron' | 'timezone' | 'config' | 'misfire_grace'>> & {
   start_date_time?: string | null;
   end_date_time?: string | null;
 };
@@ -1940,6 +1973,7 @@ export const ansibleSchedulesApi = {
             'end-date-time': data.end_date_time || null,
             config: data.config || {},
             ...(data.status ? { status: data.status } : {}),
+            'misfire-grace': data.misfire_grace,
           },
         },
       }
@@ -1960,6 +1994,7 @@ export const ansibleSchedulesApi = {
             config: data.config,
             'start-date-time': data.start_date_time,
             'end-date-time': data.end_date_time,
+            'misfire-grace': data.misfire_grace,
           },
         },
       }

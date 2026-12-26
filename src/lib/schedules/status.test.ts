@@ -5,7 +5,7 @@
 
 import { describe, it, expect } from 'vitest';
 import type { AnsibleSchedule, ScheduleRunCounts } from '@/api/ansible';
-import { areRunsWithheld, isLaunchRefused, isRunInProgress, lastWorkflowRunOf, latestFailureOf, scheduleRefreshInterval } from './status';
+import { areRunsWithheld, isLastOccurrenceSkipped, isLaunchRefused, isRunInProgress, lastWorkflowRunOf, latestFailureOf, scheduleRefreshInterval } from './status';
 
 const counts = (o: Partial<ScheduleRunCounts> = {}): ScheduleRunCounts => ({ pending: 0, running: 0, successful: 0, failed: 0, canceled: 0, ...o });
 
@@ -71,5 +71,19 @@ describe("a workflow schedule's last run", () => {
     const settled = workflowSchedule({ last_workflow_job_id: 'run-2', last_run_status: 'successful' });
     expect(isRunInProgress({ ...settled, recent_run_counts: counts({ successful: 1, running: 1 }) })).toBe(true);
     expect(isRunInProgress({ ...settled, recent_run_counts: counts({ successful: 2 }) })).toBe(false);
+  });
+});
+
+// The late and overlapping occurrences spec, AC-15. The API says so: the times cannot, because a Run now
+// moves the last run and a clock can step back.
+describe("whether a schedule's most recent occurrence was skipped", () => {
+  const at = '2027-03-27T09:00:00Z';
+  it.each([
+    ['skipped', { last_occurrence_skipped: true, last_skipped_at: at }, true],
+    ['skipped, with a Run now since', { last_occurrence_skipped: true, last_run_at: '2027-03-27T10:00:00Z', last_skipped_at: at }, true],
+    ['launched, although its time is before the skip', { last_occurrence_skipped: false, last_run_at: '2027-03-27T08:00:00Z', last_skipped_at: at }, false],
+    ['an API without the key', { last_run_at: '2027-03-27T08:00:00Z', last_skipped_at: at }, false],
+  ])('%s', (_, dates, skipped) => {
+    expect(isLastOccurrenceSkipped(workflowSchedule(dates))).toBe(skipped);
   });
 });

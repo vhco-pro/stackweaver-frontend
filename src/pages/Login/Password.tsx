@@ -285,7 +285,7 @@ export default function Password() {
         </div>
 
         {error && (
-          <p className="text-sm text-destructive">{error}</p>
+          <p role="alert" className="text-sm text-destructive">{error}</p>
         )}
 
         <GradientButton type="submit" disabled={loading}>

@@ -144,7 +144,7 @@ describe('Verify', () => {
     await user.type(screen.getByLabelText('Code'), '123456');
     await user.click(screen.getByRole('button', { name: /verify/i }));
 
-    expect(await screen.findByText(/this sign-in has ended/i)).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent(/this sign-in has ended/i);
     expect(takeHandedOverToken('s1')).toBeUndefined();
     await user.click(screen.getByRole('button', { name: /sign in/i }));
     expect(startSignIn).toHaveBeenCalledOnce();
@@ -176,6 +176,56 @@ describe('Verify', () => {
     await verify();
 
     expect(await screen.findByTestId('where')).toHaveTextContent('/login/verify/success?authRequest=req1');
+  });
+
+  // The API refuses a code for one account while the browser holds a sign-in of another, for an
+  // email code, an invite code and a request for a new code alike. Trying again cannot help.
+  it.each([
+    ['an email code', 'userId=u1&code=ABC123', 'Verify'],
+    ['an invite code', 'userId=u1&code=ABC123&invite=true', 'Verify'],
+    ['a new code', 'userId=u1&code=ABC123', 'Send a new code'],
+  ])('says which account is in the way when %s is refused for it', async (_what, query, button) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"errors":[{"status":"403","code":"sign_in_ended"}]}', { status: 403 })));
+    render(
+      <MemoryRouter initialEntries={[`/login/verify?${query}`]}>
+        <Routes><Route path="/login/verify" element={<Verify />} /></Routes>
+      </MemoryRouter>,
+    );
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: button }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('This browser still remembers another account. Sign out of it first, then continue here.');
+    expect(alert).not.toHaveTextContent(/try again/i);
+    const signOut = screen.getByRole('link', { name: 'Sign out of the other account (opens in a new tab)' });
+    expect(signOut).toHaveAttribute('href', '/login/logout');
+    expect(signOut).toHaveAttribute('target', '_blank');
+    // The code is still good once the other account is gone.
+    expect(screen.getByLabelText('Code')).toHaveValue('ABC123');
+
+    await user.clear(screen.getByLabelText('Code'));
+    await user.click(screen.getByRole('button', { name: 'Verify' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Please enter the verification code');
+    await user.type(screen.getByLabelText('Code'), 'ABC123');
+
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    await user.click(screen.getByRole('button', { name: button }));
+    expect(await screen.findByText('The server could not be reached. Check your connection and try again.')).toHaveAttribute('role', 'alert');
+    expect(screen.queryByRole('link', { name: /sign out/i })).not.toBeInTheDocument();
+  });
+
+  it('links to signing out under the path prefix the frontend is served at', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{"errors":[{"status":"403","code":"sign_in_ended"}]}', { status: 403 })));
+    render(
+      <MemoryRouter basename="/stack" initialEntries={['/stack/login/verify?userId=u1&code=ABC123']}>
+        <Routes><Route path="/login/verify" element={<Verify />} /></Routes>
+      </MemoryRouter>,
+    );
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Verify' }));
+
+    const signOut = await screen.findByRole('link', { name: 'Sign out of the other account (opens in a new tab)' });
+    expect(signOut).toHaveAttribute('href', '/stack/login/logout');
+    expect(signOut).toHaveAttribute('target', '_blank');
   });
 
   describe('asking for a new code', () => {

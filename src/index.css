@@ -54,6 +54,10 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  /* What `text-destructive` and `border-destructive` paint. A red that carries a white label is too
+     dark for text and borders in the dark theme, so they have their own value. */
+  --text-color-destructive: var(--destructive-text);
+  --border-color-destructive: var(--destructive-text);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -111,7 +115,8 @@
     --muted-foreground: hsl(215.4 16.3% 46.9%);
     --accent: hsl(210 40% 96.1%);
     --accent-foreground: hsl(222.2 47.4% 11.2%);
-    --destructive: hsl(0 84.2% 60.2%);
+    --destructive: hsl(0 72.2% 47%);
+    --destructive-text: hsl(0 72.2% 46%);
     --destructive-foreground: hsl(210 40% 98%);
     --border: hsl(214.3 31.8% 91.4%);
     --input: hsl(214.3 31.8% 91.4%);
@@ -140,6 +145,7 @@
     --accent: hsl(217.2 32.6% 17.5%);
     --accent-foreground: hsl(210 40% 98%);
     --destructive: hsl(0 62.8% 30.6%);
+    --destructive-text: hsl(0 90.6% 70.8%);
     --destructive-foreground: hsl(210 40% 98%);
     --border: hsl(217.2 32.6% 17.5%);
     --input: hsl(217.2 32.6% 17.5%);

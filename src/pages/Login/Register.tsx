@@ -166,7 +166,7 @@ export default function Register() {
           </div>
         )}
 
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 
         <GradientButton type="submit" disabled={loading || (tosRequired && !tosAccepted)}>
           {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Creating account...</> : 'Create account'}
