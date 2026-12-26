@@ -16,7 +16,7 @@ import { textScale } from '@/lib/controlStyles';
 import type { Upcoming } from '@/lib/schedules/api';
 import { SCHEDULE_TYPE_LABEL, type ScheduleTarget } from '@/lib/schedules/targets';
 import { distance, showClock } from '@/lib/schedules/time';
-import { followedSync, isLaunchRefused, nextRunOf } from '@/lib/schedules/status';
+import { followedSync, isLaunchRefused, lastSkipText, nextRunOf } from '@/lib/schedules/status';
 import { cn } from '@/lib/utils';
 
 /** A schedule's zone as a small chip with a globe. */
@@ -78,8 +78,11 @@ function outcomeOfStatus(status: string | undefined): RunOutcome | null {
 /** A schedule's last status: the pill and how long ago, "Launch refused" or "No runs yet". */
 export function LastStatus({ schedule, now }: { schedule: AnsibleSchedule; now: number }) {
   const outcome = outcomeOfStatus(schedule.last_run_status);
+  const skipped = lastSkipText(schedule, now);
+  const skippedLine = skipped && <span className={cn('text-muted-foreground', textScale.meta)}>{skipped}</span>;
   if (!outcome || !schedule.last_run_at) {
-    return <span className={cn(pillBase, pillTone.idle, textScale.meta)}>No runs yet</span>;
+    const none = <span className={cn(pillBase, pillTone.idle, textScale.meta)}>No runs yet</span>;
+    return skippedLine ? <div className="flex flex-col items-start gap-0.5">{none}{skippedLine}</div> : none;
   }
   return (
     <div className="flex flex-col items-start gap-0.5">
@@ -95,6 +98,7 @@ export function LastStatus({ schedule, now }: { schedule: AnsibleSchedule; now: 
         {followedSync(schedule, now) ? 'Followed a sync already running · ' : ''}
         {distance(schedule.last_run_at, now)}
       </span>
+      {skippedLine}
     </div>
   );
 }

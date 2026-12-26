@@ -1,6 +1,6 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
@@ -55,6 +55,8 @@ import { RunView } from './run-viewer/RunView';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { dangerOutline } from '@/lib/surfaces';
+import { CommitCell } from '@/components/ansible/CommitCell';
+import { jobCommitUrl } from '@/components/ansible/commitUrl';
 import { HostStatusRow } from '@/components/ansible/HostStatus';
 import { JobTimeLimit, JobTimedOutNotice } from '@/components/ansible/JobTimeLimit';
 import { InventorySyncWarningsAlert } from '@/components/ansible/InventorySyncWarningsAlert';
@@ -162,6 +164,15 @@ function WaitingLine({ waits }: { waits: AnsibleJobWait[] }) {
 /** Whether only a launcher keeps the job; true too for an API that does not say what a job waits for. */
 function waitsForLauncherOnly(job: AnsibleJob): boolean {
   return job.waiting_for === undefined || (job.waiting_for.length === 1 && job.waiting_for[0] === 'launcher');
+}
+
+/** The commit the job is bound to, or when it will be; null for a job that has none and waits for none. */
+function jobCommit(job: AnsibleJob): ReactNode {
+  if (job.source_commit) {
+    return <span className="font-mono text-xs"><CommitCell commit={job.source_commit} url={jobCommitUrl(job)} /></span>;
+  }
+  if (job.status !== 'pending' || !job.waiting_for?.includes('playbook-capture')) return null;
+  return <span className="text-muted-foreground">The commit is fixed when the playbook&apos;s capture finishes</span>;
 }
 
 /** Whether the job failed without running, because its inventory requires a successful refresh. */
@@ -712,6 +723,7 @@ export default function JobDetail() {
   }
 
   const playbookState = jobPlaybookState(job, playbook);
+  const commit = jobCommit(job);
   const launcher = job.runner_name && job.agent_pool_name
     ? `${job.runner_name} (${job.agent_pool_name})`
     : job.runner_name || job.agent_pool_name;
@@ -933,6 +945,12 @@ export default function JobDetail() {
                     <JobPlaybookLabel state={playbookState} orgName={orgName ?? ''} variant="detail" />
                   </dd>
                 </div>
+                {commit && (
+                  <div>
+                    <dt className="text-muted-foreground">Commit</dt>
+                    <dd className="mt-0.5">{commit}</dd>
+                  </div>
+                )}
                 <div>
                   <dt className="text-muted-foreground">Inventory</dt>
                   <dd className="mt-0.5">

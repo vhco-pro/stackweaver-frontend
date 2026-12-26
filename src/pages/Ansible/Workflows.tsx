@@ -1,12 +1,13 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { usePermissions } from '@/hooks/usePermissions';
 import {
   ansibleWorkflowsApi,
+  isWorkflowRunQueued,
   type AnsibleWorkflow,
 } from '@/api/ansible';
 import { Button } from '@/components/ui/button';
@@ -119,6 +120,7 @@ const NEW_WORKFLOW: WorkflowSettings = {
 export default function Workflows() {
   const { orgName } = useParams<{ orgName: string }>();
   const { currentOrg } = useOrganization();
+  const queryClient = useQueryClient();
   const selectedOrg = orgName || currentOrg?.name || '';
   const { canManageJobTemplates, canExecuteJobs } = usePermissions(selectedOrg);
 
@@ -158,8 +160,13 @@ export default function Workflows() {
   const [workflowToLaunch, setWorkflowToLaunch] = useState<AnsibleWorkflow | null>(null);
   const [launchDialogOpen, setLaunchDialogOpen] = useState(false);
 
-  const showLaunchedWorkflow = (workflow: AnsibleWorkflow) => {
-    toast.success(`Workflow "${workflow.name}" launched`);
+  const showLaunchedWorkflow = (workflow: AnsibleWorkflow, run: JsonApiResource) => {
+    if (isWorkflowRunQueued(run)) {
+      toast.info(`Workflow "${workflow.name}" queued`, { description: 'It starts when the run in progress ends.' });
+    } else {
+      toast.success(`Workflow "${workflow.name}" launched`);
+    }
+    void queryClient.invalidateQueries({ queryKey: ['workflowRuns', workflow.id] });
     setRunsWorkflow({ id: workflow.id, name: workflow.name });
   };
 
@@ -172,8 +179,8 @@ export default function Workflows() {
     }
     setLaunchingId(workflow.id);
     try {
-      await ansibleWorkflowsApi.launch(workflow.id);
-      showLaunchedWorkflow(workflow);
+      const { data: run } = await ansibleWorkflowsApi.launch(workflow.id);
+      showLaunchedWorkflow(workflow, run);
     } catch (err: unknown) {
       console.error('Failed to launch workflow:', err);
       toast.error(err instanceof Error ? err.message : 'Failed to launch workflow');
@@ -459,9 +466,9 @@ export default function Workflows() {
           workflow={workflowToLaunch}
           open={launchDialogOpen}
           onOpenChange={setLaunchDialogOpen}
-          onDone={() => {
+          onDone={(run) => {
             setLaunchDialogOpen(false);
-            showLaunchedWorkflow(workflowToLaunch);
+            showLaunchedWorkflow(workflowToLaunch, run);
           }}
         />
       )}

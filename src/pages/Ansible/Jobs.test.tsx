@@ -10,6 +10,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ansibleJobTemplatesApi, ansibleJobsApi, ansiblePlaybooksApi, ansibleSchedulesApi } from '@/api/ansible';
 import type { JsonApiResource } from '@/utils/jsonapi';
+import { toast } from '@/lib/toast';
 import Jobs from './Jobs';
 
 vi.mock('@/api/ansible', () => ({
@@ -176,6 +177,17 @@ describe('Jobs template filter and shared rows (#1312)', () => {
     const actions = within(row).getByRole('button', { name: /actions/i });
     // Reachable without hover, so a touch device can open it.
     expect(actions.className).not.toMatch(/opacity-0/);
+  });
+
+  it('says why a job cannot be relaunched', async () => {
+    const reason = 'Cannot relaunch job: the run image it was launched with no longer exists.';
+    vi.mocked(ansibleJobsApi.relaunch).mockRejectedValue(Object.assign(new Error(reason), { status: 409 }));
+    const user = userEvent.setup();
+    renderAt('/app/acme/ansible/jobs');
+    const row = await screen.findByTestId('recent-job-job-1');
+    await user.click(within(row).getByRole('button', { name: /actions/i }));
+    await user.click(await screen.findByRole('menuitem', { name: /relaunch/i }));
+    await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('Failed to relaunch job', { description: reason }); });
   });
 
   it('links each commit to the repository its job recorded, and leaves it plain without one', async () => {

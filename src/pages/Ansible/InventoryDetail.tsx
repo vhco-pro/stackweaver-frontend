@@ -69,6 +69,7 @@ import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import {
   ArrowLeft,
+  KeyRound,
   Server,
   Plus,
   MoreVertical,
@@ -98,13 +99,14 @@ import { vcsConnectionsApi, azureOIDCConfigApi, type VCSConnection, type AzureOI
 import { effectivePermissionsQuery } from '@/hooks/usePermissions';
 import { InventorySyncsCard } from '@/components/ansible/InventorySyncsCard';
 import { LevelVariables } from '@/components/ansible/LevelVariables';
+import { CREDENTIAL_OR_BINDING, InventoryCredentialField } from '@/components/ansible/InventoryCredentialField';
 import { InventoryUpdateOnLaunchFields, type InventoryUpdateOnLaunch } from '@/components/ansible/InventoryUpdateOnLaunchFields';
 import { RunCommandDialog } from '@/components/ansible/RunCommandDialog';
 import { SourceAddressAndGroups } from '@/components/ansible/SourceAddressAndGroups';
 import { SourceEnabledState } from '@/components/ansible/SourceEnabledState';
 import { enabledRuleRefusal, enabledRuleTooLong, focusRefusedRule } from '@/components/ansible/sourceEnabledRule';
 import type { FieldRefusal } from '@/components/ansible/credentialConnection';
-import { changedHostFields, type HostEditForm } from './hostEditChanges';
+import { changedHostFields, hostPortError, type HostEditForm } from './hostEditChanges';
 import { getVcsProviderIcon, getVcsRepoUrl, getVcsFileUrl } from '@/lib/vcs';
 import { InventoryFileViewer } from '@/components/code/InventoryFileViewer';
 import { toast } from '@/lib/toast';
@@ -257,6 +259,10 @@ export default function InventoryDetail() {
   // The refresh requirement in the edit form and the value it opened with; null while the inventory
   // offers no such setting.
   const [requireRefresh, setRequireRefresh] = useState<{ stored: boolean; value: boolean } | null>(null);
+  // The credential in the edit form of a VCS inventory ('' for none) and as it was when the form
+  // opened; null while the API has no such setting.
+  const [credentialId, setCredentialId] = useState<string | null>(null);
+  const [openedCredentialId, setOpenedCredentialId] = useState<string | null>(null);
   // All org inventories, fetched lazily when editing a constructed inventory's inputs.
   const { data: allInventories = [] } = useQuery({
     queryKey: ['allInventoriesForConstructed', orgName],
@@ -283,23 +289,25 @@ export default function InventoryDetail() {
   // Add host state
   const [addHostDialogOpen, setAddHostDialogOpen] = useState(false);
   const [addingHost, setAddingHost] = useState(false);
+  const [addHostPortError, setAddHostPortError] = useState<string>();
   const [hostForm, setHostForm] = useState({
     name: '',
     description: '',
     hostname: '',
-    port: 22,
+    port: '',
   });
 
   // Edit host state
   const [editHostDialogOpen, setEditHostDialogOpen] = useState(false);
   const [editingHost, setEditingHost] = useState(false);
+  const [editHostPortError, setEditHostPortError] = useState<string>();
   const [hostToEdit, setHostToEdit] = useState<AnsibleInventoryHost | null>(null);
-  const [editHostOpened, setEditHostOpened] = useState<HostEditForm>({ name: '', description: '', hostname: '', port: 22, enabled: true });
-  const [editHostForm, setEditHostForm] = useState({
+  const [editHostOpened, setEditHostOpened] = useState<HostEditForm>({ name: '', description: '', hostname: '', port: '', enabled: true });
+  const [editHostForm, setEditHostForm] = useState<HostEditForm>({
     name: '',
     description: '',
     hostname: '',
-    port: 22,
+    port: '',
     enabled: true,
   });
 
@@ -622,13 +630,18 @@ export default function InventoryDetail() {
         ...(updateOnLaunch && updateOnLaunch.update_cache_timeout !== openedUpdateOnLaunch?.update_cache_timeout
           ? { update_cache_timeout: updateOnLaunch.update_cache_timeout } : {}),
         ...(requireRefresh && requireRefresh.value !== requireRefresh.stored ? { require_refresh: requireRefresh.value } : {}),
+        ...(credentialId !== openedCredentialId ? { credential_id: credentialId || null } : {}),
       });
       // A refetch that fails does not throw and leaves the old page data, which the form would open with.
-      const { update_on_launch, update_cache_timeout, require_refresh } = getAnsibleInventoryFromJsonApi(saved.data);
-      if (update_on_launch !== undefined) {
-        queryClient.setQueryData<InventoryDetailData>(inventoryDetailKey, (data) =>
-          data && { ...data, inventory: { ...data.inventory, update_on_launch, update_cache_timeout, require_refresh } });
-      }
+      const { update_on_launch, update_cache_timeout, require_refresh, identity_binding_id, credential_id, credential_name } = getAnsibleInventoryFromJsonApi(saved.data);
+      queryClient.setQueryData<InventoryDetailData>(inventoryDetailKey, (data) => data && {
+        ...data,
+        inventory: {
+          ...data.inventory,
+          ...(update_on_launch !== undefined ? { update_on_launch, update_cache_timeout, require_refresh } : {}),
+          ...(credential_id !== undefined ? { identity_binding_id, credential_id, credential_name } : {}),
+        },
+      });
       await refetch();
       setEditDialogOpen(false);
       toast.success('Inventory updated successfully');
@@ -704,22 +717,35 @@ export default function InventoryDetail() {
       return;
     }
 
+    const portError = hostPortError(hostForm.port);
+    if (portError) {
+      setAddHostPortError(portError);
+      return;
+    }
+
+    const trimmedPort = hostForm.port.trim();
     setAddingHost(true);
+    setAddHostPortError(undefined);
     try {
       await ansibleHostsApi.create(inventoryId, {
         name: effectiveName,
         description: hostForm.description || undefined,
         hostname: hostForm.hostname || undefined,
-        port: hostForm.port || 22,
+        port: trimmedPort === '' ? undefined : Number(trimmedPort),
       });
       await refetch();
       setAddHostDialogOpen(false);
-      setHostForm({ name: '', description: '', hostname: '', port: 22 });
+      setHostForm({ name: '', description: '', hostname: '', port: '' });
       toast.success('Host added successfully');
     } catch (err: unknown) {
       console.error('Failed to add host:', err);
+      const pointer = (err as { pointer?: string }).pointer;
       const errorMessage = err instanceof Error ? err.message : 'Failed to add host';
-      toast.error(errorMessage);
+      if (pointer === '/data/attributes/port') {
+        setAddHostPortError(errorMessage);
+      } else {
+        toast.error(errorMessage);
+      }
     } finally {
       setAddingHost(false);
     }
@@ -740,7 +766,7 @@ export default function InventoryDetail() {
     name: host.name,
     description: host.description || '',
     hostname: host.hostname || '',
-    port: host.port || 22,
+    port: host.port != null ? String(host.port) : '',
     enabled: host.enabled !== false,
   });
 
@@ -755,6 +781,7 @@ export default function InventoryDetail() {
     setHostToEdit(host);
     setEditHostOpened(form);
     setEditHostForm(form);
+    setEditHostPortError(undefined);
     setEditHostDialogOpen(true);
   };
 
@@ -803,13 +830,22 @@ export default function InventoryDetail() {
   const handleUpdateHost = async () => {
     if (!hostToEdit) return;
 
-    // Only the fields the person changed are sent (#1165, D5).
+    // Only the fields the person changed are sent (#1165, D5). Validate port only when this PATCH
+    // would send it, so an untouched legacy out-of-range port does not block unrelated edits.
     const changes = changedHostFields(editHostOpened, editHostForm);
+    if ('port' in changes) {
+      const portError = hostPortError(editHostForm.port);
+      if (portError) {
+        setEditHostPortError(portError);
+        return;
+      }
+    }
     if (Object.keys(changes).length === 0) {
       closeHostEditor();
       return;
     }
     setEditingHost(true);
+    setEditHostPortError(undefined);
     const session = hostEditSession.current;
     const current = () => hostEditSession.current === session;
     try {
@@ -822,6 +858,7 @@ export default function InventoryDetail() {
     } catch (err: unknown) {
       console.error('Failed to update host:', err);
       const status = (err as { status?: number }).status;
+      const pointer = (err as { pointer?: string }).pointer;
       // No response, a timeout or a 5xx answer leaves the outcome unknown: the write may have
       // committed, so the editor reads the host back rather than keep a draft a resend would
       // apply over a later edit (#1165, D5, R-5 F-03).
@@ -829,7 +866,12 @@ export default function InventoryDetail() {
         await recoverHostEditor(hostToEdit.id, session);
       } else {
         if (current()) {
-          toast.error(err instanceof Error ? err.message : 'Failed to update host');
+          const message = err instanceof Error ? err.message : 'Failed to update host';
+          if (pointer === '/data/attributes/port') {
+            setEditHostPortError(message);
+          } else {
+            toast.error(message);
+          }
         }
         await refetch();
       }
@@ -1289,6 +1331,8 @@ export default function InventoryDetail() {
   const dynamicPlugin: DynamicInventoryPlugin | null = inventory?.type === 'vcs'
     ? detectDynamicInventoryPlugin(inventory.inventory_path, fileContent)
     : null;
+  // A sync with a credential uses no other identity.
+  const showsAzureOIDC = hasAzureOIDC && dynamicPlugin?.provider === 'azure' && !inventory?.credential_id;
 
   if (loading) {
     return (
@@ -1438,6 +1482,9 @@ export default function InventoryDetail() {
                   setRequireRefresh(inventory.require_refresh !== undefined
                     ? { stored: inventory.require_refresh, value: inventory.require_refresh }
                     : null);
+                  const credential = inventory.type === 'vcs' && inventory.credential_id !== undefined ? inventory.credential_id ?? '' : null;
+                  setOpenedCredentialId(credential);
+                  setCredentialId(credential);
                 }
                 setEditDialogOpen(open);
               }}>
@@ -1544,13 +1591,26 @@ export default function InventoryDetail() {
                           The identity this inventory&apos;s file syncs run with. A binding of an agent pool runs them on that pool, which must reach the repository. Leave it to inherit.
                         </p>
                       </div>
+                      {credentialId !== null && (
+                        <InventoryCredentialField
+                          orgName={orgName || ''}
+                          inventory={inventory}
+                          value={credentialId}
+                          onChange={(id) => {
+                            setCredentialId(id);
+                            if (id) setEditForm({ ...editForm, identity_binding_id: '' });
+                          }}
+                          hasBinding={!!editForm.identity_binding_id}
+                        />
+                      )}
                       <IdentityBindingSelect
                         id="edit-inventory-identity-binding"
                         orgName={orgName || ''}
                         inventoryId={inventory.id}
                         value={editForm.identity_binding_id}
                         onChange={v => setEditForm({ ...editForm, identity_binding_id: v })}
-                        hint={!editForm.identity_binding_id && (
+                        disabled={!!credentialId}
+                        hint={credentialId ? <FieldHint size="sm">{CREDENTIAL_OR_BINDING}</FieldHint> : !editForm.identity_binding_id && (
                           <InheritedBindingHint
                             orgName={orgName || ''}
                             inventoryId={inventory.id}
@@ -1902,7 +1962,7 @@ export default function InventoryDetail() {
                   <div className="space-y-3 mt-3 pl-8">
                     <p className="text-sm text-muted-foreground">
                       {dynamicPlugin
-                        ? `Hosts are automatically discovered from ${dynamicPlugin.provider === 'azure' ? 'Azure' : dynamicPlugin.provider === 'aws' ? 'AWS' : 'GCP'} and cached locally. Click "Sync from VCS" to refresh.${hasAzureOIDC && dynamicPlugin.provider === 'azure' ? ' Authenticated via OIDC Workload Identity.' : ''}`
+                        ? `Hosts are automatically discovered from ${dynamicPlugin.provider === 'azure' ? 'Azure' : dynamicPlugin.provider === 'aws' ? 'AWS' : 'GCP'} and cached locally. Click "Sync from VCS" to refresh.${showsAzureOIDC ? ' Authenticated via OIDC Workload Identity.' : ''}`
                         : 'This inventory is loaded from a Git repository. Hosts and groups are automatically parsed from the inventory file.'
                       }
                     </p>
@@ -1945,7 +2005,14 @@ export default function InventoryDetail() {
                           </a>
                         </div>
                       )}
-                      {dynamicPlugin && hasAzureOIDC && dynamicPlugin.provider === 'azure' && (
+                      {inventory.credential_id && (
+                        <div className="flex items-center gap-2 text-sm">
+                          <KeyRound className="h-4 w-4 text-muted-foreground shrink-0" />
+                          <span className="text-muted-foreground">Credential:</span>
+                          <span className="font-medium">{inventory.credential_name || 'Unknown credential'}</span>
+                        </div>
+                      )}
+                      {showsAzureOIDC && (
                         <div className="flex items-center gap-2 text-sm">
                           <Badge variant="outline" className="text-green-600 dark:text-green-400 border-green-500/30">
                             <Check className="h-3 w-3 mr-1" />
@@ -2017,7 +2084,7 @@ export default function InventoryDetail() {
 
           {/* Add Host dialog - opened from the toolbar action in the bar above */}
           {inventory.type === 'static' && (
-              <Dialog open={addHostDialogOpen} onOpenChange={setAddHostDialogOpen}>
+              <Dialog open={addHostDialogOpen} onOpenChange={(open) => { setAddHostDialogOpen(open); if (!open) setAddHostPortError(undefined); }}>
                 <DialogContent>
                   <DialogHeader>
                     <DialogTitle>Add Host</DialogTitle>
@@ -2043,15 +2110,23 @@ export default function InventoryDetail() {
                         onChange={(e) => setHostForm({ ...hostForm, hostname: e.target.value })}
                       />
                     </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="host-port">SSH Port</Label>
+                    <Field
+                      label="SSH Port"
+                      hint="Sets the host port unless a host-level ansible_port variable overrides it. Without an inventory override, leaving it empty uses the credential, ansible.cfg, or Ansible's default (22)."
+                      hintSize="sm"
+                      error={addHostPortError}
+                    >
                       <Input
                         id="host-port"
-                        type="number"
+                        inputMode="numeric"
+                        placeholder="None (uses override, credential, or default)"
                         value={hostForm.port}
-                        onChange={(e) => setHostForm({ ...hostForm, port: parseInt(e.target.value) || 22 })}
+                        onChange={(e) => {
+                          setHostForm({ ...hostForm, port: e.target.value });
+                          if (addHostPortError) setAddHostPortError(undefined);
+                        }}
                       />
-                    </div>
+                    </Field>
                     <div className="space-y-2">
                       <Label htmlFor="host-description">Description</Label>
                       <Textarea
@@ -2144,7 +2219,7 @@ export default function InventoryDetail() {
                         <div className="flex-1 min-w-0">
                           <div className="font-medium text-base mb-1 [overflow-wrap:anywhere]">{host.name}</div>
                           <div className="text-sm text-muted-foreground">
-                            {host.hostname || host.name}:{host.port || 22}
+                            {host.port != null ? `${host.hostname || host.name}:${host.port}` : (host.hostname || host.name)}
                           </div>
                           {decidingSource && (
                             <div className="text-xs text-muted-foreground mt-1">Set by source {decidingSource.name}</div>
@@ -2991,15 +3066,23 @@ export default function InventoryDetail() {
                 onChange={(e) => setEditHostForm({ ...editHostForm, hostname: e.target.value })}
               />
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="edit-host-port">SSH Port</Label>
+            <Field
+              label="SSH Port"
+              hint="Sets the host port unless a host-level ansible_port variable overrides it. Without an inventory override, leaving it empty uses the credential, ansible.cfg, or Ansible's default (22)."
+              hintSize="sm"
+              error={editHostPortError}
+            >
               <Input
                 id="edit-host-port"
-                type="number"
+                inputMode="numeric"
+                placeholder="None (uses override, credential, or default)"
                 value={editHostForm.port}
-                onChange={(e) => setEditHostForm({ ...editHostForm, port: parseInt(e.target.value) || 22 })}
+                onChange={(e) => {
+                  setEditHostForm({ ...editHostForm, port: e.target.value });
+                  if (editHostPortError) setEditHostPortError(undefined);
+                }}
               />
-            </div>
+            </Field>
             <div className="space-y-2">
               <Label htmlFor="edit-host-description">Description</Label>
               <Textarea

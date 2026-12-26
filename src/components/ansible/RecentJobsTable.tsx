@@ -3,7 +3,7 @@
 /**
  * The Recent jobs rows the playbook page, the job template page and the Jobs list share, as the
  * design labs draw them (docs/internal/design/prototypes/job-template-detail-lab): the job and its
- * second line, Status and warnings, the host bar and host-status row, the commit it ran, when it
+ * second line, Status and warnings, the host bar and host-status row, the commit it is bound to, when it
  * started and its duration in a column of its own (owner direction of 2026-12-13). The Jobs list adds its row actions. A
  * check or syntax job carries its job type badge beside the link (#1376).
  */
@@ -14,7 +14,7 @@ import { Link } from 'react-router-dom';
 import type { AnsibleJob } from '@/api/ansible';
 import { HostStatusBar, HostStatusRow } from '@/components/ansible/HostStatus';
 import { hostStatusTally } from '@/components/ansible/hostStatus';
-import { formatDuration, formatRelativeTime, outcomeOf, shortSha } from '@/components/ansible/playbook-detail/model';
+import { formatDuration, formatRelativeTime, outcomeOf } from '@/components/ansible/playbook-detail/model';
 import { RunPill } from '@/components/ansible/playbook-detail/RunStatus';
 import { pillBase, pillTone } from '@/components/ansible/playbook-detail/pillStyle';
 import { head, row, table, td, tdRight, th, tsub } from '@/components/ansible/playbook-detail/tableStyle';
@@ -22,6 +22,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { formatSeconds } from '@/lib/runPlacement';
 import { cn } from '@/lib/utils';
 import { textScale } from '@/lib/controlStyles';
+import { CommitCell } from './CommitCell';
 import { jobCommitUrl } from './commitUrl';
 import { JobTypeBadge } from './JobTypeBadge';
 
@@ -144,22 +145,5 @@ export function RecentJobsTable({ orgName, jobs, name, secondLine, rowActions }:
         })}
       </TableBody>
     </Table>
-  );
-}
-
-/** The commit a job ran: a link to its provider's page when there is one, as the source card links it. */
-function CommitCell({ commit, url }: { commit?: string; url: string | null }) {
-  if (!commit) return null;
-  if (!url) return <>{shortSha(commit)}</>;
-  return (
-    <a
-      href={url}
-      target="_blank"
-      rel="noopener noreferrer"
-      title={`Commit ${commit}`}
-      className="underline-offset-2 hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"
-    >
-      {shortSha(commit)}
-    </a>
   );
 }

@@ -470,3 +470,88 @@ it('says that a job its inventory stopped did not run', async () => {
   expect(await screen.findByRole('alert', { name: 'This job did not run. Its inventory requires a successful refresh:' })).toBeInTheDocument();
   expect(screen.queryByText(/ran on inventory that was not refreshed/)).not.toBeInTheDocument();
 });
+
+it('says why a job cannot be relaunched', async () => {
+  const reason = 'Cannot relaunch job: the run image it was launched with no longer exists.';
+  vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
+  vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: finishedJob({ 'job-type': 'adhoc' }) });
+  vi.mocked(ansibleJobsApi.relaunch).mockRejectedValue(Object.assign(new Error(reason), { status: 409 }));
+  renderPage();
+  await userEvent.setup().click(await screen.findByRole('button', { name: /relaunch/i }));
+  await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('Failed to relaunch job', { description: reason }); });
+});
+
+/** The Commit row of the Details tab, which the test opens first; null when the page has none. */
+async function detailsCommitRow() {
+  await userEvent.setup().click(await screen.findByRole('tab', { name: /details/i }));
+  await screen.findByText('Job ID', { selector: 'dt' });
+  const term = screen.queryByText('Commit', { selector: 'dt' });
+  return term && within(term.parentElement!);
+}
+
+describe('JobDetail commit of a job', () => {
+  const waiting = "The commit is fixed when the playbook's capture finishes";
+  const playbook = (fromRepository: boolean) => ({
+    data: {
+      id: 'pb-1',
+      type: 'ansible-playbooks',
+      attributes: { name: 'site-deploy', ...(fromRepository ? { 'vcs-repository': 'acme/playbooks' } : {}) },
+      ...(fromRepository ? { relationships: { 'vcs-connection': { data: { id: 'conn-1', type: 'vcs-connections' } } } } : {}),
+    },
+  });
+
+  beforeEach(() => {
+    vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
+    vi.mocked(ansiblePlaybooksApi.get).mockReset();
+    vi.mocked(ansiblePlaybooksApi.get).mockResolvedValue(playbook(true));
+  });
+
+  it.each(['pending', 'canceled', 'successful'])('shows the commit a %s job is bound to, linked to its provider', async (status) => {
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({
+      data: finishedJob({
+        status, 'job-type': 'run', 'source-commit': 'abc1234def5678',
+        'source-vcs-provider': 'github', 'source-repository': 'acme/playbooks',
+      }, 'pb-1'),
+    });
+    renderPage();
+
+    const row = await detailsCommitRow();
+    expect(row!.getByRole('link', { name: 'abc1234' })).toHaveAttribute('href', 'https://github.com/acme/playbooks/commit/abc1234def5678');
+    expect(screen.queryByText(waiting)).not.toBeInTheDocument();
+  });
+
+  it('says when the commit of a job that waits for its capture is fixed', async () => {
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({
+      data: finishedJob({ status: 'pending', 'job-type': 'run', 'source-commit': '', 'waiting-for': ['playbook-capture'] }, 'pb-1'),
+    });
+    renderPage();
+
+    expect((await detailsCommitRow())!.getByText(waiting)).toBeInTheDocument();
+  });
+
+  it('says it to a reader who may not see the playbook', async () => {
+    vi.mocked(ansiblePlaybooksApi.get).mockRejectedValue(new Error('Not Found'));
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({
+      data: finishedJob({ status: 'pending', 'job-type': 'run', 'source-commit': '', 'waiting-for': ['playbook-capture', 'template-job'] }, 'pb-1'),
+    });
+    renderPage();
+
+    expect((await detailsCommitRow())!.getByText(waiting)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['an ad hoc job', { status: 'pending', 'job-type': 'adhoc', 'source-commit': '' }, undefined, false],
+    ['a playbook without a repository', { status: 'pending', 'job-type': 'run', 'source-commit': '' }, 'pb-1', false],
+    ['a job that no longer waits for its capture', { status: 'pending', 'job-type': 'run', 'source-commit': '', 'waiting-for': ['template-job'] }, 'pb-1', true],
+    ['an API that does not say what a job waits for', { status: 'pending', 'job-type': 'run', 'source-commit': '' }, 'pb-1', true],
+    ['a job that ended before it was bound', { status: 'canceled', 'job-type': 'run', 'source-commit': '' }, 'pb-1', true],
+    ['an API that does not report the commit', { status: 'pending', 'job-type': 'run' }, 'pb-1', true],
+  ])('shows no commit for %s', async (_, attributes, playbookId, fromRepository) => {
+    vi.mocked(ansiblePlaybooksApi.get).mockResolvedValue(playbook(fromRepository));
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: finishedJob(attributes, playbookId) });
+    renderPage();
+
+    expect(await detailsCommitRow()).toBeNull();
+    expect(screen.queryByText(waiting)).not.toBeInTheDocument();
+  });
+});

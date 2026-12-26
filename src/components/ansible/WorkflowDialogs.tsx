@@ -20,6 +20,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { refusalsAt } from '@/lib/attributeRefusal';
+import type { JsonApiResource } from '@/utils/jsonapi';
 
 /** What was refused, at its field; the summary holds only what belongs to no field. */
 interface Refused {
@@ -207,8 +208,13 @@ function EditWorkflowForm({ workflow, onDone, onCancel }: WorkflowFormProps) {
   );
 }
 
+type LaunchWorkflowDialogProps = Omit<WorkflowDialogProps, 'onDone'> & {
+  /** Called with the run that the launch created. */
+  onDone: (run: JsonApiResource) => void;
+};
+
 /** LaunchWorkflowDialog launches a workflow that prompts for variables. */
-export function LaunchWorkflowDialog({ workflow, open, onOpenChange, onDone }: WorkflowDialogProps) {
+export function LaunchWorkflowDialog({ workflow, open, onOpenChange, onDone }: LaunchWorkflowDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
@@ -218,7 +224,7 @@ export function LaunchWorkflowDialog({ workflow, open, onOpenChange, onDone }: W
   );
 }
 
-function LaunchWorkflowForm({ workflow, onDone, onCancel }: WorkflowFormProps) {
+function LaunchWorkflowForm({ workflow, onDone, onCancel }: Pick<LaunchWorkflowDialogProps, 'workflow' | 'onDone'> & { onCancel: () => void }) {
   const [variables, setVariables] = useState(variablesText(workflow));
   const [launching, setLaunching] = useState(false);
   const [refused, setRefused] = useState<Refused>({ fields: {} });
@@ -229,8 +235,8 @@ function LaunchWorkflowForm({ workflow, onDone, onCancel }: WorkflowFormProps) {
     if (invalid) return;
     setLaunching(true);
     try {
-      await ansibleWorkflowsApi.launch(workflow.id, changedExtraVars(workflow.extra_vars, parseExtraVars(variables)));
-      onDone();
+      const { data: run } = await ansibleWorkflowsApi.launch(workflow.id, changedExtraVars(workflow.extra_vars, parseExtraVars(variables)));
+      onDone(run);
     } catch (err: unknown) {
       setRefused(refusalsAt(err, { 'extra-vars': 'extra_vars' }, 'Failed to launch workflow'));
     } finally {

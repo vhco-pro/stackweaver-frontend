@@ -146,16 +146,17 @@ interface IdentityBindingSelectProps {
   onChange: (value: string) => void;
   hint?: ReactNode;
   inheritLabel?: string;
+  disabled?: boolean;
 }
 
 /** IdentityBindingSelect picks an identity binding one of the organization's pools offers, or inherits. */
-export function IdentityBindingSelect({ id, orgName, poolId, inventoryId, value, onChange, hint, inheritLabel = 'Inherit' }: IdentityBindingSelectProps) {
+export function IdentityBindingSelect({ id, orgName, poolId, inventoryId, value, onChange, hint, inheritLabel = 'Inherit', disabled = false }: IdentityBindingSelectProps) {
   const { data: all = [], isLoading } = useIdentityBindingOptions(orgName, inventoryId);
   const options = bindingsForPool(all, poolId);
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>Identity binding</Label>
-      <Select value={value || INHERIT} onValueChange={v => { onChange(v === INHERIT ? '' : v); }} disabled={isLoading}>
+      <Select value={value || INHERIT} onValueChange={v => { onChange(v === INHERIT ? '' : v); }} disabled={isLoading || disabled}>
         <SelectTrigger id={id} aria-label="Identity binding">
           <SelectValue placeholder={isLoading ? 'Loading identity bindings...' : inheritLabel} />
         </SelectTrigger>

@@ -5,7 +5,7 @@
 
 import type { AnsibleSchedule, ScheduleFailure } from '@/api/ansible';
 import type { Upcoming } from './api';
-import { dayLabel, showClock, wallDayAt, wallTimeAt, zonedParts } from './time';
+import { dayLabel, distance, showClock, wallDayAt, wallTimeAt, zonedParts } from './time';
 
 /**
  * Whether the schedule's last run is still on its way, so a page showing it asks again. Runs of a
@@ -80,6 +80,18 @@ export function followedSync(schedule: AnsibleSchedule, now: number): boolean {
   if (!schedule.recent_runs) return false;
   if (now - Date.parse(schedule.last_run_at) > 24 * 3600_000) return false;
   return !schedule.recent_runs.some((r) => r.id === schedule.last_work_item_id);
+}
+
+const SKIP_REASONS: Record<string, string> = {
+  previous_occurrence_queued: 'the previous occurrence was still queued',
+  queue_full: "the workflow's queue was full",
+};
+
+/** The last occurrence a workflow schedule skipped and why, or null. A reason this page does not know is left out. */
+export function lastSkipText(schedule: AnsibleSchedule, now: number): string | null {
+  if (!schedule.last_skipped_at) return null;
+  const reason = SKIP_REASONS[schedule.last_skip_reason ?? ''];
+  return `Skipped ${distance(schedule.last_skipped_at, now)}${reason ? `: ${reason}` : ''}`;
 }
 
 /** The schedule's next run as a local time with its zone abbreviation, from S1 when served. */

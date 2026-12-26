@@ -42,7 +42,7 @@ import { pillBase, pillTone } from '@/components/ansible/playbook-detail/pillSty
 import { describeRecurrence } from '@/lib/schedules/recurrence';
 import { fetchScheduleUpcoming, hasRecentRuns } from '@/lib/schedules/api';
 import { SCHEDULE_TYPE_LABEL, scheduleRunHref, useScheduleTargets, workflowRunHref } from '@/lib/schedules/targets';
-import { areRunsWithheld, followedSync, isLaunchRefused, lastWorkflowRunOf, latestFailureOf, nextRunOf, scheduleRefreshInterval, zoneAbbreviation } from '@/lib/schedules/status';
+import { areRunsWithheld, followedSync, isLaunchRefused, lastSkipText, lastWorkflowRunOf, latestFailureOf, nextRunOf, scheduleRefreshInterval, zoneAbbreviation } from '@/lib/schedules/status';
 import { distance, showClock, utcOffsetLabel, utcOffsetSecondsAt, zonedParts } from '@/lib/schedules/time';
 import { upcomingFootnote, upcomingItems } from '@/lib/schedules/upcomingRows';
 import { dangerQuietIcon } from '@/lib/surfaces';
@@ -205,6 +205,7 @@ export default function ScheduleDetail() {
   const recentOk = recent.filter((r) => r.status === 'successful').length;
   const latest = latestFailureOf(schedule);
   const failure = latest && dismissed !== latest.id ? latest : null;
+  const lastSkip = lastSkipText(schedule, now);
   const failureHref = failure ? scheduleRunHref(orgName, schedule, failure) : undefined;
   const failureJob = failure && failure.kind === 'job' ? jobs.find((j) => j.id === failure.id) : undefined;
   const items = upcoming ? upcomingItems(upcoming, now) : [];
@@ -387,6 +388,7 @@ export default function ScheduleDetail() {
               ) : (
                 <span className={cn(cellValue, 'font-normal text-muted-foreground')}>No runs yet</span>
               )}
+              {lastSkip && <span className={cellSub}>{lastSkip}</span>}
             </button>
           </Card>
         </div>
