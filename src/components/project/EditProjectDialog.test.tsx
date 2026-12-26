@@ -9,6 +9,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { agentPoolsApi, projectsApi, type Project } from '@/api/client';
+import { toast } from '@/lib/toast';
 import { EditProjectDialog } from './EditProjectDialog';
 
 vi.mock('@/api/client', () => ({
@@ -81,5 +82,78 @@ describe('EditProjectDialog', () => {
       expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
     }
     expect(projectsApi.update).not.toHaveBeenCalled();
+  });
+
+  describe('collections from the job image', () => {
+    const FIELD = 'Collections from the job image';
+    function open(shown: Project) {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const onOpenChange = vi.fn();
+      render(
+        <QueryClientProvider client={client}>
+          <EditProjectDialog open onOpenChange={onOpenChange} orgName="acme" project={shown} onUpdated={vi.fn()} />
+        </QueryClientProvider>,
+      );
+      return { user: userEvent.setup(), onOpenChange };
+    }
+    const saved = () => vi.mocked(projectsApi.update).mock.calls[0][2];
+
+    it('shows the saved names one per line and sends what is edited', async () => {
+      const { user } = open({ ...project, ansible_image_collections: ['azure.azcollection', 'community.general'] });
+      const field = screen.getByLabelText(FIELD);
+      expect(field).toHaveValue('azure.azcollection\ncommunity.general');
+      expect(screen.getByText(/skip the repository's requirement for them/)).toBeInTheDocument();
+      expect(screen.getByText(/does not contain a named collection/)).toBeInTheDocument();
+      expect(screen.getByText(/its own copy in a collections directory/)).toBeInTheDocument();
+      await user.clear(field);
+      await user.click(field);
+      await user.paste('  amazon.aws \n\nazure.azcollection\n');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => { expect(projectsApi.update).toHaveBeenCalled(); });
+      expect(saved().ansible_image_collections).toEqual(['amazon.aws', 'azure.azcollection']);
+    });
+
+    it('clears the list when the field is emptied', async () => {
+      const { user } = open({ ...project, ansible_image_collections: ['azure.azcollection'] });
+      await user.clear(screen.getByLabelText(FIELD));
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => { expect(projectsApi.update).toHaveBeenCalled(); });
+      expect(saved().ansible_image_collections).toEqual([]);
+    });
+
+    it("shows the API's refusal at the field until it is edited, and stays open", async () => {
+      const refusal = 'ansible-image-collections: "azcollection" is not a collection name';
+      vi.mocked(projectsApi.update).mockRejectedValueOnce(Object.assign(new Error(refusal), { status: 422, pointer: '/data/attributes/ansible-image-collections/0' }));
+      const { user, onOpenChange } = open({ ...project, ansible_image_collections: [] });
+      await user.type(screen.getByLabelText(FIELD), 'azcollection');
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(refusal);
+      const field = screen.getByLabelText(FIELD);
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+      expect(field).toHaveAccessibleDescription(expect.stringContaining(refusal));
+      expect(field).toHaveAccessibleDescription(expect.stringContaining('One name per line.'));
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(onOpenChange).not.toHaveBeenCalled();
+      expect(field).toHaveValue('azcollection');
+      await user.type(field, 's');
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(field).toHaveAttribute('aria-invalid', 'false');
+    });
+
+    it('says anything else in a message', async () => {
+      vi.mocked(projectsApi.update).mockRejectedValueOnce(Object.assign(new Error('Project with this name already exists'), { status: 409 }));
+      const { user } = open({ ...project, ansible_image_collections: [] });
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('Project with this name already exists'); });
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    it('is absent, and nothing is sent for it, when the API does not know the setting', async () => {
+      const { user } = open(project);
+      expect(screen.queryByLabelText(FIELD)).not.toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Save' }));
+      await waitFor(() => { expect(projectsApi.update).toHaveBeenCalled(); });
+      expect(saved()).not.toHaveProperty('ansible_image_collections');
+    });
   });
 });

@@ -57,6 +57,22 @@ describe('run placement resources', () => {
     expect(b).toMatchObject({ agent_pool_id: 'pool-1', annotations: { a: 'b' }, declared_externally: true, external_manager: 'argocd', object_present: null });
   });
 
+  it("reads a pool's bindings with the attributes the API takes, and sends the subscription (#1600)", async () => {
+    const attributes = { name: 'azure', mechanism: 'azure-workload-identity', 'service-account': 'sw', 'azure-subscription-id': 'sub' };
+    stubFetch({ data: [{ id: 'ib-1', type: 'identity-bindings', attributes }], meta: { capabilities: ['azure-subscription-id'] } });
+    const listed = await identityBindingsApi.list('pool-1');
+    expect(listed.capabilities).toEqual(['azure-subscription-id']);
+    expect(listed.bindings[0].azure_subscription_id).toBe('sub');
+
+    stubFetch({ data: [], meta: { pagination: {} } });
+    expect(await identityBindingsApi.list('pool-1')).toEqual({ bindings: [], capabilities: [] });
+
+    const fetchMock = stubFetch({ data: { id: 'ib-1', type: 'identity-bindings', attributes } });
+    await identityBindingsApi.update('ib-1', { azure_subscription_id: '' });
+    const body = JSON.parse((fetchMock.mock.calls[0] as [string, RequestInit])[1].body as string) as { data: { attributes: Record<string, unknown> } };
+    expect(body.data.attributes).toEqual({ 'azure-subscription-id': '' });
+  });
+
   it('reads each effective setting with the level it came from', async () => {
     const fetchMock = stubFetch({
       data: {

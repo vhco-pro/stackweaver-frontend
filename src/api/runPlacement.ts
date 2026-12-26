@@ -101,6 +101,8 @@ export interface IdentityBinding {
   mechanism: string;
   service_account: string;
   annotations: Record<string, string>;
+  /** The subscription jobs that run as an Azure binding get, or empty (#1600). */
+  azure_subscription_id: string;
   per_job_sa: boolean;
   reference: boolean;
   declared_externally: boolean;
@@ -122,7 +124,18 @@ export interface IdentityBindingInput {
   annotations?: Record<string, string>;
   per_job_sa?: boolean;
   reference?: boolean;
+  /** Only for an API whose list reports IDENTITY_BINDING_SUBSCRIPTION; empty clears it. */
+  azure_subscription_id?: string;
 }
+
+/** A pool's bindings, and the optional attributes the API says a binding takes. */
+export interface IdentityBindingList {
+  bindings: IdentityBinding[];
+  capabilities: string[];
+}
+
+/** The capability of an API whose bindings carry an Azure subscription. */
+export const IDENTITY_BINDING_SUBSCRIPTION = 'azure-subscription-id';
 
 export function identityBindingFromJsonApi(item: JsonApiResource): IdentityBinding {
   const a = item.attributes ?? {};
@@ -142,6 +155,7 @@ export function identityBindingFromJsonApi(item: JsonApiResource): IdentityBindi
     mechanism: str(a['mechanism']),
     service_account: str(a['service-account']),
     annotations,
+    azure_subscription_id: str(a['azure-subscription-id']),
     per_job_sa: a['per-job-sa'] === true,
     reference: a['reference'] === true,
     declared_externally: a['declared-externally'] === true,
@@ -162,6 +176,7 @@ function identityBindingAttributes(input: IdentityBindingInput): Record<string, 
   if (input.annotations !== undefined) out['annotations'] = input.annotations;
   if (input.per_job_sa !== undefined) out['per-job-sa'] = input.per_job_sa;
   if (input.reference !== undefined) out['reference'] = input.reference;
+  if (input.azure_subscription_id !== undefined) out['azure-subscription-id'] = input.azure_subscription_id;
   return out;
 }
 
@@ -180,10 +195,10 @@ export const identityBindingsApi = {
     );
     return items.map(identityBindingFromJsonApi);
   },
-  list: (poolId: string): Promise<IdentityBinding[]> =>
+  list: (poolId: string): Promise<IdentityBindingList> =>
     apiClient
-      .get<{ data: JsonApiResource[] }>(`/agent-pools/${encodeURIComponent(poolId)}/identity-bindings`)
-      .then(res => (res.data ?? []).map(identityBindingFromJsonApi)),
+      .get<{ data: JsonApiResource[]; meta?: { capabilities?: string[] } }>(`/agent-pools/${encodeURIComponent(poolId)}/identity-bindings`)
+      .then(res => ({ bindings: (res.data ?? []).map(identityBindingFromJsonApi), capabilities: res.meta?.capabilities ?? [] })),
   create: (poolId: string, input: IdentityBindingInput): Promise<IdentityBinding> =>
     apiClient
       .post<{ data: JsonApiResource }>(`/agent-pools/${encodeURIComponent(poolId)}/identity-bindings`, {

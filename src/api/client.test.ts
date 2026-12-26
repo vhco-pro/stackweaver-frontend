@@ -20,13 +20,14 @@ import {
   adminUsersApi,
   adminOrganizationsApi,
   platformSettingsApi,
+  projectsApi,
   twoFactorApi,
   variablesApi,
   vcsConnectionsApi,
   workspacesApi,
   type RunIntent,
 } from './client';
-import { refusedAttribute } from '@/lib/refusedAttribute';
+import { refusedAttribute } from '@/lib/attributeRefusal';
 import { onAuthenticationRequired } from '@/lib/zitadel';
 
 
@@ -64,6 +65,12 @@ function stubErrorResponse(status: number, body: string, contentType = 'applicat
     vi.fn().mockResolvedValue(new Response(body, { status, headers: { 'Content-Type': contentType } })),
   );
 }
+
+it('keeps which attribute an error is about', async () => {
+  stubErrorResponse(422, JSON.stringify({ errors: [{ status: '422', detail: 'refused', source: { pointer: '/data/attributes/ansible-image-collections/1' } }] }));
+  await expect(projectsApi.get('acme', 'platform')).rejects.toMatchObject({ message: 'refused', status: 422, pointer: '/data/attributes/ansible-image-collections/1' });
+  vi.unstubAllGlobals();
+});
 
 const organizationResponse = {
   data: { id: 'acme', type: 'organizations', attributes: { name: 'acme', 'external-id': 'org-1' } },
@@ -533,6 +540,24 @@ function repositoryResource(id: number) {
 
 // #855: the organization list pages at 20, and every caller treats the result as the caller's
 // complete membership, so the client walks every page rather than returning the first.
+describe('projectsApi.update: ansible-image-collections (#1600)', () => {
+  const answer = (attributes: Record<string, unknown>) => ({ data: { id: 'prj-1', type: 'projects', attributes: { name: 'platform', ...attributes } } });
+
+  it('sends the list, an empty one included, and reads it back', async () => {
+    const sent = captureRequest(answer({ 'ansible-image-collections': ['azure.azcollection'] }));
+    const project = await projectsApi.update('acme', 'platform', { ansible_image_collections: [] });
+    expect(sent().body).toEqual({ data: { type: 'projects', attributes: { 'ansible-image-collections': [] } } });
+    expect(project.ansible_image_collections).toEqual(['azure.azcollection']);
+  });
+
+  it('tells an API without the setting from an empty list', async () => {
+    const sent = captureRequest(answer({}));
+    const project = await projectsApi.update('acme', 'platform', { name: 'platform' });
+    expect(sent().body).toEqual({ data: { type: 'projects', attributes: { name: 'platform' } } });
+    expect(project.ansible_image_collections).toBeUndefined();
+  });
+});
+
 describe('organizationsApi.list', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
 
