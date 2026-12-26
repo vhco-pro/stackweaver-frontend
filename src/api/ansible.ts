@@ -57,6 +57,10 @@ export interface AnsibleInventory {
   inventory_path?: string;
   /** The identity binding a VCS inventory's file syncs run with; null inherits (#1113, D1). */
   identity_binding_id?: string | null;
+  /** The cloud credential a VCS inventory's file syncs use, null for none; undefined from an API without it (#1320). */
+  credential_id?: string | null;
+  /** That credential's name, also for a caller who may not read credentials. */
+  credential_name?: string;
   last_sync_at?: string;
   last_sync_status?: string;
   last_sync_error?: string;
@@ -85,7 +89,7 @@ export interface AnsibleInventoryHost {
   name: string;
   description?: string;
   hostname?: string;
-  port?: number;
+  port?: number | null;
   variables?: Record<string, unknown>;
   enabled: boolean;
   /**
@@ -429,8 +433,8 @@ export interface AnsibleJob {
   runner_id?: string;
   runner_name?: string;
   /**
-   * The commit of the playbook snapshot the job ran; empty for ad hoc jobs and older jobs, undefined
-   * when the API does not report it.
+   * The commit of the playbook snapshot the job is bound to, which is not proof that the job ran; empty
+   * until it is bound, for ad hoc jobs and for older jobs, undefined when the API does not report it.
    */
   source_commit?: string;
   /**
@@ -611,13 +615,19 @@ export const ansibleInventoriesApi = {
             'update-cache-timeout': data.update_cache_timeout,
             'require-refresh': data.require_refresh,
           },
-          relationships: data.project_id ? {
-            project: {
-              data: {
-                id: data.project_id,
-                type: 'projects',
+          relationships: data.project_id || data.credential_id !== undefined ? {
+            ...(data.project_id ? {
+              project: {
+                data: {
+                  id: data.project_id,
+                  type: 'projects',
+                },
               },
-            },
+            } : {}),
+            // Absent leaves the credential; null removes it.
+            ...(data.credential_id !== undefined ? {
+              credential: { data: data.credential_id ? { id: data.credential_id, type: 'ansible-credentials' } : null },
+            } : {}),
           } : undefined,
         },
       }
@@ -660,7 +670,7 @@ export const ansibleHostsApi = {
     name: string; 
     description?: string; 
     hostname?: string; 
-    port?: number;
+    port?: number | null;
     variables?: Record<string, unknown>;
     enabled?: boolean;
     group_ids?: string[];
@@ -1647,6 +1657,12 @@ export interface AnsibleSchedule {
   latest_failure?: ScheduleFailure | null;
   /** Whether the last work item is a sync the schedule followed, whatever its age; undefined against an API without it. */
   last_run_followed?: boolean;
+  /**
+   * When and why a workflow schedule last skipped an occurrence. Undefined when it skipped none, for
+   * a caller who may not read the workflow's runs, and against an API that skips none.
+   */
+  last_skipped_at?: string;
+  last_skip_reason?: string;
   created_by?: string;
   created_at: string;
   updated_at: string;
@@ -2141,6 +2157,22 @@ export const ansibleNotificationsApi = {
     apiClient.get<{ data: JsonApiResource[] }>(`/ansible/job-templates/${jobTemplateId}/notifications`),
 };
 
+/** What the caller may do to a workflow run. */
+export interface WorkflowRunPermissions {
+  'can-cancel': boolean;
+  'can-relaunch': boolean;
+}
+
+/** A run's `permissions`, undefined from an API that cannot queue, cancel or relaunch workflow runs. */
+export function workflowRunPermissions(run: JsonApiResource): WorkflowRunPermissions | undefined {
+  return run.attributes?.permissions as WorkflowRunPermissions | undefined;
+}
+
+/** Whether a launch left the run waiting for the run in progress of its workflow. */
+export function isWorkflowRunQueued(run: JsonApiResource): boolean {
+  return workflowRunPermissions(run) !== undefined && run.attributes?.status === 'pending';
+}
+
 export const ansibleWorkflowsApi = {
   // Execution
   // The body is optional: without variables none is sent (an empty object is
@@ -2162,6 +2194,14 @@ export const ansibleWorkflowsApi = {
     apiClient.get<{ data: JsonApiResource; included?: JsonApiResource[] }>(
       `/ansible/workflow-jobs/${workflowJobId}`
     ),
+
+  // Cancels what has not started and asks what runs to stop; the run is `canceled` once it has.
+  cancelRun: (workflowJobId: string) =>
+    apiClient.post<JsonApiResponse<JsonApiResource>>(`/ansible/workflow-jobs/${workflowJobId}/actions/cancel`),
+
+  // Launches the workflow as it is now, with the variables this run's launch submitted.
+  relaunchRun: (workflowJobId: string) =>
+    apiClient.post<JsonApiResponse<JsonApiResource>>(`/ansible/workflow-jobs/${workflowJobId}/actions/relaunch`),
 
   approveNode: (nodeJobId: string) =>
     apiClient.post(`/ansible/workflow-node-jobs/${nodeJobId}/approve`, {}),

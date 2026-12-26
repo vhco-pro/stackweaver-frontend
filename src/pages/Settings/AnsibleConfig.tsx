@@ -42,6 +42,10 @@ import {
 } from '@/components/ui/card';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 
+/** What a stored file does, said above both editors (#1648, D5). */
+const STORED_FILE_RULE =
+  "A repository with its own ansible.cfg uses that file for its plays. This file configures plays of repositories without one. Its Galaxy servers are available to every job's install and are not part of a play's configuration.";
+
 const DEFAULT_ANSIBLE_CFG = `[defaults]
 # Ansible configuration
 # See: https://docs.ansible.com/ansible/latest/reference_appendices/config.html
@@ -377,8 +381,8 @@ export default function AnsibleConfiguration() {
                 Organization Configuration
               </CardTitle>
               <CardDescription>
-                Default ansible.cfg for all Ansible jobs in this organization.
-                Can be overridden at the project level.
+                Default ansible.cfg for this organization. A project&apos;s own file replaces it.{' '}
+                {STORED_FILE_RULE}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -547,7 +551,7 @@ export default function AnsibleConfiguration() {
                 Project Configuration
               </CardTitle>
               <CardDescription>
-                Project-specific ansible.cfg that overrides the organization default.
+                ansible.cfg of one project, in place of the organization&apos;s. {STORED_FILE_RULE}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">

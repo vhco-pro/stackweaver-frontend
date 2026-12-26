@@ -211,3 +211,14 @@ describe('AnsibleConfig: a save the API refuses', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
+
+describe('AnsibleConfig: what a stored file is for', () => {
+  it("says it in the organization's and a project's editor", async () => {
+    const user = userEvent.setup();
+    renderPage(cachingClient());
+    const rule = /A repository with its own ansible\.cfg uses that file for its plays\. This file configures plays of repositories without one\. Its Galaxy servers are available to every job's install and are not part of a play's configuration\./;
+    expect(await screen.findByText(rule)).toHaveTextContent('Default ansible.cfg for this organization.');
+    await user.click(screen.getByRole('tab', { name: /project/i }));
+    expect(await screen.findByText(rule)).toHaveTextContent('ansible.cfg of one project');
+  });
+});

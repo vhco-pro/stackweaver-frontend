@@ -101,6 +101,25 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe('Schedule detail', () => {
+  // The workflow run control spec, AC-11 and AC-16: a workflow schedule says which occurrence it skipped last.
+  it.each([
+    ['previous_occurrence_queued', 'Skipped 10 min ago: the previous occurrence was still queued'],
+    ['queue_full', "Skipped 10 min ago: the workflow's queue was full"],
+    ['a_later_reason', 'Skipped 10 min ago'],
+  ])('shows the last skipped occurrence beside the last run: %s', async (reason, text) => {
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(scheduleDoc({ 'schedule-type': 'workflow', 'last-skipped-at': '2027-03-27T20:00:00Z', 'last-skip-reason': reason }));
+    renderPage();
+    const lastRun = within(within(await screen.findByTestId('schedule-tiles')).getByRole('button', { name: /Last run/ }));
+    expect(lastRun.getByText(text)).toBeInTheDocument();
+    expect(lastRun.getByText('Successful')).toBeInTheDocument();
+  });
+
+  it('shows no skipped occurrence without last-skipped-at', async () => {
+    renderPage();
+    expect(await screen.findByTestId('schedule-tiles')).toBeInTheDocument();
+    expect(screen.queryByText(/Skipped/)).toBeNull();
+  });
+
   it('shows the header, the identity card, the tiles and the section bar', async () => {
     renderPage();
     expect(await screen.findByRole('heading', { name: /web-baseline-check/ })).toBeInTheDocument();

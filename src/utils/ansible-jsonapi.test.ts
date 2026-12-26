@@ -252,6 +252,14 @@ describe('getAnsibleHostFromJsonApi', () => {
     expect(host.enabled).toBe(true);
     expect(host.variables).toEqual({ ansible_user: 'deploy' });
   });
+
+  it('preserves null port when none is set or omitted', () => {
+    const withNull = makeResource('ansible-hosts', { name: 'web-null', port: null, enabled: true });
+    expect(getAnsibleHostFromJsonApi(withNull).port).toBeNull();
+
+    const withoutPort = makeResource('ansible-hosts', { name: 'web-absent', enabled: true });
+    expect(getAnsibleHostFromJsonApi(withoutPort).port).toBeNull();
+  });
 });
 
 describe('getAnsibleGroupFromJsonApi', () => {

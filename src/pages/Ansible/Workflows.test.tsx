@@ -12,6 +12,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { toast } from '@/lib/toast';
 import Workflows from './Workflows';
 
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn() }));
@@ -24,7 +25,7 @@ vi.mock('@/hooks/usePermissions', () => ({
 vi.mock('@/components/ansible/WorkflowRunsDialog', () => ({
   WorkflowRunsDialog: ({ workflowName }: { workflowName: string }) => <div data-testid="runs">{workflowName}</div>,
 }));
-vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
 type Attributes = Record<string, unknown>;
 
@@ -68,8 +69,7 @@ function sent(method: 'post' | 'patch', endpoint: string): Attributes | undefine
   return body.data?.attributes;
 }
 
-function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/app/acme/ansible/workflows']}>
@@ -232,6 +232,41 @@ describe('Workflows: Launch', () => {
     await choose(user, 'Launch');
     expect(await screen.findByTestId('runs')).toHaveTextContent('nightly-flow');
     expect(http.post.mock.calls).toEqual([['/ansible/workflows/wf-1/launch', undefined]]);
+  });
+
+  // The workflow run control spec, AC-16: `permissions` is what tells an API that queues runs apart.
+  it.each([
+    ['queued', 'at once', false, 'pending', true],
+    ['queued', 'through the dialog', true, 'pending', true],
+    ['launched', 'at once', false, 'running', true],
+    ['launched', 'against an API that queues nothing', false, 'pending', false],
+  ])('says the run was %s: %s', async (what, _how, prompts, status, runControl) => {
+    const user = userEvent.setup();
+    serve({ 'ask-variables-on-launch': prompts });
+    http.post.mockResolvedValue({
+      data: { id: 'run-1', type: 'ansible-workflow-jobs', attributes: { status, ...(runControl ? { permissions: { 'can-cancel': true, 'can-relaunch': false } } : {}) } },
+    });
+    renderPage();
+    await choose(user, 'Launch');
+    if (prompts) await user.click((await dialog()).getByRole('button', { name: 'Launch Workflow' }));
+    await screen.findByTestId('runs');
+    if (what === 'queued') {
+      expect(toast.info).toHaveBeenCalledWith('Workflow "nightly-flow" queued', { description: 'It starts when the run in progress ends.' });
+      expect(toast.success).not.toHaveBeenCalled();
+    } else {
+      expect(toast.success).toHaveBeenCalledWith('Workflow "nightly-flow" launched');
+      expect(toast.info).not.toHaveBeenCalled();
+    }
+  });
+
+  it('drops the cached runs of the workflow, so the runs dialog shows the new one at once', async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['workflowRuns', 'wf-1'], []);
+    renderPage(client);
+    await choose(user, 'Launch');
+    await screen.findByTestId('runs');
+    expect(client.getQueryState(['workflowRuns', 'wf-1'])?.isInvalidated).toBe(true);
   });
 
   it('asks for the variables when the workflow prompts, and sends the changed one', async () => {

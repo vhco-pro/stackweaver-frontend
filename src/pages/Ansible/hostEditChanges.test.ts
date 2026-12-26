@@ -1,8 +1,8 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 import { describe, expect, it } from 'vitest';
-import { changedHostFields, type HostEditForm } from './hostEditChanges';
+import { changedHostFields, hostPortError, type HostEditForm } from './hostEditChanges';
 
-const opened: HostEditForm = { name: 'web-1', description: '', hostname: '10.0.0.1', port: 22, enabled: true };
+const opened: HostEditForm = { name: 'web-1', description: '', hostname: '10.0.0.1', port: '22', enabled: true };
 
 describe('changedHostFields', () => {
   it('sends nothing for an unchanged form', () => {
@@ -13,15 +13,30 @@ describe('changedHostFields', () => {
     expect(changedHostFields(opened, { ...opened, description: 'edited' })).toEqual({ description: 'edited' });
   });
 
-  it('keeps a deliberate clear as an empty string', () => {
+  it('keeps a deliberate clear as an empty string, and sends null for a cleared port', () => {
     const withValues = { ...opened, description: 'old' };
-    expect(changedHostFields(withValues, { ...withValues, description: '', hostname: '' })).toEqual({
+    expect(changedHostFields(withValues, { ...withValues, description: '', hostname: '', port: '' })).toEqual({
       description: '',
       hostname: '',
+      port: null,
     });
   });
 
   it('sends every field that differs, and none that does not', () => {
-    expect(changedHostFields(opened, { ...opened, port: 2222, enabled: false })).toEqual({ port: 2222, enabled: false });
+    expect(changedHostFields(opened, { ...opened, port: '2222', enabled: false })).toEqual({ port: 2222, enabled: false });
+  });
+});
+
+describe('hostPortError', () => {
+  it('accepts empty and ports from 1 to 65535, and refuses others', () => {
+    expect(hostPortError('')).toBeUndefined();
+    expect(hostPortError('  ')).toBeUndefined();
+    expect(hostPortError('1')).toBeUndefined();
+    expect(hostPortError('22')).toBeUndefined();
+    expect(hostPortError('65535')).toBeUndefined();
+    expect(hostPortError('0')).toBe('Enter a port from 1 to 65535.');
+    expect(hostPortError('-1')).toBe('Enter a port from 1 to 65535.');
+    expect(hostPortError('65536')).toBe('Enter a port from 1 to 65535.');
+    expect(hostPortError('abc')).toBe('Enter a port from 1 to 65535.');
   });
 });

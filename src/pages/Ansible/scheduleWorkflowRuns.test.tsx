@@ -226,6 +226,14 @@ describe('the schedules list', () => {
     expect(await screen.findByTestId('schedule-latest-failure')).toHaveTextContent('Launch refused nightly');
   });
 
+  it('shows the last skipped occurrence under the last status', async () => {
+    serve(FAILED, { ...failedRuns, 'last-skipped-at': new Date(NOW - 60_000).toISOString(), 'last-skip-reason': 'queue_full' });
+    renderAt('/app/acme/ansible/schedules');
+    const row = await listRow();
+    expect(row.getByText('Failed')).toBeInTheDocument();
+    expect(row.getByText("Skipped 1 min ago: the workflow's queue was full")).toBeInTheDocument();
+  });
+
   it('shows the last status without the key', async () => {
     serve(undefined, { 'last-run-status': 'successful' });
     renderAt('/app/acme/ansible/schedules');
