@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -37,26 +37,29 @@ test('minimatch.escape output matches exactly its literal input', () => {
 })
 
 test('minimatch bounds advisory globparts amplification in a limited child process', () => {
-  // The bound is CPU time, set by the shell: a runaway expansion spends it, a wait for a busy host
-  // does not.
-  const child = spawnSync('/bin/sh', [
-    '-c', 'ulimit -t 3 && exec "$@"', 'sh',
-    process.execPath,
+  // Spawn Node directly (no shell) and assert both CPU time (unaffected by host scheduling wait)
+  // and wall-clock hang timeout so a runaway expansion fails cleanly.
+  const child = spawnSync(process.execPath, [
     '--max-old-space-size=96',
     '-e',
     `
       const assert = require('node:assert/strict')
       const { Minimatch, minimatch } = require(process.argv[1])
+      const cpuStart = process.cpuUsage()
       assert.equal(minimatch('src/a/file.ts', 'src/**/{a,b}/**/*.ts'), true)
       assert.equal(minimatch('other/file.ts', 'src/**/{a,b}/**/*.ts'), false)
       const pattern = '**/../a/b/'.repeat(14) + 'target'
+      let result
       try {
         const matcher = new Minimatch(pattern, { optimizationLevel: 2, braceExpandMax: 256 })
-        process.stdout.write(JSON.stringify({ outcome: 'compiled', patterns: matcher.globParts.length }))
+        result = { outcome: 'compiled', patterns: matcher.globParts.length }
       } catch (error) {
         if (!(error instanceof RangeError) || !error.message.includes('too many patterns')) throw error
-        process.stdout.write(JSON.stringify({ outcome: 'bounded-rejection' }))
+        result = { outcome: 'bounded-rejection' }
       }
+      const cpu = process.cpuUsage(cpuStart)
+      result.cpuSeconds = (cpu.user + cpu.system) / 1e6
+      process.stdout.write(JSON.stringify(result))
     `,
     require.resolve('minimatch'),
   ], {
@@ -70,12 +73,13 @@ test('minimatch bounds advisory globparts amplification in a limited child proce
   assert.equal(child.status, 0,
     `Advisory pattern exceeded its bounds or failed. signal=${child.signal}, error=${child.error?.code}, stderr=${child.stderr}`)
   const result = JSON.parse(child.stdout)
+  assert.ok(result.cpuSeconds <= 3, `Advisory pattern spent ${result.cpuSeconds.toFixed(2)}s CPU (limit 3s)`)
   if (result.outcome === 'compiled') assert.ok(result.patterns <= 256)
   else assert.equal(result.outcome, 'bounded-rejection')
 }, HANG_MS + 10_000)
 
 test('ESLint preserves explicit brace and globstar file selection from both entry paths', () => {
-  const directory = mkdtempSync(path.join(tmpdir(), 'stackweaver-minimatch-selection-'))
+  const directory = realpathSync(mkdtempSync(path.join(tmpdir(), 'stackweaver-minimatch-selection-')))
   const fixture = path.join(directory, 'fixture')
   const included = ['src/a/keep.ts', 'src/nested/b/deep/keep.tsx']
   const excluded = [
