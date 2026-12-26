@@ -328,6 +328,9 @@ export interface Project {
   tofu_run_image_id?: string | null;
   ansible_run_image_id?: string | null;
   identity_binding_id?: string | null;
+  /** Collections the project's Ansible jobs take from the job image; undefined when the API does not
+   * know the setting (#1600). */
+  ansible_image_collections?: string[];
   created_at: string;
   updated_at: string;
 }
@@ -345,6 +348,7 @@ export interface ProjectSettingsInput {
   tofu_run_image_id?: string;
   ansible_run_image_id?: string;
   identity_binding_id?: string;
+  ansible_image_collections?: string[];
 }
 
 function projectFromJsonApi(item: JsonApiResource): Project {
@@ -363,6 +367,9 @@ function projectFromJsonApi(item: JsonApiResource): Project {
     tofu_run_image_id: (a['tofu-run-image-id'] as string | null | undefined) ?? null,
     ansible_run_image_id: (a['ansible-run-image-id'] as string | null | undefined) ?? null,
     identity_binding_id: (a['identity-binding-id'] as string | null | undefined) ?? null,
+    ansible_image_collections: Array.isArray(a['ansible-image-collections'])
+      ? a['ansible-image-collections'].filter((name): name is string => typeof name === 'string')
+      : undefined,
     created_at: a['created-at'] || '',
     updated_at: a['updated-at'] || '',
   };
@@ -728,6 +735,7 @@ export const projectsApi = {
           ...(data.tofu_run_image_id !== undefined && { 'tofu-run-image-id': data.tofu_run_image_id }),
           ...(data.ansible_run_image_id !== undefined && { 'ansible-run-image-id': data.ansible_run_image_id }),
           ...(data.identity_binding_id !== undefined && { 'identity-binding-id': data.identity_binding_id }),
+          ...(data.ansible_image_collections !== undefined && { 'ansible-image-collections': data.ansible_image_collections }),
         },
       },
     }).then(res => projectFromJsonApi(res.data)),

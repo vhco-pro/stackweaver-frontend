@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useMountEffect } from '@/hooks/useMountEffect';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { projectsApi, workspacesApi } from '@/api/client';
 import { 
@@ -36,6 +36,7 @@ export default function ProjectDetail() {
   const projectName = params.projectName;
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
@@ -185,6 +186,8 @@ export default function ProjectDetail() {
               void navigate(`/app/${orgName}/projects/${encodeURIComponent(updated.name)}`, { replace: true });
               return;
             }
+            // The dialog starts from this project, so it has the saved one before it can reopen.
+            queryClient.setQueryData<typeof projectData>(['projectDetail', orgName, projectName], data => data && { ...data, project: updated });
             void refetchData();
           }}
         />

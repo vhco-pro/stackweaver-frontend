@@ -14,11 +14,16 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { attributeRefusal } from '@/lib/attributeRefusal';
 import { MAX_RUN_TIMEOUT_MINUTES, minutesText, parseTimeoutMinutes } from '@/lib/runTimeout';
+import { cn } from '@/lib/utils';
 import { FieldHint, FieldError } from '@/components/ui/field';
 
 /** The execution mode select value that means "inherit the organization's defaults". */
 const INHERIT_MODE = '__inherit__';
+
+/** The project attribute of the collections its jobs take from the job image. */
+const IMAGE_COLLECTIONS = 'ansible-image-collections';
 
 interface EditProjectDialogProps {
   open: boolean;
@@ -60,6 +65,8 @@ function EditProjectForm({ orgName, project, onOpenChange, onUpdated }: Omit<Edi
   const [tofuImage, setTofuImage] = useState(project.tofu_run_image_id ?? '');
   const [ansibleImage, setAnsibleImage] = useState(project.ansible_run_image_id ?? '');
   const [bindingId, setBindingId] = useState(project.identity_binding_id ?? '');
+  // An API without the setting leaves it out of the project, and the field with it (#1600, D4).
+  const [imageCollections, setImageCollections] = useState(project.ansible_image_collections?.join('\n'));
 
   const timeout = parseTimeoutMinutes(timeoutMinutes);
 
@@ -81,6 +88,9 @@ function EditProjectForm({ orgName, project, onOpenChange, onUpdated }: Omit<Edi
         tofu_run_image_id: tofuImage,
         ansible_run_image_id: ansibleImage,
         identity_binding_id: bindingId,
+        ...(imageCollections !== undefined && {
+          ansible_image_collections: imageCollections.split('\n').map(line => line.trim()).filter(line => line !== ''),
+        }),
       });
     },
     onSuccess: (updated: Project) => {
@@ -88,8 +98,12 @@ function EditProjectForm({ orgName, project, onOpenChange, onUpdated }: Omit<Edi
       onUpdated(updated);
       onOpenChange(false);
     },
-    onError: (e: unknown) => { toast.error(e instanceof Error ? e.message : 'Failed to update the project'); },
+    onError: (e: unknown) => {
+      if (attributeRefusal(e, IMAGE_COLLECTIONS)) return; // shown at the field
+      toast.error(e instanceof Error ? e.message : 'Failed to update the project');
+    },
   });
+  const imageCollectionsRefusal = attributeRefusal(save.error, IMAGE_COLLECTIONS);
 
   const needsPool = mode === 'agent' && !poolId;
   const canSave = name.trim() !== '' && !needsPool && !timeout.error && !save.isPending;
@@ -165,6 +179,32 @@ function EditProjectForm({ orgName, project, onOpenChange, onUpdated }: Omit<Edi
         onChange={setAnsibleImage}
         inheritLabel="Inherit from the organization"
       />
+      {imageCollections !== undefined && (
+        <div className="space-y-2">
+          <Label htmlFor="project-image-collections">Collections from the job image</Label>
+          <Textarea
+            id="project-image-collections"
+            value={imageCollections}
+            onChange={e => {
+              setImageCollections(e.target.value);
+              if (imageCollectionsRefusal) save.reset();
+            }}
+            placeholder="azure.azcollection"
+            mono
+            aria-invalid={!!imageCollectionsRefusal}
+            aria-describedby={cn('project-image-collections-help', imageCollectionsRefusal && 'project-image-collections-error')}
+          />
+          {imageCollectionsRefusal && <FieldError size="sm" id="project-image-collections-error">{imageCollectionsRefusal}</FieldError>}
+          <div id="project-image-collections-help" className="space-y-1">
+            <FieldHint size="sm">
+              One name per line. Jobs use the job image's copy of these collections and skip the repository's requirement for them.
+            </FieldHint>
+            <FieldHint size="sm">
+              A job fails before the play when its image does not contain a named collection, or when the repository has its own copy in a collections directory.
+            </FieldHint>
+          </div>
+        </div>
+      )}
       <IdentityBindingSelect
         id="project-identity-binding"
         orgName={orgName}

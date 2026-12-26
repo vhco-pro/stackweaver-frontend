@@ -51,7 +51,7 @@ describe('annotationProblem', () => {
 
 describe('bindingOptions', () => {
   const binding = (id: string, pool: string, hosted: boolean): IdentityBinding => ({
-    id, agent_pool_id: pool, name: id, mechanism: 'azure-workload-identity', service_account: 'sw', annotations: {}, per_job_sa: false,
+    id, agent_pool_id: pool, name: id, mechanism: 'azure-workload-identity', service_account: 'sw', annotations: {}, azure_subscription_id: '', per_job_sa: false,
     reference: hosted, declared_externally: false, external_manager: '', object_present: null, reported_at: null, created_at: '',
     hosted, deployment_managed: hosted,
   });

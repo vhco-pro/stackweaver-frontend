@@ -14,7 +14,7 @@ import {
 import { projectsApi } from '@/api/client';
 import { getAnsibleCredentialFromJsonApi } from '@/utils/ansible-jsonapi';
 import { fetchAllPages } from '@/lib/pagination';
-import { refusedAttribute } from '@/lib/refusedAttribute';
+import { refusedAttribute } from '@/lib/attributeRefusal';
 import {
   BecomePasswordInput,
   ConnectionSettingsFields,
