@@ -1,5 +1,6 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
+import type { Refusal } from '@/lib/attributeRefusal';
 import { type JsonApiResource, type JsonApiResponse, type JsonApiListResponse, type JsonApiResourceIdentifier, type JsonApiRelationship, getRelationship, getRelationships } from '@/utils/jsonapi';
 import { fetchAllPages } from '@/lib/pagination';
 import { placementFromAttributes, type Placement } from '@/lib/placement';
@@ -26,6 +27,15 @@ async function reportIfSessionEnded(response: Response): Promise<void> {
 // carries a title such as "Launcher not found", which says more than the status code.
 function errorMessageFrom(errorData: { errors?: { detail?: string; title?: string }[] }, status: number): string {
   return errorData.errors?.[0]?.detail || errorData.errors?.[0]?.title || `HTTP error! status: ${status}`;
+}
+
+// refusalsFrom is every error of a failed request with the request member it is about.
+function refusalsFrom(
+  errorData: { errors?: { detail?: string; title?: string; source?: { pointer?: string } }[] },
+  fallback: string,
+): Refusal[] {
+  if (!Array.isArray(errorData.errors)) return [];
+  return errorData.errors.map((entry) => ({ detail: entry.detail || entry.title || fallback, pointer: entry.source?.pointer }));
 }
 
 // Retry configuration
@@ -119,6 +129,8 @@ class ApiClient {
           );
           // The request member the error is about (source.pointer), read by refusedAttribute.
           (error as Error & { pointer?: string }).pointer = errorData.errors?.[0]?.source?.pointer;
+          // Every error of the document, read by refusalsAt: a request can be refused for several values.
+          (error as Error & { refusals?: Refusal[] }).refusals = refusalsFrom(errorData, errorMessage);
           throw error;
         }
 

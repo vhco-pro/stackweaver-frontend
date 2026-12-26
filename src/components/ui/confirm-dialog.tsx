@@ -9,6 +9,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
+import { FieldError } from "@/components/ui/field";
 import { GradientButton } from "@/components/ui/gradient-button";
 import { Loader2 } from "lucide-react";
 import { rampVars, useRamp } from "@/lib/ramps";
@@ -24,6 +25,10 @@ export interface ConfirmDialogProps {
   variant?: "default" | "destructive";
   onConfirm: () => void | Promise<void>;
   loading?: boolean;
+  /** Why the confirmed action was refused, while the dialog stays open. */
+  error?: string;
+  /** Runs once the dialog has closed: call preventDefault and focus the control that opened it. */
+  onCloseAutoFocus?: (event: Event) => void;
   /** Optional extra class for DialogContent (e.g. max-w). Layout/styling stays global. */
   className?: string;
 }
@@ -43,6 +48,8 @@ export function ConfirmDialog({
   variant = "default",
   onConfirm,
   loading = false,
+  error,
+  onCloseAutoFocus,
   className,
 }: ConfirmDialogProps) {
   // A dialog renders through a portal, outside the page element that owns the colour, so the
@@ -56,11 +63,12 @@ export function ConfirmDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className={cn("max-w-lg", className)} style={rampVars(ramp)}>
+      <DialogContent className={cn("max-w-lg", className)} style={rampVars(ramp)} onCloseAutoFocus={onCloseAutoFocus}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
+        {error && <FieldError>{error}</FieldError>}
         <DialogFooter className="gap-2 sm:gap-0">
           <Button
             type="button"

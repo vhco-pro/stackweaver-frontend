@@ -24,16 +24,26 @@ function routeAbsent(err: unknown): boolean {
   return statusOf(err) === 404 && (err as Error & { errorDocument?: boolean }).errorDocument === false;
 }
 
+/** The API reads one snapshot at a time and answers 503 meanwhile; its message asks to retry. */
+function snapshotBusy(err: unknown): boolean {
+  return statusOf(err) === 503;
+}
+
 /**
  * Reads the playbook file once on page load, for Source, Variables and the selector. The published
  * snapshot comes first (it answers for a GitHub token connection and during a provider outage). A
  * playbook without a snapshot answers 404 and the file is read live at the branch head. An API
  * without the snapshot-file route answers 404 with no error document, and the file is read live at
- * `cached_commit`, else at the branch head. When both fail the error names why.
+ * `cached_commit`, else at the branch head. When both fail the error names why. A busy API is asked
+ * again a few times: the branch head is not the file jobs run.
  */
 export function usePlaybookFile(playbook: AnsiblePlaybook | null) {
   return useQuery({
-    queryKey: ['playbook-snapshot-file', playbook?.id, playbook?.cached_commit, playbook?.vcs_branch, playbook?.playbook_path],
+    // Every part of the source is in the key: a playbook pointed at another one shows that file.
+    queryKey: [
+      'playbook-snapshot-file', playbook?.id, playbook?.cached_commit,
+      playbook?.vcs_connection_id, playbook?.vcs_repository, playbook?.vcs_branch, playbook?.playbook_path,
+    ],
     queryFn: async (): Promise<PlaybookFileView> => {
       const pb = playbook!;
       let snapshotProblem = '';
@@ -43,6 +53,7 @@ export function usePlaybookFile(playbook: AnsiblePlaybook | null) {
         const file = res.meta?.['snapshot-file'];
         if (file) return { content: file.content, source: 'snapshot', commit: file.commit };
       } catch (err: unknown) {
+        if (snapshotBusy(err)) throw err;
         withoutRoute = routeAbsent(err);
         if (statusOf(err) !== 404) snapshotProblem = err instanceof Error ? err.message : 'the snapshot could not be read';
       }
@@ -64,7 +75,8 @@ export function usePlaybookFile(playbook: AnsiblePlaybook | null) {
       }
     },
     enabled: !!playbook,
-    retry: false,
+    retry: (failures, err) => snapshotBusy(err) && failures < 5,
+    retryDelay: 1000,
     staleTime: Infinity,
   });
 }

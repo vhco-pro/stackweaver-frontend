@@ -12,6 +12,7 @@ import { useState } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CalendarRange, CircleDot, Globe, Pencil, Repeat, SlidersHorizontal, Sun, TriangleAlert } from 'lucide-react';
+import { refusalsAt } from '@/lib/attributeRefusal';
 import { toast } from '@/lib/toast';
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import {
@@ -205,18 +206,91 @@ function fromLocalInput(value: string): string | null {
   return value ? new Date(value).toISOString() : null;
 }
 
-type FieldKey = 'name' | 'target' | 'cron' | 'timezone' | 'window' | 'values' | 'form';
+type FieldKey = 'name' | 'target' | 'cron' | 'timezone' | 'window' | LaunchValueKey | 'form';
 
-/** Which field a server 400 is about, from its sentence. */
+/** Which field a server 400 is about, from its sentence, when the API does not point at one. */
 function fieldOf(message: string): FieldKey {
   const m = message.toLowerCase();
+  // The sentence about a launch value starts with it, and can name any variable after that.
+  const value = /^(limit|tags|skip[-_]tags|extra[-_]vars|extra variable)\b/.exec(m)?.[1];
+  if (value) return value.startsWith('extra') ? 'extra_vars' : (value.replace('-', '_') as LaunchValueKey);
   if (m.includes('timezone') || m.includes('time zone')) return 'timezone';
   if (m.includes('cron') || m.includes('matches no date')) return 'cron';
   if (m.includes('date-time')) return 'window';
-  if (m.includes('extra_vars') || m.includes('limit') || m.includes('tags') || m.includes('config')) return 'values';
+  if (m.includes('extra_vars')) return 'extra_vars';
+  if (m.includes('config')) return 'form';
   if (m.includes('name')) return 'name';
   if (m.includes('template') || m.includes('inventory') || m.includes('playbook') || m.includes('workflow') || m.includes('source') || m.includes('target')) return 'target';
   return 'form';
+}
+
+/** The launch values as the form holds them, extra vars as YAML. An unset one is not in the config. */
+interface LaunchValues {
+  limit?: string;
+  tags?: string;
+  skip_tags?: string;
+  extra_vars?: string;
+}
+type LaunchValueKey = keyof LaunchValues;
+const LAUNCH_VALUE_KEYS: LaunchValueKey[] = ['limit', 'tags', 'skip_tags', 'extra_vars'];
+/** Where the API points at a refused launch value. */
+const LAUNCH_VALUE_PLACES = Object.fromEntries(LAUNCH_VALUE_KEYS.map((key) => [`config/${key}`, key]));
+
+/** The launch values of a stored config. An empty limit or tags value is kept: it clears the template's own. */
+function launchValuesOf(config: Record<string, unknown>): LaunchValues {
+  const text = (key: string) => (typeof config[key] === 'string' ? config[key] : undefined);
+  const vars = config.extra_vars;
+  return {
+    limit: text('limit'),
+    tags: text('tags'),
+    skip_tags: text('skip_tags'),
+    extra_vars: vars && typeof vars === 'object' && Object.keys(vars).length ? stringifyYaml(vars).trimEnd() : undefined,
+  };
+}
+
+interface LaunchValueFieldProps {
+  id: string;
+  label: string;
+  /** The value in a sentence: "limit" names the button "Remove limit". */
+  noun: string;
+  value: string | undefined;
+  /** Whether the template lets a launch set the value. */
+  prompted: boolean;
+  onChange: (value: string | undefined) => void;
+  error?: string;
+  /** Extra vars take several lines. */
+  multiline?: boolean;
+  className?: string;
+}
+
+/**
+ * One launch value. It is disabled while the template does not prompt for it; a value stored before
+ * that stays visible and can be removed, as can a stored empty one, which typing cannot reach.
+ */
+function LaunchValueField({ id, label, noun, value, prompted, onChange, error, multiline, className }: LaunchValueFieldProps) {
+  const removable = value !== undefined && (!prompted || value === '');
+  const control = {
+    id,
+    value: value ?? '',
+    disabled: !prompted,
+    onChange: (event: { target: { value: string } }) => { onChange(event.target.value || undefined); },
+  };
+  const hint = (removable || !prompted) && (
+    <>
+      {value === '' && <span className="block">Stored empty: scheduled runs use no {noun}, whatever the template has.</span>}
+      {!prompted && <span className="block">The template does not prompt for it on launch.</span>}
+      {removable && (
+        <Button variant="link" size="sm" className={cn(inlineLink, textScale.label)} aria-label={`Remove ${noun}`} onClick={() => { onChange(undefined); }}>
+          Remove
+        </Button>
+      )}
+    </>
+  );
+  return (
+    <Field label={label} error={error} hint={hint} className={className}>
+      {multiline ? <Textarea {...control} spellCheck={false} /> : <Input {...control} />}
+    </Field>
+  );
 }
 
 // The zone field's icon, made once outside the field so the field itself carries no styling.
@@ -281,6 +355,8 @@ export default function ScheduleEditor() {
   );
 }
 
+const idOf = (k: string) => `schedule-${k}`;
+
 interface EditorFormProps {
   orgName: string;
   editing: boolean;
@@ -322,10 +398,8 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
   const [timezone, setTimezone] = useState(initial?.timezone ?? defaultScheduleZone());
   const [start, setStart] = useState(toLocalInput(initial?.start_date_time));
   const [end, setEnd] = useState(toLocalInput(initial?.end_date_time));
-  const [limit, setLimit] = useState(typeof cfg.limit === 'string' ? cfg.limit : '');
-  const [tags, setTags] = useState(typeof cfg.tags === 'string' ? cfg.tags : '');
-  const [skipTags, setSkipTags] = useState(typeof cfg.skip_tags === 'string' ? cfg.skip_tags : '');
-  const [extraVars, setExtraVars] = useState(cfg.extra_vars && typeof cfg.extra_vars === 'object' && Object.keys(cfg.extra_vars).length ? stringifyYaml(cfg.extra_vars).trimEnd() : '');
+  const storedValues = launchValuesOf(cfg);
+  const [values, setValues] = useState<LaunchValues>(storedValues);
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({});
   const [saving, setSaving] = useState(false);
   const [startEnabled, setStartEnabled] = useState(true);
@@ -383,6 +457,16 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
     }
   })();
   const targetLabel = TYPE_LABEL[type];
+  // What the chosen template lets a launch set. Everything while no template is chosen or read yet,
+  // and against an API without launch prompts (#1118).
+  const prompts = catalogue?.templates.find((t) => t.id === target)?.prompts;
+  const launchField = (key: LaunchValueKey, prompted: boolean | undefined) => ({
+    id: idOf(key),
+    value: values[key],
+    prompted: prompted ?? true,
+    error: errors[key],
+    onChange: (value: string | undefined) => { setValues((current) => ({ ...current, [key]: value })); },
+  });
   const zones = scheduleTimezones([initial?.timezone ?? '', defaultScheduleZone()].filter(Boolean)).map((z) => ({ value: z, label: z, description: offsetNow(z, now) }));
   const items = preview.data ? upcomingItems(preview.data, now).filter((i) => i.kind === 'run' || i.kind === 'change') : [];
   const footnote = preview.data ? upcomingFootnote(preview.data, now) : null;
@@ -392,14 +476,15 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
     const next: Partial<Record<FieldKey, string>> = {};
     if (!name.trim()) next.name = 'Give the schedule a name.';
     if (!editing && !target) next.target = `Pick the ${targetLabel.toLowerCase()} this schedule runs.`;
+    const changed = LAUNCH_VALUE_KEYS.filter((key) => values[key] !== storedValues[key]);
     let extra: Record<string, unknown> | undefined;
-    if (type === 'job_template' && extraVars.trim()) {
+    if (type === 'job_template' && changed.includes('extra_vars') && values.extra_vars?.trim()) {
       try {
-        const parsed: unknown = parseYaml(extraVars);
+        const parsed: unknown = parseYaml(values.extra_vars);
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not a mapping');
         extra = parsed as Record<string, unknown>;
       } catch {
-        next.values = 'Extra vars must be a YAML mapping of names to values.';
+        next.extra_vars = 'Extra vars must be a YAML mapping of names to values.';
       }
     }
     setErrors(next);
@@ -407,10 +492,11 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
 
     const config: Record<string, unknown> = {};
     if (type === 'job_template') {
-      if (limit) config.limit = limit;
-      if (tags) config.tags = tags;
-      if (skipTags) config.skip_tags = skipTags;
-      if (extra) config.extra_vars = extra;
+      // A value left alone goes as it is stored, so an empty one that clears the template's stays.
+      for (const key of LAUNCH_VALUE_KEYS) {
+        const value = !changed.includes(key) ? cfg[key] : key === 'extra_vars' ? extra : values[key];
+        if (value !== undefined) config[key] = value;
+      }
     }
     setSaving(true);
     try {
@@ -421,7 +507,7 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
         if (description !== (initial.description ?? '')) patch.description = description;
         if (cron !== initial.cron) patch.cron = cron;
         if (timezone !== initial.timezone) patch.timezone = timezone;
-        if (type === 'job_template' && JSON.stringify(config) !== JSON.stringify(initial.config ?? {})) patch.config = config;
+        if (type === 'job_template' && changed.length) patch.config = config;
         if (patchesWindow) {
           const s = fromLocalInput(start);
           const e = fromLocalInput(end);
@@ -449,14 +535,13 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
       toast.success(editing ? 'Schedule saved' : 'Schedule created');
       onSaved(id);
     } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : 'The schedule could not be saved';
-      setErrors({ [fieldOf(message)]: message });
+      const { fields, summary } = refusalsAt(err, LAUNCH_VALUE_PLACES, 'The schedule could not be saved');
+      setErrors(summary ? { [fieldOf(summary)]: summary, ...fields } : fields);
     } finally {
       setSaving(false);
     }
   };
 
-  const idOf = (k: string) => `schedule-${k}`;
   return (
     <Page>
       <PageHeader
@@ -609,13 +694,17 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
               <h2 id="sec-values" className={sectionTitle}><SlidersHorizontal aria-hidden="true" className="h-4 w-4" />Launch values <span className="font-normal text-muted-foreground">optional</span></h2>
               <FieldHint className="mb-3.5">Set one only to change it for scheduled runs. Empty fields use the template&apos;s own value. Inventory and credentials always come from the template.</FieldHint>
               <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-[1.2fr_1fr_1fr]">
-                <Field label="Limit" htmlFor={idOf('limit')}><Input id={idOf('limit')} value={limit} onChange={(e) => { setLimit(e.target.value); }} /></Field>
-                <Field label="Tags" htmlFor={idOf('tags')}><Input id={idOf('tags')} value={tags} onChange={(e) => { setTags(e.target.value); }} /></Field>
-                <Field label="Skip tags" htmlFor={idOf('skip')}><Input id={idOf('skip')} value={skipTags} onChange={(e) => { setSkipTags(e.target.value); }} /></Field>
+                <LaunchValueField label="Limit" noun="limit" {...launchField('limit', prompts?.ask_limit_on_launch)} />
+                <LaunchValueField label="Tags" noun="tags" {...launchField('tags', prompts?.ask_tags_on_launch)} />
+                <LaunchValueField label="Skip tags" noun="skip tags" {...launchField('skip_tags', prompts?.ask_skip_tags_on_launch)} />
               </div>
-              <Field label="Extra vars (YAML)" htmlFor={idOf('extra')} error={errors.values} className="mt-3.5">
-                <Textarea id={idOf('extra')} value={extraVars} onChange={(e) => { setExtraVars(e.target.value); }} spellCheck={false} aria-invalid={!!errors.values} />
-              </Field>
+              <LaunchValueField
+                label="Extra vars (YAML)"
+                noun="extra vars"
+                {...launchField('extra_vars', prompts?.ask_variables_on_launch)}
+                multiline
+                className="mt-3.5"
+              />
             </section>
           )}
 

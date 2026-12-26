@@ -54,6 +54,8 @@ export interface JsonApiResponse<T extends JsonApiResource | JsonApiResource[] =
     };
     /** What the resources of the collection can do, for a client that also meets an older API. */
     capabilities?: string[];
+    /** Features of the API that an empty list does not show, such as launch-prompts. */
+    supports?: string[];
     /** The schedule-type values the schedule list's API accepts (#1112). */
     'schedule-types'?: string[];
     /** The optional schedule create attributes the API accepts, such as status (#1324). */

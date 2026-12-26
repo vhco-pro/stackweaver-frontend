@@ -27,7 +27,7 @@ import {
   workspacesApi,
   type RunIntent,
 } from './client';
-import { refusedAttribute } from '@/lib/attributeRefusal';
+import { refusalsAt, refusedAttribute } from '@/lib/attributeRefusal';
 import { onAuthenticationRequired } from '@/lib/zitadel';
 
 
@@ -109,6 +109,24 @@ describe('error messages', () => {
     expect(await refusedBy({ source: { pointer: '/data/attributes/ssh-port' } })).toBe('ssh-port');
     expect(await refusedBy({ source: { pointer: '/data/relationships/project' } })).toBeUndefined();
     expect(await refusedBy({})).toBeUndefined();
+  });
+
+  it('splits a refusal into the message of each field and a summary of what belongs to none', async () => {
+    const refusedBy = async (errors: Record<string, unknown>[]) => {
+      stubErrorResponse(400, JSON.stringify({ errors }));
+      const failure: unknown = await organizationsApi.create({ name: 'acme' }).catch((err: unknown) => err);
+      return refusalsAt(failure, { limit: 'limit', 'extra-vars': 'variables' }, 'Failed');
+    };
+    const at = (attribute: string, detail: string) => ({ status: '400', detail, source: { pointer: `/data/attributes/${attribute}` } });
+    expect(await refusedBy([at('extra-vars', 'no variables'), at('limit', 'no limit')]))
+      .toEqual({ fields: { variables: 'no variables', limit: 'no limit' } });
+    expect(await refusedBy([at('limit', 'no limit'), at('limit', 'nor a file')]))
+      .toEqual({ fields: { limit: 'no limit; nor a file' } });
+    // A member the form does not show, and an error about no member, go to the summary.
+    expect(await refusedBy([at('limit', 'no limit'), at('forks', 'no forks'), { status: '400', title: 'Bad Request' }]))
+      .toEqual({ fields: { limit: 'no limit' }, summary: 'no forks; Bad Request' });
+    expect(await refusedBy([])).toEqual({ fields: {}, summary: 'HTTP error! status: 400' });
+    expect(refusalsAt('gone', { limit: 'limit' }, 'Failed')).toEqual({ fields: {}, summary: 'Failed' });
   });
 
   it('does not read a flat error key: the message is the status fallback', async () => {

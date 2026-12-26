@@ -86,6 +86,11 @@ export interface AnsibleInventoryHost {
   port?: number;
   variables?: Record<string, unknown>;
   enabled: boolean;
+  /**
+   * The source whose enabled variable last set `enabled` (#1627): null when none did, undefined
+   * against an API without the relationship.
+   */
+  enabled_by_source_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -288,6 +293,14 @@ export interface AnsibleJobTemplate {
   ask_job_type_on_launch?: boolean;
   ask_diff_mode_on_launch?: boolean;
   /**
+   * Whether a launch may set its own extra variables, limit, tags and skip tags (#1118). All four
+   * are undefined when the API does not report them: such an API takes every value.
+   */
+  ask_variables_on_launch?: boolean;
+  ask_limit_on_launch?: boolean;
+  ask_tags_on_launch?: boolean;
+  ask_skip_tags_on_launch?: boolean;
+  /**
    * Up to eight most recent runs, newest first; a sliced launch is one run. Null when the caller may
    * read the template but not its jobs; undefined when the API does not report run history.
    */
@@ -340,6 +353,11 @@ export interface CreateJobTemplateInput {
   diff_mode?: boolean;
   ask_job_type_on_launch?: boolean;
   ask_diff_mode_on_launch?: boolean;
+  /** Sent only to an API that reports a template's launch prompts (#1118). */
+  ask_variables_on_launch?: boolean;
+  ask_limit_on_launch?: boolean;
+  ask_tags_on_launch?: boolean;
+  ask_skip_tags_on_launch?: boolean;
 }
 
 export interface AnsibleJob {
@@ -1257,7 +1275,9 @@ export const ansibleJobTemplatesApi = {
    * `job_type` and `diff_mode` are sent only when given (#1376). The API refuses a value that
    * differs from the template's unless the template prompts for it on launch, and an older API
    * refuses both as attributes it does not read, so the caller gives them only when the template
-   * reports them, prompts for them and the user changed them.
+   * reports them, prompts for them and the user changed them. An API with launch prompts (#1118)
+   * refuses the other four the same way, so the caller leaves out what the template does not prompt
+   * for.
    */
   launch: (id: string, overrides?: {
     extra_vars?: Record<string, unknown>;
@@ -1289,7 +1309,8 @@ export const ansibleJobTemplatesApi = {
 
 /**
  * The template's job type, diff mode and launch prompts as write attributes, each only when given,
- * so a write from a page that found no job type on the API sends none of them (#1376).
+ * so a write from a page that found no job type (#1376) or launch prompts (#1118) on the API sends
+ * none of them.
  */
 function templateRunModeAttributes(data: Partial<CreateJobTemplateInput>): Record<string, string | boolean> {
   return {
@@ -1297,6 +1318,10 @@ function templateRunModeAttributes(data: Partial<CreateJobTemplateInput>): Recor
     ...(data.diff_mode !== undefined ? { 'diff-mode': data.diff_mode } : {}),
     ...(data.ask_job_type_on_launch !== undefined ? { 'ask-job-type-on-launch': data.ask_job_type_on_launch } : {}),
     ...(data.ask_diff_mode_on_launch !== undefined ? { 'ask-diff-mode-on-launch': data.ask_diff_mode_on_launch } : {}),
+    ...(data.ask_variables_on_launch !== undefined ? { 'ask-variables-on-launch': data.ask_variables_on_launch } : {}),
+    ...(data.ask_limit_on_launch !== undefined ? { 'ask-limit-on-launch': data.ask_limit_on_launch } : {}),
+    ...(data.ask_tags_on_launch !== undefined ? { 'ask-tags-on-launch': data.ask_tags_on_launch } : {}),
+    ...(data.ask_skip_tags_on_launch !== undefined ? { 'ask-skip-tags-on-launch': data.ask_skip_tags_on_launch } : {}),
   };
 }
 
@@ -1496,6 +1521,12 @@ export interface AnsibleInventorySource {
   /** The address hosts are connected to: auto (cloud sources only), public_ip, private_ip, name or dns_name. */
   hostname_var: string;
   instance_filters?: string;
+  /**
+   * The variable, a dotted path, and the value that say whether a host is enabled at each sync
+   * (#1627). Empty when the source does not decide, undefined against an API without them.
+   */
+  enabled_var?: string;
+  enabled_value?: string;
   // Sync status
   status: InventorySourceStatus;
   last_sync_at?: string;
@@ -1528,6 +1559,9 @@ export interface CreateInventorySourceInput {
   group_by_tag?: string;
   hostname_var?: string;
   instance_filters?: string;
+  /** An empty string clears either; a value needs a variable. */
+  enabled_var?: string;
+  enabled_value?: string;
   enabled?: boolean;
 }
 
@@ -1675,6 +1709,7 @@ export const ansibleInventorySourcesApi = {
             // Left empty, the API applies the default of the source type.
             'hostname-var': data.hostname_var || '',
             'instance-filters': data.instance_filters || '',
+            ...(data.enabled_var ? { 'enabled-var': data.enabled_var, 'enabled-value': data.enabled_value ?? '' } : {}),
             enabled: data.enabled ?? true,
           },
         },
@@ -1707,6 +1742,8 @@ export const ansibleInventorySourcesApi = {
             'group-by-tag': data.group_by_tag,
             'hostname-var': data.hostname_var,
             'instance-filters': data.instance_filters,
+            'enabled-var': data.enabled_var,
+            'enabled-value': data.enabled_value,
             enabled: data.enabled,
           },
         },
@@ -1934,6 +1971,8 @@ export interface AnsibleWorkflow {
   ask_inventory_on_launch: boolean;
   ask_limit_on_launch: boolean;
   extra_vars?: Record<string, unknown>;
+  /** The variables as the API sent them: `extra_vars` rounds a number JavaScript cannot hold. */
+  extra_vars_text?: string;
   limit?: string;
   survey_enabled: boolean;
   survey_spec?: Record<string, unknown>;

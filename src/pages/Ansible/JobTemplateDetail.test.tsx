@@ -344,6 +344,19 @@ describe('banner', () => {
   });
 });
 
+describe('Launch on push', () => {
+  it('says that every push to the branch launches the template and what the job runs', async () => {
+    vi.mocked(ansiblePlaybooksApi.listByOrganization).mockResolvedValue(page([playbook]));
+    renderPage();
+    await loaded();
+    await userEvent.click(screen.getByRole('button', { name: /^Edit/ }));
+    const setting = await screen.findByRole('switch', { name: /Launch on push/ });
+    expect(setting.parentElement).toHaveTextContent(
+      "Launches this template on every push to its playbook's repository and branch. The job waits for a new snapshot of the branch, which can be newer than the push.",
+    );
+  });
+});
+
 describe('Next scheduled', () => {
   it('finds the earliest run on a later page of the filtered schedule list', async () => {
     const soon = ahead(30);
@@ -502,6 +515,250 @@ describe('variables management (AC-03)', () => {
     await user.click(await screen.findByRole('button', { name: /^Delete Variable$/ }));
     await waitFor(() => {
       expect(vi.mocked(ansibleJobTemplatesApi.effectiveVariables).mock.calls.length).toBeGreaterThan(before);
+    });
+  });
+});
+
+// #1118, AC-13 and AC-22: the edit dialog sets which launch values a template prompts for, and the
+// launch dialog lets a person change only those. An API without the prompts keeps the earlier page.
+describe('edit dialog', () => {
+  // An attribute left out of a PATCH keeps what is stored, so an emptied field has to be sent.
+  it('clears an emptied description, limit, tags and skip tags', async () => {
+    const user = userEvent.setup();
+    template = templateResource({ description: 'nightly', limit: 'web', tags: 'patch', 'skip-tags': 'slow' });
+    vi.mocked(ansibleJobTemplatesApi.update).mockResolvedValue({ data: template });
+    renderPage();
+    await loaded();
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    for (const label of ['Description', 'Limit', 'Tags', 'Skip Tags']) await user.clear(dialog.getByLabelText(label));
+    await user.click(dialog.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => { expect(ansibleJobTemplatesApi.update).toHaveBeenCalledTimes(1); });
+    expect(vi.mocked(ansibleJobTemplatesApi.update).mock.calls[0][1])
+      .toEqual({ description: '', limit: '', tags: '', skip_tags: '' });
+  });
+
+  // Two people can have the dialog open: what one leaves alone must not undo what the other saved.
+  it('sends only what was changed since the dialog opened', async () => {
+    const user = userEvent.setup();
+    template = templateResource({ description: 'nightly', limit: '', 'timeout-seconds': 100 });
+    vi.mocked(ansibleJobTemplatesApi.update).mockResolvedValue({ data: template });
+    renderPage();
+    await loaded();
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText('Description'), ' patching');
+    await user.click(dialog.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => { expect(ansibleJobTemplatesApi.update).toHaveBeenCalledTimes(1); });
+    expect(vi.mocked(ansibleJobTemplatesApi.update).mock.calls[0][1]).toEqual({ description: 'nightly patching' });
+  });
+});
+
+/** A refusal as the API client throws it: one error for each refused value, with its pointer. */
+const refusedAt = (...refusals: [attribute: string, detail: string][]) => Object.assign(new Error(refusals[0][1]), {
+  status: 400,
+  refusals: refusals.map(([attribute, detail]) => ({ pointer: `/data/attributes/${attribute}`, detail })),
+});
+
+describe('launch prompts', () => {
+  const prompts = (variables: boolean, limit: boolean, tags: boolean, skipTags: boolean): Attrs => ({
+    'ask-variables-on-launch': variables,
+    'ask-limit-on-launch': limit,
+    'ask-tags-on-launch': tags,
+    'ask-skip-tags-on-launch': skipTags,
+  });
+  const PROMPTS = ['variables', 'limit', 'tags', 'skip tags'].map((field) => `Prompt for ${field} on launch`);
+
+  async function openDialog(user: ReturnType<typeof userEvent.setup>, button: string) {
+    await loaded();
+    await user.click(screen.getByRole('button', { name: button }));
+    return within(await screen.findByRole('dialog'));
+  }
+
+  it('edits the four prompts and says what a prompt that is off refuses', async () => {
+    const user = userEvent.setup();
+    template = templateResource(prompts(false, true, false, true));
+    vi.mocked(ansibleJobTemplatesApi.update).mockResolvedValue({ data: template });
+    renderPage();
+
+    const dialog = await openDialog(user, 'Edit');
+    expect(PROMPTS.map((name) => dialog.getByRole('checkbox', { name }).getAttribute('aria-checked')))
+      .toEqual(['false', 'true', 'false', 'true']);
+    const hint = /schedules and workflow nodes that change .* fail/i;
+    expect(dialog.getByText(hint)).toBeInTheDocument();
+    for (const name of PROMPTS) expect(dialog.getByRole('checkbox', { name })).toHaveAccessibleDescription(hint);
+
+    await user.click(dialog.getByRole('checkbox', { name: 'Prompt for variables on launch' }));
+    await user.click(dialog.getByRole('checkbox', { name: 'Prompt for limit on launch' }));
+    await user.click(dialog.getByRole('button', { name: 'Save Changes' }));
+
+    await waitFor(() => { expect(ansibleJobTemplatesApi.update).toHaveBeenCalledTimes(1); });
+    expect(vi.mocked(ansibleJobTemplatesApi.update).mock.calls[0][1]).toEqual({
+      ask_variables_on_launch: true,
+      ask_limit_on_launch: false,
+    });
+  });
+
+  it('shows the four prompts in the settings', async () => {
+    const user = userEvent.setup();
+    template = templateResource(prompts(false, true, false, true));
+    renderPage();
+    await loaded();
+    await user.click(screen.getByRole('tab', { name: /Settings/ }));
+    const settings = within(await screen.findByTestId('settings-section'));
+    expect(PROMPTS.map((name) => settings.getByText(name).parentElement?.textContent?.replace(name, '').trim()))
+      .toEqual(['no', 'yes', 'no', 'yes']);
+  });
+
+  it('launches with the prompted fields only, and shows the others read-only', async () => {
+    const user = userEvent.setup();
+    template = templateResource(prompts(true, false, true, false));
+    vi.mocked(ansibleJobTemplatesApi.launch).mockResolvedValue({ data: job('job-9', 'pending', 0) });
+    renderPage();
+
+    const dialog = await openDialog(user, 'Launch');
+    const limit = dialog.getByLabelText(/^Limit/);
+    expect(limit).toHaveValue('web:&eu');
+    expect(limit).toHaveAttribute('readonly');
+    expect(dialog.getByLabelText(/^Skip Tags/)).toHaveAttribute('readonly');
+    const tags = dialog.getByLabelText(/^Tags/);
+    expect(tags).not.toHaveAttribute('readonly');
+    const variables = dialog.getByLabelText(/^Extra Variables/);
+    expect(variables).not.toHaveAttribute('readonly');
+
+    await user.clear(tags);
+    await user.type(tags, 'reboot');
+    await user.clear(variables);
+    await user.type(variables, '{{"region": "eu-west-3"}');
+    await user.click(dialog.getByRole('button', { name: 'Launch Job' }));
+
+    await waitFor(() => { expect(ansibleJobTemplatesApi.launch).toHaveBeenCalledTimes(1); });
+    const [id, overrides] = vi.mocked(ansibleJobTemplatesApi.launch).mock.calls[0];
+    expect(id).toBe('tpl-1');
+    expect(overrides).toEqual(expect.objectContaining({ tags: 'reboot', extra_vars: { region: 'eu-west-3' } }));
+    expect(overrides?.limit).toBeUndefined();
+    expect(overrides?.skip_tags).toBeUndefined();
+  });
+
+  // The API checks every variable a launch sends, also one equal to the template's own, against
+  // what someone who may only launch may set.
+  it('sends only the variables that were changed', async () => {
+    const user = userEvent.setup();
+    template = templateResource({ ...prompts(true, false, false, false), 'extra-vars': { region: 'eu-west-1', tier: 'web' } });
+    vi.mocked(ansibleJobTemplatesApi.launch).mockRejectedValue(new Error('refused'));
+    renderPage();
+
+    const dialog = await openDialog(user, 'Launch');
+    await user.click(dialog.getByRole('button', { name: 'Launch Job' }));
+    await waitFor(() => { expect(ansibleJobTemplatesApi.launch).toHaveBeenCalledTimes(1); });
+    expect(vi.mocked(ansibleJobTemplatesApi.launch).mock.calls[0][1]?.extra_vars).toBeUndefined();
+
+    const variables = dialog.getByLabelText(/^Extra Variables/);
+    await user.clear(variables);
+    await user.type(variables, '{{"region": "eu-west-1", "tier": "db"}');
+    await user.click(dialog.getByRole('button', { name: 'Launch Job' }));
+    await waitFor(() => { expect(ansibleJobTemplatesApi.launch).toHaveBeenCalledTimes(2); });
+    expect(vi.mocked(ansibleJobTemplatesApi.launch).mock.calls[1][1]?.extra_vars).toEqual({ tier: 'db' });
+  });
+
+  it('shows a refusal in the dialog and keeps what was typed', async () => {
+    const user = userEvent.setup();
+    template = templateResource(prompts(false, true, false, false));
+    const refusal = 'limit needs ask-limit-on-launch on the job template';
+    vi.mocked(ansibleJobTemplatesApi.launch).mockRejectedValue(new Error(refusal));
+    renderPage();
+
+    const dialog = await openDialog(user, 'Launch');
+    const limit = dialog.getByLabelText(/^Limit/);
+    await user.clear(limit);
+    await user.type(limit, 'db');
+    await user.click(dialog.getByRole('button', { name: 'Launch Job' }));
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent(refusal);
+    expect(dialog.getByLabelText(/^Limit/)).toHaveValue('db');
+    expect(dialog.getByRole('button', { name: 'Launch Job' })).toBeEnabled();
+  });
+
+  it('shows each refused value at its field, and only the rest below the form', async () => {
+    const user = userEvent.setup();
+    template = templateResource(prompts(true, true, true, false));
+    const limitRefusal = 'limit needs ask-limit-on-launch on the job template';
+    const variablesRefusal = 'extra-vars ("color") needs ask-variables-on-launch on the job template';
+    vi.mocked(ansibleJobTemplatesApi.launch)
+      .mockRejectedValueOnce(refusedAt(['extra-vars', variablesRefusal], ['limit', limitRefusal]))
+      .mockRejectedValueOnce(new Error('Job template is disabled'));
+    renderPage();
+
+    const dialog = await openDialog(user, 'Launch');
+    await user.click(dialog.getByRole('button', { name: 'Launch Job' }));
+    expect(await dialog.findAllByRole('alert')).toHaveLength(2);
+    expect(dialog.getByLabelText(/^Limit/)).toBeInvalid();
+    expect(dialog.getByLabelText(/^Limit/)).toHaveAccessibleDescription(limitRefusal);
+    expect(dialog.getByLabelText(/^Extra Variables/)).toBeInvalid();
+    expect(dialog.getByLabelText(/^Extra Variables/)).toHaveAccessibleDescription(expect.stringContaining(variablesRefusal) as string);
+    expect(dialog.getByLabelText(/^Tags/)).toBeValid();
+    // A value the template does not prompt for says so to a screen reader as well.
+    expect(dialog.getByLabelText(/^Skip Tags/)).toHaveAccessibleDescription('Set by the template, which does not prompt for it.');
+
+    await user.click(dialog.getByRole('button', { name: 'Launch Job' }));
+    await waitFor(() => { expect(dialog.getByRole('alert')).toHaveTextContent('Job template is disabled'); });
+    expect(dialog.getByLabelText(/^Limit/)).toBeValid();
+  });
+
+  it('shows a refused job type and diff mode at their controls', async () => {
+    const user = userEvent.setup();
+    template = templateResource({ ...prompts(true, false, false, false), 'job-type': 'run', 'diff-mode': false, 'ask-diff-mode-on-launch': true });
+    vi.mocked(ansibleJobTemplatesApi.launch).mockRejectedValue(refusedAt(['job-type', 'no job type'], ['diff-mode', 'no diff mode']));
+    renderPage();
+
+    const dialog = await openDialog(user, 'Launch');
+    await user.click(dialog.getByRole('button', { name: 'Launch Job' }));
+    expect(await dialog.findAllByRole('alert')).toHaveLength(2);
+    expect(dialog.getByRole('combobox', { name: 'Job type' })).toHaveAccessibleDescription('Set by the template, which does not prompt for it. no job type');
+    expect(dialog.getByRole('switch', { name: 'Diff mode' })).toHaveAccessibleDescription('no diff mode');
+  });
+
+  it('says in the dialog that the variables are not a JSON object, and sends nothing', async () => {
+    const user = userEvent.setup();
+    template = templateResource(prompts(true, false, false, false));
+    renderPage();
+
+    const dialog = await openDialog(user, 'Launch');
+    const variables = dialog.getByLabelText(/^Extra Variables/);
+    await user.clear(variables);
+    await user.type(variables, 'region=eu');
+    await user.click(dialog.getByRole('button', { name: 'Launch Job' }));
+
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Invalid JSON in extra variables');
+    expect(variables).toBeInvalid();
+    expect(variables).toHaveAccessibleDescription(/Invalid JSON in extra variables/);
+    expect(variables).toHaveValue('region=eu');
+    expect(ansibleJobTemplatesApi.launch).not.toHaveBeenCalled();
+  });
+
+  it('keeps the earlier dialogs for a template without the prompts', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansibleJobTemplatesApi.update).mockResolvedValue({ data: template });
+    vi.mocked(ansibleJobTemplatesApi.launch).mockResolvedValue({ data: job('job-9', 'pending', 0) });
+    renderPage();
+
+    const edit = await openDialog(user, 'Edit');
+    expect(edit.queryByText('Prompt on launch')).toBeNull();
+    await user.click(edit.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => { expect(ansibleJobTemplatesApi.update).toHaveBeenCalledTimes(1); });
+    expect(Object.keys(vi.mocked(ansibleJobTemplatesApi.update).mock.calls[0][1]).filter((key) => key.startsWith('ask_')))
+      .toEqual([]);
+    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
+
+    const launch = await openDialog(user, 'Launch');
+    for (const label of [/^Limit/, /^Tags/, /^Skip Tags/, /^Extra Variables/]) {
+      expect(launch.getByLabelText(label)).not.toHaveAttribute('readonly');
+    }
+    await user.clear(launch.getByLabelText(/^Limit/));
+    await user.click(launch.getByRole('button', { name: 'Launch Job' }));
+    await waitFor(() => { expect(ansibleJobTemplatesApi.launch).toHaveBeenCalledTimes(1); });
+    expect(vi.mocked(ansibleJobTemplatesApi.launch).mock.calls[0][1]).toEqual({
+      extra_vars: { region: 'eu-west-1' }, limit: '', tags: 'patch,reboot', skip_tags: '',
     });
   });
 });

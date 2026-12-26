@@ -5,7 +5,7 @@
 // stores them, and its dialog stays as it was.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -18,6 +18,7 @@ import {
   ansibleSchedulesApi,
 } from '@/api/ansible';
 import { vcsConnectionsApi, azureOIDCConfigApi, permissionsApi, type EffectivePermissions } from '@/api/client';
+import { toast } from '@/lib/toast';
 import InventoryDetail from './InventoryDetail';
 
 vi.mock('@/api/ansible', () => ({
@@ -69,6 +70,12 @@ function source(type: string, attributes: Record<string, unknown> = {}) {
 
 function mockSources(...sources: unknown[]) {
   vi.mocked(ansibleInventorySourcesApi.list).mockResolvedValue(page(sources) as never);
+}
+
+// The list of an API that names the enabled variable in its meta, with or without a source.
+function mockSupporting(...sources: unknown[]) {
+  const answer = page(sources);
+  vi.mocked(ansibleInventorySourcesApi.list).mockResolvedValue({ ...answer, meta: { ...answer.meta, supports: ['enabled-variable'] } } as never);
 }
 
 async function openSources(user: User) {
@@ -234,6 +241,198 @@ describe('InventoryDetail source address and grouping options', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Add Source' }));
     await waitFor(() => expect(ansibleInventorySourcesApi.create).toHaveBeenCalled());
     expect(vi.mocked(ansibleInventorySourcesApi.create).mock.calls[0][1].hostname_var).not.toBe('auto');
+  });
+});
+
+// The enabled variable and value of a source (#1627, D4). An API without them sends neither
+// attribute, and the form then shows no such fields and sends nothing about them.
+describe('InventoryDetail source enabled state', () => {
+  const hint = 'Each sync enables a host whose variable has this value and disables one whose variable has another. A host without the variable is left as it is. Without a value, a variable enables the host unless it is false, zero, empty or null. Disabled hosts are left out of jobs.';
+  const variableOf = (dialog: HTMLElement) => within(dialog).getByRole('textbox', { name: 'Enabled variable' });
+  const valueOf = (dialog: HTMLElement) => within(dialog).getByRole('textbox', { name: 'Enabled value' });
+  const save = (user: User, dialog: HTMLElement) => user.click(within(dialog).getByRole('button', { name: /Save/ }));
+  const sent = () => vi.mocked(ansibleInventorySourcesApi.update).mock.calls[0][1];
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(ansibleInventoriesApi.list).mockResolvedValue(page([]) as never);
+    vi.mocked(ansibleInventoriesApi.get).mockResolvedValue({
+      data: { id: 'inv-1', type: 'ansible-inventories', attributes: { name: 'cloud', 'inventory-type': 'dynamic' } },
+    });
+    vi.mocked(ansibleHostsApi.list).mockResolvedValue(page([]) as never);
+    vi.mocked(ansibleGroupsApi.list).mockResolvedValue(page([]) as never);
+    vi.mocked(ansibleSchedulesApi.list).mockResolvedValue(page([]) as never);
+    vi.mocked(ansibleCredentialsApi.list).mockResolvedValue({ data: [] });
+    vi.mocked(vcsConnectionsApi.list).mockResolvedValue([] as never);
+    vi.mocked(azureOIDCConfigApi.list).mockResolvedValue({ data: [] });
+    vi.mocked(permissionsApi.getEffective).mockResolvedValue({} as EffectivePermissions);
+    vi.mocked(ansibleInventorySourcesApi.create).mockResolvedValue({ data: source('aws') });
+    vi.mocked(ansibleInventorySourcesApi.update).mockResolvedValue({ data: source('aws') });
+  });
+
+  it('opens an existing source with empty fields, saves both and shows them when reopened', async () => {
+    const user = userEvent.setup();
+    mockSources(source('aws', { 'enabled-var': '', 'enabled-value': '' }));
+    await openSources(user);
+    let dialog = await openEdit(user);
+    const group = within(dialog).getByRole('group', { name: 'Enabled state' });
+    expect(within(group).getByText(hint)).toBeInTheDocument();
+    expect(variableOf(dialog)).toHaveValue('');
+    expect(valueOf(dialog)).toBeDisabled();
+
+    await user.type(variableOf(dialog), 'state.name');
+    expect(valueOf(dialog)).toBeEnabled();
+    await user.type(valueOf(dialog), 'running');
+    mockSources(source('aws', { 'enabled-var': 'state.name', 'enabled-value': 'running' }));
+    await save(user, dialog);
+    await waitFor(() => expect(ansibleInventorySourcesApi.update).toHaveBeenCalledWith('src-1', expect.objectContaining({
+      enabled_var: 'state.name', enabled_value: 'running',
+    })));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    dialog = await openEdit(user);
+    expect(variableOf(dialog)).toHaveValue('state.name');
+    expect(valueOf(dialog)).toHaveValue('running');
+  });
+
+  it('clears the value with the variable', async () => {
+    const user = userEvent.setup();
+    mockSources(source('aws', { 'enabled-var': 'state.name', 'enabled-value': 'running' }));
+    await openSources(user);
+    const dialog = await openEdit(user);
+    await user.clear(variableOf(dialog));
+    expect(valueOf(dialog)).toBeDisabled();
+    expect(valueOf(dialog)).toHaveValue('');
+    await save(user, dialog);
+    await waitFor(() => expect(ansibleInventorySourcesApi.update).toHaveBeenCalled());
+    expect(sent()).toMatchObject({ enabled_var: '', enabled_value: '' });
+  });
+
+  const openAdd = async (user: User, type?: string) => {
+    await user.click((await screen.findAllByRole('button', { name: /Add Source/ }))[0]);
+    const dialog = await screen.findByRole('dialog');
+    if (type) await chooseType(user, dialog, type);
+    return dialog;
+  };
+  const chooseType = async (user: User, dialog: HTMLElement, type: string) => {
+    await user.click(within(dialog).getAllByRole('combobox')[0]);
+    await user.click(await screen.findByRole('option', { name: type }));
+  };
+  const add = (user: User, dialog: HTMLElement) => user.click(within(dialog).getByRole('button', { name: 'Add Source' }));
+  const refusal = (attribute: string, message: string) =>
+    Object.assign(new Error(message), { status: 422, pointer: `/data/attributes/${attribute}` });
+
+  it("sends both for an inventory's first source", async () => {
+    const user = userEvent.setup();
+    mockSupporting();
+    await openSources(user);
+    const dialog = await openAdd(user);
+    await user.type(within(dialog).getByRole('textbox', { name: 'Name *' }), 'first');
+    await user.type(variableOf(dialog), 'state.name');
+    await user.type(valueOf(dialog), 'running');
+    await add(user, dialog);
+    await waitFor(() => expect(ansibleInventorySourcesApi.create).toHaveBeenCalledWith('inv-1', expect.objectContaining({
+      name: 'first', enabled_var: 'state.name', enabled_value: 'running',
+    })));
+  });
+
+  it('has no fields for a custom source and sends none of what was typed', async () => {
+    const user = userEvent.setup();
+    mockSupporting(source('custom', { 'enabled-var': '', 'enabled-value': '' }));
+    await openSources(user);
+    let dialog = await openEdit(user);
+    expect(within(dialog).queryByText('Enabled state')).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    dialog = await openAdd(user);
+    await user.type(within(dialog).getByRole('textbox', { name: 'Name *' }), 'script');
+    await user.type(variableOf(dialog), 'state.name');
+    await user.type(valueOf(dialog), 'running');
+    await chooseType(user, dialog, 'Custom Script');
+    expect(within(dialog).queryByText('Enabled state')).not.toBeInTheDocument();
+    await add(user, dialog);
+    await waitFor(() => expect(ansibleInventorySourcesApi.create).toHaveBeenCalled());
+    const body = vi.mocked(ansibleInventorySourcesApi.create).mock.calls[0][1];
+    expect([body.enabled_var, body.enabled_value]).toEqual([undefined, undefined]);
+  });
+
+  it('shows a refusal at its field in both dialogs until the field changes', async () => {
+    const user = userEvent.setup();
+    mockSupporting(source('aws', { 'enabled-var': 'state.name', 'enabled-value': '' }));
+    vi.mocked(ansibleInventorySourcesApi.update).mockRejectedValueOnce(refusal('enabled-value', 'enabled-value must not contain control characters'));
+    vi.mocked(ansibleInventorySourcesApi.create).mockRejectedValueOnce(refusal('enabled-var', 'enabled-var must not contain white space or control characters'));
+    await openSources(user);
+    let dialog = await openEdit(user);
+    await save(user, dialog);
+    await waitFor(() => expect(valueOf(dialog)).toHaveAccessibleDescription('enabled-value must not contain control characters'));
+    expect(valueOf(dialog)).toBeInvalid();
+    // The dialog scrolls, so the refused field takes the focus to be in sight.
+    expect(valueOf(dialog)).toHaveFocus();
+    expect(variableOf(dialog)).toBeValid();
+    await user.type(valueOf(dialog), 'x');
+    expect(valueOf(dialog)).toBeValid();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    dialog = await openAdd(user);
+    await user.type(within(dialog).getByRole('textbox', { name: 'Name *' }), 'second');
+    await user.type(variableOf(dialog), 'state name');
+    await add(user, dialog);
+    await waitFor(() => expect(variableOf(dialog)).toHaveAccessibleDescription(/must not contain white space/));
+    expect(variableOf(dialog)).toHaveFocus();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('counts characters as the API does and says which field is too long', async () => {
+    const user = userEvent.setup();
+    mockSupporting(source('aws', { 'enabled-var': '', 'enabled-value': '' }));
+    await openSources(user);
+    const dialog = await openEdit(user);
+    // Each of these is two UTF-16 units and one character.
+    fireEvent.change(variableOf(dialog), { target: { value: '\u{1F600}'.repeat(256) } });
+    await save(user, dialog);
+    expect(variableOf(dialog)).toHaveAccessibleDescription('enabled-var must be at most 255 characters');
+    expect(ansibleInventorySourcesApi.update).not.toHaveBeenCalled();
+
+    fireEvent.change(variableOf(dialog), { target: { value: '\u{1F600}'.repeat(255) } });
+    fireEvent.change(valueOf(dialog), { target: { value: 'v'.repeat(256) } });
+    await save(user, dialog);
+    expect(valueOf(dialog)).toHaveAccessibleDescription('enabled-value must be at most 255 characters');
+    expect(valueOf(dialog)).toHaveFocus();
+    expect(ansibleInventorySourcesApi.update).not.toHaveBeenCalled();
+
+    fireEvent.change(valueOf(dialog), { target: { value: 'v'.repeat(255) } });
+    await save(user, dialog);
+    await waitFor(() => expect(ansibleInventorySourcesApi.update).toHaveBeenCalled());
+    expect(sent().enabled_var).toBe('\u{1F600}'.repeat(255));
+  });
+
+  it('reaches the sources of a VCS inventory that has some', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansibleInventoriesApi.get).mockResolvedValue({
+      data: { id: 'inv-1', type: 'ansible-inventories', attributes: { name: 'repo', 'inventory-type': 'vcs' } },
+    });
+    mockSupporting(source('aws', { 'enabled-var': 'state.name', 'enabled-value': 'running' }));
+    await openSources(user);
+    expect(variableOf(await openEdit(user))).toHaveValue('state.name');
+  });
+
+  it('shows nothing against an API without the attributes', async () => {
+    const user = userEvent.setup();
+    mockSources(source('aws'));
+    await openSources(user);
+    const dialog = await openEdit(user);
+    expect(within(dialog).queryByText('Enabled state')).not.toBeInTheDocument();
+    expect(within(dialog).queryByLabelText('Enabled variable')).not.toBeInTheDocument();
+    await save(user, dialog);
+    await waitFor(() => expect(ansibleInventorySourcesApi.update).toHaveBeenCalled());
+    expect(sent().enabled_var).toBeUndefined();
+    expect(sent().enabled_value).toBeUndefined();
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+
+    await user.click(screen.getAllByRole('button', { name: /Add Source/ })[0]);
+    expect(within(await screen.findByRole('dialog')).queryByText('Enabled state')).not.toBeInTheDocument();
   });
 });
 

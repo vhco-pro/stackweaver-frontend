@@ -23,6 +23,9 @@ import { PlaybookSourcePicker } from '@/components/ansible/PlaybookSourcePicker'
 import { credentialsForProject, defaultProjectId, resolvePlaybookSelection, type PlaybookSelection } from '@/components/ansible/playbook-selection';
 import { AgentPoolSelect } from '@/components/ansible/AgentPoolSelect';
 import { TemplateRunModeFields, type TemplateRunMode } from '@/components/ansible/TemplateRunModeFields';
+import { LaunchPromptGroup } from '@/components/ansible/LaunchPromptFields';
+import { LaunchTemplateDialog } from '@/components/ansible/LaunchTemplateDialog';
+import { listSupportsLaunchPrompts, NO_LAUNCH_PROMPTS, promptsOnLaunch, type TemplateLaunchPrompts } from '@/components/ansible/launch-prompts';
 import {
   getAnsibleJobTemplateFromJsonApi,
   getAnsiblePlaybookFromJsonApi,
@@ -132,6 +135,8 @@ function getStatusStyles(status: string) {
 interface JobTemplatesListData {
   templates: AnsibleJobTemplate[];
   jobs: AnsibleJob[];
+  /** Whether the API has the launch prompts, which its list says also without a template (#1118). */
+  promptsSupported: boolean;
 }
 
 /** What the create dialog's pickers offer. */
@@ -169,6 +174,9 @@ export default function JobTemplates() {
   const [templateToDelete, setTemplateToDelete] = useState<AnsibleJobTemplate | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [launching, setLaunching] = useState<string | null>(null);
+  // The template whose launch dialog is open. The last one stays while the dialog closes.
+  const [launchDialogOpen, setLaunchDialogOpen] = useState(false);
+  const [templateToLaunch, setTemplateToLaunch] = useState<AnsibleJobTemplate | null>(null);
 
   // Create dialog state
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
@@ -185,6 +193,7 @@ export default function JobTemplates() {
   });
   const [playbookSelection, setPlaybookSelection] = useState<PlaybookSelection>(null);
   const [createRunMode, setCreateRunMode] = useState<TemplateRunMode>(DEFAULT_RUN_MODE);
+  const [createPrompts, setCreatePrompts] = useState<TemplateLaunchPrompts>(NO_LAUNCH_PROMPTS);
 
   // Templates and jobs. The query returns what it fetched and the page renders from the query's
   // data: a query function that stored the lists in component state and returned nothing left
@@ -195,13 +204,18 @@ export default function JobTemplates() {
   const { data: listData, isLoading: loading, isError: loadFailed } = useQuery({
     queryKey: listQueryKey,
     queryFn: async (): Promise<JobTemplatesListData> => {
+      let promptsSupported = false;
       const [templatesRes, jobsRes] = await Promise.all([
-        fetchAllPages((page, pageSize) => ansibleJobTemplatesApi.listByOrganization(selectedOrg, { page, pageSize })),
+        fetchAllPages(
+          (page, pageSize) => ansibleJobTemplatesApi.listByOrganization(selectedOrg, { page, pageSize }),
+          (meta) => { promptsSupported = listSupportsLaunchPrompts(meta); },
+        ),
         fetchAllPages((page, pageSize) => ansibleJobsApi.listByOrganization(selectedOrg, { page, pageSize })),
       ]);
       return {
         templates: templatesRes.items.map(getAnsibleJobTemplateFromJsonApi),
         jobs: jobsRes.items.map(getAnsibleJobFromJsonApi),
+        promptsSupported,
       };
     },
     enabled: !!selectedOrg,
@@ -284,6 +298,7 @@ export default function JobTemplates() {
   // The API has template job types when a template read carries one, or its launch-pools read
   // answered; against an older API the dialog sends none of them.
   const jobTypesSupported = templates.some((tpl) => tpl.job_type !== undefined) || !!launchPools;
+  const promptsSupported = listData?.promptsSupported ?? false;
 
   // A launch adds a job, which the list shows as the template's last run and the template's own
   // page (JobTemplateDetail, keyed ['jobTemplateDetail', templateId, orgName]) lists under
@@ -362,6 +377,7 @@ export default function JobTemplates() {
         forks: createForm.forks,
         become: createForm.become,
         ...(jobTypesSupported ? createRunMode : {}),
+        ...(promptsSupported ? createPrompts : {}),
       });
       const newTemplate = getAnsibleJobTemplateFromJsonApi(res.data);
       queryClient.setQueryData<JobTemplatesListData>(listQueryKey, (old) =>
@@ -384,6 +400,7 @@ export default function JobTemplates() {
       });
       setPlaybookSelection(null);
       setCreateRunMode(DEFAULT_RUN_MODE);
+      setCreatePrompts(NO_LAUNCH_PROMPTS);
       toast.success('Job template created successfully');
     } catch (err: unknown) {
       console.error('Failed to create job template:', err);
@@ -430,17 +447,26 @@ export default function JobTemplates() {
     }
   };
 
-  // Launch and navigate to job
+  // The job a launch started: said, shown in the list and opened.
+  const showLaunchedJob = (template: AnsibleJobTemplate, job: AnsibleJob) => {
+    toast.success('Job launched successfully');
+    // Not awaited: the move to the job page does not wait for the list. The refetch carries
+    // on after this page is gone, so the Back button returns to a list that has the new job.
+    void invalidateAfterLaunch(template.id);
+    void Promise.resolve(navigate(`/app/${selectedOrg}/ansible/jobs/${job.id}`));
+  };
+
+  // Launch and navigate to the job, through the dialog when the template prompts for a value
   const handleLaunch = async (template: AnsibleJobTemplate) => {
+    if (promptsOnLaunch(template)) {
+      setTemplateToLaunch(template);
+      setLaunchDialogOpen(true);
+      return;
+    }
     setLaunching(template.id);
     try {
       const response = await ansibleJobTemplatesApi.launch(template.id);
-      const job = getAnsibleJobFromJsonApi(response.data);
-      toast.success('Job launched successfully');
-      // Not awaited: the move to the job page does not wait for the list. The refetch carries
-      // on after this page is gone, so the Back button returns to a list that has the new job.
-      void invalidateAfterLaunch(template.id);
-      void Promise.resolve(navigate(`/app/${selectedOrg}/ansible/jobs/${job.id}`));
+      showLaunchedJob(template, getAnsibleJobFromJsonApi(response.data));
     } catch (err: unknown) {
       console.error('Failed to launch job:', err);
       const errorMessage = err instanceof Error ? err.message : 'Failed to launch job';
@@ -450,7 +476,7 @@ export default function JobTemplates() {
     }
   };
 
-  // Launch in background (no navigation)
+  // Launch in background (no navigation), always with the template's own values
   const handleBackgroundLaunch = async (template: AnsibleJobTemplate) => {
     setLaunching(template.id);
     try {
@@ -836,6 +862,14 @@ export default function JobTemplates() {
             {jobTypesSupported && (
               <TemplateRunModeFields idPrefix="create" value={createRunMode} onChange={setCreateRunMode} />
             )}
+            {promptsSupported && (
+              <LaunchPromptGroup
+                idPrefix="create"
+                value={createPrompts}
+                onChange={setCreatePrompts}
+                fields={['ask_variables_on_launch', 'ask_limit_on_launch', 'ask_tags_on_launch', 'ask_skip_tags_on_launch']}
+              />
+            )}
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="verbosity">Verbosity</Label>
@@ -878,6 +912,19 @@ export default function JobTemplates() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {templateToLaunch && (
+        <LaunchTemplateDialog
+          template={templateToLaunch}
+          jobTypesSupported={templateToLaunch.job_type !== undefined}
+          open={launchDialogOpen}
+          onOpenChange={setLaunchDialogOpen}
+          onLaunched={(job) => {
+            setLaunchDialogOpen(false);
+            showLaunchedJob(templateToLaunch, job);
+          }}
+        />
+      )}
 
       {/* Delete Confirmation Dialog */}
       <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>

@@ -16,12 +16,15 @@ it('words the warning of the inventory file apart from the one of a source', () 
       'inventory-sync-warnings': [
         { kind: 'inventory_file', 'source-id': '', 'source-name': 'inventory file', 'failed-at': '2026-12-26T09:59:00Z', error: 'the sync failed', 'last-successful-sync-at': null },
         { kind: '', 'source-id': 'src-1', 'source-name': 'aws-prod', 'failed-at': '2026-12-26T09:59:00Z', error: 'the sync was canceled', 'last-successful-sync-at': null },
+        { kind: '', 'source-id': 'src-2', 'source-name': 'fleet', 'failed-at': '2026-12-26T09:59:00Z', error: 'its enabled variable or value changed after its last sync', 'last-successful-sync-at': '2026-12-26T09:00:00Z' },
       ],
     },
   });
   render(<InventorySyncWarningsAlert warnings={job.inventory_sync_warnings ?? []} />);
-  const [file, source] = screen.getAllByRole('listitem');
+  const [file, source, changed] = screen.getAllByRole('listitem');
   expect(file).toHaveTextContent(
     /^The inventory's repository file was not refreshed before this job: the sync failed\. The job ran on the hosts the inventory held\.$/);
-  expect(source).toHaveTextContent(/The sync of source aws-prod failed/);
+  expect(source).toHaveTextContent(/^Source aws-prod did not refresh this job's inventory at .+: the sync was canceled\. The source has never/);
+  // No sync failed here: the rule changed after the last one.
+  expect(changed).toHaveTextContent(/^Source fleet did not refresh this job's inventory at .+: its enabled variable or value changed after its last sync\. The job used/);
 });
