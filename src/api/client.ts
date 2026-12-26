@@ -117,6 +117,8 @@ class ApiClient {
           (error as Error & { errorDocument?: boolean }).errorDocument = Array.isArray(
             (errorData as { errors?: unknown }).errors,
           );
+          // The request member the error is about (source.pointer), read by refusedAttribute.
+          (error as Error & { pointer?: string }).pointer = errorData.errors?.[0]?.source?.pointer;
           throw error;
         }
 

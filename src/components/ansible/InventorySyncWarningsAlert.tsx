@@ -15,7 +15,8 @@ interface InventorySyncWarningsAlertProps {
 /**
  * The job page's notice for a job that ran on inventory its update-on-launch syncs did not
  * refresh: one line per source, naming it, when and why its sync failed, and which hosts the job
- * ran against. Styled as the page's other banners; renders nothing when there is nothing to say.
+ * ran against, and one for the inventory's own repository file, which names no repository or path
+ * because a job's readers are not the inventory's. Styled as the page's other banners; renders nothing when there is nothing to say.
  */
 export function InventorySyncWarningsAlert({ warnings }: InventorySyncWarningsAlertProps) {
   const titleId = useId();
@@ -32,7 +33,12 @@ export function InventorySyncWarningsAlert({ warnings }: InventorySyncWarningsAl
           This job ran on inventory that was not refreshed
         </p>
         <ul className="space-y-1 opacity-90">
-          {warnings.map((w) => (
+          {warnings.map((w) => w.kind === 'inventory_file' ? (
+            <li key={w.kind}>
+              The inventory&apos;s repository file was not refreshed before this job: {w.error.replace(/\.$/, '')}. The job ran on
+              the hosts the inventory held.
+            </li>
+          ) : (
             <li key={w.source_id}>
               The sync of source <span className="font-medium">{w.source_name}</span> failed at{' '}
               {formatDateTime(w.failed_at)}: {w.error.replace(/\.$/, '')}.{' '}

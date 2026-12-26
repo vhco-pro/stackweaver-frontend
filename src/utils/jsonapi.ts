@@ -52,6 +52,8 @@ export interface JsonApiResponse<T extends JsonApiResource | JsonApiResource[] =
       'total-pages': number | null;
       'total-count': number | null;
     };
+    /** What the resources of the collection can do, for a client that also meets an older API. */
+    capabilities?: string[];
     /** The schedule-type values the schedule list's API accepts (#1112). */
     'schedule-types'?: string[];
     /** The optional schedule create attributes the API accepts, such as status (#1324). */

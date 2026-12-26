@@ -49,6 +49,8 @@ export interface AnsibleInventory {
   description?: string;
   type: InventoryType;
   variables?: Record<string, unknown>;
+  /** What the inventory's syncs set on every host, read-only; undefined from an API without it (#1478). */
+  synced_variables?: Record<string, unknown>;
   vcs_connection_id?: string;
   vcs_repository?: string;
   vcs_branch?: string;
@@ -60,6 +62,10 @@ export interface AnsibleInventory {
   last_sync_error?: string;
   last_sync_hosts_discovered?: number;
   last_sync_log?: string;
+  /** A job waits for a sync of a VCS inventory's file; undefined from an API without the setting (#1321). */
+  update_on_launch?: boolean;
+  /** How old, in seconds, a successful sync a launch may reuse; 0 reuses no finished sync. */
+  update_cache_timeout?: number;
   /** Whether an inventory_sync schedule may target the inventory; undefined from an API without it (#1333). */
   sync_schedulable?: boolean;
   // Constructed inventory fields
@@ -91,6 +97,8 @@ export interface AnsibleInventoryGroup {
   name: string;
   description?: string;
   variables?: Record<string, unknown>;
+  /** What the inventory's syncs set on the group, read-only; undefined from an API without it (#1478). */
+  synced_variables?: Record<string, unknown>;
   created_at: string;
   updated_at: string;
 }
@@ -106,6 +114,15 @@ export interface AnsibleCredential {
   username?: string;
   /** Absent when the API does not store a subscription for Azure credentials. */
   azure_subscription_id?: string;
+  /** The defaults a machine credential offers a play: empty and null for none. */
+  ssh_become_user?: string;
+  become_method?: string;
+  ssh_port?: number | null;
+  has_ssh_private_key?: boolean;
+  has_ssh_passphrase?: boolean;
+  has_password?: boolean;
+  has_become_password?: boolean;
+  applies_connection_settings?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -119,7 +136,14 @@ export interface CreateCredentialInput {
   username?: string;
   password?: string;
   ssh_private_key?: string;
+  /** Empty removes the stored passphrase. */
   ssh_key_passphrase?: string;
+  /** Empty and null clear the setting. */
+  ssh_become_user?: string;
+  become_method?: string;
+  ssh_port?: number | null;
+  /** Empty removes the stored one. */
+  become_password?: string;
   vault_password?: string;
   aws_access_key_id?: string;
   aws_secret_access_key?: string;
@@ -393,10 +417,13 @@ export interface AnsibleJob {
 }
 
 /**
- * One inventory source whose sync failed (or never finished) before the job was released. The
- * job ran against the hosts of the source's last successful sync.
+ * One inventory source, or the inventory's own repository file, that did not refresh the inventory
+ * before the job was released: its sync failed, was canceled, never finished or could not be
+ * requested. The job ran on the hosts the inventory held.
  */
 export interface AnsibleJobInventorySyncWarning {
+  /** `inventory_file` for the inventory's own file, which has no source; empty for a source. */
+  kind: string;
   source_id: string;
   source_name: string;
   failed_at: string;
@@ -535,6 +562,8 @@ export const ansibleInventoriesApi = {
             'input-inventory-ids': data.input_inventory_ids,
             // Absent leaves the binding; null inherits it from the project and organization.
             'identity-binding-id': data.identity_binding_id === undefined ? undefined : (data.identity_binding_id || null),
+            'update-on-launch': data.update_on_launch,
+            'update-cache-timeout': data.update_cache_timeout,
           },
           relationships: data.project_id ? {
             project: {
@@ -696,8 +725,10 @@ export const ansibleCredentialsApi = {
       `/ansible/credentials/${id}`
     ),
 
-  create: (organizationName: string, data: CreateCredentialInput) =>
-    apiClient.post<JsonApiResponse<JsonApiResource>>(
+  create: (organizationName: string, data: CreateCredentialInput) => {
+    // The API refuses these on any other type. Undefined members are not sent.
+    const machine = data.type === 'ssh' || data.type === 'machine-ssh';
+    return apiClient.post<JsonApiResponse<JsonApiResource>>(
       `/organizations/${organizationName}/ansible/credentials`,
       {
         data: {
@@ -707,8 +738,12 @@ export const ansibleCredentialsApi = {
             description: data.description || '',
             'credential-type': data.type,
             username: data.username || '',
-            'ssh-private-key': data.ssh_private_key || '',
-            'ssh-passphrase': data.ssh_key_passphrase || '',
+            'ssh-private-key': (machine && data.ssh_private_key) || undefined,
+            'ssh-passphrase': (machine && data.ssh_key_passphrase) || undefined,
+            'ssh-become-user': (machine && data.ssh_become_user) || undefined,
+            'become-method': (machine && data.become_method) || undefined,
+            'ssh-port': (machine && data.ssh_port) || undefined,
+            'become-password': (machine && data.become_password) || undefined,
             password: data.password || '',
             'vault-password': data.vault_password || '',
             'aws-access-key-id': data.aws_access_key_id || '',
@@ -722,13 +757,24 @@ export const ansibleCredentialsApi = {
           relationships: credentialProject(data.project_id),
         },
       }
-    ),
+    );
+  },
 
   update: (id: string, data: UpdateCredentialInput) => {
-    const attributes: Record<string, string | undefined> = {
+    const attributes: Record<string, string | number | null | undefined> = {
       name: data.name,
       description: data.description,
     };
+    for (const [attribute, value] of [
+      ['ssh-private-key', data.ssh_private_key],
+      ['ssh-passphrase', data.ssh_key_passphrase],
+      ['ssh-become-user', data.ssh_become_user],
+      ['become-method', data.become_method],
+      ['ssh-port', data.ssh_port],
+      ['become-password', data.become_password],
+    ] as const) {
+      if (value !== undefined) attributes[attribute] = value;
+    }
     if (data.username !== undefined) {
       attributes.username = data.username;
     }

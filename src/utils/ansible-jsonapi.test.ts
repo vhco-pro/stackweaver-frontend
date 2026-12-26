@@ -96,6 +96,7 @@ describe('getAnsibleJobFromJsonApi', () => {
     });
     expect(getAnsibleJobFromJsonApi(resource).inventory_sync_warnings).toEqual([
       {
+        kind: '',
         source_id: 'src-1',
         source_name: 'aws-prod',
         failed_at: '2026-10-16T09:59:00Z',
