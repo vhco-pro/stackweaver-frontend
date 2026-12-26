@@ -1274,3 +1274,52 @@ describe('offersRunCreateAttribute', () => {
     expect(offersRunCreateAttribute(undefined, 'allow-empty-apply')).toBe(false);
   });
 });
+
+// "Include submodules" of the workspace dialogs is TFE's vcs-repo.ingress-submodules (#1628, D7).
+describe('workspacesApi: ingress-submodules', () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  const workspaceResponse = (vcsRepo?: Record<string, unknown>) => ({
+    data: { id: 'ws-abc', type: 'workspaces', attributes: { name: 'network', 'vcs-repo': vcsRepo ?? null } },
+  });
+  const attributesOf = (body: Record<string, unknown>) =>
+    (body.data as { attributes: Record<string, unknown> }).attributes;
+
+  it.each([false, true])('reads vcs-repo.ingress-submodules %s', async (value) => {
+    captureRequest(workspaceResponse({ identifier: 'acme/network', 'ingress-submodules': value }));
+
+    expect((await workspacesApi.get('acme', 'network')).ingress_submodules).toBe(value);
+  });
+
+  it('leaves it undefined for a workspace without a repository', async () => {
+    captureRequest(workspaceResponse());
+
+    expect((await workspacesApi.get('acme', 'network')).ingress_submodules).toBeUndefined();
+  });
+
+  it.each([false, true])('create and update send %s inside vcs-repo', async (value) => {
+    let sent = captureRequest(workspaceResponse());
+    await workspacesApi.create('acme', { name: 'network', ingress_submodules: value });
+    expect(attributesOf(sent().body)['vcs-repo']).toEqual({ 'ingress-submodules': value });
+
+    sent = captureRequest(workspaceResponse());
+    await workspacesApi.update('acme', 'network', { ingress_submodules: value });
+    expect(attributesOf(sent().body)).toEqual({ 'vcs-repo': { 'ingress-submodules': value } });
+  });
+
+  it('leaves vcs-repo out when it is not given, so the setting is left alone', async () => {
+    let sent = captureRequest(workspaceResponse());
+    await workspacesApi.create('acme', { name: 'network' });
+    expect(attributesOf(sent().body)).not.toHaveProperty('vcs-repo');
+
+    sent = captureRequest(workspaceResponse());
+    await workspacesApi.update('acme', 'network', { description: 'core' });
+    expect(attributesOf(sent().body)).toEqual({ description: 'core' });
+  });
+});

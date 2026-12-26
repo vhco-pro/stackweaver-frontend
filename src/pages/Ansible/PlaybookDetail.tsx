@@ -37,6 +37,7 @@ import {
   getAnsibleJobFromJsonApi,
   getAnsibleScheduleFromJsonApi,
 } from '@/utils/ansible-jsonapi';
+import { captureContentOf } from '@/lib/captureContent';
 import { fetchAllPages } from '@/lib/pagination';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
@@ -234,6 +235,7 @@ export default function PlaybookDetail() {
           ? {
               branch: s.branch, snapshot_commit: s['snapshot-commit'], head_commit: s['head-commit'],
               ahead_by: s['ahead-by'], behind_by: s['behind-by'], state: s.state, reason: s.reason,
+              content: captureContentOf(s),
             }
           : null;
       } catch (err: unknown) {
@@ -241,7 +243,8 @@ export default function PlaybookDetail() {
         throw err;
       }
     },
-    enabled: hasVcs && playbook?.source_mode !== 'fresh' && !!playbook?.cached_commit,
+    // A fresh playbook is compared with nothing, and still shows what its last capture held.
+    enabled: hasVcs && !!playbook?.cached_commit,
     staleTime: 60_000,
     refetchOnWindowFocus: false,
     retry: false,
@@ -551,7 +554,7 @@ export default function PlaybookDetail() {
           />
         )}
 
-        <SourceCard playbook={playbook} syncing={syncing} />
+        <SourceCard playbook={playbook} syncing={syncing} content={sourceStatus?.content} />
 
         {(templates.length > 0 || jobs.length > 0) && (
           <StatusTiles

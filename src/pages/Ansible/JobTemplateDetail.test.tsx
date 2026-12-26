@@ -610,8 +610,70 @@ describe('launch prompts', () => {
   async function openDialog(user: ReturnType<typeof userEvent.setup>, button: string) {
     await loaded();
     await user.click(screen.getByRole('button', { name: button }));
-    return within(await screen.findByRole('dialog'));
+    const dialog = within(await screen.findByRole('dialog'));
+    if (button === 'Launch') await dialog.findByRole('button', { name: 'Launch Job' });
+    return dialog;
   }
+
+  // The page's copy of the template may be older than what a launch runs (#725).
+  it('reads the template again for each launch dialog, and offers a retry when that fails', async () => {
+    const user = userEvent.setup();
+    const source = (own: string) => templateResource({
+      ...prompts(false, true, false, false), limit: own === 'fresh' ? 'db' : 'web', 'ask-source-mode-on-launch': true, 'playbook-source-mode': own,
+    });
+    template = source('cached');
+    renderPage();
+    await loaded();
+    let answer: (response: { data: JsonApiResource }) => void = () => undefined;
+    vi.mocked(ansibleJobTemplatesApi.get).mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+
+    await user.click(screen.getByRole('button', { name: 'Launch' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByRole('status')).toHaveTextContent('Loading the template');
+    expect(dialog.queryByRole('button', { name: 'Launch Job' })).toBeNull();
+    answer({ data: source('fresh') });
+    expect(await dialog.findByRole('combobox', { name: 'Playbook source' })).toHaveTextContent(/^Use the playbook setting at launch$/);
+    expect(dialog.getByLabelText(/^Limit/)).toHaveValue('db');
+
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
+    vi.mocked(ansibleJobTemplatesApi.get).mockRejectedValue(new Error('the database is busy'));
+    await user.click(screen.getByRole('button', { name: 'Launch' }));
+    const again = within(await screen.findByRole('dialog'));
+    expect(await again.findByRole('alert')).toHaveTextContent('the database is busy');
+    expect(again.queryByRole('button', { name: 'Launch Job' })).toBeNull();
+    vi.mocked(ansibleJobTemplatesApi.get).mockResolvedValue({ data: source('cached') });
+    await user.click(again.getByRole('button', { name: 'Try again' }));
+    expect(await again.findByRole('combobox', { name: 'Playbook source' })).toHaveTextContent(/^Use the playbook setting at launch$/);
+  });
+
+  it('offers a launch without values to a caller who may not read the template', async () => {
+    const user = userEvent.setup();
+    template = templateResource({
+      ...prompts(true, true, true, true), limit: 'web-secret', tags: 'tag-secret', 'extra-vars': { region: 'region-secret' },
+      'ask-source-mode-on-launch': true, 'playbook-source-mode': 'cached',
+    });
+    renderPage();
+    await loaded();
+    vi.mocked(ansibleJobTemplatesApi.get).mockRejectedValue(Object.assign(new Error('No read access'), { status: 403 }));
+    vi.mocked(ansibleJobTemplatesApi.launch)
+      .mockRejectedValueOnce(new Error('Job template is disabled'))
+      .mockResolvedValue({ data: job('job-new', 'pending', 0) });
+
+    await user.click(screen.getByRole('button', { name: 'Launch' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const launch = await dialog.findByRole('button', { name: 'Launch Job' });
+    expect(dialog.getByText(/cannot view this template's settings/)).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).not.toHaveTextContent(/secret/);
+    for (const role of ['textbox', 'combobox', 'switch']) expect(dialog.queryAllByRole(role)).toEqual([]);
+    expect(dialog.queryByRole('button', { name: 'Try again' })).toBeNull();
+
+    await user.click(launch);
+    expect(await dialog.findByText('Job template is disabled')).toBeInTheDocument();
+    await user.click(launch);
+    await waitFor(() => { expect(ansibleJobTemplatesApi.launch).toHaveBeenCalledTimes(2); });
+    expect(vi.mocked(ansibleJobTemplatesApi.launch).mock.calls).toEqual([['tpl-1'], ['tpl-1']]);
+  });
 
   it('edits the four prompts and says what a prompt that is off refuses', async () => {
     const user = userEvent.setup();
@@ -634,6 +696,112 @@ describe('launch prompts', () => {
     expect(vi.mocked(ansibleJobTemplatesApi.update).mock.calls[0][1]).toEqual({
       ask_variables_on_launch: true,
       ask_limit_on_launch: false,
+    });
+  });
+
+  // The playbook source of one launch (#725). An API without it reports no ask-source-mode-on-launch.
+  describe('playbook source', () => {
+    const withSource = (asks: boolean, own: string | null = 'cached') => templateResource({
+      ...prompts(false, false, false, false), 'ask-source-mode-on-launch': asks, 'playbook-source-mode': own,
+    });
+    const sourceOf = (dialog: Awaited<ReturnType<typeof openDialog>>) => dialog.getByRole('combobox', { name: 'Playbook source' });
+
+    it('launches with the chosen source, and without one when the playbook setting is kept', async () => {
+      const user = userEvent.setup();
+      template = withSource(true);
+      vi.mocked(ansibleJobTemplatesApi.launch).mockRejectedValue(refusedAt(['source-mode', 'needs permission to sync the playbook']));
+      renderPage();
+
+      const dialog = await openDialog(user, 'Launch');
+      const source = sourceOf(dialog);
+      expect(source).toHaveTextContent(/^Use the playbook setting at launch$/);
+      // The playbook can change while the dialog is open, so the inherited setting names no mode.
+      expect(source).toHaveAccessibleDescription("This job runs with the playbook's own source setting at the time of the launch.");
+      await user.click(dialog.getByRole('button', { name: 'Launch Job' }));
+      await waitFor(() => { expect(ansibleJobTemplatesApi.launch).toHaveBeenCalledTimes(1); });
+      expect(vi.mocked(ansibleJobTemplatesApi.launch).mock.calls[0][1]).not.toHaveProperty('source_mode');
+
+      await user.click(source);
+      await user.click(await screen.findByRole('option', { name: 'Fresh from remote' }));
+      expect(source).toHaveAccessibleDescription(/joins one that is already in progress\. When the capture succeeds and no newer one replaced it, it becomes the snapshot/);
+      await user.click(dialog.getByRole('button', { name: 'Launch Job' }));
+      await waitFor(() => { expect(ansibleJobTemplatesApi.launch).toHaveBeenCalledTimes(2); });
+      expect(vi.mocked(ansibleJobTemplatesApi.launch).mock.calls[1][1]).toHaveProperty('source_mode', 'fresh');
+      await waitFor(() => { expect(source).toHaveAccessibleDescription(/needs permission to sync the playbook/); });
+      expect(source).toHaveTextContent('Fresh from remote');
+    });
+
+    it('offers the choice to a caller who may not read the playbook', async () => {
+      const user = userEvent.setup();
+      template = withSource(true, 'fresh');
+      vi.mocked(ansiblePlaybooksApi.get).mockRejectedValue(Object.assign(new Error('Playbook not found'), { status: 404 }));
+      vi.mocked(ansibleJobTemplatesApi.launch).mockResolvedValue({ data: job('job-new', 'pending', 0) });
+      renderPage();
+
+      const dialog = await openDialog(user, 'Launch');
+      const source = sourceOf(dialog);
+      expect(source).toHaveTextContent(/^Use the playbook setting at launch$/);
+      await user.click(source);
+      await user.click(await screen.findByRole('option', { name: 'Cached snapshot' }));
+      await user.click(dialog.getByRole('button', { name: 'Launch Job' }));
+      await waitFor(() => { expect(ansibleJobTemplatesApi.launch).toHaveBeenCalledTimes(1); });
+      expect(vi.mocked(ansibleJobTemplatesApi.launch).mock.calls[0][1]).toHaveProperty('source_mode', 'cached');
+    });
+
+    it('shows the playbook setting read-only when the template does not prompt for it', async () => {
+      const user = userEvent.setup();
+      template = withSource(false, 'fresh');
+      renderPage();
+
+      const source = sourceOf(await openDialog(user, 'Launch'));
+      expect(source).toBeDisabled();
+      expect(source).toHaveTextContent(/^Use the playbook setting at launch$/);
+      expect(source).toHaveAccessibleDescription(/does not prompt for it/);
+    });
+
+    it.each([
+      // A playbook whose connection was detached still names its repository, which the page reads.
+      ['a playbook that is not from a repository', () => withSource(true, null)],
+      ['an API without it', () => templateResource(prompts(true, true, true, true))],
+    ])('offers no choice, asks for nothing more and sends none for %s', async (_name, resource) => {
+      const user = userEvent.setup();
+      template = resource();
+      vi.mocked(ansiblePlaybooksApi.get).mockResolvedValue({ data: playbookResource({ 'vcs-repository': 'acme/playbooks' }) });
+      vi.mocked(ansibleJobTemplatesApi.launch).mockResolvedValue({ data: job('job-new', 'pending', 0) });
+      renderPage();
+      await loaded();
+      await waitFor(() => { expect(ansiblePlaybooksApi.get).toHaveBeenCalled(); });
+      const reads = vi.mocked(ansiblePlaybooksApi.get).mock.calls.length;
+
+      const dialog = await openDialog(user, 'Launch');
+      expect(dialog.queryByRole('combobox', { name: 'Playbook source' })).toBeNull();
+      expect(vi.mocked(ansiblePlaybooksApi.get).mock.calls.length).toBe(reads);
+      await user.click(dialog.getByRole('button', { name: 'Launch Job' }));
+      await waitFor(() => { expect(ansibleJobTemplatesApi.launch).toHaveBeenCalledTimes(1); });
+      expect(vi.mocked(ansibleJobTemplatesApi.launch).mock.calls[0][1]).not.toHaveProperty('source_mode');
+    });
+
+    it('sets the prompt in the edit dialog', async () => {
+      const user = userEvent.setup();
+      template = withSource(false);
+      vi.mocked(ansibleJobTemplatesApi.update).mockResolvedValue({ data: template });
+      renderPage();
+
+      const dialog = await openDialog(user, 'Edit');
+      const prompt = dialog.getByRole('checkbox', { name: 'Prompt for playbook source on launch' });
+      expect(prompt).toHaveAccessibleDescription(/workflow nodes always use the playbook's own/);
+      await user.click(prompt);
+      await user.click(dialog.getByRole('button', { name: 'Save Changes' }));
+      await waitFor(() => { expect(ansibleJobTemplatesApi.update).toHaveBeenCalledTimes(1); });
+      expect(vi.mocked(ansibleJobTemplatesApi.update).mock.calls[0][1]).toEqual({ ask_source_mode_on_launch: true });
+    });
+
+    it('offers no such prompt against an API without it', async () => {
+      const user = userEvent.setup();
+      template = templateResource(prompts(true, true, true, true));
+      renderPage();
+      const dialog = await openDialog(user, 'Edit');
+      expect(dialog.queryByRole('checkbox', { name: 'Prompt for playbook source on launch' })).toBeNull();
     });
   });
 

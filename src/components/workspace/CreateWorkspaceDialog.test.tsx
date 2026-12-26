@@ -290,6 +290,7 @@ describe('CreateWorkspaceDialog: the rows beside it are the same checkbox (AC11)
     const user = await setup([githubConnection]);
 
     expect(dialog().queryByRole('checkbox', { name: 'Automatically queue runs on VCS push' })).toBeNull();
+    expect(dialog().queryByRole('checkbox', { name: 'Include submodules' })).toBeNull();
 
     await user.click(dialog().getByText('GitHub - acme-org (App)'));
 
@@ -309,6 +310,9 @@ describe('CreateWorkspaceDialog: the rows beside it are the same checkbox (AC11)
 
     await user.click(autoQueueRuns());
     expect(autoQueueRuns()).toBeChecked();
+    const includeSubmodules = dialog().getByRole('checkbox', { name: 'Include submodules' });
+    expect(includeSubmodules).not.toBeChecked();
+    await user.click(includeSubmodules);
     await user.click(dialog().getByRole('button', { name: 'Create Workspace' }));
 
     await waitFor(() => {
@@ -321,6 +325,7 @@ describe('CreateWorkspaceDialog: the rows beside it are the same checkbox (AC11)
       vcs_repository: 'acme-org/network',
       vcs_branch: 'main',
       auto_queue_runs: true,
+      ingress_submodules: true,
       auto_apply: false,
       allow_destroy_plan: true,
     });

@@ -677,6 +677,9 @@ export default function JobTemplateDetail() {
           ['Prompt for skip tags on launch', template.ask_skip_tags_on_launch ? 'yes' : 'no'],
         ] as [string, React.ReactNode][]
       : []),
+    ...(template.ask_source_mode_on_launch !== undefined
+      ? [['Prompt for playbook source on launch', template.ask_source_mode_on_launch ? 'yes' : 'no'] as [string, React.ReactNode]]
+      : []),
     ['Timeout', <>{formatTimeout(effective?.run_timeout?.value ?? template.timeout_seconds)}{inherited(effective?.run_timeout?.level)}</>],
     ['Job slices', String(template.job_slice_count || 1)],
     ['Concurrent jobs', template.allow_simultaneous ? 'allowed' : 'not allowed'],
@@ -1291,7 +1294,9 @@ export default function JobTemplateDetail() {
                 idPrefix="edit"
                 value={editPrompts}
                 onChange={setEditPrompts}
-                fields={['ask_variables_on_launch']}
+                fields={template.ask_source_mode_on_launch === undefined
+                  ? ['ask_variables_on_launch']
+                  : ['ask_variables_on_launch', 'ask_source_mode_on_launch']}
               />
             )}
             <PlaybookSourcePicker

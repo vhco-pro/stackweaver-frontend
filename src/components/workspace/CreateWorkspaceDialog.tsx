@@ -65,6 +65,7 @@ export function CreateWorkspaceDialog({
   const [workingDirectory, setWorkingDirectory] = useState('');
   const [terraformVersion, setTerraformVersion] = useState('');
   const [autoQueueRuns, setAutoQueueRuns] = useState(false);
+  const [ingressSubmodules, setIngressSubmodules] = useState(false);
   const [autoApply, setAutoApply] = useState(false);
   // On by default, as in Terraform Enterprise: a new workspace allows destroy plans unless told otherwise.
   const [allowDestroyPlan, setAllowDestroyPlan] = useState(true);
@@ -197,6 +198,7 @@ export function CreateWorkspaceDialog({
         vcs_connection_id: vcsConnectionId || undefined,
         vcs_repository: selectedRepository || undefined,
         vcs_branch: effectiveBranch || undefined,
+        ingress_submodules: vcsConnectionId ? ingressSubmodules : undefined,
         working_directory: workingDirectory.trim() || undefined,
         terraform_version: terraformVersion || undefined,
         auto_queue_runs: vcsConnectionId ? autoQueueRuns : undefined,
@@ -221,6 +223,7 @@ export function CreateWorkspaceDialog({
       setWorkingDirectory('');
       setTerraformVersion('');
       setAutoQueueRuns(false);
+      setIngressSubmodules(false);
       setAutoApply(false);
       setAllowDestroyPlan(true);
       setExecutionMode('remote');
@@ -542,6 +545,25 @@ export function CreateWorkspaceDialog({
               <Label variant="choice" htmlFor="auto-queue-runs">
                 Automatically queue runs on VCS push
               </Label>
+            </div>
+          )}
+
+          {/* Include Submodules */}
+          {vcsConnectionId && (
+            <div className="flex items-start space-x-2">
+              <Checkbox
+                id="ingress-submodules"
+                checked={ingressSubmodules}
+                onCheckedChange={(checked) => setIngressSubmodules(checked === true)}
+                aria-describedby="ingress-submodules-help"
+              />
+              <div className="space-y-1">
+                <Label variant="choice" htmlFor="ingress-submodules">Include submodules</Label>
+                <p id="ingress-submodules-help" className="text-xs text-muted-foreground">
+                  Clones the repository&apos;s Git submodules with each configuration. They must be on the same Git host,
+                  readable through this connection.
+                </p>
+              </div>
             </div>
           )}
 

@@ -25,7 +25,7 @@ import { AgentPoolSelect } from '@/components/ansible/AgentPoolSelect';
 import { TemplateRunModeFields, type TemplateRunMode } from '@/components/ansible/TemplateRunModeFields';
 import { LaunchPromptGroup } from '@/components/ansible/LaunchPromptFields';
 import { LaunchTemplateDialog } from '@/components/ansible/LaunchTemplateDialog';
-import { listSupportsLaunchPrompts, NO_LAUNCH_PROMPTS, promptsOnLaunch, type TemplateLaunchPrompts } from '@/components/ansible/launch-prompts';
+import { listSupportsLaunchPrompts, listSupportsLaunchSourceMode, NO_LAUNCH_PROMPTS, promptsOnLaunch, type TemplateLaunchPrompts } from '@/components/ansible/launch-prompts';
 import {
   getAnsibleJobTemplateFromJsonApi,
   getAnsiblePlaybookFromJsonApi,
@@ -137,6 +137,8 @@ interface JobTemplatesListData {
   jobs: AnsibleJob[];
   /** Whether the API has the launch prompts, which its list says also without a template (#1118). */
   promptsSupported: boolean;
+  /** Whether the API's launches take a playbook source (#725). */
+  sourceModeSupported: boolean;
 }
 
 /** What the create dialog's pickers offer. */
@@ -205,10 +207,14 @@ export default function JobTemplates() {
     queryKey: listQueryKey,
     queryFn: async (): Promise<JobTemplatesListData> => {
       let promptsSupported = false;
+      let sourceModeSupported = false;
       const [templatesRes, jobsRes] = await Promise.all([
         fetchAllPages(
           (page, pageSize) => ansibleJobTemplatesApi.listByOrganization(selectedOrg, { page, pageSize }),
-          (meta) => { promptsSupported = listSupportsLaunchPrompts(meta); },
+          (meta) => {
+            promptsSupported = listSupportsLaunchPrompts(meta);
+            sourceModeSupported = listSupportsLaunchSourceMode(meta);
+          },
         ),
         fetchAllPages((page, pageSize) => ansibleJobsApi.listByOrganization(selectedOrg, { page, pageSize })),
       ]);
@@ -216,6 +222,7 @@ export default function JobTemplates() {
         templates: templatesRes.items.map(getAnsibleJobTemplateFromJsonApi),
         jobs: jobsRes.items.map(getAnsibleJobFromJsonApi),
         promptsSupported,
+        sourceModeSupported,
       };
     },
     enabled: !!selectedOrg,
@@ -867,7 +874,10 @@ export default function JobTemplates() {
                 idPrefix="create"
                 value={createPrompts}
                 onChange={setCreatePrompts}
-                fields={['ask_variables_on_launch', 'ask_limit_on_launch', 'ask_tags_on_launch', 'ask_skip_tags_on_launch']}
+                fields={[
+                  'ask_variables_on_launch', 'ask_limit_on_launch', 'ask_tags_on_launch', 'ask_skip_tags_on_launch',
+                  ...(listData?.sourceModeSupported ? ['ask_source_mode_on_launch' as const] : []),
+                ]}
               />
             )}
             <div className="grid grid-cols-2 gap-4">

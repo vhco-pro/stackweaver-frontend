@@ -37,6 +37,7 @@ import type {
   ScheduleRunStatus,
   ScheduleRunCounts,
   ScheduleStatus,
+  PlaybookSourceMode,
 } from '@/api/ansible';
 import { placementFromAttributes } from '@/lib/placement';
 
@@ -80,6 +81,27 @@ interface InventorySyncWarningAttributes {
   'last-successful-sync-at'?: string | null;
 }
 
+/** What JSON.parse and JSON offer beyond their types here: the text a number was written as, and a value written as given. */
+type SourceReviver = (key: string, value: unknown, context?: { source?: string }) => unknown;
+const rawJSON = (JSON as { rawJSON?: (text: string) => unknown }).rawJSON;
+
+/**
+ * Parses the document of one job. JSON.parse rounds a large integer, so what the job's play published is
+ * also kept as formatted text, in `artifacts-text`. A browser that cannot tell how a number was written
+ * leaves that out.
+ */
+export function parseJobDocument(text: string): unknown {
+  type JobDocument = { data?: { attributes?: Record<string, unknown> } } | null;
+  const doc = JSON.parse(text) as JobDocument;
+  const attributes = doc?.data?.attributes;
+  if (!rawJSON || !attributes?.artifacts) return doc;
+  const asWritten: SourceReviver = (_, value, context) =>
+    typeof value === 'number' && context?.source ? rawJSON(context.source) : value;
+  const exact = JSON.parse(text, asWritten) as JobDocument;
+  attributes['artifacts-text'] = JSON.stringify(exact?.data?.attributes?.artifacts, null, 2);
+  return doc;
+}
+
 export function getAnsibleJobFromJsonApi(resource: JsonApiResource): AnsibleJob {
   return {
     id: resource.id,
@@ -87,9 +109,11 @@ export function getAnsibleJobFromJsonApi(resource: JsonApiResource): AnsibleJob 
     playbook_id: getRelationship(resource, 'playbook')?.id || '',
     playbook_name: getAttribute<string>(resource, 'playbook-name'),
     source_commit: presentAttribute<string>(resource, 'source-commit'),
+    source_mode: presentAttribute<PlaybookSourceMode | ''>(resource, 'source-mode'),
     source_vcs_provider: presentAttribute<string>(resource, 'source-vcs-provider'),
     source_repository: presentAttribute<string>(resource, 'source-repository'),
     source_vcs_account: presentAttribute<string>(resource, 'source-vcs-account'),
+    callback_address: presentAttribute<string>(resource, 'callback-address'),
     job_type: getAttribute<AnsibleJobType>(resource, 'job-type'),
     check_mode: presentAttribute<boolean>(resource, 'check-mode'),
     inventory_id: getRelationship(resource, 'inventory')?.id || '',
@@ -146,6 +170,10 @@ export function getAnsibleJobFromJsonApi(resource: JsonApiResource): AnsibleJob 
       last_successful_sync_at: w['last-successful-sync-at'] ?? null,
     })),
     waiting_for: getAttribute<AnsibleJobWait[]>(resource, 'waiting-for'),
+    artifacts: getAttribute<Record<string, unknown>>(resource, 'artifacts'),
+    artifacts_text: getAttribute<string>(resource, 'artifacts-text'),
+    artifacts_hidden: getAttribute<boolean>(resource, 'artifacts-hidden'),
+    artifacts_dropped: getAttribute<boolean>(resource, 'artifacts-dropped'),
     placement: placementFromAttributes(getAttribute<unknown>(resource, 'placement')),
   };
 }
@@ -211,10 +239,10 @@ export function getAnsibleInventoryFromJsonApi(resource: JsonApiResource): Ansib
     type: type as InventoryType,
     variables: getAttribute<Record<string, unknown>>(resource, 'variables'),
     synced_variables: getAttribute<Record<string, unknown>>(resource, 'synced-variables'),
-    vcs_connection_id: getAttribute<string>(resource, 'vcs_connection_id'),
-    vcs_repository: getAttribute<string>(resource, 'vcs_repository'),
-    vcs_branch: getAttribute<string>(resource, 'vcs_branch'),
-    inventory_path: getAttribute<string>(resource, 'inventory_path'),
+    vcs_connection_id: getAttribute<string>(resource, 'vcs-connection-id'),
+    vcs_repository: getAttribute<string>(resource, 'vcs-repository'),
+    vcs_branch: getAttribute<string>(resource, 'vcs-branch'),
+    inventory_path: getAttribute<string>(resource, 'inventory-path'),
     identity_binding_id: getAttribute<string | null>(resource, 'identity-binding-id') ?? null,
     credential_id: resource.relationships?.credential ? getRelationship(resource, 'credential')?.id ?? null : undefined,
     credential_name: getAttribute<string>(resource, 'credential-name'),
@@ -304,6 +332,8 @@ export function getAnsibleJobTemplateFromJsonApi(resource: JsonApiResource): Ans
     ask_limit_on_launch: presentAttribute<boolean>(resource, 'ask-limit-on-launch'),
     ask_tags_on_launch: presentAttribute<boolean>(resource, 'ask-tags-on-launch'),
     ask_skip_tags_on_launch: presentAttribute<boolean>(resource, 'ask-skip-tags-on-launch'),
+    ask_source_mode_on_launch: presentAttribute<boolean>(resource, 'ask-source-mode-on-launch'),
+    playbook_source_mode: presentAttribute<PlaybookSourceMode | null>(resource, 'playbook-source-mode'),
     recent_runs: templateRuns(resource),
     created_at: getAttribute<string>(resource, 'created-at', '') || '',
     updated_at: getAttribute<string>(resource, 'updated-at', '') || '',

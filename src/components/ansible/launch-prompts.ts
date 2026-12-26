@@ -1,6 +1,6 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-import type { AnsibleJobTemplate } from '@/api/ansible';
+import type { AnsibleJobTemplate, PlaybookSourceMode } from '@/api/ansible';
 
 /** Which of its launch values a job template prompts for (#1118). */
 export interface TemplateLaunchPrompts {
@@ -8,6 +8,8 @@ export interface TemplateLaunchPrompts {
   ask_limit_on_launch: boolean;
   ask_tags_on_launch: boolean;
   ask_skip_tags_on_launch: boolean;
+  /** Undefined against an API whose launches take no playbook source, so no write sends it there. */
+  ask_source_mode_on_launch?: boolean;
 }
 
 /** A new template prompts for nothing. */
@@ -21,8 +23,12 @@ export const NO_LAUNCH_PROMPTS: TemplateLaunchPrompts = {
 /** The element id of the sentence that says what a prompt that is off means, in the dialog with this id prefix. */
 export const launchPromptHintId = (idPrefix: string) => `${idPrefix}_launch_prompts_hint`;
 
+/** The element id of the sentence about the playbook source prompt, in the dialog with this id prefix. */
+export const sourcePromptHintId = (idPrefix: string) => `${idPrefix}_source_prompt_hint`;
+
 /** What the job template list's `meta.supports` names when the API has the prompts. */
 const LAUNCH_PROMPTS_SUPPORT = 'launch-prompts';
+const LAUNCH_SOURCE_MODE_SUPPORT = 'launch-source-mode';
 
 /**
  * Whether the API that answered a job template list has the prompts. The list says so itself, so it
@@ -30,6 +36,11 @@ const LAUNCH_PROMPTS_SUPPORT = 'launch-prompts';
  */
 export function listSupportsLaunchPrompts(meta: { supports?: string[] } | undefined): boolean {
   return meta?.supports?.includes(LAUNCH_PROMPTS_SUPPORT) ?? false;
+}
+
+/** Whether that API also lets a launch set the playbook source of its job (#725). */
+export function listSupportsLaunchSourceMode(meta: { supports?: string[] } | undefined): boolean {
+  return meta?.supports?.includes(LAUNCH_SOURCE_MODE_SUPPORT) ?? false;
 }
 
 /** Whether the API that answered the template has the prompts. An earlier one takes every value on a launch. */
@@ -44,7 +55,30 @@ export function launchPromptsOf(template: AnsibleJobTemplate): TemplateLaunchPro
     ask_limit_on_launch: template.ask_limit_on_launch ?? false,
     ask_tags_on_launch: template.ask_tags_on_launch ?? false,
     ask_skip_tags_on_launch: template.ask_skip_tags_on_launch ?? false,
+    ask_source_mode_on_launch: template.ask_source_mode_on_launch,
   };
+}
+
+/** The playbook sources by the names the pages give them. */
+export const SOURCE_MODE_NAMES: Record<PlaybookSourceMode, string> = {
+  cached: 'Cached snapshot',
+  fresh: 'Fresh from remote',
+};
+
+/** The launch dialog's choice of a playbook source: the playbook's own setting, or a mode for this one job. */
+export type LaunchSource = 'playbook' | PlaybookSourceMode;
+
+/**
+ * What the one job of a launch runs with that choice, for a playbook with this setting of its own. The
+ * inherited choice names no mode, because the playbook can change before the launch.
+ */
+export function launchSourceHint(choice: LaunchSource, own: PlaybookSourceMode): string {
+  if (choice === 'playbook') return "This job runs with the playbook's own source setting at the time of the launch.";
+  if (choice === 'cached') return "This job runs the playbook's current snapshot. Without one it waits for a capture of the branch.";
+  const fresh = 'This job waits for a capture of the branch, or joins one that is already in progress.';
+  return own === 'cached'
+    ? `${fresh} When the capture succeeds and no newer one replaced it, it becomes the snapshot that later cached jobs run.`
+    : fresh;
 }
 
 /**

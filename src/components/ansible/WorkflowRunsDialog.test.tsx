@@ -33,8 +33,8 @@ function run(id: string, attributes: Attributes = {}, relaunchedFrom?: string) {
     },
   };
 }
-const step = (identifier: string, status: string) =>
-  ({ id: `step-${identifier}`, type: 'ansible-workflow-node-jobs', attributes: { identifier, 'node-type': 'job_template', status } });
+const step = (identifier: string, status: string, attributes: Attributes = {}) =>
+  ({ id: `step-${identifier}`, type: 'ansible-workflow-node-jobs', attributes: { identifier, 'node-type': 'job_template', status, ...attributes } });
 
 let runs: ReturnType<typeof run>[];
 let steps: ReturnType<typeof step>[];
@@ -179,5 +179,52 @@ describe('WorkflowRunsDialog', () => {
     expect(run1.getByText('pending')).toBeInTheDocument();
     expect(run1.queryByRole('button')).toBeNull();
     expect(screen.queryByText('Queued')).toBeNull();
+  });
+
+  // The published job values spec (#1629, AC-14).
+  describe('values from earlier nodes', () => {
+    const names = (received: string[], withheld: { name: string; reason: string }[] = [], hidden = 0, omitted = 0) =>
+      ({ 'received-artifact-names': received, 'withheld-artifact-names': withheld, 'hidden-artifact-count': hidden, 'omitted-artifact-count': omitted });
+    const node = async (identifier: string) => {
+      await header();
+      return screen.getByTestId(`workflow-step-${identifier}`);
+    };
+
+    it('lists what a node received, and what it was not given with the reasons', async () => {
+      steps = [step('deploy', 'successful', names(['build', 'region'], [
+        { name: 'theirs', reason: 'other-project' },
+        { name: 'ansible_user', reason: 'launch-rule' },
+        { name: 'other', reason: 'other-project' },
+        { name: 'late', reason: 'not-prompted' },
+        { name: 'big', reason: 'too-large' },
+        { name: 'new', reason: 'something-newer' },
+      ], 2, 7))];
+      open(RUN);
+      const deploy = await node('deploy');
+      expect(deploy).toHaveTextContent('Accepted from earlier nodes: build, region');
+      expect(deploy).toHaveTextContent('Not passed: theirs, other (published in another project)');
+      expect(deploy).toHaveTextContent('Not passed: ansible_user (a launch may not set it)');
+      expect(deploy).toHaveTextContent('Not passed: late (the template does not prompt for variables)');
+      expect(deploy).toHaveTextContent('Not passed: big (together over 256 KiB)');
+      expect(deploy).toHaveTextContent('Not passed: new (something-newer)');
+      expect(deploy).toHaveTextContent('Not passed: 7 more values');
+      expect(deploy).toHaveTextContent('2 values that are not to be logged are not named here.');
+    });
+
+    it('says that there are values it does not name, alone', async () => {
+      steps = [step('deploy', 'successful', names([], [], 1))];
+      open(RUN);
+      const deploy = await node('deploy');
+      expect(deploy).toHaveTextContent('1 value that is not to be logged is not named here.');
+      expect(deploy).not.toHaveTextContent('Accepted');
+      expect(deploy).not.toHaveTextContent('Not passed');
+    });
+
+    it('says nothing for a node that was handed nothing, nor against an API without the members', async () => {
+      steps = [step('build', 'successful', names([])), step('deploy', 'successful')];
+      open(RUN);
+      expect((await node('build')).textContent).toBe('buildjob_templateSuccessful');
+      expect((await node('deploy')).textContent).toBe('deployjob_templateSuccessful');
+    });
   });
 });

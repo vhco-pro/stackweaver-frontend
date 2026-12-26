@@ -175,6 +175,14 @@ describe('getAnsibleInventoryFromJsonApi', () => {
     expect(getAnsibleInventoryFromJsonApi(inheriting).identity_binding_id).toBeNull();
   });
 
+  it('reads a VCS inventory\'s source from kebab-case members', () => {
+    const inv = getAnsibleInventoryFromJsonApi(makeResource('ansible-inventories', {
+      'inventory-type': 'vcs', 'vcs-connection-id': 'conn-1', 'vcs-repository': 'acme/inventory', 'vcs-branch': 'main', 'inventory-path': 'hosts.yml',
+      'created-at': '', 'updated-at': '',
+    }, { organization: { data: { id: 'org-1', type: 'organizations' } } }));
+    expect(inv).toMatchObject({ vcs_connection_id: 'conn-1', vcs_repository: 'acme/inventory', vcs_branch: 'main', inventory_path: 'hosts.yml' });
+  });
+
   it('maps scm type to vcs for backward compat', () => {
     const resource = makeResource('ansible-inventories', {
       'inventory-type': 'scm',

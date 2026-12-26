@@ -29,7 +29,7 @@ import {
   getAnsibleScheduleFromJsonApi,
 } from '@/utils/ansible-jsonapi';
 import { nextSyncOf } from '@/lib/schedules/status';
-import type { JsonApiResource } from '@/utils/jsonapi';
+import { getRelationships, type JsonApiResource } from '@/utils/jsonapi';
 import { fetchAllPages } from '@/lib/pagination';
 import { Pager } from '@/components/ui/pager';
 import { Button } from '@/components/ui/button';
@@ -106,7 +106,17 @@ import { SourceAddressAndGroups } from '@/components/ansible/SourceAddressAndGro
 import { SourceEnabledState } from '@/components/ansible/SourceEnabledState';
 import { enabledRuleRefusal, enabledRuleTooLong, focusRefusedRule } from '@/components/ansible/sourceEnabledRule';
 import type { FieldRefusal } from '@/components/ansible/credentialConnection';
-import { changedHostFields, hostPortError, type HostEditForm } from './hostEditChanges';
+import {
+  changedHostFields,
+  changedHostGroups,
+  hostGroupFailure,
+  hostPortError,
+  unsavedHostGroups,
+  type HostEditForm,
+  type HostGroupChanges,
+  type HostGroupWrite,
+} from './hostEditChanges';
+import { ToggleChips } from '@/components/ui/toggle-chips';
 import { getVcsProviderIcon, getVcsRepoUrl, getVcsFileUrl } from '@/lib/vcs';
 import { InventoryFileViewer } from '@/components/code/InventoryFileViewer';
 import { toast } from '@/lib/toast';
@@ -124,6 +134,10 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Field, FieldHint } from '@/components/ui/field';
+import { cn } from '@/lib/utils';
+
+/** A card's actions, shown while the card is hovered, an action has keyboard focus or its menu is open. */
+const REVEALED_ON_HOVER = 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100';
 
 interface InventoryDetailData {
   inventory: AnsibleInventory;
@@ -296,6 +310,7 @@ export default function InventoryDetail() {
     hostname: '',
     port: '',
   });
+  const [hostFormGroups, setHostFormGroups] = useState<string[]>([]);
 
   // Edit host state
   const [editHostDialogOpen, setEditHostDialogOpen] = useState(false);
@@ -310,6 +325,10 @@ export default function InventoryDetail() {
     port: '',
     enabled: true,
   });
+  // The host's groups as the dialog opened with them, and as the person has toggled them.
+  const [editHostGroupsOpened, setEditHostGroupsOpened] = useState<string[]>([]);
+  const [editHostGroups, setEditHostGroups] = useState<string[]>([]);
+  const [editHostGroupsError, setEditHostGroupsError] = useState<string>();
 
   // Add group state
   const [addGroupDialogOpen, setAddGroupDialogOpen] = useState(false);
@@ -726,18 +745,41 @@ export default function InventoryDetail() {
     const trimmedPort = hostForm.port.trim();
     setAddingHost(true);
     setAddHostPortError(undefined);
+    let created: AnsibleInventoryHost | null = null;
+    const joined: string[] = [];
     try {
-      await ansibleHostsApi.create(inventoryId, {
+      const doc = await ansibleHostsApi.create(inventoryId, {
         name: effectiveName,
         description: hostForm.description || undefined,
         hostname: hostForm.hostname || undefined,
         port: trimmedPort === '' ? undefined : Number(trimmedPort),
       });
+      created = getAnsibleHostFromJsonApi(doc.data);
+      // Membership is not a host attribute: the new host joins each selected group on its own (#346).
+      for (const groupId of hostFormGroups) {
+        await ansibleHostsApi.addToGroup(created.id, groupId);
+        joined.push(groupId);
+      }
       await refetch();
       setAddHostDialogOpen(false);
       setHostForm({ name: '', description: '', hostname: '', port: '' });
+      setHostFormGroups([]);
       toast.success('Host added successfully');
     } catch (err: unknown) {
+      if (created) {
+        // The host exists; only some of its groups may have been joined. Close on what is stored
+        // so a retry does not create the host twice, and name the group that failed (#346).
+        console.error('Failed to add the new host to its groups:', err);
+        const left = { add: hostFormGroups.filter((id) => !joined.includes(id)), remove: [] };
+        const failure = hostGroupFailure({ change: 'add', groupId: left.add[0] }, failureReason(err), left, groupName);
+        const saved = joined.length > 0 ? `was added to ${joined.map(groupName).join(', ')}` : 'was added without a group';
+        await refetch();
+        setAddHostDialogOpen(false);
+        setHostForm({ name: '', description: '', hostname: '', port: '' });
+        setHostFormGroups([]);
+        toast.warning(`Host ${created.name} ${saved}. ${failure} Edit the host to check its groups and try again.`);
+        return;
+      }
       console.error('Failed to add host:', err);
       const pointer = (err as { pointer?: string }).pointer;
       const errorMessage = err instanceof Error ? err.message : 'Failed to add host';
@@ -762,6 +804,9 @@ export default function InventoryDetail() {
     }
   };
 
+  const groupName = (groupId: string) => groups.find((g) => g.id === groupId)?.name ?? groupId;
+  const failureReason = (err: unknown) => (err instanceof Error && err.message ? err.message : 'the request failed');
+
   const hostEditForm = (host: AnsibleInventoryHost): HostEditForm => ({
     name: host.name,
     description: host.description || '',
@@ -775,13 +820,17 @@ export default function InventoryDetail() {
   // the person dismissed or opened for another host (#1165, D5, R-6 F-01).
   const hostEditSession = useRef(0);
 
-  const openHostEditor = (host: AnsibleInventoryHost) => {
+  // groupIds is the host's membership as last read; by default the one the group list shows.
+  const openHostEditor = (host: AnsibleInventoryHost, groupIds = (hostGroupsMap.get(host.id) ?? []).map((g) => g.id)) => {
     hostEditSession.current += 1;
     const form = hostEditForm(host);
     setHostToEdit(host);
     setEditHostOpened(form);
     setEditHostForm(form);
     setEditHostPortError(undefined);
+    setEditHostGroupsOpened(groupIds);
+    setEditHostGroups(groupIds);
+    setEditHostGroupsError(undefined);
     setEditHostDialogOpen(true);
   };
 
@@ -803,14 +852,27 @@ export default function InventoryDetail() {
   };
 
   // After a save whose outcome is unknown, reopen the editor from what is stored, so a retry starts
-  // from there and never resends a value the save may already have written (#1165, D5).
-  const recoverHostEditor = async (hostId: string, session: number) => {
+  // from there and never resends a value the save may already have written (#1165, D5). When a
+  // membership request is what failed, the groups field then says which one and why, unless the stored
+  // membership shows that it was applied after all (#346).
+  const recoverHostEditor = async (hostId: string, session: number, failed?: { write: HostGroupWrite; reason: string; changes: HostGroupChanges }) => {
     try {
       const doc = await ansibleHostsApi.get(hostId);
       if (hostEditSession.current === session) {
         const stored = getAnsibleHostFromJsonApi(doc.data);
-        openHostEditor(stored);
-        toast.warning('The save may have been applied. The form now shows what is stored.');
+        const groupIds = getRelationships(doc.data, 'groups').map((g) => g.id);
+        openHostEditor(stored, groupIds);
+        if (!failed) {
+          toast.warning('The save may have been applied. The form now shows what is stored.');
+        } else {
+          const left = unsavedHostGroups(failed.changes, groupIds);
+          if (left[failed.write.change].includes(failed.write.groupId)) {
+            setEditHostGroupsError(hostGroupFailure(failed.write, failed.reason, left, groupName));
+          } else if (left.add.length > 0 || left.remove.length > 0) {
+            setEditHostGroupsError(`Not changed: ${[...left.add, ...left.remove].map(groupName).join(', ')}.`);
+          }
+          toast.warning('Not every change was confirmed. The form now shows what is stored.');
+        }
       }
     } catch (err: unknown) {
       if (hostEditSession.current !== session) {
@@ -830,9 +892,12 @@ export default function InventoryDetail() {
   const handleUpdateHost = async () => {
     if (!hostToEdit) return;
 
-    // Only the fields the person changed are sent (#1165, D5). Validate port only when this PATCH
+    // Only the fields and groups the person changed are sent (#1165, D5). Membership is not a host
+    // attribute: each group joined or left is its own request (#346). Validate port only when this PATCH
     // would send it, so an untouched legacy out-of-range port does not block unrelated edits.
     const changes = changedHostFields(editHostOpened, editHostForm);
+    const groupChanges = changedHostGroups(editHostGroupsOpened, editHostGroups);
+    const fieldsChanged = Object.keys(changes).length > 0;
     if ('port' in changes) {
       const portError = hostPortError(editHostForm.port);
       if (portError) {
@@ -840,7 +905,7 @@ export default function InventoryDetail() {
         return;
       }
     }
-    if (Object.keys(changes).length === 0) {
+    if (!fieldsChanged && groupChanges.add.length === 0 && groupChanges.remove.length === 0) {
       closeHostEditor();
       return;
     }
@@ -848,8 +913,26 @@ export default function InventoryDetail() {
     setEditHostPortError(undefined);
     const session = hostEditSession.current;
     const current = () => hostEditSession.current === session;
+    // Set once a request has been answered: a later failure then leaves part of the save applied.
+    let applied = false;
+    // The membership request being made, so a failure can name it.
+    let write: HostGroupWrite | undefined;
+    setEditHostGroupsError(undefined);
     try {
-      await ansibleHostsApi.update(hostToEdit.id, changes);
+      if (fieldsChanged) {
+        await ansibleHostsApi.update(hostToEdit.id, changes);
+        applied = true;
+      }
+      for (const groupId of groupChanges.add) {
+        write = { change: 'add', groupId };
+        await ansibleHostsApi.addToGroup(hostToEdit.id, groupId);
+        applied = true;
+      }
+      for (const groupId of groupChanges.remove) {
+        write = { change: 'remove', groupId };
+        await ansibleHostsApi.removeFromGroup(hostToEdit.id, groupId);
+        applied = true;
+      }
       await refetch();
       if (current()) {
         closeHostEditor();
@@ -861,11 +944,14 @@ export default function InventoryDetail() {
       const pointer = (err as { pointer?: string }).pointer;
       // No response, a timeout or a 5xx answer leaves the outcome unknown: the write may have
       // committed, so the editor reads the host back rather than keep a draft a resend would
-      // apply over a later edit (#1165, D5, R-5 F-03).
-      if (status === undefined || status >= 500) {
-        await recoverHostEditor(hostToEdit.id, session);
+      // apply over a later edit (#1165, D5, R-5 F-03). So does a refusal after an earlier request
+      // of the same save went through.
+      if (status === undefined || status >= 500 || applied) {
+        await recoverHostEditor(hostToEdit.id, session, write && { write, reason: failureReason(err), changes: groupChanges });
       } else {
-        if (current()) {
+        if (current() && write) {
+          setEditHostGroupsError(hostGroupFailure(write, failureReason(err), groupChanges, groupName));
+        } else if (current()) {
           const message = err instanceof Error ? err.message : 'Failed to update host';
           if (pointer === '/data/attributes/port') {
             setEditHostPortError(message);
@@ -2085,7 +2171,7 @@ export default function InventoryDetail() {
           {/* Add Host dialog - opened from the toolbar action in the bar above */}
           {inventory.type === 'static' && (
               <Dialog open={addHostDialogOpen} onOpenChange={(open) => { setAddHostDialogOpen(open); if (!open) setAddHostPortError(undefined); }}>
-                <DialogContent>
+                <DialogContent className="max-h-[90vh] overflow-y-auto">
                   <DialogHeader>
                     <DialogTitle>Add Host</DialogTitle>
                     <DialogDescription>
@@ -2136,6 +2222,17 @@ export default function InventoryDetail() {
                         onChange={(e) => setHostForm({ ...hostForm, description: e.target.value })}
                       />
                     </div>
+                    {groups.length > 0 && (
+                      <Field label="Groups" hint="Optional. Jobs target a group by its name." hintSize="sm">
+                        <ToggleChips
+                          multiple
+                          aria-label="Host groups"
+                          options={groups.map((g) => ({ value: g.id, label: g.name }))}
+                          value={hostFormGroups}
+                          onValueChange={setHostFormGroups}
+                        />
+                      </Field>
+                    )}
                   </div>
                   <DialogFooter>
                     <Button variant="outline" onClick={() => setAddHostDialogOpen(false)}>
@@ -2231,7 +2328,7 @@ export default function InventoryDetail() {
                           variant="ghost"
                           size="icon"
                           aria-label="Run command on host"
-                          className="h-8 w-8 opacity-0 group-hover:opacity-100"
+                          className={cn('h-8 w-8', REVEALED_ON_HOVER)}
                           title="Run command on this host"
                           onClick={(e) => {
                             e.stopPropagation();
@@ -2276,7 +2373,7 @@ export default function InventoryDetail() {
                                 variant="ghost"
                                 size="icon"
                                 aria-label="Host actions"
-                                className="h-8 w-8 opacity-0 group-hover:opacity-100"
+                                className={cn('h-8 w-8', REVEALED_ON_HOVER)}
                                 onClick={(e) => e.stopPropagation()}
                               >
                                 <MoreVertical className="h-4 w-4" />
@@ -2488,7 +2585,7 @@ export default function InventoryDetail() {
                                 variant="ghost"
                                 size="icon"
                                 aria-label="Group actions"
-                                className="h-8 w-8 opacity-0 group-hover:opacity-100 shrink-0"
+                                className={cn('h-8 w-8 shrink-0', REVEALED_ON_HOVER)}
                               >
                                 <MoreVertical className="h-4 w-4" />
                               </Button>
@@ -3041,7 +3138,7 @@ export default function InventoryDetail() {
 
       {/* Edit Host Dialog */}
       <Dialog open={editHostDialogOpen} onOpenChange={handleHostEditorOpenChange}>
-        <DialogContent>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Edit Host</DialogTitle>
             <DialogDescription>
@@ -3100,9 +3197,28 @@ export default function InventoryDetail() {
               />
               <Label variant="choice" htmlFor="edit-host-enabled">Host enabled</Label>
             </div>
+            {groups.length > 0 && (
+              <Field
+                label="Groups"
+                hint="The groups this host belongs to. Jobs target a group by its name."
+                hintSize="sm"
+                error={editHostGroupsError}
+              >
+                <ToggleChips
+                  multiple
+                  aria-label="Host groups"
+                  options={groups.map((g) => ({ value: g.id, label: g.name }))}
+                  value={editHostGroups}
+                  onValueChange={(ids) => {
+                    setEditHostGroups(ids);
+                    setEditHostGroupsError(undefined);
+                  }}
+                />
+              </Field>
+            )}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setEditHostDialogOpen(false)}>
+            <Button variant="outline" onClick={() => { handleHostEditorOpenChange(false); }}>
               Cancel
             </Button>
             <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { void handleUpdateHost(); }} disabled={editingHost}>

@@ -3,6 +3,7 @@
 import type { Refusal } from '@/lib/attributeRefusal';
 import { type JsonApiResource, type JsonApiResponse, type JsonApiListResponse, type JsonApiResourceIdentifier, type JsonApiRelationship, getRelationship, getRelationships } from '@/utils/jsonapi';
 import { fetchAllPages } from '@/lib/pagination';
+import type { CaptureContentAttributes } from '@/lib/captureContent';
 import { placementFromAttributes, type Placement } from '@/lib/placement';
 
 // Note: This file contains intentional uses of 'any' when accessing JsonApiResource.attributes
@@ -71,7 +72,8 @@ class ApiClient {
     options: RequestInit = {},
     // 'text' reads a plain-text success body (the endpoints that are text by design, such as
     // the Ansible job output); errors are still the JSON:API error document either way.
-    responseType: 'json' | 'text' = 'json'
+    responseType: 'json' | 'text' = 'json',
+    parse: (text: string) => unknown = JSON.parse
   ): Promise<T> {
     const url = `${this.baseURL}${endpoint}`;
     
@@ -150,7 +152,7 @@ class ApiClient {
           if (!text.trim()) {
             return {} as T;
           }
-          return JSON.parse(text) as T;
+          return parse(text) as T;
         }
 
         return {} as T;
@@ -186,8 +188,9 @@ class ApiClient {
     throw lastError || new Error('Request failed after retries');
   }
 
-  async get<T>(endpoint: string): Promise<T> {
-    return this.request<T>(endpoint, { method: 'GET' });
+  /** GET a JSON document. parse reads its text, for a resource with a member that JSON.parse would change. */
+  async get<T>(endpoint: string, parse?: (text: string) => unknown): Promise<T> {
+    return this.request<T>(endpoint, { method: 'GET' }, 'json', parse);
   }
 
   /** GET an endpoint whose success body is plain text rather than a JSON:API document. */
@@ -397,6 +400,8 @@ export interface Workspace {
   vcs_repository?: string;
   vcs_branch?: string;
   vcs_account_name?: string;
+  /** Whether a configuration capture clones the repository's submodules (TFE vcs-repo.ingress-submodules). */
+  ingress_submodules?: boolean;
   terraform_version?: string;
   working_directory?: string;
   auto_queue_runs?: boolean;
@@ -776,7 +781,7 @@ function settingOverwritesAttr(overwritten: boolean | undefined) {
 
 function workspaceFromJsonApi(item: JsonApiResource, included?: JsonApiResource[]): Workspace {
   const attrs = item.attributes || {};
-  const vcsRepo = attrs['vcs-repo'] as { 'service-provider'?: string; identifier?: string; branch?: string } | null | undefined;
+  const vcsRepo = attrs['vcs-repo'] as { 'service-provider'?: string; identifier?: string; branch?: string; 'ingress-submodules'?: boolean } | null | undefined;
   const projectRel = getRelationship(item, 'project');
   const agentPoolRel = getRelationship(item, 'agent-pool');
   const lockedByRel = getRelationship(item, 'locked-by');
@@ -804,6 +809,7 @@ function workspaceFromJsonApi(item: JsonApiResource, included?: JsonApiResource[
     vcs_provider: vcsProvider,
     vcs_repository: vcsRepo ? vcsRepo['identifier'] || '' : undefined,
     vcs_branch: vcsRepo ? vcsRepo['branch'] || '' : undefined,
+    ingress_submodules: vcsRepo?.['ingress-submodules'],
     vcs_account_name: attrs['vcs-account-name'] ? String(attrs['vcs-account-name']) : undefined,
     terraform_version: attrs['terraform-version'] ? String(attrs['terraform-version']) : undefined,
     working_directory: attrs['working-directory'] ? String(attrs['working-directory']) : undefined,
@@ -878,6 +884,7 @@ export const workspacesApi = {
     vcs_connection_id?: string;
     vcs_repository?: string;
     vcs_branch?: string;
+    ingress_submodules?: boolean;
     working_directory?: string;
     terraform_version?: string;
     auto_queue_runs?: boolean;
@@ -901,6 +908,7 @@ export const workspacesApi = {
           'vcs-connection-id': data.vcs_connection_id,
           'vcs-repository': data.vcs_repository,
           'vcs-branch': data.vcs_branch,
+          ...(data.ingress_submodules !== undefined && { 'vcs-repo': { 'ingress-submodules': data.ingress_submodules } }),
           'working-directory': data.working_directory,
           'terraform-version': data.terraform_version,
           'auto-queue-runs': data.auto_queue_runs,
@@ -921,6 +929,7 @@ export const workspacesApi = {
     vcs_connection_id?: string | null;
     vcs_repository?: string;
     vcs_branch?: string;
+    ingress_submodules?: boolean;
     working_directory?: string;
     /** A version pins it; null clears the workspace's own version so it inherits again (#1069).
      * Undefined leaves it as it is. */
@@ -947,6 +956,7 @@ export const workspacesApi = {
           ...(data.vcs_connection_id !== undefined && { 'vcs-connection-id': data.vcs_connection_id }),
           ...(data.vcs_repository !== undefined && { 'vcs-repository': data.vcs_repository }),
           ...(data.vcs_branch !== undefined && { 'vcs-branch': data.vcs_branch }),
+          ...(data.ingress_submodules !== undefined && { 'vcs-repo': { 'ingress-submodules': data.ingress_submodules } }),
           ...(data.terraform_version !== undefined && { 'terraform-version': data.terraform_version }),
           ...(data.working_directory !== undefined && { 'working-directory': data.working_directory }),
           ...(data.auto_queue_runs !== undefined && { 'auto-queue-runs': data.auto_queue_runs }),
@@ -2278,6 +2288,16 @@ export function offersRunCreateAttribute(meta: unknown, attribute: string): bool
 // The workspace run list leaves plan-only runs out unless filter[operation] names them, as
 // Terraform Enterprise's does, so the workspace page asks for every operation it shows.
 const ALL_RUN_OPERATIONS = 'plan_only,plan_and_apply,destroy,empty_apply';
+
+/** A run's configuration version: its status, and what its capture recorded (#1628). */
+export type ConfigurationVersionAttributes = CaptureContentAttributes & { status: string };
+
+export const configurationVersionsApi = {
+  get: (id: string) =>
+    apiClient
+      .get<{ data: { id: string; type: string; attributes: ConfigurationVersionAttributes } }>(`/configuration-versions/${id}`)
+      .then((res) => res.data),
+};
 
 export const runsApi = {
   // TFE-compatible: List runs by workspace ID

@@ -37,6 +37,7 @@ vi.mock('@/api/ansible', () => ({
   ansibleLaunchPoolsApi: launchPools,
   ansibleJobTemplatesApi: {
     listByOrganization: vi.fn(),
+    get: vi.fn(),
     create: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
@@ -223,6 +224,10 @@ beforeEach(() => {
   serverJobs = [job('job-1', 'tpl-1', 'successful')];
   vi.mocked(ansibleJobTemplatesApi.listByOrganization).mockImplementation(() =>
     Promise.resolve({ data: [...serverTemplates], meta: serverSupports && { supports: serverSupports } }));
+  vi.mocked(ansibleJobTemplatesApi.get).mockImplementation((id) => {
+    const found = serverTemplates.find((entry) => entry.id === id);
+    return found ? Promise.resolve({ data: found }) : Promise.reject(new Error('not found'));
+  });
   vi.mocked(ansibleJobsApi.listByOrganization).mockImplementation(() =>
     Promise.resolve({ data: [...serverJobs] }));
   vi.mocked(ansiblePlaybooksApi.listByOrganization).mockResolvedValue({
@@ -870,7 +875,7 @@ describe('JobTemplates: launch prompts', () => {
 
     await user.click((await card('patch-fleet')).getByRole('button', { name: 'Launch' }));
 
-    expect(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Launch Job' })).toBeEnabled();
+    expect(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'Launch Job' })).toBeEnabled();
     expect(ansibleJobTemplatesApi.launch).not.toHaveBeenCalled();
   });
 
@@ -955,5 +960,28 @@ describe('JobTemplates: launch prompts', () => {
     } else {
       expect(input).not.toHaveProperty('ask_limit_on_launch');
     }
+    // An API that names only the prompts takes no playbook source, and refuses the attribute.
+    expect(input).not.toHaveProperty('ask_source_mode_on_launch');
+  });
+
+  it('sets the playbook source prompt of a new template against an API that names it (#725)', async () => {
+    const user = userEvent.setup();
+    serverTemplates = [];
+    serverSupports = ['launch-prompts', 'launch-source-mode'];
+    vi.mocked(ansibleJobTemplatesApi.create).mockResolvedValue({ data: template('tpl-3', 'rotate-certs') });
+    renderPage(cachingClient());
+
+    await user.click(await screen.findByRole('button', { name: 'New Job Template' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText('Name *'), 'rotate-certs');
+    await user.click(await dialog.findByRole('button', { name: 'site.yml' }));
+    await user.click(selectShowing(dialog, 'Select an inventory'));
+    await user.click(await screen.findByRole('option', { name: 'production' }));
+    await user.click(dialog.getByRole('checkbox', { name: 'Prompt for playbook source on launch' }));
+    await user.click(dialog.getByRole('button', { name: 'Create Template' }));
+
+    await waitFor(() => { expect(ansibleJobTemplatesApi.create).toHaveBeenCalledTimes(1); });
+    expect(vi.mocked(ansibleJobTemplatesApi.create).mock.calls[0][1])
+      .toEqual(expect.objectContaining({ ask_source_mode_on_launch: true, ask_limit_on_launch: false }));
   });
 });

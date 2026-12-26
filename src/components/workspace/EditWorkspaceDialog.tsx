@@ -122,6 +122,7 @@ function EditWorkspaceFormBody({
   // pins it comes from the effective-settings level: only "workspace" is a stored pin.
   const [versionChoice, setVersionChoice] = useState<string | null>(null);
   const [autoQueueRuns, setAutoQueueRuns] = useState(workspace.auto_queue_runs || false);
+  const [ingressSubmodules, setIngressSubmodules] = useState(workspace.ingress_submodules || false);
   const [autoApply, setAutoApply] = useState(workspace.auto_apply || false);
   // On unless the workspace says otherwise, the same reading the new-run dialog uses.
   const [allowDestroyPlan, setAllowDestroyPlan] = useState(workspace.allow_destroy_plan !== false);
@@ -263,6 +264,7 @@ function EditWorkspaceFormBody({
         vcs_connection_id: vcsConnectionId === originalVcsConnectionId ? undefined : vcsConnectionId,
         vcs_repository: selectedRepository || undefined,
         vcs_branch: effectiveBranch || undefined,
+        ingress_submodules: vcsConnectionId ? ingressSubmodules : undefined,
         working_directory: workingDirectory.trim(),
         // Untouched, the version is not sent, so an unrelated save never stamps a pin; Inherit sends
         // null, which clears the workspace's own version (#1069, Q4).
@@ -698,6 +700,25 @@ function EditWorkspaceFormBody({
             <Label variant="choice" htmlFor="edit-auto-queue-runs">
               Automatically queue runs on VCS push
             </Label>
+          </div>
+        )}
+
+        {/* Include Submodules */}
+        {vcsConnectionId && (
+          <div className="flex items-start space-x-2">
+            <Checkbox
+              id="edit-ingress-submodules"
+              checked={ingressSubmodules}
+              onCheckedChange={(checked) => setIngressSubmodules(checked === true)}
+              aria-describedby="edit-ingress-submodules-help"
+            />
+            <div className="space-y-1">
+              <Label variant="choice" htmlFor="edit-ingress-submodules">Include submodules</Label>
+              <p id="edit-ingress-submodules-help" className="text-xs text-muted-foreground">
+                Clones the repository&apos;s Git submodules with each configuration. They must be on the same Git host,
+                readable through this connection.
+              </p>
+            </div>
           </div>
         )}
 
