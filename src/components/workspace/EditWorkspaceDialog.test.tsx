@@ -17,6 +17,7 @@ import {
   vcsConnectionsApi,
   agentPoolsApi,
   terraformVersionsApi,
+  type VCSConnection,
   type Workspace,
 } from '@/api/client';
 import { effectiveSettingsApi, type EffectiveSetting } from '@/api/runPlacement';
@@ -49,8 +50,12 @@ const baseWorkspace: Workspace = {
   updated_at: '2026-01-01T00:00:00Z',
 };
 
-function setup(workspace: Workspace, tofuVersion: EffectiveSetting<string> = { value: '1.13.1', level: 'deployment' }) {
-  vi.mocked(vcsConnectionsApi.list).mockResolvedValue([]);
+function setup(
+  workspace: Workspace,
+  tofuVersion: EffectiveSetting<string> = { value: '1.13.1', level: 'deployment' },
+  connections: VCSConnection[] = [],
+) {
+  vi.mocked(vcsConnectionsApi.list).mockResolvedValue(connections);
   vi.mocked(agentPoolsApi.list).mockResolvedValue(
     { data: [] } as unknown as Awaited<ReturnType<typeof agentPoolsApi.list>>,
   );
@@ -265,6 +270,13 @@ describe('EditWorkspaceDialog: execution setting-overwrites', () => {
     expect(data).toMatchObject({ execution_mode: 'remote', execution_overwritten: true, agent_pool_id: null });
   });
 
+  it('leaves the pool out when Agent is chosen without one, since null would leave agent mode', async () => {
+    const { user } = setup({ ...baseWorkspace, execution_mode: 'agent', execution_overwritten: true });
+    const [, , data] = await save(user);
+    expect(data).toMatchObject({ execution_mode: 'agent' });
+    expect(data.agent_pool_id).toBeUndefined();
+  });
+
   it('opens an overwritten remote workspace on Remote', () => {
     setup({ ...baseWorkspace, execution_mode: 'remote', execution_overwritten: true });
     expect(mode()).toHaveTextContent('Remote');
@@ -290,5 +302,82 @@ describe('EditWorkspaceDialog: execution against an earlier API', () => {
     const [, , data] = await save(user);
     expect(data).toMatchObject({ execution_mode: 'remote', agent_pool_id: null });
     expect(data.execution_overwritten).toBeUndefined();
+  });
+});
+
+// Disconnecting is not available through an update: the API refuses a null connection on a connected
+// workspace, and one refused member fails the whole save (#1660).
+describe('EditWorkspaceDialog: the connection of a connected workspace', () => {
+  const connected = {
+    ...baseWorkspace, vcs_connection_id: 'conn-a', vcs_repository: 'acme/network', vcs_branch: 'release',
+  };
+  const hint = 'You can choose another connection, but disconnecting is not available yet.';
+
+  function setupConnected(workspace: Workspace) {
+    const connections = ['a', 'b'].map((name) => ({
+      id: `conn-${name}`, provider: 'github', account_name: `account-${name}`, account_type: 'organization', installation_id: name,
+    }) as VCSConnection);
+    vi.mocked(vcsConnectionsApi.listAllRepositories).mockResolvedValue([]);
+    vi.mocked(vcsConnectionsApi.listBranches).mockResolvedValue([]);
+    vi.mocked(vcsConnectionsApi.listProjects).mockResolvedValue([]);
+    return setup(workspace, undefined, connections);
+  }
+
+  it('keeps the saved connection when it is clicked, says why, and leaves it out of the save', async () => {
+    const { user } = setupConnected(connected);
+
+    await user.click(await dialog().findByText(/account-a/));
+    expect(dialog().getByText(hint)).toBeInTheDocument();
+    await user.clear(dialog().getByLabelText('Description'));
+    await user.type(dialog().getByLabelText('Description'), 'Edited');
+    const [, , data] = await save(user);
+
+    expect(data).toMatchObject({ description: 'Edited', vcs_repository: 'acme/network', vcs_branch: 'release' });
+    expect(data.vcs_connection_id).toBeUndefined();
+  });
+
+  it('returns to the saved repository and branch when the saved connection is chosen again', async () => {
+    const { user } = setupConnected(connected);
+
+    await user.click(await dialog().findByText(/account-b/));
+    await user.click(dialog().getByText(/account-b/)); // a second click does not deselect
+    await user.click(dialog().getByText(/account-a/));
+    const [, , data] = await save(user);
+
+    expect(data).toMatchObject({ vcs_repository: 'acme/network', vcs_branch: 'release' });
+    expect(data.vcs_connection_id).toBeUndefined();
+  });
+
+  it('sends another connection when it replaces the saved one', async () => {
+    const { user } = setupConnected(connected);
+    vi.mocked(vcsConnectionsApi.listAllRepositories).mockResolvedValue(
+      [{ id: 1, name: 'edge', full_name: 'acme/edge', private: false }] as unknown as Awaited<ReturnType<typeof vcsConnectionsApi.listAllRepositories>>,
+    );
+    vi.mocked(vcsConnectionsApi.listBranches).mockResolvedValue(
+      [{ name: 'main' }] as unknown as Awaited<ReturnType<typeof vcsConnectionsApi.listBranches>>,
+    );
+
+    await user.click(await dialog().findByText(/account-b/));
+    await user.click(await dialog().findByRole('combobox', { name: 'Repository *' }));
+    await user.click(await screen.findByRole('option', { name: /acme\/edge/ }));
+    await waitFor(() => {
+      expect(dialog().getByRole('combobox', { name: 'Branch *' })).toHaveTextContent('main');
+    });
+    const [, , data] = await save(user);
+
+    expect(data).toMatchObject({ vcs_connection_id: 'conn-b', vcs_repository: 'acme/edge', vcs_branch: 'main' });
+  });
+
+  it('still lets a workspace without a connection choose one and drop it again', async () => {
+    const { user } = setupConnected(baseWorkspace);
+
+    await user.click(await dialog().findByText(/account-a/));
+    expect(dialog().getByText('Repository *')).toBeInTheDocument();
+    await user.click(dialog().getByText(/account-a/));
+    expect(dialog().queryByText('Repository *')).toBeNull();
+    expect(dialog().queryByText(hint)).toBeNull();
+    const [, , data] = await save(user);
+
+    expect(data.vcs_connection_id).toBeUndefined();
   });
 });
