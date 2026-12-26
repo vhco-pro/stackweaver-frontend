@@ -199,3 +199,60 @@ describe('an API without the preview', () => {
     expect(errors).not.toHaveBeenCalled();
   });
 });
+
+// #1620, AC-10: what a job sets itself, by name and condition, and the mark of an entry stored under
+// one of those names. Both show only when the API sends them.
+describe('the variables a job sets itself', () => {
+  const withJobVariables: EffectiveVariablesPreview = {
+    complete: true,
+    reason: null,
+    withheld: false,
+    entries: [
+      entry('awx_job_id', 'template-extra-vars', '7', { reserved: true }),
+      entry('tower_user_name', 'variable-set', 'forged', { 'source-id': 'varset-a', 'source-name': 'regional', reserved: true }),
+      entry('stackweaver_inventory_name', 'template-variable', 'forged', { 'source-id': 'var-9', reserved: true }),
+      entry('region', 'template-extra-vars', 'eu-west-1'),
+    ],
+    'job-variables': [
+      { name: 'awx_job_id', condition: 'Always' },
+      { name: 'awx_schedule_name', condition: 'When the job came from a schedule that still exists' },
+    ],
+  };
+  const reservedMark = 'Reserved: not passed to the job';
+
+  it('lists each name with its condition, closed until opened', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansibleJobTemplatesApi.effectiveVariables).mockResolvedValue({ meta: { 'effective-variables': withJobVariables } });
+    renderSection();
+    const summary = await screen.findByText('Set by the job when it runs');
+    const catalog = summary.closest('details');
+    expect(catalog).not.toHaveAttribute('open');
+    await user.click(summary);
+    expect(within(screen.getByTestId('job-variable-awx_job_id')).getByText('Always')).toBeInTheDocument();
+    expect(within(screen.getByTestId('job-variable-awx_schedule_name')).getByText('When the job came from a schedule that still exists')).toBeInTheDocument();
+    // Its variables are the catalog's, so there is no source of the platform's to filter by.
+    expect(screen.queryByRole('button', { name: /^Platform/ })).not.toBeInTheDocument();
+  });
+
+  it('marks an entry with a reserved name in every view and no other entry', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansibleJobTemplatesApi.effectiveVariables).mockResolvedValue({ meta: { 'effective-variables': withJobVariables } });
+    renderSection({ templateVariables: [{ id: 'var-9', key: 'stackweaver_inventory_name', value: 'forged', category: 'env', sensitive: false }] });
+    const all = await screen.findByTestId('variables-all');
+    expect(within(within(all).getByTestId('effective-row-awx_job_id')).getByText(reservedMark)).toBeInTheDocument();
+    expect(within(within(all).getByTestId('effective-row-region')).queryByText(reservedMark)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Variable sets/ }));
+    expect(within(screen.getByTestId('variables-source')).getByText(reservedMark)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Template variables/ }));
+    expect(within(screen.getByTestId('template-variable-var-9')).getByText(reservedMark)).toBeInTheDocument();
+  });
+
+  it('shows neither against an API without them, and keeps its platform variables', async () => {
+    renderSection();
+    await screen.findByTestId('variables-all');
+    expect(screen.queryByText('Set by the job when it runs')).not.toBeInTheDocument();
+    expect(screen.queryByText(reservedMark)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Platform/ })).toBeInTheDocument();
+    expect(screen.getByText(/Platform variables come first/)).toBeInTheDocument();
+  });
+});

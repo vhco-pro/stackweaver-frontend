@@ -463,3 +463,101 @@ describe('Schedule editor launch values and prompts', { timeout: 15_000 }, () =>
     expect(await within(screen.getByRole('region', { name: /Launch values/ })).findByText(refusal)).toBeInTheDocument();
   });
 });
+
+// How late an occurrence may still be launched (schedule-late-and-overlapping-occurrences.md, AC-15).
+describe('Schedule editor: the limit on a late occurrence', { timeout: 15_000 }, () => {
+  const LIMIT = 'Skip an occurrence that is more than';
+  const limitField = () => screen.findByRole('combobox', { name: LIMIT });
+  const pick = async (user: ReturnType<typeof userEvent.setup>, option: string) => {
+    await user.click(await limitField());
+    await user.click(await screen.findByRole('option', { name: option }));
+  };
+  const saved = async (user: ReturnType<typeof userEvent.setup>) => {
+    await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+    await waitFor(() => { expect(ansibleSchedulesApi.update).toHaveBeenCalled(); });
+    return vi.mocked(ansibleSchedulesApi.update).mock.calls[0][1];
+  };
+
+  beforeEach(() => {
+    meta = {
+      'schedule-types': ALL_TYPES,
+      'schedule-create-attributes': ['status', 'misfire-grace'],
+      'schedule-patch-attributes': ['name', 'misfire-grace'],
+    };
+    vi.mocked(ansibleSchedulesApi.create).mockResolvedValue(schedule({ name: 'new-one' }));
+    vi.mocked(ansibleSchedulesApi.update).mockResolvedValue(schedule());
+  });
+
+  it('starts a new schedule at one hour and creates it with the limit picked', async () => {
+    const user = userEvent.setup();
+    renderAt('/app/acme/ansible/schedules/new?type=job_template&target=tpl-1');
+    expect(await limitField()).toHaveTextContent('1 hour');
+    expect(screen.getByText('Used when the scheduler reaches an occurrence late, for example after an outage. A job that was launched in time can still start later.')).toBeInTheDocument();
+    await user.click(await limitField());
+    expect((await screen.findAllByRole('option')).map((o) => o.textContent)).toEqual([
+      '5 minutes', '15 minutes', '1 hour', '6 hours', '24 hours', 'Never skip a late occurrence',
+    ]);
+    await user.click(screen.getByRole('option', { name: 'Never skip a late occurrence' }));
+    await user.type(screen.getByLabelText(/Name/), 'new-one');
+    await user.click(screen.getByRole('button', { name: 'Create schedule' }));
+    await waitFor(() => { expect(ansibleSchedulesApi.create).toHaveBeenCalled(); });
+    expect(vi.mocked(ansibleSchedulesApi.create).mock.calls[0][1]).toMatchObject({ misfire_grace: 0 });
+  });
+
+  it('changes the limit of an existing schedule and sends nothing else', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(schedule({ 'misfire-grace': 0 }));
+    renderAt('/app/acme/ansible/schedules/sched-1/edit');
+    expect(await limitField()).toHaveTextContent('Never skip a late occurrence');
+    await pick(user, '6 hours');
+    expect(await saved(user)).toEqual({ misfire_grace: 21600 });
+  });
+
+  it.each([[90, '90 seconds'], [5400, '90 minutes'], [172800, '48 hours']])('shows a limit of %i seconds as its own choice and keeps it through an edit of the name', async (seconds, label) => {
+    const user = userEvent.setup();
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(schedule({ 'misfire-grace': seconds }));
+    renderAt('/app/acme/ansible/schedules/sched-1/edit');
+    expect(await limitField()).toHaveTextContent(label);
+    await user.type(screen.getByLabelText(/Name/), '-2');
+    expect(await saved(user)).toEqual({ name: 'web-baseline-check-2' });
+  });
+
+  it('copies the limit to a duplicate', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(schedule({ 'misfire-grace': 90 }));
+    renderAt('/app/acme/ansible/schedules/new?duplicate=sched-1');
+    expect(await limitField()).toHaveTextContent('90 seconds');
+    await user.click(screen.getByRole('button', { name: 'Create schedule' }));
+    await waitFor(() => { expect(ansibleSchedulesApi.create).toHaveBeenCalled(); });
+    expect(vi.mocked(ansibleSchedulesApi.create).mock.calls[0][1]).toMatchObject({ misfire_grace: 90 });
+  });
+
+  it('shows a refused limit at its field', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(schedule({ 'misfire-grace': 3600 }));
+    const detail = 'misfire-grace must be 0 or between 60 and 604800 seconds';
+    vi.mocked(ansibleSchedulesApi.update).mockRejectedValue(Object.assign(new Error(detail), {
+      status: 422, refusals: [{ pointer: '/data/attributes/misfire-grace', detail }],
+    }));
+    renderAt('/app/acme/ansible/schedules/sched-1/edit');
+    await pick(user, '5 minutes');
+    await saved(user);
+    await waitFor(async () => { expect(await limitField()).toHaveAccessibleDescription(expect.stringContaining(detail)); });
+  });
+
+  it.each([
+    ['a new schedule', '/app/acme/ansible/schedules/new?type=job_template&target=tpl-1', { 'schedule-patch-attributes': ['misfire-grace'] }],
+    ['an existing schedule', '/app/acme/ansible/schedules/sched-1/edit', { 'schedule-create-attributes': ['misfire-grace'] }],
+  ])('has no field for %s when the API does not take the limit there, and sends none', async (_, path, attrs) => {
+    const user = userEvent.setup();
+    meta = { 'schedule-types': ALL_TYPES, ...attrs };
+    renderAt(path);
+    await user.type(await screen.findByLabelText(/Name/), 'x');
+    await waitFor(() => { expect(ansibleSchedulesApi.list).toHaveBeenCalled(); });
+    await user.click(screen.getByRole('button', { name: /(Save|Create) schedule/ }));
+    const call = path.includes('edit') ? vi.mocked(ansibleSchedulesApi.update) : vi.mocked(ansibleSchedulesApi.create);
+    await waitFor(() => { expect(call).toHaveBeenCalled(); });
+    expect(screen.queryByText(LIMIT)).not.toBeInTheDocument();
+    expect((call.mock.calls[0][1] as { misfire_grace?: number }).misfire_grace).toBeUndefined();
+  });
+});

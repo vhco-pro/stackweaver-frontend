@@ -138,7 +138,7 @@ export default function U2fSet() {
     <LoginLayout title="Register security key" subtitle="Add a security key for two-factor authentication">
       <div className="space-y-4 text-center">
         <ShieldPlus className="h-16 w-16 text-muted-foreground mx-auto" />
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <GradientButton disabled={loading} onClick={() => { void handleRegister(); }}>
           {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Waiting for security key...</> : 'Register security key'}
         </GradientButton>

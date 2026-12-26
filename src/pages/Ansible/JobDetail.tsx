@@ -59,6 +59,7 @@ import { CommitCell } from '@/components/ansible/CommitCell';
 import { jobCommitUrl } from '@/components/ansible/commitUrl';
 import { HostStatusRow } from '@/components/ansible/HostStatus';
 import { JobTimeLimit, JobTimedOutNotice } from '@/components/ansible/JobTimeLimit';
+import { JobLaunch } from '@/components/ansible/JobLaunch';
 import { InventorySyncWarningsAlert } from '@/components/ansible/InventorySyncWarningsAlert';
 import { MetaChip } from '@/components/runs/MetaChip';
 import { metaIconTone } from '@/lib/metaChip';
@@ -938,6 +939,7 @@ export default function JobDetail() {
                   <dt className="text-muted-foreground">Finished</dt>
                   <dd className="mt-0.5">{job.finished_at ? formatDateTime(job.finished_at) : '-'}</dd>
                 </div>
+                <JobLaunch job={job} orgName={orgName ?? ''} />
                 <JobTimeLimit job={job} />
                 <div>
                   <dt className="text-muted-foreground">Playbook</dt>

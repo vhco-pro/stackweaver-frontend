@@ -140,7 +140,7 @@ export default function U2f() {
         <div className="flex justify-center py-4">
           <ShieldCheck className="h-16 w-16 text-muted-foreground" />
         </div>
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <Button className="w-full" disabled={loading} onClick={() => { void handleU2fAuth(); }}>
           {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Waiting for security key...</> : 'Verify with security key'}
         </Button>

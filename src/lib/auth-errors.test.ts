@@ -1,6 +1,6 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { toFriendlyError } from './auth-errors';
 
 // Round 25 Wave 7 (item 12 / R24-11): pin the friendly-error mapping.
@@ -21,6 +21,28 @@ describe('toFriendlyError', () => {
 
     it('returns generic fallback when no fallback supplied', () => {
         expect(toFriendlyError('not an error')).toBe('An error occurred. Please try again.');
+    });
+
+    it.each([
+        ['Chromium', 'Failed to fetch'],
+        ['Firefox', 'NetworkError when attempting to fetch resource.'],
+        ['Safari', 'Load failed'],
+    ])('says the server could not be reached for a failed request in %s', (_browser, message) => {
+        expect(toFriendlyError(new TypeError(message), 'fallback')).toBe('The server could not be reached. Check your connection and try again.');
+    });
+
+    it('logs a programming error and does not show its text', () => {
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        expect(toFriendlyError(new TypeError("Cannot read properties of undefined (reading 'id')"), 'fallback')).toBe('fallback');
+        expect(logged).toHaveBeenCalledOnce();
+        logged.mockRestore();
+    });
+
+    it('logs a TypeError without a message', () => {
+        const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        expect(toFriendlyError(new TypeError(''), 'fallback')).toBe('fallback');
+        expect(logged).toHaveBeenCalledOnce();
+        logged.mockRestore();
     });
 
     it('returns fallback for Error with empty message', () => {

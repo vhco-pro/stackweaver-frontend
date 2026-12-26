@@ -146,7 +146,7 @@ export default function PasskeySet() {
     <LoginLayout title="Register passkey" subtitle="Add a passkey for passwordless sign-in">
       <div className="space-y-4 text-center">
         <Fingerprint className="h-16 w-16 text-muted-foreground mx-auto" />
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <GradientButton disabled={loading} onClick={() => { void handleRegister(); }}>
           {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Waiting...</> : 'Register passkey'}
         </GradientButton>

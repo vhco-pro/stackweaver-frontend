@@ -285,7 +285,7 @@ export default function IdpProcess() {
   if (error) {
     return (
       <LoginLayout title="Login failed">
-        <p className="text-sm text-destructive text-center">{error}</p>
+        <p role="alert" className="text-sm text-destructive text-center">{error}</p>
       </LoginLayout>
     );
   }

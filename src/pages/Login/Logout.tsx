@@ -117,7 +117,7 @@ export default function Logout() {
     const handleSignOutAll = () => {
         // The API ends the Stackweaver session and its Zitadel session, clears the cookie and
         // sends the browser through Zitadel's end_session.
-        signOut();
+        signOut({ allAccounts: true });
     };
 
     const handleRemoveSession = async (sessionId: string) => {
@@ -141,7 +141,7 @@ export default function Logout() {
             <p className="text-sm text-muted-foreground">Are you sure you want to sign out?</p>
             <div className="flex gap-2">
                 <Button variant="outline" className="flex-1" onClick={() => { void navigate(-1); }}>Cancel</Button>
-                <Button variant="destructive" className="flex-1" onClick={handleSignOutAll}>Sign out</Button>
+                <Button variant="destructive" className="flex-1" onClick={handleSignOutAll}>{isError ? 'Sign out of all' : 'Sign out'}</Button>
             </div>
         </div>
     );

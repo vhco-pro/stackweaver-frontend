@@ -38,7 +38,7 @@ import { th as labTh, td as labTd } from '@/components/ansible/playbook-detail/t
 import { useFailureDismissal } from '@/components/ansible/playbook-detail/failureDismissal';
 import { ScheduleLane } from '@/components/ansible/schedules/ScheduleLane';
 import { FailureActions, LastStatus, NextRun, TargetLine, ZoneChip } from '@/components/ansible/schedules/ScheduleBits';
-import { areRunsWithheld, isLaunchRefused, latestFailureOf, nextRunOf, scheduleRefreshInterval } from '@/lib/schedules/status';
+import { areRunsWithheld, isLaunchRefused, latestFailureOf, nextRunOf, recentRunTotal, scheduleRefreshInterval } from '@/lib/schedules/status';
 import { useNow } from '@/hooks/useNow';
 import { describeRecurrence } from '@/lib/schedules/recurrence';
 import { fetchSchedulesUpcoming, hasRecentRuns, scheduleListCapabilities, type ClockChange, type Upcoming } from '@/lib/schedules/api';
@@ -203,7 +203,7 @@ export default function Schedules() {
       const c = s.recent_run_counts;
       if (!c) return t;
       return {
-        all: t.all + c.pending + c.running + c.successful + c.failed + c.canceled,
+        all: t.all + recentRunTotal(c),
         ok: t.ok + c.successful,
         failed: t.failed + c.failed,
         open: t.open + c.pending + c.running,

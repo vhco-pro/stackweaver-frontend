@@ -159,7 +159,7 @@ export default function Passkey() {
         </p>
 
         {error && (
-          <p className="text-sm text-destructive text-center">{error}</p>
+          <p role="alert" className="text-sm text-destructive text-center">{error}</p>
         )}
 
         <Button

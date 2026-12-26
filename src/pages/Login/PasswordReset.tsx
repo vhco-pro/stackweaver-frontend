@@ -113,7 +113,7 @@ export default function PasswordReset() {
           <Label htmlFor="reset-email">Username or email</Label>
           <Input id="reset-email" type="text" autoComplete="username" autoFocus value={loginName} onChange={(e) => { setLoginName(e.target.value); }} placeholder="user@example.com" disabled={loading} />
         </div>
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <GradientButton type="submit" disabled={loading}>
           {loading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" />Sending...</> : 'Send reset code'}
         </GradientButton>

@@ -117,10 +117,15 @@ describe('runtime detection', () => {
 
   it('the list meta names the types, whether a PATCH writes the dates and whether a create takes a status', () => {
     expect(scheduleListCapabilities({ 'schedule-types': ['job_template', 'inventory_sync'], 'schedule-patch-attributes': ['name', 'start-date-time', 'end-date-time'], 'schedule-create-attributes': ['status'] }))
-      .toEqual({ types: ['job_template', 'inventory_sync'], patchesWindow: true, createsDisabled: true });
+      .toEqual({ types: ['job_template', 'inventory_sync'], patchesWindow: true, createsDisabled: true, createsGrace: false, patchesGrace: false });
     // An API without the meta keeps the four types it always had, a read-only window and no status on create.
-    expect(scheduleListCapabilities(undefined)).toEqual({ types: ['job_template', 'inventory_source', 'playbook_sync', 'workflow'], patchesWindow: false, createsDisabled: false });
+    expect(scheduleListCapabilities(undefined)).toEqual({ types: ['job_template', 'inventory_source', 'playbook_sync', 'workflow'], patchesWindow: false, createsDisabled: false, createsGrace: false, patchesGrace: false });
     expect(scheduleListCapabilities({ 'schedule-patch-attributes': ['name', 'start-date-time'] }).patchesWindow).toBe(false);
+  });
+
+  it('the list meta says per operation whether the API takes the limit on a late occurrence', () => {
+    expect(scheduleListCapabilities({ 'schedule-create-attributes': ['misfire-grace'] })).toMatchObject({ createsGrace: true, patchesGrace: false });
+    expect(scheduleListCapabilities({ 'schedule-patch-attributes': ['misfire-grace'] })).toMatchObject({ createsGrace: false, patchesGrace: true });
   });
 
   it('a schedule carries its recent runs only where the API serves them', () => {

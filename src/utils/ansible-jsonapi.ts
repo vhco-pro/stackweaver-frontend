@@ -127,6 +127,8 @@ export function getAnsibleJobFromJsonApi(resource: JsonApiResource): AnsibleJob 
     updated_at: getAttribute<string>(resource, 'updated-at', '') || '',
     schedule_id: getRelationship(resource, 'schedule')?.id,
     scheduled_for: getAttribute<string | null>(resource, 'scheduled-for'),
+    launch_type: presentAttribute<string>(resource, 'launch-type'),
+    workflow_job_id: getRelationship(resource, 'workflow-job')?.id,
     agent_pool_id: getRelationship(resource, 'agent-pool')?.id,
     agent_pool_name: getAttribute<string>(resource, 'agent-pool-name'),
     agent_pool_source: presentAttribute<AnsibleAgentPoolSource>(resource, 'agent-pool-source'),
@@ -417,6 +419,7 @@ interface RawScheduleRun {
   'created-at': string;
   'scheduled-for'?: string | null;
   'finished-at'?: string | null;
+  reason?: string;
 }
 
 /**
@@ -433,6 +436,7 @@ function scheduleRunsOf(resource: JsonApiResource): Pick<AnsibleSchedule, 'recen
     recent_runs: runs.map((r) => ({
       kind: r.kind, id: r.id, status: r.status, createdAt: r['created-at'],
       scheduledFor: r['scheduled-for'] ?? null, finishedAt: r['finished-at'] ?? null,
+      ...(r.reason === undefined ? {} : { reason: r.reason }),
     })),
     recent_runs_truncated: getAttribute<boolean>(resource, 'recent-runs-truncated') ?? false,
     recent_run_counts: counts,
@@ -461,6 +465,7 @@ export function getAnsibleScheduleFromJsonApi(resource: JsonApiResource): Ansibl
     timezone: getAttribute<string>(resource, 'timezone', 'UTC') || 'UTC',
     start_date_time: getAttribute<string>(resource, 'start-date-time'),
     end_date_time: getAttribute<string>(resource, 'end-date-time'),
+    misfire_grace: getAttribute<number>(resource, 'misfire-grace'),
     config: getAttribute<Record<string, unknown>>(resource, 'config'),
     next_run_at: getAttribute<string>(resource, 'next-run-at'),
     last_run_at: getAttribute<string>(resource, 'last-run-at'),
@@ -473,6 +478,7 @@ export function getAnsibleScheduleFromJsonApi(resource: JsonApiResource): Ansibl
     last_run_error: getAttribute<string>(resource, 'last-run-error'),
     last_skipped_at: getAttribute<string>(resource, 'last-skipped-at'),
     last_skip_reason: getAttribute<string>(resource, 'last-skip-reason'),
+    last_occurrence_skipped: getAttribute<boolean>(resource, 'last-occurrence-skipped'),
     run_count: getAttribute<number>(resource, 'run-count', 0) || 0,
     ...scheduleRunsOf(resource),
     created_by: getRelationship(resource, 'created-by')?.id,

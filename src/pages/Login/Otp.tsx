@@ -138,7 +138,7 @@ export default function Otp() {
         <div className="space-y-4">
           {error ? (
             <>
-              <p className="text-sm text-destructive text-center">{error}</p>
+              <p role="alert" className="text-sm text-destructive text-center">{error}</p>
               <p className="text-sm text-muted-foreground text-center">
                 Go back to <button type="button" className="underline" onClick={() => { void navigate(`/login/loginname?authRequest=${authRequestId}`); }}>sign in</button> and try again.
               </p>
@@ -179,7 +179,7 @@ export default function Otp() {
             />
           </div>
 
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
 
           <GradientButton type="submit" disabled={loading}>
             {loading ? (

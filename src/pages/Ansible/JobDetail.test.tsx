@@ -11,7 +11,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ansibleInventoriesApi, ansibleJobsApi, ansiblePlaybooksApi } from '@/api/ansible';
+import { ansibleInventoriesApi, ansibleJobsApi, ansiblePlaybooksApi, ansibleWorkflowsApi } from '@/api/ansible';
 import { toast } from '@/lib/toast';
 import JobDetail from './JobDetail';
 
@@ -25,6 +25,7 @@ vi.mock('@/api/ansible', () => ({
   },
   ansiblePlaybooksApi: { get: vi.fn().mockRejectedValue(new Error('not needed')) },
   ansibleInventoriesApi: { get: vi.fn().mockRejectedValue(new Error('not needed')) },
+  ansibleWorkflowsApi: { getJob: vi.fn() },
 }));
 
 // The run viewer draws the events; this test is about the page's own alerts.
@@ -553,5 +554,67 @@ describe('JobDetail commit of a job', () => {
 
     expect(await detailsCommitRow()).toBeNull();
     expect(screen.queryByText(waiting)).not.toBeInTheDocument();
+  });
+});
+
+// #1620, AC-10: how the job was launched, in words, and the workflow run it belongs to.
+describe('JobDetail launch', () => {
+  const show = async (attributes: Record<string, unknown>, workflowJobId?: string) => {
+    vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
+    const resource = finishedJob(attributes);
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({
+      data: {
+        ...resource,
+        relationships: {
+          ...resource.relationships,
+          ...(workflowJobId ? { 'workflow-job': { data: { id: workflowJobId, type: 'ansible-workflow-jobs' } } } : {}),
+        },
+      },
+    });
+    renderPage();
+    await userEvent.click(await screen.findByRole('tab', { name: /details/i }));
+    await screen.findByText('Job ID');
+  };
+
+  beforeEach(() => { vi.mocked(ansibleWorkflowsApi.getJob).mockReset(); });
+
+  it.each([
+    ['manual', 'Launched manually'],
+    ['relaunch', 'Relaunched'],
+    ['scheduled', 'Launched by a schedule'],
+    ['workflow', 'Launched by a workflow'],
+    ['webhook', 'Launched by a push'],
+    ['callback', 'Launched by a provisioning callback'],
+    ['x', 'Unknown'],
+    ['', 'Unknown'],
+    ['toString', 'Unknown'],
+    ['constructor', 'Unknown'],
+    ['__proto__', 'Unknown'],
+  ])('says %s as "%s"', async (launchType, words) => {
+    await show({ 'launch-type': launchType });
+    expect(within(screen.getByTestId('job-launch')).getByText(words)).toBeInTheDocument();
+    expect(ansibleWorkflowsApi.getJob).not.toHaveBeenCalled();
+  });
+
+  it('shows no launch line when the API does not report one', async () => {
+    await show({});
+    expect(screen.queryByTestId('job-launch')).not.toBeInTheDocument();
+  });
+
+  it('links to the workflow run the job belongs to', async () => {
+    vi.mocked(ansibleWorkflowsApi.getJob).mockResolvedValue({
+      data: { id: 'run-1', type: 'ansible-workflow-jobs', attributes: { name: 'release-train #1' }, relationships: { workflow: { data: { id: 'wf-1', type: 'ansible-workflows' } } } },
+    });
+    await show({ 'launch-type': 'workflow' }, 'run-1');
+    const link = await within(screen.getByTestId('job-launch')).findByRole('link', { name: 'release-train #1' });
+    expect(link).toHaveAttribute('href', '/app/acme/ansible/workflows?workflow=wf-1&run=run-1');
+    expect(ansibleWorkflowsApi.getJob).toHaveBeenCalledWith('run-1');
+  });
+
+  it('names no run when its workflow cannot be read', async () => {
+    vi.mocked(ansibleWorkflowsApi.getJob).mockRejectedValue(Object.assign(new Error('Forbidden'), { status: 403 }));
+    await show({ 'launch-type': 'workflow' }, 'run-1');
+    await waitFor(() => { expect(ansibleWorkflowsApi.getJob).toHaveBeenCalled(); });
+    expect(within(screen.getByTestId('job-launch')).queryByRole('link')).not.toBeInTheDocument();
   });
 });

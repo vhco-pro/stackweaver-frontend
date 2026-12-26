@@ -206,7 +206,25 @@ function fromLocalInput(value: string): string | null {
   return value ? new Date(value).toISOString() : null;
 }
 
-type FieldKey = 'name' | 'target' | 'cron' | 'timezone' | 'window' | LaunchValueKey | 'form';
+/** The API's default limit on a late occurrence, in seconds. */
+const DEFAULT_GRACE = 3600;
+const GRACE_CHOICES: ComboboxOption[] = [
+  { value: '300', label: '5 minutes' },
+  { value: '900', label: '15 minutes' },
+  { value: '3600', label: '1 hour' },
+  { value: '21600', label: '6 hours' },
+  { value: '86400', label: '24 hours' },
+  { value: '0', label: 'Never skip a late occurrence' },
+];
+
+/** The choices, with a stored limit that is none of them (set through the API) as its own: "90 seconds". */
+function graceChoices(stored: number | undefined): ComboboxOption[] {
+  if (stored === undefined || GRACE_CHOICES.some((c) => c.value === String(stored))) return GRACE_CHOICES;
+  const label = stored % 3600 === 0 ? `${stored / 3600} hours` : stored % 60 === 0 && stored > 60 ? `${stored / 60} minutes` : `${stored} seconds`;
+  return [{ value: String(stored), label }, ...GRACE_CHOICES];
+}
+
+type FieldKey = 'name' | 'target' | 'cron' | 'timezone' | 'grace' | 'window' | LaunchValueKey | 'form';
 
 /** Which field a server 400 is about, from its sentence, when the API does not point at one. */
 function fieldOf(message: string): FieldKey {
@@ -233,8 +251,11 @@ interface LaunchValues {
 }
 type LaunchValueKey = keyof LaunchValues;
 const LAUNCH_VALUE_KEYS: LaunchValueKey[] = ['limit', 'tags', 'skip_tags', 'extra_vars'];
-/** Where the API points at a refused launch value. */
-const LAUNCH_VALUE_PLACES = Object.fromEntries(LAUNCH_VALUE_KEYS.map((key) => [`config/${key}`, key]));
+/** Where the API points at a refused launch value or a refused limit on a late occurrence. */
+const REFUSAL_PLACES: Record<string, FieldKey> = {
+  ...Object.fromEntries(LAUNCH_VALUE_KEYS.map((key) => [`config/${key}`, key])),
+  'misfire-grace': 'grace',
+};
 
 /** The launch values of a stored config. An empty limit or tags value is kept: it clears the template's own. */
 function launchValuesOf(config: Record<string, unknown>): LaunchValues {
@@ -343,6 +364,7 @@ export default function ScheduleEditor() {
       types={capabilities.data?.types ?? ['job_template', 'inventory_source', 'playbook_sync', 'workflow']}
       patchesWindow={capabilities.data?.patchesWindow ?? false}
       createsDisabled={capabilities.data?.createsDisabled ?? false}
+      takesGrace={(editing ? capabilities.data?.patchesGrace : capabilities.data?.createsGrace) ?? false}
       catalogue={catalogue.data}
       now={now}
       onSaved={(id) => {
@@ -368,6 +390,8 @@ interface EditorFormProps {
   patchesWindow: boolean;
   /** Whether the API accepts a status on create, so a new schedule can start disabled (#1324). */
   createsDisabled: boolean;
+  /** Whether the API takes the limit on a late occurrence for this operation. */
+  takesGrace: boolean;
   catalogue: ReturnType<typeof useTargetCatalogue>['data'];
   now: number;
   onSaved: (id: string) => void;
@@ -388,7 +412,7 @@ function targetOfSchedule(s: AnsibleSchedule): string {
   }
 }
 
-function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefillTarget, types, patchesWindow, createsDisabled, catalogue, now, onSaved }: EditorFormProps) {
+function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefillTarget, types, patchesWindow, createsDisabled, takesGrace, catalogue, now, onSaved }: EditorFormProps) {
   const cfg = initial?.config ?? {};
   const [name, setName] = useState(initial ? (duplicate ? `${initial.name} copy` : initial.name) : '');
   const [description, setDescription] = useState(initial?.description ?? '');
@@ -403,6 +427,7 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({});
   const [saving, setSaving] = useState(false);
   const [startEnabled, setStartEnabled] = useState(true);
+  const [grace, setGrace] = useState(initial?.misfire_grace ?? DEFAULT_GRACE);
 
   const cron = cronOf(builder);
   const windowEditable = !editing || patchesWindow;
@@ -508,6 +533,7 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
         if (cron !== initial.cron) patch.cron = cron;
         if (timezone !== initial.timezone) patch.timezone = timezone;
         if (type === 'job_template' && changed.length) patch.config = config;
+        if (takesGrace && grace !== initial.misfire_grace) patch.misfire_grace = grace;
         if (patchesWindow) {
           const s = fromLocalInput(start);
           const e = fromLocalInput(end);
@@ -529,13 +555,14 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
           inventory_id: type === 'inventory_sync' ? target : undefined,
           // Sent only to an API that accepts it; an older one would ignore it and enable the schedule.
           status: createsDisabled && !startEnabled ? 'disabled' : undefined,
+          misfire_grace: takesGrace ? grace : undefined,
         };
         id = getAnsibleScheduleFromJsonApi((await ansibleSchedulesApi.create(orgName, input)).data).id;
       }
       toast.success(editing ? 'Schedule saved' : 'Schedule created');
       onSaved(id);
     } catch (err: unknown) {
-      const { fields, summary } = refusalsAt(err, LAUNCH_VALUE_PLACES, 'The schedule could not be saved');
+      const { fields, summary } = refusalsAt(err, REFUSAL_PLACES, 'The schedule could not be saved');
       setErrors(summary ? { [fieldOf(summary)]: summary, ...fields } : fields);
     } finally {
       setSaving(false);
@@ -673,6 +700,15 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
                 </div>
               )}
               {errors.cron && builder.mode !== 'cron' && <p role="alert" className={cn('text-red-600 dark:text-red-400', textScale.label)}>{errors.cron}</p>}
+              {takesGrace && (
+                <Field
+                  label="Skip an occurrence that is more than"
+                  error={errors.grace}
+                  hint="Used when the scheduler reaches an occurrence late, for example after an outage. A job that was launched in time can still start later."
+                >
+                  <Combobox id={idOf('grace')} options={graceChoices(initial?.misfire_grace)} value={String(grace)} onValueChange={(v) => { setGrace(Number(v)); }} />
+                </Field>
+              )}
             </div>
           </section>
 

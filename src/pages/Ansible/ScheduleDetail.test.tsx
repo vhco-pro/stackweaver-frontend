@@ -59,10 +59,10 @@ const springS1 = {
   'clock-changes': [{ at: '2027-03-28T01:00:00Z', 'offset-before-seconds': 3600, 'offset-after-seconds': 7200, 'abbreviation-before': 'CET', 'abbreviation-after': 'CEST', 'local-from': '02:00', 'local-to': '03:00', kind: 'skipped' }],
 };
 
-const job = (id: string, scheduledFor: string | null) => ({
+const job = (id: string, scheduledFor: string | null, schedule = 'sched-web') => ({
   id, type: 'ansible-jobs',
   attributes: { status: 'successful', 'created-at': '2027-03-27T19:00:00Z', 'started-at': '2027-03-27T19:00:00Z', 'finished-at': '2027-03-27T19:03:00Z', 'scheduled-for': scheduledFor, 'hosts-ok': 12 },
-  relationships: { schedule: { data: { type: 'schedules', id: 'sched-web' } } },
+  relationships: { schedule: { data: { type: 'schedules', id: schedule } } },
 });
 
 let s1: unknown;
@@ -103,8 +103,9 @@ afterEach(() => { vi.useRealTimers(); });
 describe('Schedule detail', () => {
   // The workflow run control spec, AC-11 and AC-16: a workflow schedule says which occurrence it skipped last.
   it.each([
-    ['previous_occurrence_queued', 'Skipped 10 min ago: the previous occurrence was still queued'],
+    ['previous_occurrence_queued', 'Skipped 10 min ago: an earlier occurrence had not started'],
     ['queue_full', "Skipped 10 min ago: the workflow's queue was full"],
+    ['late', 'Skipped 10 min ago: reached too late'],
     ['a_later_reason', 'Skipped 10 min ago'],
   ])('shows the last skipped occurrence beside the last run: %s', async (reason, text) => {
     vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(scheduleDoc({ 'schedule-type': 'workflow', 'last-skipped-at': '2027-03-27T20:00:00Z', 'last-skip-reason': reason }));
@@ -112,6 +113,115 @@ describe('Schedule detail', () => {
     const lastRun = within(within(await screen.findByTestId('schedule-tiles')).getByRole('button', { name: /Last run/ }));
     expect(lastRun.getByText(text)).toBeInTheDocument();
     expect(lastRun.getByText('Successful')).toBeInTheDocument();
+  });
+
+  // The late and overlapping occurrences spec, AC-15.
+  const skip = (id: string, reason: string, due: string, reached: string) =>
+    ({ kind: 'skipped', id, status: 'skipped', 'created-at': reached, 'scheduled-for': due, 'finished-at': null, reason });
+  const ran = { kind: 'job', id: 'job-2', status: 'successful', 'created-at': '2027-03-27T19:00:00Z', 'scheduled-for': '2027-03-27T19:00:00Z', 'finished-at': null };
+  const openRuns = async () => { await userEvent.setup().click(await screen.findByRole('tab', { name: /Runs/ })); };
+
+  it('lists the skipped occurrences of a job template schedule among its jobs, with due time, delay and reason', async () => {
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(scheduleDoc({
+      'recent-runs': [
+        skip('skip-new', 'late', '2027-03-27T17:00:00Z', '2027-03-27T20:00:00Z'),
+        ran,
+        skip('skip-old', 'previous_occurrence_queued', '2027-03-24T08:00:00Z', '2027-03-27T08:00:00Z'),
+      ],
+      'recent-run-counts': { pending: 0, running: 0, successful: 1, failed: 0, canceled: 0, skipped: 2 },
+      'last-skipped-at': '2027-03-27T20:00:00Z', 'last-skip-reason': 'late',
+    }));
+    renderPage();
+    await openRuns();
+    const table = within(screen.getByTestId('schedule-runs'));
+    const late = within(await table.findByTestId('skipped-skip-new'));
+    expect(late.getByText('Skipped')).toBeInTheDocument();
+    expect(late.getByText('due 18:00 CET')).toBeInTheDocument();
+    expect(late.getByText('reached 3 h later')).toBeInTheDocument();
+    expect(late.getByText('Reached too late')).toBeInTheDocument();
+    expect(late.getByText('10 min ago')).toBeInTheDocument();
+    const overlap = within(table.getByTestId('skipped-skip-old'));
+    expect(overlap.getByText('due Wed 24 Mar 09:00 CET')).toBeInTheDocument();
+    expect(overlap.getByText('An earlier occurrence had not started')).toBeInTheDocument();
+    // Newest first, whatever kind an entry has.
+    await table.findByTestId('recent-job-job-2');
+    expect(table.getAllByRole('row').slice(1).map((row) => row.dataset.testid)).toEqual(['skipped-skip-new', 'recent-job-job-2', 'recent-job-job-1', 'skipped-skip-old']);
+    // A skip is no run: the runs of the last 24 hours leave it out.
+    expect(within(screen.getByTestId('schedule-tiles')).getByText(/1 of 1 successful/)).toBeInTheDocument();
+  });
+
+  it('lists the skips of a schedule that has run nothing yet', async () => {
+    vi.mocked(ansibleJobsApi.listByOrganization).mockResolvedValue({ data: [] });
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(scheduleDoc({
+      'recent-runs': [skip('skip-1', 'late', '2027-03-27T17:00:00Z', '2027-03-27T20:00:00Z')],
+      'recent-run-counts': { pending: 0, running: 0, successful: 0, failed: 0, canceled: 0, skipped: 1 },
+    }));
+    renderPage();
+    await openRuns();
+    expect(await screen.findByTestId('skipped-skip-1')).toBeInTheDocument();
+    expect(screen.queryByText('No runs yet.')).toBeNull();
+    expect(within(screen.getByTestId('schedule-tiles')).getByText('No runs in 24 hours')).toBeInTheDocument();
+  });
+
+  // A schedule that skips every minute: the entries are its newest 100, and the run is behind them.
+  const busy = {
+    'recent-runs': Array.from({ length: 100 }, (_, i) => skip(`skip-${i}`, 'previous_occurrence_queued', '2027-03-27T17:00:00Z', '2027-03-27T20:00:00Z')),
+    'recent-runs-truncated': true,
+    'recent-run-counts': { pending: 0, running: 0, successful: 1, failed: 0, canceled: 0, skipped: 120 },
+  };
+
+  it.each([
+    ['job_template', 'Lists the newest 100 of 120 skipped occurrences in the last 24 hours.'],
+    ['playbook_sync', 'Lists the newest 100 of 121 runs and skipped occurrences in the last 24 hours.'],
+  ])('counts a run behind a hundred skips and says that the list is cut: %s', async (type, note) => {
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(scheduleDoc({ 'schedule-type': type, ...busy }));
+    renderPage();
+    const tiles = within(await screen.findByTestId('schedule-tiles'));
+    expect(tiles.getByText(/1 of 1 successful/)).toBeInTheDocument();
+    expect(tiles.queryByText('No runs in 24 hours')).toBeNull();
+    await openRuns();
+    expect(within(screen.getByTestId('schedule-runs')).getByText(note)).toBeVisible();
+  });
+
+  // The page reads ten jobs; the API's count says how many there are.
+  it.each([
+    ['one more job than it lists', 11, 'sched-web', 'Lists the newest 10 of 11 jobs from this schedule.'],
+    ['every job listed', 10, 'sched-web', null],
+    ['an API without the filter, whose count is that of other jobs', 40, 'another', null],
+  ])('says when it leaves out jobs of a job template schedule: %s', async (_name, total, last, note) => {
+    const jobs = Array.from({ length: 10 }, (_, i) => job(`job-${i}`, null, i === 9 ? last : 'sched-web'));
+    vi.mocked(ansibleJobsApi.listByOrganization).mockResolvedValue({ data: jobs, meta: { pagination: { 'current-page': 1, 'page-size': 10, 'prev-page': null, 'next-page': null, 'total-pages': 1, 'total-count': total } } });
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(scheduleDoc({}));
+    renderPage();
+    await openRuns();
+    expect(await screen.findByTestId('recent-job-job-0')).toBeInTheDocument();
+    if (note) expect(within(screen.getByTestId('schedule-runs')).getByText(note)).toBeVisible();
+    else expect(screen.queryByText(/Lists the newest/)).toBeNull();
+  });
+
+  it('does not call a complete list cut', async () => {
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(scheduleDoc({ ...busy, 'recent-runs': busy['recent-runs'].slice(0, 20), 'recent-runs-truncated': false }));
+    renderPage();
+    await openRuns();
+    expect(await screen.findByTestId('skipped-skip-1')).toBeInTheDocument();
+    expect(screen.queryByText(/Lists the newest/)).toBeNull();
+  });
+
+  it('lists the skipped occurrences of a sync schedule among its syncs', async () => {
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(scheduleDoc({
+      'schedule-type': 'playbook_sync',
+      'recent-runs': [skip('skip-1', 'late', '2027-03-27T20:05:00Z', '2027-03-27T20:05:20Z'), { ...ran, kind: 'playbook-sync', id: 'sync-1' }, skip('skip-2', 'a_later_reason', '2027-03-27T17:00:00Z', '2027-03-27T18:30:00Z')],
+    }));
+    renderPage();
+    await openRuns();
+    const table = within(screen.getByTestId('schedule-runs'));
+    expect(within(await table.findByTestId('skipped-skip-1')).getByText('reached within a minute')).toBeInTheDocument();
+    // A reason this page does not know is left out, and the entry still reads as a skip.
+    const unknown = within(table.getByTestId('skipped-skip-2'));
+    expect(unknown.getByText('Skipped')).toBeInTheDocument();
+    expect(unknown.getByText('reached 1 h 30 min later')).toBeInTheDocument();
+    expect(unknown.queryByText(/a_later_reason/)).toBeNull();
+    expect(table.getAllByText('Successful')).toHaveLength(1);
   });
 
   it('shows no skipped occurrence without last-skipped-at', async () => {

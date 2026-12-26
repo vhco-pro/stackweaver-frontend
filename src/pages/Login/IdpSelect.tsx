@@ -51,7 +51,7 @@ export default function IdpSelect() {
     <LoginLayout title="Sign in with" subtitle="Choose an identity provider">
       <div className="space-y-2">
         {loading && <div className="flex justify-center py-4"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>}
-        {error && <p className="text-sm text-destructive text-center">{error}</p>}
+        {error && <p role="alert" className="text-sm text-destructive text-center">{error}</p>}
         {providers.map((p) => {
           const Icon = getIdpIcon(p.type, p.name);
           return (
