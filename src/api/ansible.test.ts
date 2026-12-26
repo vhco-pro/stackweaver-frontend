@@ -8,8 +8,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   ansibleAdHocApi,
   ansibleCredentialsApi,
-  ansibleJobsApi,
+  ansibleInventoriesApi,
   ansibleJobTemplatesApi,
+  ansibleJobsApi,
   ansibleNotificationsApi,
   ansiblePlaybooksApi,
   ansibleSchedulesApi,
@@ -174,6 +175,26 @@ describe('Ansible request documents', () => {
     expect(request.url).toMatch(new RegExp(`/ansible/schedules/s-1/actions/${action}$`));
     expect(request.rawBody).toBeUndefined();
     expect(res).toEqual(schedule);
+  });
+
+  // #1459: the API refuses the snake_case names.
+  it('creates a VCS inventory with kebab-case VCS members', async () => {
+    const sent = captureRequest({ data: { id: 'inv-1', type: 'ansible-inventories', attributes: {} } });
+
+    await ansibleInventoriesApi.create('acme', {
+      name: 'cloud', type: 'vcs', vcs_connection_id: 'conn-1', vcs_repository: 'acme/inventory', vcs_branch: 'main', inventory_path: 'hosts.yml',
+    });
+
+    expect(body(sent())).toEqual({
+      data: {
+        type: 'inventories',
+        attributes: {
+          name: 'cloud', description: '', 'inventory-type': 'vcs', variables: {},
+          'vcs-repository': 'acme/inventory', 'vcs-branch': 'main', 'inventory-path': 'hosts.yml',
+        },
+        relationships: { 'vcs-connection': { data: { id: 'conn-1', type: 'vcs-connections' } } },
+      },
+    });
   });
 
   it('creates a notification template as a document', async () => {

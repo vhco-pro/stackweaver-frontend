@@ -59,12 +59,14 @@ import { CommitCell } from '@/components/ansible/CommitCell';
 import { jobCommitUrl } from '@/components/ansible/commitUrl';
 import { HostStatusRow } from '@/components/ansible/HostStatus';
 import { JobTimeLimit, JobTimedOutNotice } from '@/components/ansible/JobTimeLimit';
+import { JobArtifactsPanel } from '@/components/ansible/JobArtifactsPanel';
 import { JobLaunch } from '@/components/ansible/JobLaunch';
 import { InventorySyncWarningsAlert } from '@/components/ansible/InventorySyncWarningsAlert';
 import { MetaChip } from '@/components/runs/MetaChip';
 import { metaIconTone } from '@/lib/metaChip';
 import { JobPlaybookLabel } from '@/components/ansible/JobPlaybookLabel';
 import { JobTypeBadge } from '@/components/ansible/JobTypeBadge';
+import { SOURCE_MODE_NAMES } from '@/components/ansible/launch-prompts';
 import { canRelaunchJob, jobPlaybookState, relaunchRefusal } from '@/components/ansible/jobPlaybook';
 import { PlacementRecord, QueueReasonNotice } from '@/components/runners/PlacementRecord';
 import { hasPlacement } from '@/lib/placement';
@@ -147,18 +149,39 @@ const WAIT_LABELS: Record<AnsibleJobWait, string> = {
 
 const waitList = new Intl.ListFormat('en-GB', { type: 'conjunction' });
 
-/** What a pending job waits for, in one line. Renders nothing when nothing holds the job. */
-function WaitingLine({ waits }: { waits: AnsibleJobWait[] }) {
-  if (waits.length === 0) return null;
+/** One thing that holds the job, as a line of its own. */
+function WaitNotice({ testId, children }: { testId: string; children: ReactNode }) {
   return (
     <div
       role="status"
-      data-testid="waiting-for"
+      data-testid={testId}
       className="flex items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-300"
     >
       <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
-      <span>Waiting for {waitList.format(waits.map((wait) => WAIT_LABELS[wait]))}</span>
+      <span>{children}</span>
     </div>
+  );
+}
+
+/** What a pending job waits for, in one line. Renders nothing when nothing holds the job. */
+function WaitingLine({ waits }: { waits: AnsibleJobWait[] }) {
+  if (waits.length === 0) return null;
+  return <WaitNotice testId="waiting-for">Waiting for {waitList.format(waits.map((wait) => WAIT_LABELS[wait]))}</WaitNotice>;
+}
+
+/** Where a provisioning callback came from, and that its job has no host yet. Renders nothing for any other job. */
+function CallbackLines({ job, active }: { job: AnsibleJob; active: boolean }) {
+  if (!job.callback_address) return null;
+  return (
+    <>
+      <p data-testid="callback-address" className="flex items-center gap-2 text-sm text-muted-foreground">
+        <Server className={cn('h-4 w-4 shrink-0', metaIconTone.inventory)} aria-hidden="true" />
+        <span className="min-w-0 break-words">{`Started by a provisioning callback from ${job.callback_address}`}</span>
+      </p>
+      {active && !job.limit && (
+        <WaitNotice testId="callback-host">Waiting for the inventory to list the host that called</WaitNotice>
+      )}
+    </>
   );
 }
 
@@ -832,6 +855,8 @@ export default function JobDetail() {
       {/* Ran on inventory a refresh before it did not update, or was stopped because of that */}
       <InventorySyncWarningsAlert warnings={job.inventory_sync_warnings ?? []} didNotRun={stoppedByInventory(job)} />
 
+      <CallbackLines job={job} active={isActive(job.status)} />
+
       {/* What the job waits for (#1610), then why it waits on its hosted pool (#933, AC56), which says
           nothing true of a job another gate holds. Where it ran is on the Details tab */}
       {job.status === 'pending' && <WaitingLine waits={job.waiting_for ?? []} />}
@@ -919,7 +944,7 @@ export default function JobDetail() {
           />
         </TabsContent>
 
-        <TabsContent value="details" className="mt-3">
+        <TabsContent value="details" className="mt-3 space-y-3">
           <Card>
             <CardContent className="p-4">
               <dl className="grid grid-cols-2 md:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-6 gap-x-6 gap-y-3 text-sm">
@@ -951,6 +976,12 @@ export default function JobDetail() {
                   <div>
                     <dt className="text-muted-foreground">Commit</dt>
                     <dd className="mt-0.5">{commit}</dd>
+                  </div>
+                )}
+                {job.source_mode && (
+                  <div>
+                    <dt className="text-muted-foreground">Playbook source</dt>
+                    <dd className="mt-0.5">{SOURCE_MODE_NAMES[job.source_mode]}</dd>
                   </div>
                 )}
                 <div>
@@ -1040,6 +1071,7 @@ export default function JobDetail() {
               )}
             </CardContent>
           </Card>
+          <JobArtifactsPanel job={job} />
         </TabsContent>
 
         {/* Host Facts Tab - Shows system information gathered from each host */}

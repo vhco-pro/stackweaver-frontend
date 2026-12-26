@@ -55,8 +55,8 @@ function inventoryDocument({ attributes = {}, credential, project = 'project-1',
       id: 'inv-1',
       type: 'ansible-inventories',
       attributes: {
-        name: 'cloud', 'inventory-type': type, vcs_connection_id: 'conn-1', vcs_repository: 'acme/inventory',
-        vcs_branch: 'main', inventory_path: 'aws_ec2.yml', 'last-sync-status': 'successful', 'identity-binding-id': null, ...attributes,
+        name: 'cloud', 'inventory-type': type, 'vcs-connection-id': 'conn-1', 'vcs-repository': 'acme/inventory',
+        'vcs-branch': 'main', 'inventory-path': 'aws_ec2.yml', 'last-sync-status': 'successful', 'identity-binding-id': null, ...attributes,
       },
       relationships: {
         project: linkage(project, 'projects'),

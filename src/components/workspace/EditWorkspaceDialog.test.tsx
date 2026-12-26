@@ -381,3 +381,32 @@ describe('EditWorkspaceDialog: the connection of a connected workspace', () => {
     expect(data.vcs_connection_id).toBeUndefined();
   });
 });
+
+describe('EditWorkspaceDialog: Include submodules (#1628, AC-11)', () => {
+  const connected: Workspace = {
+    ...baseWorkspace, vcs_connection_id: 'conn-1', vcs_repository: 'acme/network', vcs_branch: 'main',
+  };
+  const includeSubmodules = () => dialog().getByRole('checkbox', { name: 'Include submodules' });
+
+  it.each([false, true])('opens on the stored value %s and saves the other one', async (stored) => {
+    const { user } = setup({ ...connected, ingress_submodules: stored });
+
+    expect(includeSubmodules()).toHaveAttribute('aria-checked', String(stored));
+    expect(includeSubmodules()).toHaveAccessibleDescription(
+      "Clones the repository's Git submodules with each configuration. They must be on the same Git host, readable through this connection.",
+    );
+    await user.click(includeSubmodules());
+    const [, , data] = await save(user);
+
+    expect(data).toMatchObject({ ingress_submodules: !stored });
+  });
+
+  it('is not offered, or sent, for a workspace without a connection', async () => {
+    const { user } = setup(baseWorkspace);
+
+    expect(dialog().queryByRole('checkbox', { name: 'Include submodules' })).toBeNull();
+    const [, , data] = await save(user);
+
+    expect(data.ingress_submodules).toBeUndefined();
+  });
+});

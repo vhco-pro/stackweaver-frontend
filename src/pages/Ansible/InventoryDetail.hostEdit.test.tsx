@@ -5,7 +5,7 @@
 // is stored, closes when the host is gone, or closes with an error when it cannot read it back.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -22,7 +22,7 @@ import InventoryDetail from './InventoryDetail';
 
 vi.mock('@/api/ansible', () => ({
   ansibleInventoriesApi: { get: vi.fn(), list: vi.fn() },
-  ansibleHostsApi: { list: vi.fn(), get: vi.fn(), update: vi.fn() },
+  ansibleHostsApi: { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), addToGroup: vi.fn(), removeFromGroup: vi.fn() },
   ansibleGroupsApi: { list: vi.fn() },
   ansibleInventorySourcesApi: { list: vi.fn() },
   ansibleCredentialsApi: { list: vi.fn() },
@@ -39,11 +39,11 @@ vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), warni
 
 const page = (data: unknown[]) => ({ data, meta: { pagination: { 'total-count': data.length, 'total-pages': 1 } } });
 
-const hostResource = (hostname: string) => ({
+const hostResource = (hostname: string, groupIds: string[] = []) => ({
   id: 'host-1',
   type: 'ansible-hosts',
   attributes: { name: 'web1', hostname, port: 22, enabled: true, description: '' },
-  relationships: { groups: { data: [] } },
+  relationships: { groups: { data: groupIds.map((id) => ({ id, type: 'ansible-groups' })) } },
 });
 
 function renderPage() {
@@ -205,5 +205,142 @@ describe('InventoryDetail host editor', () => {
     expect(screen.getByDisplayValue('10.0.0.6')).toBeInTheDocument();
     expect(screen.queryByDisplayValue('10.0.0.9')).not.toBeInTheDocument();
     expect(toast.warning).not.toHaveBeenCalled();
+  });
+
+  // Membership is not a host attribute (#346): the dialog shows the inventory's groups as toggle
+  // chips and a save sends one membership request per group joined or left, never group_ids.
+  describe('groups', () => {
+    const groupResource = (id: string, name: string, hostIds: string[]) => ({
+      id,
+      type: 'ansible-groups',
+      attributes: { name },
+      relationships: { hosts: { data: hostIds.map((h) => ({ id: h, type: 'ansible-hosts' })) } },
+    });
+
+    beforeEach(() => {
+      vi.mocked(ansibleGroupsApi.list).mockResolvedValue(page([
+        groupResource('group-web', 'webservers', ['host-1']),
+        groupResource('group-db', 'databases', []),
+      ]) as never);
+      vi.mocked(ansibleHostsApi.addToGroup).mockResolvedValue(undefined);
+      vi.mocked(ansibleHostsApi.removeFromGroup).mockResolvedValue(undefined);
+    });
+
+    const chip = (name: string) => within(screen.getByRole('group', { name: 'Host groups' })).getByRole('button', { name });
+
+    it('opens with the host\'s groups selected', async () => {
+      const user = userEvent.setup();
+      renderPage();
+      await openEditor(user);
+      expect(chip('webservers')).toHaveAttribute('aria-pressed', 'true');
+      expect(chip('databases')).toHaveAttribute('aria-pressed', 'false');
+    });
+
+    it('joins and leaves groups through the membership routes and sends no host update', async () => {
+      const user = userEvent.setup();
+      renderPage();
+      await openEditor(user);
+      await user.click(chip('databases'));
+      await user.click(chip('webservers'));
+      await user.click(screen.getByRole('button', { name: /Save Changes/ }));
+      await waitFor(() => { expect(screen.queryByText('Edit Host')).not.toBeInTheDocument(); });
+      expect(ansibleHostsApi.addToGroup).toHaveBeenCalledWith('host-1', 'group-db');
+      expect(ansibleHostsApi.removeFromGroup).toHaveBeenCalledWith('host-1', 'group-web');
+      expect(ansibleHostsApi.update).not.toHaveBeenCalled();
+    });
+
+    const busy = () => Object.assign(new Error('The inventory is busy.'), { status: 409 });
+    const hostGroups = () => screen.getByRole('alert');
+
+    it('reopens from the stored host when a membership change fails after the fields were saved', async () => {
+      const user = userEvent.setup();
+      vi.mocked(ansibleHostsApi.update).mockResolvedValue({ data: hostResource('10.0.0.5') });
+      vi.mocked(ansibleHostsApi.addToGroup).mockRejectedValue(busy());
+      vi.mocked(ansibleHostsApi.get).mockResolvedValue({ data: hostResource('10.0.0.5') });
+      renderPage();
+      await openEditor(user);
+      await user.type(screen.getByLabelText(/Description/), 'edited');
+      await user.click(chip('databases'));
+      await user.click(screen.getByRole('button', { name: /Save Changes/ }));
+      await waitFor(() => { expect(toast.warning).toHaveBeenCalled(); });
+      expect(ansibleHostsApi.get).toHaveBeenCalledWith('host-1');
+      // The stored host is in no group, which is what the reopened dialog shows.
+      expect(chip('databases')).toHaveAttribute('aria-pressed', 'false');
+      expect(chip('webservers')).toHaveAttribute('aria-pressed', 'false');
+      expect(hostGroups()).toHaveTextContent('Could not add the host to databases: The inventory is busy.');
+    });
+
+    it('names the removal that failed after an add, shows both groups and lets it be tried again', async () => {
+      const user = userEvent.setup();
+      vi.mocked(ansibleHostsApi.removeFromGroup).mockRejectedValueOnce(busy());
+      vi.mocked(ansibleHostsApi.get).mockResolvedValue({ data: hostResource('10.0.0.5', ['group-web', 'group-db']) });
+      renderPage();
+      await openEditor(user);
+      await user.click(chip('databases'));
+      await user.click(chip('webservers'));
+      await user.click(screen.getByRole('button', { name: /Save Changes/ }));
+      await waitFor(() => { expect(hostGroups()).toHaveTextContent('Could not remove the host from webservers: The inventory is busy.'); });
+      expect(hostGroups()).not.toHaveTextContent('Also not changed');
+      expect(chip('databases')).toHaveAttribute('aria-pressed', 'true');
+      expect(chip('webservers')).toHaveAttribute('aria-pressed', 'true');
+
+      await user.click(chip('webservers'));
+      expect(screen.queryByRole('alert')).toBeNull();
+      await user.click(screen.getByRole('button', { name: /Save Changes/ }));
+      await waitFor(() => { expect(screen.queryByText('Edit Host')).not.toBeInTheDocument(); });
+      expect(ansibleHostsApi.addToGroup).toHaveBeenCalledTimes(1);
+      expect(ansibleHostsApi.removeFromGroup).toHaveBeenCalledTimes(2);
+    });
+
+    it('keeps the choice when the first membership change is refused, and names what was not tried', async () => {
+      const user = userEvent.setup();
+      vi.mocked(ansibleHostsApi.addToGroup).mockRejectedValue(busy());
+      renderPage();
+      await openEditor(user);
+      await user.click(chip('databases'));
+      await user.click(chip('webservers'));
+      await user.click(screen.getByRole('button', { name: /Save Changes/ }));
+      await waitFor(() => {
+        expect(hostGroups()).toHaveTextContent('Could not add the host to databases: The inventory is busy. Also not changed: webservers.');
+      });
+      expect(chip('databases')).toHaveAttribute('aria-pressed', 'true');
+      expect(chip('webservers')).toHaveAttribute('aria-pressed', 'false');
+      expect(ansibleHostsApi.get).not.toHaveBeenCalled();
+    });
+
+    it('reports no failed group when the lost answer was to a change that is stored', async () => {
+      const user = userEvent.setup();
+      vi.mocked(ansibleHostsApi.addToGroup).mockRejectedValue(new Error('Failed to fetch'));
+      vi.mocked(ansibleHostsApi.get).mockResolvedValue({ data: hostResource('10.0.0.5', ['group-web', 'group-db']) });
+      renderPage();
+      await openEditor(user);
+      await user.click(chip('databases'));
+      await user.click(screen.getByRole('button', { name: /Save Changes/ }));
+      await waitFor(() => { expect(toast.warning).toHaveBeenCalled(); });
+      expect(chip('databases')).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+
+    it('names the group a new host could not join and the one it did', async () => {
+      const user = userEvent.setup();
+      vi.mocked(ansibleHostsApi.create).mockResolvedValue({
+        data: { ...hostResource('10.0.0.7'), id: 'host-9', attributes: { name: 'db01', hostname: '10.0.0.7' } },
+      });
+      vi.mocked(ansibleHostsApi.addToGroup).mockResolvedValueOnce(undefined).mockRejectedValueOnce(busy());
+      renderPage();
+      await screen.findByText('web1');
+      await user.click(screen.getByRole('button', { name: 'Add Host' }));
+      const dialog = within(await screen.findByRole('dialog'));
+      await user.type(dialog.getByLabelText(/Hostname/), '10.0.0.7');
+      await user.click(chip('webservers'));
+      await user.click(chip('databases'));
+      await user.click(dialog.getByRole('button', { name: 'Add Host' }));
+      await waitFor(() => { expect(toast.warning).toHaveBeenCalledTimes(1); });
+      expect(toast.warning).toHaveBeenCalledWith(
+        'Host db01 was added to webservers. Could not add the host to databases: The inventory is busy. Edit the host to check its groups and try again.',
+      );
+      expect(ansibleHostsApi.create).toHaveBeenCalledTimes(1);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
   });
 });

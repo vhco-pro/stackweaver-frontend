@@ -767,3 +767,45 @@ describe('branch state banner', () => {
     await waitFor(() => { expect(screen.queryByTestId('sync-banner')).toBeNull(); }, { timeout: 4000 });
   });
 });
+
+describe('source card: what the snapshot holds (#1628, AC-09)', () => {
+  const source = (members: Attrs) => ({
+    meta: {
+      'source-status': {
+        branch: 'stable', 'snapshot-commit': SHA, 'head-commit': SHA, 'ahead-by': 0, 'behind-by': 0,
+        state: 'current', 'checked-at': HOUR_AGO, ...members,
+      },
+    },
+  });
+
+  it('lists the submodules and says that LFS content is not fetched', async () => {
+    vi.mocked(ansiblePlaybooksApi.sourceStatus).mockResolvedValue(source({
+      submodules: [
+        { path: 'roles/shared', repository: 'github.com/acme/shared', commit: 'a'.repeat(40) },
+        { path: 'roles/shared/lib', repository: 'github.com/acme/lib', commit: 'b'.repeat(40) },
+      ],
+      'lfs-pointer-count': 3,
+    }) as never);
+    renderPage();
+    const card = within(await screen.findByTestId('source-card'));
+
+    await userEvent.setup().click(await card.findByText('Submodules: 2'));
+    expect(card.getByText('roles/shared')).toBeInTheDocument();
+    expect(card.getByText('github.com/acme/lib')).toBeInTheDocument();
+    expect(card.getByText('bbbbbbb')).toBeInTheDocument();
+    expect(card.getByText(/^3 files are Git LFS pointers\. LFS content is not fetched/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['an API that does not report it', {}],
+    ['a snapshot without either', { submodules: [], 'lfs-pointer-count': 0 }],
+  ])('shows nothing for %s', async (_, members) => {
+    vi.mocked(ansiblePlaybooksApi.sourceStatus).mockResolvedValue(source(members) as never);
+    renderPage();
+    await loaded();
+    await waitFor(() => { expect(ansiblePlaybooksApi.sourceStatus).toHaveBeenCalled(); });
+
+    expect(screen.queryByText(/^Submodules/)).toBeNull();
+    expect(screen.queryByText(/Git LFS/)).toBeNull();
+  });
+});

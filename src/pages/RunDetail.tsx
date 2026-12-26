@@ -11,6 +11,7 @@ import { ProtectedPlanViewer } from '@/components/runs/ProtectedPlanViewer';
 import { ApplyOutputViewer } from '@/components/runs/ApplyOutputViewer';
 import { RunSourceDisplay } from '@/components/runs/RunSourceDisplay';
 import { MetaChip } from '@/components/runs/MetaChip';
+import { ConfigurationContent } from '@/components/runs/ConfigurationContent';
 import { BrandIcon } from '@/components/brand/BrandIcon';
 import { brandById } from '@/lib/brands';
 import { UnifiedPhaseTimeline } from '@/components/runs/UnifiedPhaseTimeline';
@@ -506,6 +507,7 @@ export default function RunDetail() {
         stats={
           <div className="flex flex-wrap items-center gap-2">
             <RunSourceDisplay run={run} workspace={workspaceData || undefined} className="contents" />
+            <ConfigurationContent configurationVersionId={run.configuration_version_id} />
             {planOutput && 'terraform_version' in planOutput && (() => {
               const raw = planOutput.terraform_version;
               // eslint-disable-next-line @typescript-eslint/no-base-to-string

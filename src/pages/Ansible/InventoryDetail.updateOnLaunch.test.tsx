@@ -42,8 +42,8 @@ function inventoryDocument(attributes: Record<string, unknown>, type = 'vcs') {
       id: 'inv-1',
       type: 'ansible-inventories',
       attributes: {
-        name: 'cloud', 'inventory-type': type, vcs_connection_id: 'conn-1', vcs_repository: 'acme/inventory',
-        vcs_branch: 'main', inventory_path: 'azure_rm.yml', 'last-sync-status': 'successful', ...attributes,
+        name: 'cloud', 'inventory-type': type, 'vcs-connection-id': 'conn-1', 'vcs-repository': 'acme/inventory',
+        'vcs-branch': 'main', 'inventory-path': 'azure_rm.yml', 'last-sync-status': 'successful', ...attributes,
       },
     },
   };

@@ -8,9 +8,11 @@
  * (owner decision of 2026-12-13).
  */
 
-import { CheckCircle2, CircleX, GitBranch, GitCommitHorizontal, Loader2, RefreshCw } from 'lucide-react';
+import { CheckCircle2, ChevronRight, CircleX, FolderGit2, GitBranch, GitCommitHorizontal, Loader2, RefreshCw } from 'lucide-react';
 import type { AnsiblePlaybook } from '@/api/ansible';
 import { Card } from '@/components/ui/card';
+import { LFSPointerNotice, SubmoduleList } from '@/components/vcs/CaptureContentDetails';
+import type { CaptureContent } from '@/lib/captureContent';
 import { getVcsBranchUrl, getVcsCommitUrl, getVcsFileUrl, getVcsProviderIcon, getVcsRepoUrl } from '@/lib/vcs';
 import { cn } from '@/lib/utils';
 import { commitRunText, formatBytes, formatRelativeTime, isFreshMode, shortSha } from './model';
@@ -69,7 +71,36 @@ function SnapshotPill({ playbook }: { playbook: AnsiblePlaybook }) {
   );
 }
 
-export function SourceCard({ playbook, syncing }: { playbook: AnsiblePlaybook; syncing: boolean }) {
+/** The submodules the snapshot holds, folded, and the notice about its Git LFS pointers. */
+function SnapshotContent({ content }: { content: CaptureContent }) {
+  const { submodules, lfsPointerCount } = content;
+  return (
+    <div className="space-y-2 border-t border-slate-200 px-4 py-2.5 max-sm:px-3.5 dark:border-white/8" data-testid="snapshot-content">
+      {submodules.length > 0 && (
+        <details className="group">
+          <summary className={`flex w-fit cursor-pointer list-none items-center gap-2 rounded ${pageText.bodySm} text-slate-700 max-sm:min-h-11 dark:text-slate-300 [&::-webkit-details-marker]:hidden`}>
+            <FolderGit2 aria-hidden="true" className="h-4 w-4 shrink-0 text-muted-foreground" />
+            {`Submodules: ${submodules.length}`}
+            <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground group-open:rotate-90" />
+          </summary>
+          <div className="pb-1 pl-6 pt-2">
+            <SubmoduleList submodules={submodules} />
+          </div>
+        </details>
+      )}
+      {lfsPointerCount > 0 && <LFSPointerNotice count={lfsPointerCount} />}
+    </div>
+  );
+}
+
+interface SourceCardProps {
+  playbook: AnsiblePlaybook;
+  syncing: boolean;
+  /** What the published snapshot holds beside the repository's own files. */
+  content?: CaptureContent | null;
+}
+
+export function SourceCard({ playbook, syncing, content }: SourceCardProps) {
   if (!playbook.vcs_connection_id || !playbook.vcs_repository) {
     return (
       <Card className={`px-4 py-3 ${pageText.control} text-muted-foreground`} data-testid="source-card">
@@ -175,6 +206,7 @@ export function SourceCard({ playbook, syncing }: { playbook: AnsiblePlaybook; s
           </div>
         </div>
       )}
+      {content && <SnapshotContent content={content} />}
     </Card>
   );
 }

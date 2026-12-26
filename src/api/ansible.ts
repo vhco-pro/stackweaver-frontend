@@ -1,7 +1,9 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { apiClient } from './client';
+import { parseJobDocument } from '@/utils/ansible-jsonapi';
 import type { JsonApiResource, JsonApiResponse, JsonApiListResponse } from '@/utils/jsonapi';
+import type { CaptureContentAttributes } from '@/lib/captureContent';
 import type { Placement } from '@/lib/placement';
 
 // ============================================================================
@@ -218,7 +220,7 @@ export interface CreatePlaybookInput {
 }
 
 /** How a playbook's branch head compares with its published snapshot. */
-export interface PlaybookSourceStatus {
+export interface PlaybookSourceStatus extends CaptureContentAttributes {
   branch: string;
   'snapshot-commit': string;
   'head-commit': string;
@@ -320,6 +322,14 @@ export interface AnsibleJobTemplate {
   ask_limit_on_launch?: boolean;
   ask_tags_on_launch?: boolean;
   ask_skip_tags_on_launch?: boolean;
+  /** Whether a launch may set the playbook source of its job (#725); undefined when the API has no such launches. */
+  ask_source_mode_on_launch?: boolean;
+  /**
+   * The playbook source a launch runs when it chooses none: the playbook's own setting. Null when the
+   * playbook is not from a repository, so that a launch has no source to choose; undefined when the API
+   * does not report it.
+   */
+  playbook_source_mode?: PlaybookSourceMode | null;
   /**
    * Up to eight most recent runs, newest first; a sliced launch is one run. Null when the caller may
    * read the template but not its jobs; undefined when the API does not report run history.
@@ -378,7 +388,12 @@ export interface CreateJobTemplateInput {
   ask_limit_on_launch?: boolean;
   ask_tags_on_launch?: boolean;
   ask_skip_tags_on_launch?: boolean;
+  /** Sent only to an API whose launches take a playbook source (#725). */
+  ask_source_mode_on_launch?: boolean;
 }
+
+/** Where a job takes its playbook from: the playbook's snapshot, or a new capture of its branch. */
+export type PlaybookSourceMode = 'cached' | 'fresh';
 
 export interface AnsibleJob {
   id: string;
@@ -451,6 +466,8 @@ export interface AnsibleJob {
    * until it is bound, for ad hoc jobs and for older jobs, undefined when the API does not report it.
    */
   source_commit?: string;
+  /** The playbook source the job was launched with; empty without one, undefined when the API does not report it. */
+  source_mode?: PlaybookSourceMode | '';
   /**
    * The provider, repository and connection account the source commit came from, recorded with it;
    * empty when it is, undefined when the API does not report them.
@@ -458,6 +475,8 @@ export interface AnsibleJob {
   source_vcs_provider?: string;
   source_repository?: string;
   source_vcs_account?: string;
+  /** The address of the provisioning callback that started the job; empty for any other job, undefined when the API does not report it. */
+  callback_address?: string;
   /** Set when this job is one slice of a sliced launch; ties the siblings together. */
   slice_group_id?: string;
   slice_number?: number;
@@ -469,6 +488,14 @@ export interface AnsibleJob {
    * reports it: undefined in a list, and from an API without it (#1610).
    */
   waiting_for?: AnsibleJobWait[];
+  /** What the job's play published with set_stats; empty when it is hidden or was dropped. Only the read of one job has the three. */
+  artifacts?: Record<string, unknown>;
+  /** The same as formatted JSON, with every number as the play wrote it, which a number of JavaScript may not be. */
+  artifacts_text?: string;
+  /** What the play published is not to be logged, and not returned. */
+  artifacts_hidden?: boolean;
+  /** The play published data that was not kept. */
+  artifacts_dropped?: boolean;
   /** Where the job's latest attempt ran, and why it waits on a hosted pool (#933, AC56, AC77). */
   placement?: Placement;
 }
@@ -578,9 +605,9 @@ export const ansibleInventoriesApi = {
             description: data.description || '',
             'inventory-type': data.type || 'static',
             variables: data.variables || {},
-            vcs_repository: data.vcs_repository,
-            vcs_branch: data.vcs_branch,
-            inventory_path: data.inventory_path,
+            'vcs-repository': data.vcs_repository,
+            'vcs-branch': data.vcs_branch,
+            'inventory-path': data.inventory_path,
             ...(data.type === 'constructed' ? {
               'source-vars': data.source_vars || '',
               'constructed-limit': data.constructed_limit || '',
@@ -590,7 +617,7 @@ export const ansibleInventoriesApi = {
           },
           relationships: {
             ...(data.vcs_connection_id ? {
-              vcs_connection: {
+              'vcs-connection': {
                 data: {
                   id: data.vcs_connection_id,
                   type: 'vcs-connections',
@@ -687,7 +714,6 @@ export const ansibleHostsApi = {
     port?: number | null;
     variables?: Record<string, unknown>;
     enabled?: boolean;
-    group_ids?: string[];
   }) =>
     apiClient.post<JsonApiResponse<JsonApiResource>>(
       `/ansible/inventories/${inventoryId}/hosts`,
@@ -706,7 +732,7 @@ export const ansibleHostsApi = {
       }
     ),
 
-  update: (id: string, data: Partial<AnsibleInventoryHost & { group_ids?: string[] }>) =>
+  update: (id: string, data: Partial<AnsibleInventoryHost>) =>
     apiClient.patch<JsonApiResponse<JsonApiResource>>(
       `/ansible/hosts/${id}`,
       {
@@ -719,6 +745,16 @@ export const ansibleHostsApi = {
 
   delete: (id: string) =>
     apiClient.delete(`/ansible/hosts/${id}`),
+
+  /**
+   * Group membership is not a host attribute: a host joins and leaves a group of its own
+   * inventory through these two routes, and a host write that names groups is refused.
+   */
+  addToGroup: (hostId: string, groupId: string) =>
+    apiClient.post(`/ansible/hosts/${hostId}/groups/${groupId}`),
+
+  removeFromGroup: (hostId: string, groupId: string) =>
+    apiClient.delete(`/ansible/hosts/${hostId}/groups/${groupId}`),
 };
 
 // Group API
@@ -1339,6 +1375,8 @@ export const ansibleJobTemplatesApi = {
     skip_tags?: string;
     job_type?: AnsibleTemplateJobType;
     diff_mode?: boolean;
+    /** The playbook source of this one job; undefined keeps the playbook's own setting. */
+    source_mode?: PlaybookSourceMode;
   }) =>
     apiClient.post<JsonApiResponse<JsonApiResource>>(
       `/ansible/job-templates/${id}/launch`,
@@ -1353,6 +1391,7 @@ export const ansibleJobTemplatesApi = {
                 'skip-tags': overrides.skip_tags,
                 ...(overrides.job_type !== undefined ? { 'job-type': overrides.job_type } : {}),
                 ...(overrides.diff_mode !== undefined ? { 'diff-mode': overrides.diff_mode } : {}),
+                ...(overrides.source_mode !== undefined ? { 'source-mode': overrides.source_mode } : {}),
               },
             },
           }
@@ -1375,6 +1414,7 @@ function templateRunModeAttributes(data: Partial<CreateJobTemplateInput>): Recor
     ...(data.ask_limit_on_launch !== undefined ? { 'ask-limit-on-launch': data.ask_limit_on_launch } : {}),
     ...(data.ask_tags_on_launch !== undefined ? { 'ask-tags-on-launch': data.ask_tags_on_launch } : {}),
     ...(data.ask_skip_tags_on_launch !== undefined ? { 'ask-skip-tags-on-launch': data.ask_skip_tags_on_launch } : {}),
+    ...(data.ask_source_mode_on_launch !== undefined ? { 'ask-source-mode-on-launch': data.ask_source_mode_on_launch } : {}),
   };
 }
 
@@ -1449,7 +1489,8 @@ export const ansibleJobsApi = {
 
   get: (id: string) =>
     apiClient.get<JsonApiResponse<JsonApiResource>>(
-      `/ansible/jobs/${id}`
+      `/ansible/jobs/${id}`,
+      parseJobDocument
     ),
 
   launch: (organizationName: string, data: CreateJobInput & { project_id?: string }) =>

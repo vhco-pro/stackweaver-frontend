@@ -456,6 +456,27 @@ describe('JobDetail waiting line', () => {
   });
 });
 
+describe('JobDetail provisioning callback', () => {
+  const started = 'Started by a provisioning callback from 192.0.2.7';
+  const waiting = 'Waiting for the inventory to list the host that called';
+
+  it.each<[string, Record<string, unknown>, string[]]>([
+    ['a callback job with its host', { status: 'pending', limit: 'web1', 'callback-address': '192.0.2.7' }, [started]],
+    ['a callback job that waits for its host', { status: 'pending', limit: '', 'callback-address': '192.0.2.7' }, [started, waiting]],
+    ['a callback job that failed without its host', { status: 'failed', limit: '', 'callback-address': '192.0.2.7' }, [started]],
+    ['a job no callback started', { status: 'pending', limit: '', 'callback-address': '' }, []],
+    ['an API without the member', { status: 'pending', limit: '' }, []],
+  ])('shows the lines of %s', async (_, attributes, lines) => {
+    vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: finishedJob(attributes) });
+    renderPage();
+    await screen.findByRole('tab', { name: /details/i });
+    for (const line of [started, waiting]) {
+      expect(screen.queryAllByText(line)).toHaveLength(lines.includes(line) ? 1 : 0);
+    }
+  });
+});
+
 it('says that a job its inventory stopped did not run', async () => {
   vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
   vi.mocked(ansibleJobsApi.get).mockResolvedValue({
@@ -489,6 +510,22 @@ async function detailsCommitRow() {
   const term = screen.queryByText('Commit', { selector: 'dt' });
   return term && within(term.parentElement!);
 }
+
+describe('JobDetail playbook source of a job (#725)', () => {
+  it.each([
+    ['cached', 'Cached snapshot'],
+    ['fresh', 'Fresh from remote'],
+    ['', null],
+    [undefined, null],
+  ])('for a source mode of %j shows %j', async (mode, shown) => {
+    vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: finishedJob({ 'job-type': 'run', ...(mode === undefined ? {} : { 'source-mode': mode }) }, 'pb-1') });
+    renderPage();
+    await detailsCommitRow();
+    const term = screen.queryByText('Playbook source', { selector: 'dt' });
+    expect(term?.nextElementSibling?.textContent ?? null).toBe(shown);
+  });
+});
 
 describe('JobDetail commit of a job', () => {
   const waiting = "The commit is fixed when the playbook's capture finishes";
@@ -616,5 +653,64 @@ describe('JobDetail launch', () => {
     await show({ 'launch-type': 'workflow' }, 'run-1');
     await waitFor(() => { expect(ansibleWorkflowsApi.getJob).toHaveBeenCalled(); });
     expect(within(screen.getByTestId('job-launch')).queryByRole('link')).not.toBeInTheDocument();
+  });
+});
+
+describe('JobDetail published data (#1629, AC-14)', () => {
+  const show = async (attributes: Record<string, unknown>) => {
+    vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: finishedJob(attributes) });
+    renderPage();
+    await userEvent.click(await screen.findByRole('tab', { name: /details/i }));
+    await screen.findByText('Job ID');
+  };
+  const panel = () => screen.queryByRole('region', { name: 'Published by this job (set_stats)' });
+
+  it('shows what the job published as formatted JSON', async () => {
+    await show({ artifacts: { build: { id: 17 } }, 'artifacts-hidden': false, 'artifacts-dropped': false });
+    expect(within(panel()!).getByRole('region', { name: 'Published data' }).textContent).toBe('{\n  "build": {\n    "id": 17\n  }\n}');
+  });
+
+  it('shows and copies numbers as the play wrote them', async () => {
+    const user = userEvent.setup();
+    const body = JSON.stringify({ data: finishedJob({ artifacts: 'HERE', 'artifacts-hidden': false, 'artifacts-dropped': false, 'hosts-ok': 3 }) })
+      .replace('"HERE"', '{"big":9007199254740993,"list":[1.10,1e-7],"text":"9007199254740993"}');
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(body, { headers: { 'content-type': 'application/vnd.api+json, application/json' } }))));
+    const { ansibleJobsApi: real } = await vi.importActual<typeof import('@/api/ansible')>('@/api/ansible');
+    vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
+    vi.mocked(ansibleJobsApi.get).mockImplementation((id) => real.get(id));
+    renderPage();
+    await user.click(await screen.findByRole('tab', { name: /details/i }));
+    const want = '{\n  "big": 9007199254740993,\n  "list": [\n    1.10,\n    1e-7\n  ],\n  "text": "9007199254740993"\n}';
+    expect((await within(await screen.findByRole('region', { name: 'Published by this job (set_stats)' })).findByRole('region', { name: 'Published data' })).textContent).toBe(want);
+    await user.click(within(panel()!).getByRole('button', { name: /copy/i }));
+    expect(await navigator.clipboard.readText()).toBe(want);
+    vi.unstubAllGlobals();
+  });
+
+  it('says that hidden data is not shown', async () => {
+    await show({ artifacts: {}, 'artifacts-hidden': true, 'artifacts-dropped': false });
+    expect(panel()).toHaveTextContent('This job published data that is not to be logged: its play marked it so, or it holds a secret value of the job. It is not shown here. In a workflow it can be passed to later nodes of this project.');
+    expect(within(panel()!).queryByRole('region')).not.toBeInTheDocument();
+  });
+
+  it('says that a publication was not kept', async () => {
+    await show({ artifacts: {}, 'artifacts-hidden': false, 'artifacts-dropped': true });
+    expect(panel()).toHaveTextContent('The data this play published with set_stats was not kept and is not passed to later workflow nodes. The job\'s output says why.');
+    expect(within(panel()!).queryByRole('region')).not.toBeInTheDocument();
+  });
+
+  it('says that part of a publication was not kept, beside the rest', async () => {
+    await show({ artifacts: { build: 17 }, 'artifacts-hidden': false, 'artifacts-dropped': true });
+    expect(panel()).toHaveTextContent('Part of the data this play published with set_stats was not kept and is not passed to later workflow nodes.');
+    expect(within(panel()!).getByRole('region', { name: 'Published data' })).toHaveTextContent('"build": 17');
+  });
+
+  it.each([
+    ['a job that published nothing', { artifacts: {}, 'artifacts-hidden': false, 'artifacts-dropped': false }],
+    ['an API without the members', {}],
+  ])('shows nothing for %s', async (_, attributes) => {
+    await show(attributes);
+    expect(panel()).not.toBeInTheDocument();
   });
 });

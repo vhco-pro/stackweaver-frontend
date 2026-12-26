@@ -9,6 +9,7 @@
  */
 
 import type { AnsibleJob, AnsibleJobTemplate, AnsiblePlaybook, AnsibleSchedule, AnsibleTemplateRun } from '@/api/ansible';
+import type { CaptureContent } from '@/lib/captureContent';
 
 /** A run outcome the page draws: a job's or a template run's status, folded to five. */
 export type RunOutcome = 'running' | 'successful' | 'failed' | 'canceled' | 'pending';
@@ -56,6 +57,8 @@ export interface SourceStatus {
   state: SourceState;
   reason?: string;
   checked_at?: string;
+  /** The submodules and Git LFS pointers of the published snapshot, null when there are none. */
+  content?: CaptureContent | null;
 }
 
 export type BannerCase =

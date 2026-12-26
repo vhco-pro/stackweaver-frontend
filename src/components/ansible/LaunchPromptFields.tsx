@@ -3,7 +3,7 @@
 import { Checkbox } from '@/components/ui/checkbox';
 import { FieldHint } from '@/components/ui/field';
 import { Label } from '@/components/ui/label';
-import { launchPromptHintId, type TemplateLaunchPrompts } from '@/components/ansible/launch-prompts';
+import { launchPromptHintId, sourcePromptHintId, type TemplateLaunchPrompts } from '@/components/ansible/launch-prompts';
 
 interface LaunchPromptCheckboxProps {
   id: string;
@@ -15,16 +15,18 @@ interface LaunchPromptCheckboxProps {
   onChange: (checked: boolean) => void;
   /** The dialog's id prefix: the box is described by the LaunchPromptHint there. */
   idPrefix: string;
+  /** The id of another sentence that describes the box instead. */
+  hintId?: string;
 }
 
 /** One "Prompt on launch" checkbox of a job template dialog. */
-export function LaunchPromptCheckbox({ id, field, label = 'Prompt on launch', checked, onChange, idPrefix }: LaunchPromptCheckboxProps) {
+export function LaunchPromptCheckbox({ id, field, label = 'Prompt on launch', checked, onChange, idPrefix, hintId = launchPromptHintId(idPrefix) }: LaunchPromptCheckboxProps) {
   return (
     <div className="flex items-center gap-2">
       <Checkbox
         id={id}
         aria-label={`Prompt for ${field} on launch`}
-        aria-describedby={launchPromptHintId(idPrefix)}
+        aria-describedby={hintId}
         checked={checked}
         onCheckedChange={(state) => { onChange(state === true); }}
       />
@@ -56,6 +58,7 @@ const NAMES: Record<keyof TemplateLaunchPrompts, { field: string; label: string 
   ask_limit_on_launch: { field: 'limit', label: 'Limit' },
   ask_tags_on_launch: { field: 'tags', label: 'Tags' },
   ask_skip_tags_on_launch: { field: 'skip tags', label: 'Skip tags' },
+  ask_source_mode_on_launch: { field: 'playbook source', label: 'Playbook source' },
 };
 
 /** The prompts of the launch values a job template dialog has no field for, each by its name. */
@@ -71,12 +74,18 @@ export function LaunchPromptGroup({ idPrefix, value, onChange, fields }: LaunchP
             idPrefix={idPrefix}
             field={NAMES[name].field}
             label={NAMES[name].label}
-            checked={value[name]}
+            hintId={name === 'ask_source_mode_on_launch' ? sourcePromptHintId(idPrefix) : undefined}
+            checked={value[name] ?? false}
             onChange={(checked) => { onChange({ ...value, [name]: checked }); }}
           />
         ))}
       </div>
       <LaunchPromptHint idPrefix={idPrefix} />
+      {fields.includes('ask_source_mode_on_launch') && (
+        <FieldHint size="sm" id={sourcePromptHintId(idPrefix)}>
+          A launch may choose another playbook source only while that box is ticked. Schedules and workflow nodes always use the playbook's own.
+        </FieldHint>
+      )}
     </div>
   );
 }

@@ -6,6 +6,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ansibleSchedulesApi, ansibleWorkflowsApi, isWorkflowRunQueued, workflowRunPermissions, type WorkflowRunPermissions,
 } from '@/api/ansible';
+import { nodeArtifactNames, type NodeArtifactNames } from '@/components/ansible/nodeArtifactNames';
+import { WorkflowNodeArtifacts } from '@/components/ansible/WorkflowNodeArtifacts';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -63,6 +65,7 @@ interface WorkflowNodeRun {
   identifier: string;
   job_id?: string;
   denied: boolean;
+  artifacts?: NodeArtifactNames;
 }
 
 interface WorkflowRunsDialogProps {
@@ -172,6 +175,7 @@ export function WorkflowRunsDialog({ open, onOpenChange, workflowId, workflowNam
           identifier: (n.attributes?.identifier as string) || '',
           job_id: rel?.data?.id,
           denied: Boolean(n.attributes?.denied),
+          artifacts: nodeArtifactNames(n),
         };
       });
       return {
@@ -370,31 +374,34 @@ export function WorkflowRunsDialog({ open, onOpenChange, workflowId, workflowNam
               </div>
             </div>
             {runDetail.nodes.map((node) => (
-              <div key={node.id} className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="truncate font-medium">{node.identifier || node.node_type}</span>
-                  <Badge variant="outline">{node.node_type}</Badge>
+              <div key={node.id} className="rounded-md border px-3 py-2 text-sm" data-testid={`workflow-step-${node.identifier}`}>
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="truncate font-medium">{node.identifier || node.node_type}</span>
+                    <Badge variant="outline">{node.node_type}</Badge>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {node.job_id && (
+                      <Link to={`/app/${orgName}/ansible/jobs/${node.job_id}`} className="text-xs underline text-muted-foreground">
+                        job output
+                      </Link>
+                    )}
+                    {statusBadge(node.status, shown.permissions !== undefined)}
+                    {canExecute && node.node_type === 'approval' && node.status === 'running' && (
+                      <>
+                        <Button size="sm" variant="outline" disabled={deciding} onClick={() => { void decide(node.id, true); }}>
+                          <ThumbsUp className="h-3 w-3 mr-1" />
+                          Approve
+                        </Button>
+                        <Button size="sm" variant="outline" disabled={deciding} onClick={() => { void decide(node.id, false); }}>
+                          <ThumbsDown className="h-3 w-3 mr-1" />
+                          Deny
+                        </Button>
+                      </>
+                    )}
+                  </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  {node.job_id && (
-                    <Link to={`/app/${orgName}/ansible/jobs/${node.job_id}`} className="text-xs underline text-muted-foreground">
-                      job output
-                    </Link>
-                  )}
-                  {statusBadge(node.status, shown.permissions !== undefined)}
-                  {canExecute && node.node_type === 'approval' && node.status === 'running' && (
-                    <>
-                      <Button size="sm" variant="outline" disabled={deciding} onClick={() => { void decide(node.id, true); }}>
-                        <ThumbsUp className="h-3 w-3 mr-1" />
-                        Approve
-                      </Button>
-                      <Button size="sm" variant="outline" disabled={deciding} onClick={() => { void decide(node.id, false); }}>
-                        <ThumbsDown className="h-3 w-3 mr-1" />
-                        Deny
-                      </Button>
-                    </>
-                  )}
-                </div>
+                <WorkflowNodeArtifacts names={node.artifacts} />
               </div>
             ))}
           </div>

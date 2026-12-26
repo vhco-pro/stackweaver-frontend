@@ -1,9 +1,18 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { useState } from 'react';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { ansibleJobTemplatesApi, type AnsibleJob, type AnsibleJobTemplate, type AnsibleTemplateJobType } from '@/api/ansible';
-import { changedExtraVars, hasLaunchPrompts, launchPromptsOf, parseExtraVars } from '@/components/ansible/launch-prompts';
+import {
+  changedExtraVars,
+  hasLaunchPrompts,
+  launchPromptsOf,
+  launchSourceHint,
+  parseExtraVars,
+  SOURCE_MODE_NAMES,
+  type LaunchSource,
+} from '@/components/ansible/launch-prompts';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -21,10 +30,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
 import { refusalsAt } from '@/lib/attributeRefusal';
-import { getAnsibleJobFromJsonApi } from '@/utils/ansible-jsonapi';
+import { getAnsibleJobFromJsonApi, getAnsibleJobTemplateFromJsonApi } from '@/utils/ansible-jsonapi';
 
 const KEPT_VARIABLES = 'Change or add variables for this launch. One you remove keeps the template\'s value.';
 const NOT_PROMPTED = 'Set by the template, which does not prompt for it.';
+const SOURCE_NOT_PROMPTED = 'Set by the playbook. The template does not prompt for it.';
 
 /** The attributes of a launch, by the field of the dialog that holds each. */
 const FIELD_OF = {
@@ -34,10 +44,12 @@ const FIELD_OF = {
   tags: 'tags',
   'skip-tags': 'skip_tags',
   'extra-vars': 'extra_vars',
+  'source-mode': 'source_mode',
 } as const;
 type LaunchField = (typeof FIELD_OF)[keyof typeof FIELD_OF];
 
 interface LaunchTemplateDialogProps {
+  /** The template to launch, as the page holds it; the dialog reads it again. */
   template: AnsibleJobTemplate;
   /** Whether the API has template job types; without them the dialog shows and sends none (#1376). */
   jobTypesSupported: boolean;
@@ -50,16 +62,91 @@ interface LaunchTemplateDialogProps {
 /**
  * LaunchTemplateDialog launches a job template with values for this one launch. A field the
  * template prompts for can be edited; the others show the template's value read-only. The job
- * template page and the template list share it.
+ * template page and the template list share it. Someone else may have changed the template or its
+ * playbook since the page read them, so every open reads the template again. Who may launch a template
+ * need not be able to read it: the dialog then launches it as it is and shows none of its values.
  */
 export function LaunchTemplateDialog({ open, onOpenChange, ...form }: LaunchTemplateDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
         {/* The content mounts on every open, so the form starts from the template's values. */}
-        <LaunchTemplateForm {...form} onCancel={() => { onOpenChange(false); }} />
+        <CurrentTemplateForm {...form} onCancel={() => { onOpenChange(false); }} />
       </DialogContent>
     </Dialog>
+  );
+}
+
+/** The form once the template is read; it holds that one read until the dialog closes. */
+function CurrentTemplateForm({ template, onCancel, ...form }: LaunchTemplateFormProps) {
+  const { data: current, error, refetch } = useQuery({
+    queryKey: ['launchTemplate', template.id],
+    queryFn: async () => getAnsibleJobTemplateFromJsonApi((await ansibleJobTemplatesApi.get(template.id)).data),
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+  if (current) return <LaunchTemplateForm {...form} template={current} onCancel={onCancel} />;
+  if ((error as { status?: number } | null)?.status === 403) {
+    return <UnreadTemplateForm templateId={template.id} onLaunched={form.onLaunched} onCancel={onCancel} />;
+  }
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>Launch Job</DialogTitle>
+        <DialogDescription>Launch a job from this template.</DialogDescription>
+      </DialogHeader>
+      {error ? (
+        <div role="alert" className="flex items-center justify-between gap-4 py-4 text-sm text-red-600 dark:text-red-400">
+          <span>The template could not be loaded: {error.message}</span>
+          <Button variant="outline" size="sm" onClick={() => { void refetch(); }}>
+            Try again
+          </Button>
+        </div>
+      ) : (
+        <div role="status" className="flex items-center gap-2 py-4 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin motion-reduce:animate-none" aria-hidden="true" /> Loading the template...
+        </div>
+      )}
+      <DialogFooter>
+        <Button variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}
+
+interface UnreadTemplateFormProps extends Pick<LaunchTemplateDialogProps, 'onLaunched'> {
+  templateId: string;
+  onCancel: () => void;
+}
+
+/** The launch for a caller who may not read the template: it sends no value and shows none. */
+function UnreadTemplateForm({ templateId, onLaunched, onCancel }: UnreadTemplateFormProps) {
+  const launch = useMutation({
+    mutationFn: async () => getAnsibleJobFromJsonApi((await ansibleJobTemplatesApi.launch(templateId)).data),
+    onSuccess: onLaunched,
+  });
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>Launch Job</DialogTitle>
+        <DialogDescription>Launch a job from this template, with the values the template has at launch.</DialogDescription>
+      </DialogHeader>
+      <p className="py-4 text-sm text-muted-foreground">
+        You cannot view this template&apos;s settings, so they are not shown and cannot be changed for this launch.
+      </p>
+      {launch.error && <FieldError>{launch.error.message}</FieldError>}
+      <DialogFooter>
+        <Button variant="outline" onClick={onCancel}>
+          Cancel
+        </Button>
+        <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { launch.mutate(); }} disabled={launch.isPending}>
+          {launch.isPending && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+          Launch Job
+        </GradientButton>
+      </DialogFooter>
+    </>
   );
 }
 
@@ -77,6 +164,7 @@ function LaunchTemplateForm({ template, jobTypesSupported, onLaunched, onCancel 
   const [values, setValues] = useState(own);
   const [jobType, setJobType] = useState<AnsibleTemplateJobType>(template.job_type ?? 'run');
   const [diffMode, setDiffMode] = useState(template.diff_mode ?? false);
+  const [source, setSource] = useState<LaunchSource>('playbook');
   const [launching, setLaunching] = useState(false);
   // What was refused, at its field; the summary holds only what belongs to no field.
   const [refused, setRefused] = useState<{ fields: Partial<Record<LaunchField, string>>; summary?: string }>({ fields: {} });
@@ -90,6 +178,13 @@ function LaunchTemplateForm({ template, jobTypesSupported, onLaunched, onCancel 
     tags: !supported || prompts.ask_tags_on_launch,
     skip_tags: !supported || prompts.ask_skip_tags_on_launch,
   };
+
+  // Only a playbook from a repository has a source to choose. The template says so itself, because who
+  // may launch it need not be able to read its playbook (#725). A source chosen before the template
+  // changed under the open dialog stays in view, with what the API answers to it.
+  const ownSource = template.playbook_source_mode;
+  const sourceShown = !!ownSource || source !== 'playbook' || !!refused.fields.source_mode;
+  const sourcePrompted = !!template.ask_source_mode_on_launch;
 
   /** What a field's control needs: its value, and whether it can be edited. */
   const control = (name: keyof typeof own) => ({
@@ -128,6 +223,7 @@ function LaunchTemplateForm({ template, jobTypesSupported, onLaunched, onCancel 
         tags: prompted.tags ? values.tags : undefined,
         skip_tags: prompted.skip_tags ? values.skip_tags : undefined,
         ...(jobTypesSupported ? { job_type: jobType, diff_mode: diffMode } : {}),
+        ...(source !== 'playbook' ? { source_mode: source } : {}),
       });
       onLaunched(getAnsibleJobFromJsonApi(res.data));
     } catch (err: unknown) {
@@ -183,6 +279,30 @@ function LaunchTemplateForm({ template, jobTypesSupported, onLaunched, onCancel 
               {refused.fields.diff_mode && <FieldError id="launch_diff_mode_error">{refused.fields.diff_mode}</FieldError>}
             </div>
           </div>
+        )}
+        {sourceShown && (
+          <Field
+            label="Playbook source"
+            htmlFor="launch_source_mode"
+            hint={sourcePrompted ? launchSourceHint(source, ownSource ?? 'cached') : SOURCE_NOT_PROMPTED}
+            hintSize="sm"
+            error={refused.fields.source_mode}
+          >
+            <Select value={source} onValueChange={(value) => { setSource(value as LaunchSource); }} disabled={!sourcePrompted && source === 'playbook'}>
+              <SelectTrigger
+                id="launch_source_mode"
+                aria-describedby={`launch_source_mode-hint${refused.fields.source_mode ? ' launch_source_mode-error' : ''}`}
+                aria-invalid={!!refused.fields.source_mode}
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="playbook">Use the playbook setting at launch</SelectItem>
+                <SelectItem value="cached">{SOURCE_MODE_NAMES.cached}</SelectItem>
+                <SelectItem value="fresh">{SOURCE_MODE_NAMES.fresh}</SelectItem>
+              </SelectContent>
+            </Select>
+          </Field>
         )}
         <Field label="Limit (optional)" hint={hint('limit')} hintSize="sm" error={refused.fields.limit}>
           <Input id="launch_limit" {...control('limit')} placeholder={prompted.limit ? 'Host pattern (e.g., webservers)' : 'None'} />

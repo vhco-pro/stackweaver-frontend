@@ -13,6 +13,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { CaptureContentDetails } from '@/components/vcs/CaptureContentDetails';
+import { captureContentOf } from '@/lib/captureContent';
 import { Ban, CheckCircle2, Clock, FileText, Loader2, RefreshCw, XCircle } from 'lucide-react';
 
 interface SyncRun {
@@ -118,6 +120,7 @@ export function InventorySyncsCard({ inventoryId }: InventorySyncsCardProps) {
         output: (res.data.attributes?.output as string) || '',
         error: (res.data.attributes?.error as string) || '',
         status: (res.data.attributes?.status as string) || '',
+        content: captureContentOf(res.data.attributes),
       };
     },
     enabled: !!selectedSyncId,
@@ -173,12 +176,19 @@ export function InventorySyncsCard({ inventoryId }: InventorySyncsCardProps) {
               <Loader2 className="h-4 w-4 animate-spin" /> Loading output...
             </div>
           ) : (
+            <>
+            {selectedSync?.content && (
+              <div className="max-h-40 shrink-0 overflow-auto">
+                <CaptureContentDetails content={selectedSync.content} />
+              </div>
+            )}
             <div className="flex-1 min-h-0 overflow-auto rounded-md bg-slate-950 p-4">
               <pre className="text-xs text-slate-200 whitespace-pre-wrap break-words font-mono">
                 {selectedSync?.output || (selectedSync?.status === 'running' ? 'Sync is running - waiting for output…' : 'No output captured.')}
                 {selectedSync?.error ? `\n\nError: ${selectedSync.error}` : ''}
               </pre>
             </div>
+            </>
           )}
           <div className="flex justify-end">
             <Button variant="outline" onClick={() => { setSelectedSyncId(null); }}>Close</Button>
