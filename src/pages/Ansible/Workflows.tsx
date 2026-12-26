@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { usePermissions } from '@/hooks/usePermissions';
 import {
@@ -132,7 +132,24 @@ export default function Workflows() {
   });
   const [searchQuery, setSearchQuery] = useState('');
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [runsWorkflow, setRunsWorkflow] = useState<{ id: string; name: string } | null>(null);
+  const [chosenWorkflow, setRunsWorkflow] = useState<{ id: string; name: string } | null>(null);
+  // ?workflow=<id>&run=<id> opens that workflow's run history on the run. It is how a schedule links
+  // to a run it started, so the browser's back action returns to the schedule.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const linkedWorkflowId = searchParams.get('workflow');
+  const linkedRunId = searchParams.get('run') ?? undefined;
+  const runsWorkflow = chosenWorkflow ?? (linkedWorkflowId
+    ? { id: linkedWorkflowId, name: workflows.find((wf) => wf.id === linkedWorkflowId)?.name ?? 'this workflow' }
+    : null);
+  const closeRuns = () => {
+    setRunsWorkflow(null);
+    if (!linkedWorkflowId) return;
+    setSearchParams((params) => {
+      params.delete('workflow');
+      params.delete('run');
+      return params;
+    }, { replace: true });
+  };
   const [launchingId, setLaunchingId] = useState<string | null>(null);
 
   // The workflow whose edit or launch dialog is open. The last one stays while the dialog closes.
@@ -473,8 +490,10 @@ export default function Workflows() {
       {/* Run history + approvals */}
       {runsWorkflow && (
         <WorkflowRunsDialog
+          key={chosenWorkflow ? chosenWorkflow.id : `${runsWorkflow.id}/${linkedRunId ?? ''}`}
           open={!!runsWorkflow}
-          onOpenChange={(open) => { if (!open) setRunsWorkflow(null); }}
+          onOpenChange={(open) => { if (!open) closeRuns(); }}
+          initialRunId={chosenWorkflow ? undefined : linkedRunId}
           workflowId={runsWorkflow.id}
           workflowName={runsWorkflow.name}
           orgName={selectedOrg}

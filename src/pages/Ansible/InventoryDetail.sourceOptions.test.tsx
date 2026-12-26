@@ -196,6 +196,24 @@ describe('InventoryDetail source address and grouping options', () => {
     expect(within(dialog).getByRole('checkbox', { name: 'Group by region' })).toBeChecked();
   });
 
+  it('sends the sync timeout only when it was changed', async () => {
+    const user = userEvent.setup();
+    mockSources(source('aws', { 'sync-timeout': 172800 }));
+    await openSources(user);
+    let dialog = await openEdit(user);
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Group by region' }));
+    await user.click(within(dialog).getByRole('button', { name: /Save/ }));
+    await waitFor(() => { expect(ansibleInventorySourcesApi.update).toHaveBeenCalledTimes(1); });
+    expect(vi.mocked(ansibleInventorySourcesApi.update).mock.calls[0][1]).not.toHaveProperty('sync_timeout');
+    await waitFor(() => { expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); });
+
+    dialog = await openEdit(user);
+    fireEvent.change(within(dialog).getByLabelText('Sync timeout (seconds)'), { target: { value: '3600' } });
+    await user.click(within(dialog).getByRole('button', { name: /Save/ }));
+    await waitFor(() => { expect(ansibleInventorySourcesApi.update).toHaveBeenCalledTimes(2); });
+    expect(vi.mocked(ansibleInventorySourcesApi.update).mock.calls[1][1]).toMatchObject({ sync_timeout: 3600 });
+  });
+
   it("shows an Azure source's own address expression in place of the choice", async () => {
     const user = userEvent.setup();
     mockSources(source('azure', { config: { auth_method: 'managed_identity', hostname_variable: 'computer_name' } }));

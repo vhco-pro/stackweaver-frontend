@@ -486,3 +486,100 @@ describe('a machine credential', () => {
     expect(dialog.queryByLabelText(/private key/i)).toBeNull();
   });
 });
+
+describe('a vault credential', () => {
+  const vault = (attributes: Record<string, unknown>) => ({
+    id: 'cred-1',
+    type: 'ansible-credentials',
+    attributes: { name: 'vault-prod', 'credential-type': 'vault', 'vault-id': '', ...attributes },
+    relationships: { project: { data: null } },
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(ansibleCredentialsApi.create).mockReset().mockResolvedValue({ data: vault({}) } as never);
+    vi.mocked(ansibleCredentialsApi.update).mockReset().mockResolvedValue({ data: vault({}) } as never);
+  });
+
+  async function renderPage(rows: ReturnType<typeof vault>[]) {
+    vi.mocked(ansibleCredentialsApi.list).mockResolvedValue({ data: rows } as never);
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/app/acme/ansible/credentials']}>
+          <Credentials />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await screen.findByRole('heading', { name: 'Credentials' });
+  }
+
+  const chooseType = async (dialog: ReturnType<typeof within>, type: string) => {
+    await userEvent.click(dialog.getByRole('combobox', { name: 'Type' }));
+    await userEvent.click(await screen.findByRole('option', { name: type }));
+  };
+
+  async function openNewVault() {
+    await renderPage([]);
+    await userEvent.click(await screen.findByRole('button', { name: 'New Credential' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.queryByLabelText('Vault ID')).toBeNull();
+    await userEvent.type(dialog.getByLabelText('Name'), 'vault-prod');
+    await userEvent.click(dialog.getByRole('combobox', { name: 'Available to' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Whole organization' }));
+    await chooseType(dialog, 'Ansible Vault');
+    await userEvent.type(dialog.getByLabelText('Vault ID'), 'prod');
+    return dialog;
+  }
+
+  const submitted = async (dialog: ReturnType<typeof within>) => {
+    await userEvent.click(dialog.getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(ansibleCredentialsApi.create).toHaveBeenCalledTimes(1));
+    return vi.mocked(ansibleCredentialsApi.create).mock.calls[0][1];
+  };
+
+  it('is created with its vault ID, and the field says that it is fixed', async () => {
+    const dialog = await openNewVault();
+    expect(dialog.getByLabelText('Vault ID')).toHaveAccessibleDescription(/cannot be changed later/);
+    expect(await submitted(dialog)).toMatchObject({ type: 'vault', vault_id: 'prod' });
+  });
+
+  it('shows a refused vault ID at its field until it is changed', async () => {
+    const dialog = await openNewVault();
+    vi.mocked(ansibleCredentialsApi.create).mockRejectedValueOnce(
+      Object.assign(new Error('vault-id must not contain @'), { pointer: '/data/attributes/vault-id' }),
+    );
+    await userEvent.type(dialog.getByLabelText('Vault ID'), 'a@b');
+    await userEvent.click(dialog.getByRole('button', { name: 'Create' }));
+    expect(await dialog.findByText('vault-id must not contain @')).toBeInTheDocument();
+    expect(dialog.getByLabelText('Vault ID')).toBeInvalid();
+    await userEvent.type(dialog.getByLabelText('Vault ID'), 'c');
+    expect(dialog.queryByText('vault-id must not contain @')).toBeNull();
+  });
+
+  it('loses the vault ID when the type is switched away, also when it is switched back', async () => {
+    const dialog = await openNewVault();
+    await chooseType(dialog, 'SSH');
+    expect(dialog.queryByLabelText('Vault ID')).toBeNull();
+    await chooseType(dialog, 'Ansible Vault');
+    expect(dialog.getByLabelText('Vault ID')).toHaveValue('');
+    await userEvent.type(dialog.getByLabelText('Vault ID'), 'prod');
+    await chooseType(dialog, 'SSH');
+    const input = await submitted(dialog);
+    expect(input.type).toBe('ssh');
+    expect(input.vault_id).toBeUndefined();
+  });
+
+  it('has its vault ID in the list and, disabled, in the edit form', async () => {
+    await renderPage([vault({ 'vault-id': 'prod' }), { ...vault({ name: 'vault-plain' }), id: 'cred-2' }]);
+    expect(await screen.findByText('vault-id: prod')).toBeInTheDocument();
+    expect(screen.getAllByText(/^vault-id:/)).toHaveLength(1);
+    await userEvent.click(screen.getAllByRole('button', { name: 'Credential actions' })[0]);
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Edit' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByLabelText('Vault ID')).toBeDisabled();
+    expect(dialog.getByLabelText('Vault ID')).toHaveValue('prod');
+    await userEvent.click(dialog.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(ansibleCredentialsApi.update).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(ansibleCredentialsApi.update).mock.calls[0][1]).not.toHaveProperty('vault_id');
+  });
+});

@@ -4,6 +4,7 @@ import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it } from 'vitest';
 import type { AnsibleJob } from '@/api/ansible';
+import { getAnsibleJobFromJsonApi } from '@/utils/ansible-jsonapi';
 import { RecentJobsTable } from './RecentJobsTable';
 
 const SHA = '4f2c9e1a7b3d5e8f0a1b2c3d4e5f6a7b8c9d0e1f';
@@ -122,5 +123,68 @@ describe('RecentJobsTable', () => {
     }
     const commit = within(row).getByText(SHA.slice(0, 7)).closest('td');
     expect(commit?.className).toContain(`${classic}text-xs`);
+  });
+});
+
+describe('the time limit (#1618, AC-10)', () => {
+  const running = { status: 'running' as const, finished_at: undefined };
+
+  it('shows the limit beside a running job\'s elapsed time, and nowhere else', () => {
+    renderTable({ jobs: [
+      job('job-1', { ...running, timeout_seconds: 7200 }),
+      job('job-2', { status: 'failed', timeout_seconds: 7200, timed_out: false }),
+      job('job-3', running),
+    ] });
+    expect(within(screen.getByTestId('recent-job-job-1')).getByTestId('recent-job-duration')).toHaveTextContent(/limit 2h$/);
+    for (const id of ['job-2', 'job-3']) expect(screen.getByTestId(`recent-job-${id}`)).not.toHaveTextContent('limit');
+  });
+
+  it('says "Timed out" for a failed job that its limit stopped', () => {
+    renderTable({ jobs: [
+      job('job-1', { status: 'failed', timeout_seconds: 7200, timed_out: true, timeout_phase: 'job' }),
+      job('job-2', { status: 'failed', timeout_seconds: 7200, timed_out: false }),
+    ] });
+    const stopped = within(screen.getByTestId('recent-job-job-1'));
+    expect(stopped.getByText('Timed out')).toBeInTheDocument();
+    expect(stopped.queryByText('Failed')).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('recent-job-job-2')).getByText('Failed')).toBeInTheDocument();
+  });
+});
+
+// #1400, AC-09: the row's job comes from the job resource, with the members the API's recorded
+// Run Command response carries, so a flag the mapping drops shows here.
+describe('the Check badge', () => {
+  const parsed = (attributes: Record<string, unknown>) => getAnsibleJobFromJsonApi({
+    id: 'job-1',
+    type: 'ansible-jobs',
+    attributes: {
+      name: 'Run Command: file',
+      status: 'successful',
+      'diff-mode': false,
+      'created-at': '2026-12-13T10:00:00Z',
+      'updated-at': '2026-12-13T10:04:12Z',
+      ...attributes,
+    },
+    relationships: { inventory: { data: { id: 'inv-1', type: 'ansible-inventories' } } },
+  });
+  const badge = () => screen.getByTestId('recent-job-job-1').querySelector('[data-slot="job-type-badge"]');
+
+  it.each([
+    ['adhoc', 'Check mode: launched with --check'],
+    ['check', 'Check job: launched with --check'],
+  ])('marks a job of type %s launched in check mode', (jobType, title) => {
+    renderTable({ jobs: [parsed({ 'job-type': jobType, 'check-mode': true })] });
+    expect(badge()).toHaveTextContent('Check');
+    expect(badge()).toHaveAttribute('title', title);
+  });
+
+  it('marks a check job of an API that does not report check mode', () => {
+    renderTable({ jobs: [parsed({ 'job-type': 'check' })] });
+    expect(badge()).toHaveTextContent('Check');
+  });
+
+  it.each([false, undefined])('marks no ad hoc job whose check mode is %s', (checkMode) => {
+    renderTable({ jobs: [parsed({ 'job-type': 'adhoc', 'check-mode': checkMode })] });
+    expect(badge()).toBeNull();
   });
 });

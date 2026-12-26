@@ -88,6 +88,7 @@ describe('run placement resources', () => {
     const s = await effectiveSettingsApi.get('inventory-source', 'src-1');
     expect((fetchMock.mock.calls[0] as [string])[0]).toContain('/ansible/inventory-sources/src-1/effective-settings');
     expect(s.run_timeout).toEqual({ value: 5400, level: 'project' });
+    expect(effectiveSettingsFromJsonApi({ id: 'x', type: 'effective-settings', attributes: { 'run-timeout': { value: 86400, level: 'maximum' } } }).run_timeout).toEqual({ value: 86400, level: 'maximum' });
     expect(s.run_image_id).toEqual({ value: null, level: 'deployment' });
     expect(s.identity_binding_id).toEqual({ value: 'ib-1', level: 'organization' });
     expect(s.execution_mode).toBeUndefined();

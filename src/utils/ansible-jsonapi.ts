@@ -12,6 +12,7 @@ import type {
   AnsibleJob,
   AnsibleJobStatus,
   AnsibleJobType,
+  AnsibleJobWait,
   AnsibleLaunchPool,
   AnsibleLaunchPools,
   AnsibleTemplateJobType,
@@ -90,6 +91,7 @@ export function getAnsibleJobFromJsonApi(resource: JsonApiResource): AnsibleJob 
     source_repository: presentAttribute<string>(resource, 'source-repository'),
     source_vcs_account: presentAttribute<string>(resource, 'source-vcs-account'),
     job_type: getAttribute<AnsibleJobType>(resource, 'job-type'),
+    check_mode: presentAttribute<boolean>(resource, 'check-mode'),
     inventory_id: getRelationship(resource, 'inventory')?.id || '',
     job_template_id: getRelationship(resource, 'template')?.id,
     credential_ids: getRelationships(resource, 'credentials').map((r) => r.id),
@@ -116,6 +118,10 @@ export function getAnsibleJobFromJsonApi(resource: JsonApiResource): AnsibleJob 
     finished_at: getAttribute<string>(resource, 'finished-at'),
     output: getAttribute<string>(resource, 'output'),
     error_message: getAttribute<string>(resource, 'error-message'),
+    timeout_seconds: getAttribute<number>(resource, 'timeout-seconds'),
+    timeout_level: getAttribute<string>(resource, 'timeout-level'),
+    timed_out: getAttribute<boolean>(resource, 'timed-out'),
+    timeout_phase: getAttribute<AnsibleJob['timeout_phase']>(resource, 'timeout-phase'),
     created_by: getRelationship(resource, 'created-by')?.id,
     created_at: getAttribute<string>(resource, 'created-at', '') || '',
     updated_at: getAttribute<string>(resource, 'updated-at', '') || '',
@@ -137,6 +143,7 @@ export function getAnsibleJobFromJsonApi(resource: JsonApiResource): AnsibleJob 
       error: w.error ?? '',
       last_successful_sync_at: w['last-successful-sync-at'] ?? null,
     })),
+    waiting_for: getAttribute<AnsibleJobWait[]>(resource, 'waiting-for'),
     placement: placementFromAttributes(getAttribute<unknown>(resource, 'placement')),
   };
 }
@@ -214,6 +221,7 @@ export function getAnsibleInventoryFromJsonApi(resource: JsonApiResource): Ansib
     last_sync_log: getAttribute<string>(resource, 'last-sync-log'),
     update_on_launch: getAttribute<boolean>(resource, 'update-on-launch'),
     update_cache_timeout: getAttribute<number>(resource, 'update-cache-timeout'),
+    require_refresh: getAttribute<boolean>(resource, 'require-refresh'),
     sync_schedulable: getAttribute<boolean>(resource, 'sync-schedulable'),
     source_vars: getAttribute<string>(resource, 'source-vars'),
     constructed_limit: getAttribute<string>(resource, 'constructed-limit'),
@@ -245,6 +253,7 @@ export function getAnsibleCredentialFromJsonApi(resource: JsonApiResource): Ansi
     has_password: getAttribute<boolean>(resource, 'has-password'),
     has_become_password: getAttribute<boolean>(resource, 'has-become-password'),
     applies_connection_settings: getAttribute<boolean>(resource, 'applies-connection-settings'),
+    vault_id: getAttribute<string>(resource, 'vault-id'),
     created_at: getAttribute<string>(resource, 'created-at', '') || '',
     updated_at: getAttribute<string>(resource, 'updated-at', '') || '',
   };
@@ -455,6 +464,9 @@ export function getAnsibleScheduleFromJsonApi(resource: JsonApiResource): Ansibl
     last_run_at: getAttribute<string>(resource, 'last-run-at'),
     last_job_id: getRelationship(resource, 'last-job')?.id,
     last_work_item_id: getRelationship(resource, 'last-work-item')?.id,
+    last_workflow_job_id: resource.relationships && 'last-workflow-job' in resource.relationships
+      ? getRelationship(resource, 'last-workflow-job')?.id ?? null
+      : undefined,
     last_run_status: getAttribute<string>(resource, 'last-run-status'),
     last_run_error: getAttribute<string>(resource, 'last-run-error'),
     run_count: getAttribute<number>(resource, 'run-count', 0) || 0,

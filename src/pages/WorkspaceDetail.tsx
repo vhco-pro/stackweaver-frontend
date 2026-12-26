@@ -30,6 +30,8 @@ import { WorkspaceTags } from '@/components/workspace/WorkspaceTags';
 import { WorkspaceNotifications } from '@/components/workspace/WorkspaceNotifications';
 import { WorkspaceChangeRequests } from '@/components/workspace/WorkspaceChangeRequests';
 import { WorkspaceRunTasks } from '@/components/workspace/WorkspaceRunTasks';
+import { RunTimeoutDialog } from '@/components/workspace/RunTimeoutDialog';
+import { RunTimeoutSummary } from '@/components/workspace/RunTimeoutSummary';
 import { WorkspaceGitCredentials } from '@/components/workspace/WorkspaceGitCredentials';
 import { ImportEnvDialog, type ImportedVariable, type ImportAction } from '@/components/variables/ImportEnvDialog';
 import { Button } from '@/components/ui/button';
@@ -43,7 +45,6 @@ import { computeDisplayStatus } from '@/utils/runStatus';
 import { Input } from '@/components/ui/input';
 import { SearchField } from '@/components/ui/search-field';
 import { Label } from '@/components/ui/label';
-import { Field } from '@/components/ui/field';
 import {
   ArrowLeft,
   BookOpen,
@@ -83,8 +84,6 @@ import { dangerGhostIcon, dangerOutline } from '@/lib/surfaces';
 import { getVcsProviderIcon, getVcsRepoUrl, getVcsCommitUrl } from '@/lib/vcs';
 import { toast } from '@/lib/toast';
 import { effectiveSettingsApi } from '@/api/runPlacement';
-import { InheritedHint } from '@/components/settings/RunPlacementFields';
-import { formatSeconds } from '@/lib/runPlacement';
 import {
   Dialog,
   DialogContent,
@@ -181,8 +180,6 @@ export default function WorkspaceDetail() {
   const [forceUnlockDialogOpen, setForceUnlockDialogOpen] = useState(false);
   const [forceUnlocking, setForceUnlocking] = useState(false);
   const [timeoutDialogOpen, setTimeoutDialogOpen] = useState(false);
-  const [timeoutValue, setTimeoutValue] = useState<number>(7200); // Default: 2 hours in seconds
-  const [savingTimeout, setSavingTimeout] = useState(false);
   const [deleteVariableDialogOpen, setDeleteVariableDialogOpen] = useState(false);
   const [variableToDelete, setVariableToDelete] = useState<Variable | null>(null);
   const [deletingVariable, setDeletingVariable] = useState(false);
@@ -752,28 +749,6 @@ export default function WorkspaceDetail() {
       isConfirmable: run.actions?.['is-confirmable'],
     });
     return <StatusBadge status={displayStatus} variant="outline" />;
-  };
-  
-
-  const formatTimeout = (seconds: number): string => {
-    if (seconds < 60) {
-      return `${seconds} second${seconds !== 1 ? 's' : ''}`;
-    } else if (seconds < 3600) {
-      const minutes = Math.round(seconds / 60);
-      return `${minutes} minute${minutes !== 1 ? 's' : ''}`;
-    } else {
-      const hours = seconds / 3600;
-      if (hours % 1 === 0) {
-        return `${hours} hour${hours !== 1 ? 's' : ''}`;
-      } else {
-        const wholeHours = Math.floor(hours);
-        const minutes = Math.round((hours - wholeHours) * 60);
-        if (minutes === 0) {
-          return `${wholeHours} hour${wholeHours !== 1 ? 's' : ''}`;
-        }
-        return `${wholeHours} hour${wholeHours !== 1 ? 's' : ''} ${minutes} minute${minutes !== 1 ? 's' : ''}`;
-      }
-    }
   };
 
   const formatTimeAgo = (date: Date) => {
@@ -1511,7 +1486,6 @@ export default function WorkspaceDetail() {
                     variant="ghost"
                     size="sm"
                     onClick={() => {
-                      setTimeoutValue(workspace.run_timeout || effectiveSettings?.run_timeout?.value || 7200);
                       setTimeoutDialogOpen(true);
                     }}
                     className="h-6 px-2 text-xs"
@@ -1522,19 +1496,7 @@ export default function WorkspaceDetail() {
                     Edit
                   </Button>
                 </div>
-                <div className="font-medium" data-testid="workspace-run-timeout">
-                  {workspace.run_timeout
-                    ? formatTimeout(workspace.run_timeout)
-                    : effectiveSettings?.run_timeout ? formatSeconds(effectiveSettings.run_timeout.value) : 'Inherited'}
-                </div>
-                {!workspace.run_timeout && (
-                  <InheritedHint
-                    setting={effectiveSettings?.run_timeout}
-                    ownLevel="workspace"
-                    describe={formatSeconds}
-                    testId="workspace-run-timeout-inherited"
-                  />
-                )}
+                <RunTimeoutSummary own={workspace.run_timeout} effective={effectiveSettings?.run_timeout} />
                 <div className="text-xs text-muted-foreground mt-1">
                   Applies will be automatically cancelled after this duration
                 </div>
@@ -1570,109 +1532,16 @@ export default function WorkspaceDetail() {
             </div>
           </div>
           
-          {/* Timeout Configuration Dialog */}
-          <Dialog open={timeoutDialogOpen} onOpenChange={setTimeoutDialogOpen}>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Configure Run Timeout</DialogTitle>
-                <DialogDescription>
-                  Set the maximum duration for apply operations. Runs exceeding this timeout will be automatically cancelled.
-                </DialogDescription>
-              </DialogHeader>
-              <div className="space-y-4 py-4">
-                <Field
-                  label="Timeout (hours)"
-                  hint={<>Current: {formatTimeout(timeoutValue)} ({timeoutValue} seconds)</>}
-                >
-                  <Input
-                    id="timeout-hours"
-                    type="number"
-                    min="0.5"
-                    max="24"
-                    step="0.5"
-                    value={timeoutValue / 3600}
-                    onChange={(e) => {
-                      const hours = parseFloat(e.target.value);
-                      if (!isNaN(hours) && hours > 0) {
-                        setTimeoutValue(Math.round(hours * 3600));
-                      }
-                    }}
-                    placeholder="2"
-                  />
-                </Field>
-                <div className="text-sm text-muted-foreground bg-muted/50 p-3 rounded-md">
-                  <strong>Note:</strong> This is a StackWeaver-specific feature. TFE-compatible clients will ignore this setting.
-                </div>
-              </div>
-              <DialogFooter>
-                <Button
-                  variant="outline"
-                  onClick={() => setTimeoutDialogOpen(false)}
-                  disabled={savingTimeout}
-                >
-                  Cancel
-                </Button>
-                {!!workspace?.run_timeout && (
-                  <Button
-                    variant="outline"
-                    disabled={savingTimeout}
-                    onClick={() => {
-                      void (async () => {
-                        if (!orgName || !workspaceName) return;
-                        setSavingTimeout(true);
-                        try {
-                          // 0 defers to the project, the organization and the platform default.
-                          await workspacesApi.update(orgName, workspaceName, { 'run-timeout': 0 });
-                          void refetchData();
-                          setTimeoutDialogOpen(false);
-                          toast.success('The workspace now inherits its run timeout');
-                        } catch (error) {
-                          toast.error(error instanceof Error ? error.message : 'Failed to update timeout');
-                        } finally {
-                          setSavingTimeout(false);
-                        }
-                      })();
-                    }}
-                  >
-                    Inherit
-                  </Button>
-                )}
-                <GradientButton
-                  ramp="app"
-                  className="w-auto px-4 py-2"
-                  onClick={() => {
-                    void (async () => {
-                      if (!orgName || !workspaceName) return;
-                      setSavingTimeout(true);
-                      try {
-                        await workspacesApi.update(orgName, workspaceName, {
-                          'run-timeout': timeoutValue,
-                        });
-                        void refetchData();
-                        setTimeoutDialogOpen(false);
-                        toast.success('Run timeout updated successfully');
-                      } catch (error) {
-                        console.error('Failed to update timeout:', error);
-                        toast.error(error instanceof Error ? error.message : 'Failed to update timeout');
-                      } finally {
-                        setSavingTimeout(false);
-                      }
-                    })();
-                  }}
-                  disabled={savingTimeout}
-                >
-                  {savingTimeout ? (
-                    <>
-                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                      Saving...
-                    </>
-                  ) : (
-                    'Save'
-                  )}
-                </GradientButton>
-              </DialogFooter>
-            </DialogContent>
-          </Dialog>
+          {orgName && workspaceName && (
+            <RunTimeoutDialog
+              open={timeoutDialogOpen}
+              onOpenChange={setTimeoutDialogOpen}
+              orgName={orgName}
+              workspaceName={workspaceName}
+              seconds={workspace?.run_timeout}
+              onSaved={() => { void refetchData(); }}
+            />
+          )}
         </TabsContent>
 
         {/* Runs Tab */}

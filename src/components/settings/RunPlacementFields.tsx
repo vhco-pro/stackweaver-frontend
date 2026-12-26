@@ -17,6 +17,7 @@ const LEVEL_LABELS: Record<SettingLevel, string> = {
   project: 'the project',
   organization: 'the organization',
   deployment: 'the platform default',
+  maximum: "the installation's maximum",
 };
 
 /**

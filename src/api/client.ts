@@ -3436,6 +3436,8 @@ export interface DeploymentSettings {
   images_allowed_registries: string[];
   hosted_default_max_concurrent_jobs: number;
   run_timeout_default: number;
+  /** The largest run timeout any level may set; undefined when the API does not report it. */
+  run_timeout_max?: number;
   sync_timeout: number;
   job_log_max_bytes: number;
   cache_size_limit: number;
@@ -3485,6 +3487,7 @@ export function deploymentSettingsFrom(v: unknown): DeploymentSettings {
     images_allowed_registries: Array.isArray(d['images-allowed-registries']) ? (d['images-allowed-registries'] as unknown[]).map(String) : [],
     hosted_default_max_concurrent_jobs: Number(d['hosted-default-max-concurrent-jobs']) || 0,
     run_timeout_default: Number(d['run-timeout-default']) || 0,
+    run_timeout_max: Number(d['run-timeout-max']) || undefined,
     sync_timeout: Number(d['sync-timeout']) || 0,
     job_log_max_bytes: Number(d['job-log-max-bytes']) || 0,
     cache_size_limit: Number(d['cache-size-limit']) || 0,

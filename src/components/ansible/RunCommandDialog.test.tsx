@@ -7,8 +7,10 @@
 // other pools the project may use. The organization's pool list, which needs pool management, is
 // not read. Against an older API, whose launch-pools read answers 404, the dialog keeps its
 // earlier choices: Hosted capacity and the organization's agent pools (one-launcher spec, B1,
-// AC28), and the field is no longer called "Runner".
+// AC28), and the field is no longer called "Runner". The last group pins the check and diff mode
+// switches.
 
+import { useState } from 'react';
 import { beforeAll, beforeEach, describe, it, expect, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -223,5 +225,102 @@ describe('RunCommandDialog placement against an API with launch pools', () => {
     await user.click(screen.getByRole('button', { name: 'Run' }));
     await waitFor(() => { expect(ansibleAdHocApi.runCommand).toHaveBeenCalledTimes(1); });
     expect(vi.mocked(ansibleAdHocApi.runCommand).mock.calls[0][1].agent_pool_id).toBeUndefined();
+  });
+});
+
+// #1400, AC-08: the two switches exist only against an API that reports support for them, and each
+// attribute is sent only while its switch is on.
+describe('RunCommandDialog check and diff mode', () => {
+  const CHECK = 'Check mode (dry run)';
+  const DIFF = 'Show differences';
+
+  const supported = (support: Record<string, boolean>) => {
+    vi.mocked(ansibleAdHocApi.listModules).mockResolvedValue({ data: { attributes: { modules: ['ping'], ...support } } });
+  };
+  const sent = () => vi.mocked(ansibleAdHocApi.runCommand).mock.calls[0][1];
+  const run = async () => {
+    const button = screen.getByRole('button', { name: 'Run' });
+    await waitFor(() => { expect(button).toBeEnabled(); });
+    await userEvent.click(button);
+    await waitFor(() => { expect(ansibleAdHocApi.runCommand).toHaveBeenCalledTimes(1); });
+  };
+
+  /** The inventory page's use of the dialog: it stays mounted, and reopens for the same limit. */
+  function Reopenable() {
+    const [open, setOpen] = useState(true);
+    return (
+      <>
+        <button type="button" onClick={() => { setOpen(true); }}>Reopen</button>
+        <RunCommandDialog open={open} onOpenChange={setOpen} inventoryId="inv-1" orgName="acme" credentials={[]} initialLimit="web1" />
+      </>
+    );
+  }
+  const renderReopenable = () => render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter><Reopenable /></MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  it('offers both switches, off, and sends neither attribute while they are off', async () => {
+    supported({ 'supports-check-mode': true, 'supports-diff-mode': true });
+    renderDialog();
+    expect(await screen.findByRole('switch', { name: CHECK })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: DIFF })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: CHECK })).toHaveAccessibleDescription(/command and shell are skipped unless they have creates or removes\. .* one that ignores it can change the hosts/);
+    expect(screen.getByRole('switch', { name: DIFF })).toHaveAccessibleDescription(/changes to files and templates.*show file contents to everyone who can read the job/);
+    await run();
+    expect(sent()).not.toHaveProperty('check_mode');
+    expect(sent()).not.toHaveProperty('diff_mode');
+  });
+
+  it.each([
+    [CHECK, 'check_mode', 'diff_mode'],
+    [DIFF, 'diff_mode', 'check_mode'],
+  ])('sends only the attribute of the switch that is on: %s', async (name, on, off) => {
+    supported({ 'supports-check-mode': true, 'supports-diff-mode': true });
+    renderDialog();
+    await userEvent.click(await screen.findByRole('switch', { name }));
+    await run();
+    expect(sent()).toHaveProperty(on, true);
+    expect(sent()).not.toHaveProperty(off);
+  });
+
+  it.each(['Cancel', 'Close'])('turns both off when %s closes it and it reopens for the same limit', async (close) => {
+    supported({ 'supports-check-mode': true, 'supports-diff-mode': true });
+    renderReopenable();
+    await userEvent.click(await screen.findByRole('switch', { name: CHECK }));
+    await userEvent.click(screen.getByRole('switch', { name: DIFF }));
+    await userEvent.click(screen.getByRole('button', { name: close }));
+    await waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull(); });
+    await userEvent.click(screen.getByRole('button', { name: 'Reopen' }));
+    expect(await screen.findByRole('switch', { name: CHECK })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: DIFF })).not.toBeChecked();
+    await run();
+    expect(sent()).not.toHaveProperty('check_mode');
+    expect(sent()).not.toHaveProperty('diff_mode');
+  });
+
+  it('turns both off after a launch too', async () => {
+    supported({ 'supports-check-mode': true, 'supports-diff-mode': true });
+    renderReopenable();
+    await userEvent.click(await screen.findByRole('switch', { name: CHECK }));
+    await userEvent.click(screen.getByRole('switch', { name: DIFF }));
+    await run();
+    expect(sent()).toMatchObject({ check_mode: true, diff_mode: true });
+    await userEvent.click(await screen.findByRole('button', { name: 'Reopen' }));
+    expect(await screen.findByRole('switch', { name: CHECK })).not.toBeChecked();
+    expect(screen.getByRole('switch', { name: DIFF })).not.toBeChecked();
+  });
+
+  it('shows neither switch against an API that does not report support', async () => {
+    supported({});
+    renderDialog();
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Module *' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'ping' }));
+    expect(screen.queryByRole('switch', { name: CHECK })).toBeNull();
+    expect(screen.queryByRole('switch', { name: DIFF })).toBeNull();
+    await run();
+    expect(sent()).not.toHaveProperty('check_mode');
+    expect(sent()).not.toHaveProperty('diff_mode');
   });
 });

@@ -16,7 +16,7 @@ import { toast } from '@/lib/toast';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePermissions } from '@/hooks/usePermissions';
-import { ansibleSchedulesApi, type AnsibleSchedule, type ScheduleType } from '@/api/ansible';
+import { ansibleSchedulesApi, type AnsibleSchedule, type ScheduleFailure, type ScheduleType } from '@/api/ansible';
 import { getAnsibleScheduleFromJsonApi } from '@/utils/ansible-jsonapi';
 import { fetchAllPages } from '@/lib/pagination';
 import { Page } from '@/components/layout/Page';
@@ -38,11 +38,11 @@ import { th as labTh, td as labTd } from '@/components/ansible/playbook-detail/t
 import { useFailureDismissal } from '@/components/ansible/playbook-detail/failureDismissal';
 import { ScheduleLane } from '@/components/ansible/schedules/ScheduleLane';
 import { FailureActions, LastStatus, NextRun, TargetLine, ZoneChip } from '@/components/ansible/schedules/ScheduleBits';
-import { isLaunchRefused, isRunInProgress, latestFailureOf, nextRunOf } from '@/lib/schedules/status';
+import { areRunsWithheld, isLaunchRefused, latestFailureOf, nextRunOf, scheduleRefreshInterval } from '@/lib/schedules/status';
 import { useNow } from '@/hooks/useNow';
 import { describeRecurrence } from '@/lib/schedules/recurrence';
 import { fetchSchedulesUpcoming, hasRecentRuns, scheduleListCapabilities, type ClockChange, type Upcoming } from '@/lib/schedules/api';
-import { useScheduleTargets } from '@/lib/schedules/targets';
+import { scheduleRunHref, useScheduleTargets } from '@/lib/schedules/targets';
 import { clockChangeDay, clockChangeSentence, distance, longDay, showClock, zonedParts } from '@/lib/schedules/time';
 import { textScale } from '@/lib/controlStyles';
 import { cn } from '@/lib/utils';
@@ -88,7 +88,7 @@ export default function Schedules() {
       );
       return { schedules: res.items.map(getAnsibleScheduleFromJsonApi), capabilities: scheduleListCapabilities(meta) };
     },
-    refetchInterval: (query) => (query.state.data?.schedules.some(isRunInProgress) ? 5000 : false),
+    refetchInterval: (query) => scheduleRefreshInterval(query.state.data?.schedules ?? []),
   });
   const schedules = useMemo(() => list.data?.schedules ?? [], [list.data]);
   const { targetOf } = useScheduleTargets(selectedOrg, schedules);
@@ -148,6 +148,7 @@ export default function Schedules() {
       refresh();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to run the schedule');
+      refresh(); // the schedule records a refused launch as its last run
     } finally {
       setBusyId(null);
     }
@@ -165,7 +166,9 @@ export default function Schedules() {
   };
 
   const now = useNow(true, 30_000);
-  const servesRecent = schedules.length > 0 && schedules.every(hasRecentRuns);
+  // The last 24 hours leave out the schedules whose runs the API withholds, and say how many.
+  const withheldCount = schedules.filter(areRunsWithheld).length;
+  const servesRecent = schedules.length > withheldCount && schedules.every((s) => hasRecentRuns(s) || areRunsWithheld(s));
 
   // Search and type chips filter in the browser.
   const matches = (s: AnsibleSchedule) => {
@@ -232,13 +235,14 @@ export default function Schedules() {
   // The newest failure across schedules, or a refused launch when newer.
   const failure = schedules
     .flatMap((s) => {
-      const out: { s: AnsibleSchedule; id: string; at: string; refused: boolean; job: boolean }[] = [];
+      const out: { s: AnsibleSchedule; id: string; at: string; refused: boolean; run?: ScheduleFailure }[] = [];
       const latest = latestFailureOf(s);
-      if (latest) out.push({ s, id: latest.id, at: latest.createdAt, refused: false, job: latest.kind === 'job' });
-      if (isLaunchRefused(s) && s.last_run_at) out.push({ s, id: `refused-${s.id}-${s.last_run_at}`, at: s.last_run_at, refused: true, job: false });
+      if (latest) out.push({ s, id: latest.id, at: latest.createdAt, refused: false, run: latest });
+      if (isLaunchRefused(s) && s.last_run_at) out.push({ s, id: `refused-${s.id}-${s.last_run_at}`, at: s.last_run_at, refused: true });
       return out;
     })
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+  const failureHref = failure?.run && scheduleRunHref(selectedOrg, failure.s, failure.run);
   const showFailure = failure && dismissed !== failure.id;
 
   const createAction = canManageSchedules ? (
@@ -349,7 +353,10 @@ export default function Schedules() {
                     <span className={cn('font-[550]', textScale.control)}>{totals.canceled} canceled</span>
                   ) : null}
                 </span>
-                <span className={tileSub}>{totals.ok} of {totals.all} runs successful</span>
+                <span className={tileSub}>
+                  {totals.ok} of {totals.all} runs successful
+                  {withheldCount > 0 ? ` · Partial: ${withheldCount} schedule${withheldCount === 1 ? '' : 's'} not included` : ''}
+                </span>
               </Card>
             )}
             {nextChange && (
@@ -403,14 +410,14 @@ export default function Schedules() {
                   <Link to={`/app/${selectedOrg}/ansible/schedules/${failure.s.id}`} className="hover:underline underline-offset-2">{failure.s.name}</Link>
                 </span>
                 <span className="text-muted-foreground">
-                  {failure.job ? (
-                    <>job <Link to={`/app/${selectedOrg}/ansible/jobs/${failure.id}`} className={cn('font-mono hover:underline', textScale.mono)}>{failure.id.slice(0, 12)}</Link> · </>
+                  {failure.run && failureHref ? (
+                    <>{failure.run.kind === 'job' ? 'job' : 'run'} <Link to={failureHref} className={cn('font-mono hover:underline', textScale.mono)}>{failure.id.slice(0, 12)}</Link> · </>
                   ) : null}
                   {distance(failure.at, now)}
                 </span>
                 {failure.refused && failure.s.last_run_error && <span className="text-slate-700 dark:text-slate-300">{failure.s.last_run_error}</span>}
               </div>
-              <FailureActions orgName={selectedOrg} jobId={failure.job ? failure.id : undefined} onDismiss={() => { dismiss(failure.id); }} />
+              <FailureActions failure={failure.run} href={failureHref} onDismiss={() => { dismiss(failure.id); }} />
             </div>
           )}
 

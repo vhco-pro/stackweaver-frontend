@@ -4,6 +4,7 @@
 
 import type { AnsibleJob, AnsibleJobTemplate, AnsiblePlaybook, AnsibleSchedule, AnsibleTemplateRun } from '@/api/ansible';
 import type { SettingLevel } from '@/api/runPlacement';
+import { formatSeconds } from '@/lib/runPlacement';
 import { hasCurrentSnapshot, isFreshMode, outcomeOf } from '@/components/ansible/playbook-detail/model';
 
 /** What a launch runs from the playbook: the synced commit, or a fresh capture of the branch. */
@@ -38,20 +39,16 @@ export function inheritedFrom(level: SettingLevel | null | undefined): string | 
       return 'from the organization';
     case 'deployment':
       return 'platform default';
+    case 'maximum':
+      return "the installation's maximum";
     default:
       return null;
   }
 }
 
-/** A timeout in seconds as the lab writes it: "1h", "1h 30m", "45m", or "No timeout" for 0. */
+/** A timeout in seconds as the lab writes it: "1h", "1h 30m", "30s", or "Inherited" for 0, which defers to the next level. */
 export function formatTimeout(seconds: number | undefined | null): string {
-  if (!seconds) return 'No timeout';
-  const minutes = Math.round(seconds / 60);
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  if (h && m) return `${h}h ${m}m`;
-  if (h) return `${h}h`;
-  return `${m}m`;
+  return seconds ? formatSeconds(seconds) : 'Inherited';
 }
 
 export type NextRun =

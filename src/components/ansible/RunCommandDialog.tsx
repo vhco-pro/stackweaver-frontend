@@ -18,7 +18,7 @@ import {
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Field } from '@/components/ui/field';
+import { Field, FieldHint } from '@/components/ui/field';
 import {
   Select,
   SelectContent,
@@ -29,6 +29,8 @@ import {
 import { Switch } from '@/components/ui/switch';
 import { Loader2, Terminal } from 'lucide-react';
 import { toast } from '@/lib/toast';
+
+const MODES_OFF = { check_mode: false, diff_mode: false };
 
 interface RunCommandDialogProps {
   open: boolean;
@@ -60,16 +62,42 @@ export function RunCommandDialog({ open, onOpenChange, inventoryId, orgName, pro
     verbosity: 0,
     forks: 5,
     become_enabled: false,
+    ...MODES_OFF,
   });
 
-  const { data: modules = [] } = useQuery({
+  // The dialog stays mounted, so the two modes are turned off as it closes: a dry run is asked for
+  // each time, and never carried over to the next command by accident.
+  const setOpen = (next: boolean) => {
+    if (!next) setForm((current) => ({ ...current, ...MODES_OFF }));
+    onOpenChange(next);
+  };
+
+  const { data: allowlist } = useQuery({
     queryKey: ['adhocModules', orgName],
     queryFn: async () => {
       const res = await ansibleAdHocApi.listModules(orgName);
-      return res.data.attributes.modules;
+      return res.data.attributes;
     },
     enabled: !!orgName && open,
   });
+  const modules = allowlist?.modules ?? [];
+  // An API without check and diff mode for Run Command does not report them; no switch is shown (#1400).
+  const modeSwitches = [
+    {
+      key: 'check_mode' as const,
+      id: 'adhoc-check-mode',
+      supported: allowlist?.['supports-check-mode'] === true,
+      label: 'Check mode (dry run)',
+      hint: "Runs the module in Ansible's check mode: it reports what it would change. command and shell are skipped unless they have creates or removes. A module that does not support check mode may be skipped, and one that ignores it can change the hosts.",
+    },
+    {
+      key: 'diff_mode' as const,
+      id: 'adhoc-diff-mode',
+      supported: allowlist?.['supports-diff-mode'] === true,
+      label: 'Show differences',
+      hint: 'Shows the changes to files and templates the module makes, or would make in check mode. They show file contents to everyone who can read the job.',
+    },
+  ].filter((mode) => mode.supported);
 
   // The API settles the default project at launch, so it is looked up again each time the dialog
   // opens. Until it is known, only the organization-wide credentials are offered.
@@ -119,9 +147,10 @@ export function RunCommandDialog({ open, onOpenChange, inventoryId, orgName, pro
         verbosity: form.verbosity,
         forks: form.forks,
         become_enabled: form.become_enabled,
+        ...Object.fromEntries(modeSwitches.filter((mode) => form[mode.key]).map((mode) => [mode.key, true])),
       });
       toast.success('Ad hoc command launched');
-      onOpenChange(false);
+      setOpen(false);
       void navigate(`/app/${orgName}/ansible/jobs/${res.data.id}`);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to launch command');
@@ -131,7 +160,7 @@ export function RunCommandDialog({ open, onOpenChange, inventoryId, orgName, pro
   };
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -258,9 +287,23 @@ export function RunCommandDialog({ open, onOpenChange, inventoryId, orgName, pro
               onCheckedChange={(v) => { setForm({ ...form, become_enabled: v }); }}
             />
           </div>
+          {modeSwitches.map((mode) => (
+            <div key={mode.key} className="flex items-center justify-between gap-4 rounded-md border px-3 py-2">
+              <div className="space-y-1">
+                <Label variant="choice" htmlFor={mode.id}>{mode.label}</Label>
+                <FieldHint size="sm" id={`${mode.id}-hint`}>{mode.hint}</FieldHint>
+              </div>
+              <Switch
+                id={mode.id}
+                aria-describedby={`${mode.id}-hint`}
+                checked={form[mode.key]}
+                onCheckedChange={(v) => { setForm({ ...form, [mode.key]: v }); }}
+              />
+            </div>
+          ))}
         </div>
         <div className="flex justify-end gap-2">
-          <Button variant="outline" onClick={() => { onOpenChange(false); }}>Cancel</Button>
+          <Button variant="outline" onClick={() => { setOpen(false); }}>Cancel</Button>
           <GradientButton ramp="app" className="w-auto" disabled={busy || lookingUp || !form.module} onClick={() => { void handleRun(); }}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Terminal className="h-4 w-4 mr-2" />}
             Run

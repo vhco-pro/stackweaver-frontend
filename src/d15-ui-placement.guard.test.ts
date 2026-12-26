@@ -120,6 +120,11 @@ const EFFECTIVE_SETTING_SURFACES = [
   'pages/Ansible/InventoryDetail.tsx',
 ];
 
+// The same surfaces for the hint itself: WorkspaceDetail.tsx renders it through RunTimeoutSummary.tsx.
+const INHERITED_HINT_SURFACES = EFFECTIVE_SETTING_SURFACES.map((file) =>
+  file === 'pages/WorkspaceDetail.tsx' ? 'components/workspace/RunTimeoutSummary.tsx' : file,
+);
+
 const AGENT_POOLS_PAGE = ['pages/Settings/AgentPools.tsx'];
 
 const PLACEMENTS: Placement[] = [
@@ -145,7 +150,7 @@ const PLACEMENTS: Placement[] = [
     row: 'Effective settings with the level each came from: the "Inherited from ..." hint',
     module: 'components/settings/RunPlacementFields',
     name: 'InheritedHint',
-    allowed: EFFECTIVE_SETTING_SURFACES,
+    allowed: INHERITED_HINT_SURFACES,
   },
   {
     row: 'Effective settings: the read the hints render',

@@ -80,6 +80,7 @@ export function DeploymentSettingsPanel() {
           <dl className="grid gap-3 grid-cols-2 lg:grid-cols-4">
             <Row label="Allowed registries" value={d.images_allowed_registries.length ? d.images_allowed_registries.join(', ') : 'Any'} />
             <Row label="Run timeout default" value={formatSeconds(d.run_timeout_default)} />
+            {d.run_timeout_max && <Row label="Run timeout maximum" value={formatSeconds(d.run_timeout_max)} />}
             <Row label="Sync timeout" value={formatSeconds(d.sync_timeout)} />
             <Row label="Job log cap" value={formatBytes(d.job_log_max_bytes)} />
             <Row label="Cache size limit" value={formatBytes(d.cache_size_limit)} />

@@ -19,6 +19,7 @@ import { RunPill } from '@/components/ansible/playbook-detail/RunStatus';
 import { pillBase, pillTone } from '@/components/ansible/playbook-detail/pillStyle';
 import { head, row, table, td, tdRight, th, tsub } from '@/components/ansible/playbook-detail/tableStyle';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { formatSeconds } from '@/lib/runPlacement';
 import { cn } from '@/lib/utils';
 import { textScale } from '@/lib/controlStyles';
 import { jobCommitUrl } from './commitUrl';
@@ -69,7 +70,11 @@ export function RecentJobsTable({ orgName, jobs, name, secondLine, rowActions }:
         {jobs.map((job) => {
           const live = job.status === 'running' || job.status === 'pending';
           const warnings = job.warnings_count ?? 0;
-          const duration = formatDuration(job.started_at, job.finished_at);
+          const elapsed = formatDuration(job.started_at, job.finished_at);
+          // A running job shows how long it may run beside how long it has (#1618).
+          const duration = job.status === 'running' && job.timeout_seconds
+            ? <>{elapsed} <span className="whitespace-nowrap">limit {formatSeconds(job.timeout_seconds)}</span></>
+            : elapsed;
           return (
             <TableRow key={job.id} data-testid={`recent-job-${job.id}`} className={row}>
               <TableCell className={cn(td, 'min-w-0 [overflow-wrap:anywhere]')}>
@@ -83,15 +88,14 @@ export function RecentJobsTable({ orgName, jobs, name, secondLine, rowActions }:
                   >
                     {name ? name(job) : job.id.slice(0, 12)}
                   </Link>
-                  {/* A check or syntax job changed nothing on its hosts (#1376). */}
-                  <JobTypeBadge jobType={job.job_type} />
+                  <JobTypeBadge jobType={job.job_type} checkMode={job.check_mode} />
                 </span>
                 <div className={tsub}>{secondLine(job)}</div>
               </TableCell>
               <TableCell className={td}>
                 <span className="flex flex-wrap items-center gap-1.5">
                   <span className={cn("text-muted-foreground sm:hidden", rowText.meta)}>Status:</span>
-                  <RunPill outcome={outcomeOf(job.status)} />
+                  <RunPill outcome={outcomeOf(job.status)} label={job.status === 'failed' && job.timed_out ? 'Timed out' : undefined} />
                   {job.has_warnings && (
                     <span className={cn(pillBase, pillTone.warn)} title={`${warnings} warning${warnings === 1 ? '' : 's'}`}>
                       <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5" />

@@ -128,7 +128,8 @@ import { effectiveSettingsApi } from '@/api/runPlacement';
 import { IdentityBindingSelect, InheritedHint, RunImageSelect } from '@/components/settings/RunPlacementFields';
 import { useIdentityBindingOptions, useRunImages } from '@/hooks/useRunPlacement';
 import { bindingLabel, formatSeconds, runImageLabel } from '@/lib/runPlacement';
-import { MAX_RUN_TIMEOUT_MINUTES, minutesText, parseTimeoutMinutes } from '@/lib/runTimeout';
+import { attributeRefusal } from '@/lib/attributeRefusal';
+import { TIMEOUT_HINT, minutesText, parseTimeoutMinutes } from '@/lib/runTimeout';
 
 
 
@@ -243,6 +244,9 @@ export default function JobTemplateDetail() {
   // what someone else saved in the meantime.
   const [editOpened, setEditOpened] = useState<Partial<TemplateEdit>>({});
   const editTimeout = parseTimeoutMinutes(editForm.timeout_minutes);
+  // The API's message when it refused the timeout: only it knows the operator's maximum.
+  const [timeoutRefused, setTimeoutRefused] = useState<string>();
+  const editTimeoutError = editTimeout.error ?? timeoutRefused;
   const { data: effective } = useQuery({
     queryKey: ['effectiveSettings', 'job-template', templateId],
     queryFn: () => effectiveSettingsApi.get('job-template', templateId!),
@@ -469,6 +473,7 @@ export default function JobTemplateDetail() {
   if (editDialogOpen !== prevEditDialogOpen) {
     setPrevEditDialogOpen(editDialogOpen);
     if (editDialogOpen && template) {
+      setTimeoutRefused(undefined);
       const form = {
         name: template.name || '',
         description: template.description || '',
@@ -565,6 +570,9 @@ export default function JobTemplateDetail() {
       toast.success('Job template updated successfully');
     } catch (err: unknown) {
       console.error('Failed to update job template:', err);
+      const refused = attributeRefusal(err, 'timeout-seconds');
+      setTimeoutRefused(refused);
+      if (refused) return;
       const message = err instanceof Error ? err instanceof Error ? err.message : 'Unknown error' : 'Failed to update job template';
       toast.error(message);
     } finally {
@@ -1145,19 +1153,15 @@ export default function JobTemplateDetail() {
                 <Label htmlFor="timeout_minutes">Timeout (minutes)</Label>
                 <Input
                   id="timeout_minutes"
-                  type="number"
-                  min={0}
-                  max={MAX_RUN_TIMEOUT_MINUTES}
-                  step="any"
                   inputMode="decimal"
-                  aria-invalid={!!editTimeout.error}
+                  aria-invalid={!!editTimeoutError}
                   value={editForm.timeout_minutes}
-                  onChange={(e) => setEditForm({ ...editForm, timeout_minutes: e.target.value })}
+                  onChange={(e) => { setEditForm({ ...editForm, timeout_minutes: e.target.value }); setTimeoutRefused(undefined); }}
                   placeholder="Inherit"
                 />
-                <FieldHint size="sm">Empty or 0 uses the project's, then the organization's, then the platform default. A job exceeding it is stopped.</FieldHint>
-                {editTimeout.error && <FieldError size="sm" data-testid="template-timeout-error">{editTimeout.error}</FieldError>}
-                {!editTimeout.error && !editTimeout.seconds && (
+                <FieldHint size="sm">{TIMEOUT_HINT} A job exceeding it is stopped.</FieldHint>
+                {editTimeoutError && <FieldError size="sm" data-testid="template-timeout-error">{editTimeoutError}</FieldError>}
+                {!editTimeoutError && !editTimeout.seconds && (
                   <InheritedHint
                     setting={effective?.run_timeout}
                     ownLevel="job-template"
