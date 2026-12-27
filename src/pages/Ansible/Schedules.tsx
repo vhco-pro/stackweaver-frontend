@@ -38,7 +38,7 @@ import { th as labTh, td as labTd } from '@/components/ansible/playbook-detail/t
 import { useFailureDismissal } from '@/components/ansible/playbook-detail/failureDismissal';
 import { ScheduleLane } from '@/components/ansible/schedules/ScheduleLane';
 import { FailureActions, LastStatus, NextRun, TargetLine, ZoneChip } from '@/components/ansible/schedules/ScheduleBits';
-import { areRunsWithheld, isLaunchRefused, latestFailureOf, nextRunOf, recentRunTotal, scheduleRefreshInterval } from '@/lib/schedules/status';
+import { areRunsWithheld, isLaunchRefused, latestFailureOf, MISSING_RUN_TEXT, missingRunOf, nextRunOf, recentRunTotal, scheduleRefreshInterval } from '@/lib/schedules/status';
 import { useNow } from '@/hooks/useNow';
 import { describeRecurrence } from '@/lib/schedules/recurrence';
 import { fetchSchedulesUpcoming, hasRecentRuns, scheduleListCapabilities, type ClockChange, type Upcoming } from '@/lib/schedules/api';
@@ -191,12 +191,16 @@ export default function Schedules() {
   ];
 
   // Tiles. Next run: the earliest next run among the enabled schedules.
-  const nexts = schedules
-    .filter((s) => s.status === 'enabled' && !targetOf(s).disabled)
-    .map((s) => ({ s, n: nextRunOf(s, upcoming?.[s.id], now) }))
+  const runnable = schedules.filter((s) => s.status === 'enabled' && !targetOf(s).disabled);
+  const nexts = runnable
+    .map((s) => ({ s, n: nextRunOf(s, upcoming?.[s.id], now, { bounded: true }) }))
     .filter((x): x is { s: AnsibleSchedule; n: NonNullable<ReturnType<typeof nextRunOf>> } => x.n !== null)
     .sort((a, b) => Date.parse(a.n.at) - Date.parse(b.n.at));
   const soon = nexts.filter((x) => x.n.at === nexts[0]?.n.at);
+  // Without one, nothing is scheduled only when each of them has ended. An answer that is not there
+  // goes before one that is empty for the next 24 hours.
+  const missingRuns = runnable.map((s) => missingRunOf(s, upcomingQuery, now)).filter((m) => m !== 'ended');
+  const missingRun = missingRuns.find((m) => m !== 'quiet') ?? missingRuns[0];
 
   const totals = schedules.reduce(
     (t, s) => {
@@ -324,7 +328,7 @@ export default function Schedules() {
                   </span>
                 </>
               ) : (
-                <span className={cn(tileValue, 'font-normal text-muted-foreground')}>Nothing scheduled</span>
+                <span className={cn(tileValue, 'font-normal text-muted-foreground')}>{missingRun ? MISSING_RUN_TEXT[missingRun] : 'Nothing scheduled'}</span>
               )}
             </Card>
             {servesRecent && (
@@ -474,7 +478,7 @@ export default function Schedules() {
                             now={now}
                           />
                         </TableCell>
-                        <TableCell className={cn(tdCls, 'max-xl:[grid-area:next]')}><NextRun schedule={s} target={target} upcoming={u} now={now} /></TableCell>
+                        <TableCell className={cn(tdCls, 'max-xl:[grid-area:next]')}><NextRun schedule={s} target={target} upcoming={upcomingQuery} now={now} /></TableCell>
                         <TableCell className={cn(tdCls, 'max-xl:[grid-area:last]')}><LastStatus schedule={s} now={now} /></TableCell>
                         <TableCell className={cn(tdCls, 'max-xl:[grid-area:sw]')}>
                           <label className="inline-flex items-center gap-2">

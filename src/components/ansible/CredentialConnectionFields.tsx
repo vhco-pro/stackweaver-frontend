@@ -34,10 +34,11 @@ function describedBy(id: string, hint: boolean, error: string | undefined): stri
 }
 
 /** A hidden input with a button that shows what was typed; noun names it on that button. */
-function SecretInput({ id, label, noun, hint, value, onChange, error }: {
+export function SecretInput({ id, label, noun, required, hint, value, onChange, error }: {
   id: string;
   label: string;
   noun: string;
+  required?: boolean;
   hint?: string;
   value: string;
   onChange: (value: string) => void;
@@ -45,11 +46,44 @@ function SecretInput({ id, label, noun, hint, value, onChange, error }: {
 }) {
   const [shown, setShown] = useState(false);
   return (
-    <Field label={label} htmlFor={id} hint={hint} hintSize="sm" error={error}>
+    <Field label={label} required={required} htmlFor={id} hint={hint} hintSize="sm" error={error}>
       <Input
         id={id}
         type={shown ? 'text' : 'password'}
         autoComplete="new-password"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        aria-describedby={describedBy(id, !!hint, error)}
+        aria-invalid={error ? true : undefined}
+        trailing={
+          <InputAction onClick={() => setShown(!shown)} aria-label={`${shown ? 'Hide' : 'Show'} ${noun}`}>
+            {shown ? <EyeOff /> : <Eye />}
+          </InputAction>
+        }
+      />
+    </Field>
+  );
+}
+
+/**
+ * SecretInput for a secret of several lines, whose line breaks stay in the value.
+ */
+export function SecretTextarea({ id, label, noun, required, hint, value, onChange, error, placeholder }: React.ComponentProps<typeof SecretInput> & {
+  placeholder?: string;
+}) {
+  const [shown, setShown] = useState(false);
+  return (
+    <Field label={label} required={required} htmlFor={id} hint={hint} hintSize="sm" error={error}>
+      <Textarea
+        id={id}
+        mono
+        rows={5}
+        spellCheck={false}
+        autoComplete="off"
+        autoCapitalize="off"
+        // Not while it is empty, or the placeholder would be dots too.
+        masked={!shown && value !== ''}
+        placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         aria-describedby={describedBy(id, !!hint, error)}
@@ -98,7 +132,7 @@ export function PrivateKeyInput({ id, label, value, onChange, error }: {
 }
 
 /** What is stored, and what can be done about it. */
-function StoredSecret({ label, state, error, children }: {
+export function StoredSecret({ label, state, error, children }: {
   label: string;
   state: string;
   error?: string;

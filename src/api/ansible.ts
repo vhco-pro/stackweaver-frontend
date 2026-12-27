@@ -1,7 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { apiClient } from './client';
-import { parseJobDocument } from '@/utils/ansible-jsonapi';
+import { parseJobDocument, parseJobEvents } from '@/utils/ansible-jsonapi';
 import type { JsonApiResource, JsonApiResponse, JsonApiListResponse } from '@/utils/jsonapi';
 import type { CaptureContentAttributes } from '@/lib/captureContent';
 import type { Placement } from '@/lib/placement';
@@ -18,7 +18,53 @@ export type CredentialType =
   | 'azure' 
   | 'gcp' 
   | 'vmware'
-  | 'registry';
+  | 'registry'
+  | 'custom';
+
+/** The value of a custom credential's field. */
+export type CredentialInputValue = string | boolean;
+
+/** A field that a credential type declares. The members are AWX's. */
+export interface CredentialTypeField {
+  id: string;
+  label: string;
+  /** Absent means a string. */
+  type?: 'string' | 'boolean';
+  help_text?: string;
+  format?: 'ssh_private_key' | 'url';
+  secret?: boolean;
+  multiline?: boolean;
+  choices?: string[];
+  default?: CredentialInputValue;
+}
+
+/** What a credential type asks of its credentials: AWX's inputs document. */
+export interface CredentialTypeInputs {
+  fields?: CredentialTypeField[];
+  required?: string[];
+}
+
+/** A credential type that an organization defines (#991). */
+export interface AnsibleCredentialType {
+  id: string;
+  name: string;
+  description: string;
+  inputs: CredentialTypeInputs;
+  /** Names these inputs. Absent from an API that does not version them. */
+  inputs_version?: string;
+  /** AWX's injectors document: env, extra_vars and file. */
+  injectors: Record<string, unknown>;
+  /** While credentials use the type, its inputs cannot change and it cannot be deleted. */
+  credential_count: number;
+}
+
+/** What a write of a credential type sends. The API checks the two documents. */
+export interface CredentialTypeInput {
+  name?: string;
+  description?: string;
+  inputs?: Record<string, unknown>;
+  injectors?: Record<string, unknown>;
+}
 
 export type InventoryType = 'static' | 'dynamic' | 'vcs' | 'constructed';
 
@@ -138,6 +184,13 @@ export interface AnsibleCredential {
   applies_connection_settings?: boolean;
   /** The label of a vault credential, empty for none. Fixed at creation. */
   vault_id?: string;
+  /** The type of a custom credential, and its name. Fixed at creation. */
+  credential_type_id?: string;
+  credential_type_name?: string;
+  /** The values of a custom credential's fields that are not secret, by field ID. */
+  inputs?: Record<string, CredentialInputValue>;
+  /** The IDs of a custom credential's secret fields that hold a value. The API never returns the values. */
+  secret_inputs_set?: string[];
   created_at: string;
   updated_at: string;
 }
@@ -173,6 +226,12 @@ export interface CreateCredentialInput {
   vmware_host?: string;
   vmware_username?: string;
   vmware_password?: string;
+  /** The type of a custom credential. An update cannot change it. */
+  credential_type_id?: string;
+  /** Values of a custom credential's fields, by field ID. A field left out is kept, and null clears one. */
+  inputs?: Record<string, CredentialInputValue | null>;
+  /** The inputs_version of the type that inputs were entered for: the API refuses them once it has another. */
+  inputs_version?: string;
 }
 
 export type UpdateCredentialInput = Partial<CreateCredentialInput>;
@@ -818,9 +877,30 @@ function credentialProject(projectId?: string | null) {
     : { project: { data: projectId === null ? null : { id: projectId, type: 'projects' } } };
 }
 
+const credentialTypeDocument = (attributes: CredentialTypeInput) => ({ data: { type: 'ansible-credential-types', attributes } });
+
+/** The credential types an organization defines (#991). An API without them answers 404. */
+export const ansibleCredentialTypesApi = {
+  list: (organizationName: string, params?: PageParams) =>
+    apiClient.get<JsonApiListResponse<JsonApiResource>>(
+      `/organizations/${organizationName}/ansible/credential-types${pageQuery(params)}`
+    ),
+
+  create: (organizationName: string, data: CredentialTypeInput) =>
+    apiClient.post<JsonApiResponse<JsonApiResource>>(
+      `/organizations/${organizationName}/ansible/credential-types`,
+      credentialTypeDocument(data)
+    ),
+
+  update: (id: string, data: CredentialTypeInput) =>
+    apiClient.patch<JsonApiResponse<JsonApiResource>>(`/ansible/credential-types/${id}`, credentialTypeDocument(data)),
+
+  delete: (id: string) => apiClient.delete(`/ansible/credential-types/${id}`),
+};
+
 export const ansibleCredentialsApi = {
   list: (organizationName: string, type?: CredentialType, params?: PageParams) => {
-    const query = pageQuery(params, type ? { type } : undefined);
+    const query = pageQuery(params, type ? { 'filter[type]': type } : undefined);
     return apiClient.get<JsonApiListResponse<JsonApiResource>>(
       `/organizations/${organizationName}/ansible/credentials${query}`
     );
@@ -834,6 +914,7 @@ export const ansibleCredentialsApi = {
   create: (organizationName: string, data: CreateCredentialInput) => {
     // The API refuses these on any other type. Undefined members are not sent.
     const machine = data.type === 'ssh' || data.type === 'machine-ssh';
+    const custom = data.type === 'custom';
     return apiClient.post<JsonApiResponse<JsonApiResource>>(
       `/organizations/${organizationName}/ansible/credentials`,
       {
@@ -860,17 +941,24 @@ export const ansibleCredentialsApi = {
             'azure-client-secret': data.azure_client_secret || '',
             'azure-subscription-id': (data.type === 'azure' && data.azure_subscription_id?.trim()) || '',
             'gcp-service-account': data.gcp_service_account || '',
+            inputs: custom ? data.inputs : undefined,
+            'inputs-version': custom ? data.inputs_version : undefined,
           },
-          relationships: credentialProject(data.project_id),
+          relationships: custom ? {
+            ...credentialProject(data.project_id),
+            'credential-type': { data: { id: data.credential_type_id, type: 'ansible-credential-types' } },
+          } : credentialProject(data.project_id),
         },
       }
     );
   },
 
   update: (id: string, data: UpdateCredentialInput) => {
-    const attributes: Record<string, string | number | null | undefined> = {
+    const attributes: Record<string, string | number | null | undefined | UpdateCredentialInput['inputs']> = {
       name: data.name,
       description: data.description,
+      inputs: data.inputs,
+      'inputs-version': data.inputs ? data.inputs_version : undefined,
     };
     for (const [attribute, value] of [
       ['ssh-private-key', data.ssh_private_key],
@@ -1132,7 +1220,7 @@ export const ansibleJobTemplatesApi = {
             tags: data.tags || '',
             'skip-tags': data.skip_tags || '',
             verbosity: data.verbosity ?? 0,
-            forks: data.forks ?? 5,
+            forks: data.forks ?? 0,
             'become-enabled': data.become ?? false,
             ...templateRunModeAttributes(data),
           },
@@ -1507,7 +1595,7 @@ export const ansibleJobsApi = {
             tags: data.tags || '',
             'skip-tags': data.skip_tags || '',
             verbosity: data.verbosity ?? 0,
-            forks: data.forks ?? 5,
+            forks: data.forks ?? 0,
             'become-enabled': data.become ?? false,
           },
           relationships: {
@@ -1574,7 +1662,8 @@ export const ansibleJobsApi = {
     if (opts?.summary) qs.set('fields[events]', 'summary');
     const q = qs.toString();
     return apiClient.get<JsonApiListResponse<JsonApiResource>>(
-      `/ansible/jobs/${id}/events${q ? `?${q}` : ''}`
+      `/ansible/jobs/${id}/events${q ? `?${q}` : ''}`,
+      parseJobEvents
     );
   },
 
@@ -1926,7 +2015,7 @@ export const ansibleAdHocApi = {
             'credential-id': data.credential_id || '',
             'agent-pool-id': data.agent_pool_id || '',
             verbosity: data.verbosity ?? 0,
-            forks: data.forks ?? 5,
+            forks: data.forks ?? 0,
             'become-enabled': data.become_enabled ?? false,
             ...(data.check_mode ? { 'check-mode': true } : {}),
             ...(data.diff_mode ? { 'diff-mode': true } : {}),

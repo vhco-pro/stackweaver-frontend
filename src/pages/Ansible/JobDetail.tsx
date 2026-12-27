@@ -52,6 +52,7 @@ import {
   LayoutGrid,
 } from 'lucide-react';
 import { RunView } from './run-viewer/RunView';
+import { formatForks } from '@/lib/ansibleForks';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { dangerOutline } from '@/lib/surfaces';
@@ -1003,7 +1004,7 @@ export default function JobDetail() {
                 </div>
                 <div>
                   <dt className="text-muted-foreground">Forks</dt>
-                  <dd className="mt-0.5">{job.forks}</dd>
+                  <dd className="mt-0.5">{formatForks(job.forks)}</dd>
                 </div>
                 <div>
                   <dt className="text-muted-foreground">Become</dt>

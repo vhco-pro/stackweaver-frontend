@@ -2,11 +2,12 @@
 
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Box, User, Bell, Shield, Key, Globe, ArrowRight, GitBranch, Layers, Monitor, KeyRound, KeySquare, Webhook, Users, Cpu, Server, FileText, Tag, Cloud, ClipboardList, Zap, Building2, ShieldCheck, FolderKey, Settings as SettingsIcon, type LucideIcon } from 'lucide-react';
+import { Box, User, Bell, Shield, Key, Globe, ArrowRight, GitBranch, Layers, Monitor, KeyRound, KeySquare, Webhook, Users, Cpu, Server, FileKey, FileText, Tag, Cloud, ClipboardList, Zap, Building2, ShieldCheck, FolderKey, Settings as SettingsIcon, type LucideIcon } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Surface } from '@/components/ui/surface';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useCredentialTypes } from '@/hooks/useCredentialTypes';
 import { useCanManageGitCredentials } from '@/hooks/useGitCredentials';
 import { usePlatformAdmin } from '@/hooks/usePlatformAdmin';
 import { cn } from '@/lib/utils';
@@ -15,7 +16,7 @@ import { agentPoolsApi, organizationMembershipsApi } from '@/api/client';
 
 interface SettingsSection {
   /** A stable identifier for the cards whose access is checked: never the display title. */
-  key?: 'users-teams' | 'agent-pools' | 'launchers' | 'change-requests' | 'run-tasks' | 'git-credentials';
+  key?: 'users-teams' | 'agent-pools' | 'launchers' | 'change-requests' | 'run-tasks' | 'git-credentials' | 'credential-types';
   title: string;
   description: string;
   icon: LucideIcon;
@@ -157,6 +158,14 @@ const orgSettingsSections: SettingsSection[] = [
     path: '/app/:orgName/settings/credentials', // Will be replaced with actual orgName
   },
   {
+    key: 'credential-types',
+    title: 'Credential Types',
+    description: 'Define your own kinds of Ansible credential, in the format of AWX',
+    icon: FileKey,
+    gradient: 'from-orange-500 to-amber-500',
+    path: '/app/:orgName/settings/credential-types',
+  },
+  {
     title: 'API Keys',
     description: 'Create and manage API keys for programmatic access',
     icon: Key,
@@ -270,6 +279,9 @@ export default function Settings() {
   // API without the feature does not send the permission at all.
   const { allowed: canManageGitCredentials } = useCanManageGitCredentials(orgName ?? '');
 
+  // Null from an API without credential types and for someone who may not read them.
+  const { types: credentialTypes } = useCredentialTypes(orgName ?? '');
+
   // The platform section reads the account resource, the one place that says whether the
   // signed-in person is a platform administrator.
   const { isSiteAdmin } = usePlatformAdmin();
@@ -317,6 +329,7 @@ export default function Settings() {
             case 'change-requests':
             case 'run-tasks': return canManageWorkspaces;
             case 'git-credentials': return canManageGitCredentials;
+            case 'credential-types': return !!credentialTypes;
             default: return true;
           }
         })

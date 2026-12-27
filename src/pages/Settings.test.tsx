@@ -31,15 +31,18 @@ vi.mock('@/hooks/usePermissions', () => ({
 const auth = vi.hoisted(() => ({ session: null as { user: { email: string } } | null }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ session: auth.session }) }));
 
-const probes = vi.hoisted(() => ({ agentPools: vi.fn(), memberships: vi.fn() }));
+const probes = vi.hoisted(() => ({ agentPools: vi.fn(), memberships: vi.fn(), get: vi.fn() }));
 vi.mock('@/api/client', () => ({
   agentPoolsApi: { list: probes.agentPools },
   organizationMembershipsApi: { list: probes.memberships },
+  apiClient: { get: probes.get },
   organizationsApi: { get: vi.fn().mockResolvedValue({ id: 'acme', name: 'acme', created_at: '', updated_at: '', permissions: {} }) },
 }));
 
+let client: QueryClient;
+
 function renderAt(path: string) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
@@ -124,5 +127,49 @@ describe('Settings hub: the launchers card', () => {
     const card = await screen.findByRole('link', { name: /Launchers/ });
     expect(card).toHaveAttribute('href', '/app/acme/settings/runners');
     expect(screen.queryByText('Runners')).not.toBeInTheDocument();
+  });
+});
+
+// Credential types (#991) sit beside Credentials, and only where the API has them.
+describe('Settings hub: the credential types card', () => {
+  beforeEach(() => {
+    platform.isSiteAdmin = false;
+    auth.session = null;
+    probes.get.mockReset();
+  });
+
+  it('is shown right after Credentials', async () => {
+    probes.get.mockResolvedValue({ data: [] });
+    renderAt('/app/acme/settings');
+
+    const card = await screen.findByRole('link', { name: /Credential Types/ });
+    expect(card).toHaveAttribute('href', '/app/acme/settings/credential-types');
+    const links = screen.getAllByRole('link').map((link) => link.getAttribute('href'));
+    expect(links[links.indexOf('/app/acme/settings/credentials') + 1]).toBe('/app/acme/settings/credential-types');
+  });
+
+  /** Until every query has its answer, an absent card says nothing. */
+  const settled = () => waitFor(() => {
+    expect(client.getQueryState(['credentialTypes', 'acme'])?.fetchStatus).toBe('idle');
+    expect(client.isFetching()).toBe(0);
+  });
+
+  it('is hidden when the API has none', async () => {
+    probes.get.mockRejectedValue(Object.assign(new Error('Not Found'), { status: 404 }));
+    renderAt('/app/acme/settings');
+
+    await settled();
+    expect(screen.queryByRole('link', { name: /Credential Types/ })).not.toBeInTheDocument();
+    expect(document.querySelector('a[href="/app/acme/settings/credentials"]')).toBeInTheDocument();
+  });
+
+  it('goes when the access to the types was lost', async () => {
+    probes.get.mockResolvedValue({ data: [] });
+    renderAt('/app/acme/settings');
+    await screen.findByRole('link', { name: /Credential Types/ });
+    probes.get.mockRejectedValue(Object.assign(new Error('Forbidden'), { status: 403 }));
+    await client.invalidateQueries();
+    await settled();
+    await waitFor(() => { expect(screen.queryByRole('link', { name: /Credential Types/ })).not.toBeInTheDocument(); });
   });
 });

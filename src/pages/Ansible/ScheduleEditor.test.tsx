@@ -106,7 +106,11 @@ describe('Schedule editor', { timeout: 15_000 }, () => {
     await pick('Playbook sync', 'site');
     await pick('Workflow', 'nightly-flow');
     await pick('VCS inventory sync', 'git-hosts');
-    expect(screen.getByText(/^Only an inventory whose file has synced successfully once can be synced on a schedule\./)).toBeInTheDocument();
+    const notice = screen.getByText(/^Only an inventory whose file has synced successfully once can be synced on a schedule\./);
+    expect(notice).toBeInTheDocument();
+    expect(notice).toHaveTextContent('A successful hand edit is saved completely before or after a sync applies. An edit refused because a sync is applying can be repeated once the sync has ended.');
+    expect(notice).not.toHaveTextContent('An edit during a sync can be refused');
+    expect(notice).not.toHaveTextContent('can be lost');
   });
 
   it('keeps the four older types against an API without the type list', async () => {

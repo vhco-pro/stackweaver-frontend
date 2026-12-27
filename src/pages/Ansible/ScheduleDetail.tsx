@@ -42,7 +42,7 @@ import { pillBase, pillTone } from '@/components/ansible/playbook-detail/pillSty
 import { describeRecurrence } from '@/lib/schedules/recurrence';
 import { fetchScheduleUpcoming, hasRecentRuns } from '@/lib/schedules/api';
 import { SCHEDULE_TYPE_LABEL, scheduleRunHref, useScheduleTargets, workflowRunHref } from '@/lib/schedules/targets';
-import { areRunsWithheld, cutJobsNote, cutRunsNote, followedSync, isLaunchRefused, lastSkipText, lastWorkflowRunOf, latestFailureOf, nextRunOf, recentRunTotal, scheduleRefreshInterval, splitRecentRuns, zoneAbbreviation } from '@/lib/schedules/status';
+import { areRunsWithheld, cutJobsNote, cutRunsNote, followedSync, isLaunchRefused, lastSkipText, lastWorkflowRunOf, latestFailureOf, MISSING_RUN_TEXT, nextRunOf, recentRunTotal, scheduleRefreshInterval, splitRecentRuns, unknownRunOf, zoneAbbreviation } from '@/lib/schedules/status';
 import { distance, showClock, utcOffsetLabel, utcOffsetSecondsAt, zonedParts } from '@/lib/schedules/time';
 import { upcomingFootnote, upcomingItems } from '@/lib/schedules/upcomingRows';
 import { dangerQuietIcon } from '@/lib/surfaces';
@@ -200,6 +200,8 @@ export default function ScheduleDetail() {
   const values = launchValues(schedule);
   const template = templateQuery.data;
   const next = active ? nextRunOf(schedule, upcoming, now) : null;
+  // Without a next run, only an answer that is there says that none is left.
+  const unknownRun = active && !next ? unknownRunOf(upcomingQuery) : undefined;
   const tzNow = zonedParts(now, schedule.timezone);
   const offsetNow = utcOffsetSecondsAt(now, schedule.timezone);
   const abbrNow = zoneAbbreviation(new Date(now).toISOString(), schedule.timezone);
@@ -339,6 +341,8 @@ export default function ScheduleDetail() {
                   </span>
                   <span className={cellSub}>{distance(next.at, now)} · {new Date(next.at).toISOString().slice(11, 16)} UTC</span>
                 </>
+              ) : unknownRun ? (
+                <span className={cn(cellValue, 'font-normal text-muted-foreground')}>{MISSING_RUN_TEXT[unknownRun]}</span>
               ) : (
                 <>
                   <span className={cn(cellValue, 'text-muted-foreground')}>Not running</span>
@@ -470,7 +474,7 @@ export default function ScheduleDetail() {
                 <div className={cn('px-4 py-4', textScale.control)}>
                   {schedule.next_run_at ? (
                     <>Next run {showClock(zonedParts(schedule.next_run_at, schedule.timezone).time)} {zoneAbbreviation(schedule.next_run_at, schedule.timezone)}, {schedule.timezone} · {distance(schedule.next_run_at, now)}</>
-                  ) : 'No run left in its window.'}
+                  ) : MISSING_RUN_TEXT.absent}
                 </div>
               ) : items.length === 0 ? (
                 <div className={cn('px-4 py-4 text-muted-foreground', textScale.control)}>No run left in its window.</div>

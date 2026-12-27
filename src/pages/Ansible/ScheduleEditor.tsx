@@ -74,7 +74,9 @@ const NO_SCHEDULABLE_INVENTORY = 'No inventory has synced successfully yet; sync
 const INVENTORY_SYNC_NOTICE =
   'Only an inventory whose file has synced successfully once can be synced on a schedule. ' +
   'Each sync applies the file: hosts and groups it no longer lists are removed with their hand-set values, ' +
-  'hand-made hosts and variables from before this release are replaced, and a hand edit saved while a sync applies can be lost. ' +
+  'and hand-made hosts and variables from before this release are replaced. ' +
+  'A successful hand edit is saved completely before or after a sync applies. ' +
+  'An edit refused because a sync is applying can be repeated once the sync has ended. ' +
   'Sync by hand once and check the hosts before scheduling.';
 
 const TYPE_LABEL: Record<ScheduleType, string> = {

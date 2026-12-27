@@ -15,10 +15,9 @@ import type { RunOutcome } from '@/components/ansible/playbook-detail/model';
 import { pillBase, pillPlain, pillTone } from '@/components/ansible/playbook-detail/pillStyle';
 import { row as labRow, td as labTd, tdRight } from '@/components/ansible/playbook-detail/tableStyle';
 import { textScale } from '@/lib/controlStyles';
-import type { Upcoming } from '@/lib/schedules/api';
 import { SCHEDULE_TYPE_LABEL, type ScheduleTarget } from '@/lib/schedules/targets';
 import { dayLabel, distance, showClock, span, zonedParts } from '@/lib/schedules/time';
-import { followedSync, isLastOccurrenceSkipped, isLaunchRefused, lastSkipText, nextRunOf, skipReasonText, zoneAbbreviation } from '@/lib/schedules/status';
+import { followedSync, isLastOccurrenceSkipped, isLaunchRefused, lastSkipText, MISSING_RUN_TEXT, missingRunOf, nextRunOf, skipReasonText, zoneAbbreviation, type UpcomingRequest } from '@/lib/schedules/status';
 import { cn } from '@/lib/utils';
 
 /** A schedule's zone as a small chip with a globe. */
@@ -165,7 +164,7 @@ export function LastStatus({ schedule, now }: { schedule: AnsibleSchedule; now: 
   );
 }
 
-/** The Next cell: Disabled, a disabled target, or the next run with how far away it is. */
+/** The Next cell: Disabled, a disabled target, the next run with how far away it is, or why none shows. */
 export function NextRun({
   schedule,
   target,
@@ -174,7 +173,7 @@ export function NextRun({
 }: {
   schedule: AnsibleSchedule;
   target: ScheduleTarget;
-  upcoming: Upcoming | null | undefined;
+  upcoming: UpcomingRequest;
   now: number;
 }) {
   if (schedule.status === 'disabled') return <span className="text-muted-foreground">Disabled</span>;
@@ -190,8 +189,11 @@ export function NextRun({
       </div>
     );
   }
-  const next = nextRunOf(schedule, upcoming, now);
-  if (!next) return <span className="text-muted-foreground">No run left</span>;
+  const next = nextRunOf(schedule, upcoming.data?.[schedule.id], now, { bounded: true });
+  if (!next) {
+    const missing = missingRunOf(schedule, upcoming, now);
+    return <span className="text-muted-foreground">{missing === 'ended' ? 'No run left' : MISSING_RUN_TEXT[missing]}</span>;
+  }
   return (
     <div className="whitespace-nowrap">
       <span className={cn('font-semibold tabular-nums', textScale.control)}>

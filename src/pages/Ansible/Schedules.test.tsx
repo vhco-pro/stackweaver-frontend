@@ -402,4 +402,106 @@ describe('Schedules list', () => {
     expect(ansibleSchedulesApi.delete).toHaveBeenCalledTimes(1);
     expect(ansibleSchedulesApi.delete).toHaveBeenCalledWith('web-baseline-check');
   });
+
+  it('suppresses an expired past cursor on the list while keeping a valid future run beyond the 24-hour horizon', async () => {
+    schedules = [
+      schedule('expired-final', { 'next-run-at': '2027-03-27T07:00:00Z', 'end-date-time': '2027-03-27T07:00:00Z' }),
+      schedule('weekly-later', { 'cron-expression': '0 2 * * 2', timezone: 'UTC', 'next-run-at': '2027-03-30T02:00:00Z' }),
+    ];
+    upcoming = (ids) => Object.fromEntries(ids.map((id) => [id, {
+      timezone: id === 'weekly-later' ? 'UTC' : 'Europe/Brussels', rule: 'wall-clock', truncated: false, runs: [], 'clock-changes': [],
+    }]));
+    renderPage();
+    const expiredRow = (await screen.findByRole('link', { name: 'expired-final' })).closest('tr')!;
+    expect(await within(expiredRow).findByText('No run left')).toBeInTheDocument();
+    expect(within(expiredRow).queryByText('08:00')).not.toBeInTheDocument();
+
+    const laterRow = (await screen.findByRole('link', { name: 'weekly-later' })).closest('tr')!;
+    expect(await within(laterRow).findByText('Tue 30 Mar 02:00')).toBeInTheDocument();
+
+    const tiles = within(screen.getByTestId('schedule-tiles'));
+    expect(tiles.getByText('Tue 30 Mar 02:00')).toBeInTheDocument();
+    expect(tiles.getByText(/weekly-later/)).toBeInTheDocument();
+    expect(tiles.queryByText(/expired-final/)).not.toBeInTheDocument();
+  });
+
+  it('shows Nothing scheduled when the only enabled schedule has an expired past cursor', async () => {
+    schedules = [
+      schedule('expired-only', { 'next-run-at': '2027-03-27T07:00:00Z', 'end-date-time': '2027-03-27T07:00:00Z' }),
+    ];
+    upcoming = (ids) => Object.fromEntries(ids.map((id) => [id, {
+      timezone: 'Europe/Brussels', rule: 'wall-clock', truncated: false, runs: [], 'clock-changes': [],
+    }]));
+    renderPage();
+    const row = (await screen.findByRole('link', { name: 'expired-only' })).closest('tr')!;
+    expect(await within(row).findByText('No run left')).toBeInTheDocument();
+    expect(within(screen.getByTestId('schedule-tiles')).getByText('Nothing scheduled')).toBeInTheDocument();
+  });
+
+  // A stored next run in the past says nothing by itself: what the page says follows the scheduler's
+  // answer for the schedule.
+  describe('an enabled schedule whose stored next run is in the past', () => {
+    const answer = (runs: unknown[]) => (ids: string[]) => upcomingFor(ids, { runs, 'clock-changes': [] });
+    const cells = async () => ({
+      row: within((await screen.findByRole('link', { name: 'overdue' })).closest('tr')!),
+      tiles: within(screen.getByTestId('schedule-tiles')),
+    });
+    beforeEach(() => { schedules = [schedule('overdue', { 'next-run-at': '2027-03-27T07:00:00Z' })]; });
+
+    it.each([
+      ['is loading', () => { get.mockImplementation(() => new Promise(() => undefined)); }, 'Loading runs…'],
+      ['has failed', () => { get.mockImplementation(() => Promise.reject(Object.assign(new Error('Unavailable'), { status: 503 }))); }, 'Runs could not be loaded'],
+      ['has no such route', () => { upcoming = 'absent'; }, 'Not available from this API version'],
+      ['leaves the schedule out', () => { upcoming = () => ({}); }, 'Runs could not be loaded'],
+    ])('does not say that no run is left while the request %s', async (_, arrange, text) => {
+      arrange();
+      renderPage();
+      const { row, tiles } = await cells();
+      expect(await row.findByText(text)).toBeInTheDocument();
+      expect(tiles.getByText(text)).toBeInTheDocument();
+      expect(row.queryByText('No run left')).not.toBeInTheDocument();
+      expect(tiles.queryByText('Nothing scheduled')).not.toBeInTheDocument();
+    });
+
+    // The list asks for 24 hours, so an empty answer alone does not say that the schedule has ended.
+    it('says only what the horizon proves once the answer is empty', async () => {
+      upcoming = answer([]);
+      renderPage();
+      const { row, tiles } = await cells();
+      expect(await row.findByText('No run in the next 24 hours')).toBeInTheDocument();
+      expect(tiles.getByText('No run in the next 24 hours')).toBeInTheDocument();
+      expect(row.queryByText('No run left')).not.toBeInTheDocument();
+      expect(tiles.queryByText('Nothing scheduled')).not.toBeInTheDocument();
+    });
+
+    it.each([
+      ['its end date has passed', { 'next-run-at': '2027-03-27T07:00:00Z', 'end-date-time': '2027-03-27T08:00:00Z' }, 'No run left', 'Nothing scheduled'],
+      ['the scheduler stored no next run', { 'next-run-at': undefined }, 'No run left', 'Nothing scheduled'],
+      ['its end date is still to come', { 'next-run-at': '2027-03-27T07:00:00Z', 'end-date-time': '2027-04-27T08:00:00Z' }, 'No run in the next 24 hours', 'No run in the next 24 hours'],
+    ])('tells an ended schedule from a quiet one: %s', async (_, attrs, rowText, tileText) => {
+      schedules = [schedule('overdue', attrs)];
+      upcoming = answer([]);
+      renderPage();
+      const { row, tiles } = await cells();
+      expect(await row.findByText(rowText)).toBeInTheDocument();
+      expect(tiles.getByText(tileText)).toBeInTheDocument();
+    });
+
+    it('does not say that nothing is scheduled while one of the schedules has not ended', async () => {
+      schedules = [schedule('ended', { 'next-run-at': undefined }), schedule('overdue', { 'next-run-at': '2027-03-27T07:00:00Z' })];
+      upcoming = answer([]);
+      renderPage();
+      const { row, tiles } = await cells();
+      expect(await row.findByText('No run in the next 24 hours')).toBeInTheDocument();
+      expect(tiles.getByText('No run in the next 24 hours')).toBeInTheDocument();
+    });
+
+    it('shows the run of the answer', async () => {
+      upcoming = answer([cet('2027-03-27T11:00:00Z')]);
+      renderPage();
+      const { row, tiles } = await cells();
+      expect(await row.findByText('12:00')).toBeInTheDocument();
+      expect(tiles.getByText('12:00')).toBeInTheDocument();
+    });
+  });
 });

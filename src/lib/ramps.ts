@@ -162,6 +162,7 @@ export const SETTINGS_PAGE_RAMPS: Record<string, RampName> = {
   'Settings/VCSConnections.tsx': 'integrations',
   'Settings/VariableSets.tsx': 'variableSets',
   'Settings/Webhooks.tsx': 'integrations',
+  'Ansible/CredentialTypes.tsx': 'credentials',
   'Ansible/Credentials.tsx': 'credentials',
 };
 

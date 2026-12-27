@@ -984,4 +984,26 @@ describe('JobTemplates: launch prompts', () => {
     expect(vi.mocked(ansibleJobTemplatesApi.create).mock.calls[0][1])
       .toEqual(expect.objectContaining({ ask_source_mode_on_launch: true, ask_limit_on_launch: false }));
   });
+
+  it('refuses malformed forks text in the create dialog without saving as 0 (#1607)', async () => {
+    const user = userEvent.setup();
+    serverTemplates = [];
+    renderPage(cachingClient());
+
+    await user.click(await screen.findByRole('button', { name: 'New Job Template' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.type(dialog.getByLabelText('Name *'), 'rotate-certs');
+    await user.click(await dialog.findByRole('button', { name: 'site.yml' }));
+    await user.click(selectShowing(dialog, 'Select an inventory'));
+    await user.click(await screen.findByRole('option', { name: 'production' }));
+
+    const forksInput = dialog.getByLabelText(/^Forks/);
+    await user.type(forksInput, '1e');
+    await user.click(dialog.getByRole('button', { name: 'Create Template' }));
+
+    expect(forksInput).toHaveValue('1e');
+    expect(forksInput).toHaveAttribute('aria-invalid', 'true');
+    expect(dialog.getByRole('alert')).toHaveTextContent(/whole number/i);
+    expect(ansibleJobTemplatesApi.create).not.toHaveBeenCalled();
+  });
 });

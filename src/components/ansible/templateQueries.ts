@@ -14,6 +14,8 @@ export interface AttachedCredential {
   id: string;
   name: string;
   credential_type: string;
+  /** What the pages call its type: the name of a custom one, and the kind of any other. */
+  type_label: string;
   vault_id?: string;
   username?: string;
 }
@@ -33,6 +35,8 @@ export interface TeamAccess {
   execute: boolean;
 }
 
+export const credentialTypeLabel = (type?: string, customTypeName?: string) => (type === 'custom' && customTypeName) || type || '';
+
 export const templateCredentialsKey = (templateId: string) => ['templateCredentials', templateId];
 export const templateNotificationsKey = (templateId: string) => ['templateNotifications', templateId];
 
@@ -45,6 +49,7 @@ export function useTemplateCredentials(templateId: string) {
         id: r.id,
         name: (r.attributes?.name as string) || '',
         credential_type: (r.attributes?.['credential-type'] as string) || '',
+        type_label: credentialTypeLabel(r.attributes?.['credential-type'] as string | undefined, r.attributes?.['credential-type-name'] as string | undefined),
         vault_id: r.attributes?.['vault-id'] as string | undefined,
         username: r.attributes?.username as string | undefined,
       }));

@@ -396,4 +396,36 @@ describe('Schedule detail', () => {
     expect(await screen.findByText('Runs are recorded from this version on.')).toBeInTheDocument();
     expect(errors).not.toHaveBeenCalled();
   });
+
+  it('shows no next run on the tile when upcoming runs returns empty for an expired final occurrence', async () => {
+    s1 = { timezone: 'Europe/Brussels', rule: 'wall-clock', runs: [], 'clock-changes': [] };
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(scheduleDoc({
+      'next-run-at': '2027-03-27T18:00:00Z',
+      'end-date-time': '2027-03-27T18:00:00Z',
+    }));
+    renderPage();
+    const nextTile = within(within(await screen.findByTestId('schedule-tiles')).getByRole('button', { name: /Next run/ }));
+    expect(await nextTile.findByText('Not running')).toBeInTheDocument();
+    expect(nextTile.getByText('No run left in its window')).toBeInTheDocument();
+    expect(nextTile.queryByText(/19:00/)).not.toBeInTheDocument();
+    const up = within(screen.getByTestId('schedule-upcoming'));
+    expect(up.getByText('No run left in its window.')).toBeInTheDocument();
+  });
+
+  // Only the scheduler's answer says that no run is left; a missing stored next run does not.
+  it.each([
+    ['is loading', () => { get.mockImplementation(() => new Promise(() => undefined)); }, 'Loading runs…', null],
+    ['has failed', () => { get.mockImplementation(() => Promise.reject(Object.assign(new Error('Unavailable'), { status: 503 }))); }, 'Runs could not be loaded', 'The upcoming runs could not be loaded.'],
+    ['has no such route', () => { s1 = 'absent'; }, 'Not available from this API version', 'Not available from this API version'],
+  ])('does not say that no run is left while the upcoming request %s', async (_, arrange, tileText, panelText) => {
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(scheduleDoc({ 'next-run-at': undefined }));
+    arrange();
+    renderPage();
+    const nextTile = within(within(await screen.findByTestId('schedule-tiles')).getByRole('button', { name: /Next run/ }));
+    expect(await nextTile.findByText(tileText)).toBeInTheDocument();
+    const up = within(screen.getByTestId('schedule-upcoming'));
+    if (panelText) expect(up.getByText(panelText)).toBeInTheDocument();
+    expect(screen.queryByText(/No run left/)).not.toBeInTheDocument();
+    expect(nextTile.queryByText('Not running')).not.toBeInTheDocument();
+  });
 });

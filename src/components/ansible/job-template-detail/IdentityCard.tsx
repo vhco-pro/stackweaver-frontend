@@ -14,6 +14,7 @@ import { Card } from '@/components/ui/card';
 import { shortSha } from '@/components/ansible/playbook-detail/model';
 import { cn } from '@/lib/utils';
 import { formatTimeout, verbosityText } from './model';
+import { formatForks } from '@/lib/ansibleForks';
 import { textScale } from '@/lib/controlStyles';
 
 const link = 'max-w-full truncate underline-offset-2 hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center';
@@ -72,7 +73,7 @@ export function IdentityCard({
   if (template.tags) options.push(['Tags', template.tags]);
   if (template.skip_tags) options.push(['Skip tags', template.skip_tags]);
   options.push(['Verbosity', verbosityText(template.verbosity)]);
-  options.push(['Forks', String(template.forks ?? 5)]);
+  options.push(['Forks', formatForks(template.forks)]);
   options.push(['Privilege escalation', template.become ? 'on (become)' : 'off']);
   options.push([
     'Timeout',

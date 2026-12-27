@@ -1,9 +1,10 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import { templateCredentialsKey, useTemplateCredentials } from './templateQueries';
-import { ansibleJobTemplatesApi, type AnsibleCredential } from '@/api/ansible';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { credentialsForProject } from './playbook-selection';
+import { credentialTypeLabel, templateCredentialsKey, useTemplateCredentials } from './templateQueries';
+import { ansibleCredentialsApi, ansibleJobTemplatesApi } from '@/api/ansible';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -20,44 +21,62 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { FieldError } from '@/components/ui/field';
+import { fetchAllPages } from '@/lib/pagination';
+import { getAnsibleCredentialFromJsonApi } from '@/utils/ansible-jsonapi';
 import { Key, Loader2, Plus, X } from 'lucide-react';
 import { toast } from '@/lib/toast';
 
 interface TemplateCredentialsCardProps {
   templateId: string;
   canManage: boolean;
-  /** The org's credentials, for the attach dropdown. */
-  orgCredentials: AnsibleCredential[];
+  orgName: string;
+  /** The template's project, which decides the credentials it may use. */
+  projectId: string;
 }
 
 /**
  * The template's multi-credential attachment set (AWX-style): at most one
  * credential per type, plus any number of vault credentials with distinct
- * vault IDs. The backend enforces the rule; conflicts surface as toasts.
+ * vault IDs. The backend enforces the rule; a refusal is shown at the picker.
  */
-export function TemplateCredentialsCard({ templateId, canManage, orgCredentials }: TemplateCredentialsCardProps) {
+export function TemplateCredentialsCard({ templateId, canManage, orgName, projectId }: TemplateCredentialsCardProps) {
   const queryClient = useQueryClient();
-  const [selectedCredential, setSelectedCredential] = useState('');
+  const [chosen, setChosen] = useState('');
   const [busy, setBusy] = useState(false);
+  const [refusal, setRefusal] = useState<string>();
 
   const queryKey = templateCredentialsKey(templateId);
   const { data: attached = [], isLoading } = useTemplateCredentials(templateId);
 
-  const attachable = orgCredentials.filter((c) => !attached.some((a) => a.id === c.id));
+  const { data: usable = [], isLoading: optionsLoading, isError: optionsFailed, refetch: refetchOptions } = useQuery({
+    queryKey: ['templateCredentialOptions', orgName, projectId],
+    queryFn: async () => {
+      const { items } = await fetchAllPages((page, pageSize) => ansibleCredentialsApi.list(orgName, undefined, { page, pageSize }));
+      return credentialsForProject(items.map(getAnsibleCredentialFromJsonApi), projectId);
+    },
+    enabled: canManage && !!orgName,
+  });
+  const attachable = usable.filter((c) => !attached.some((a) => a.id === c.id));
+  // A choice counts while it can be attached: it may be deleted, or attached by somebody else, meanwhile.
+  const selectedCredential = attachable.some((c) => c.id === chosen) ? chosen : '';
 
   const refresh = () => { void queryClient.invalidateQueries({ queryKey }); };
 
   const handleAttach = async () => {
     if (!selectedCredential) return;
     setBusy(true);
+    setRefusal(undefined);
     try {
       await ansibleJobTemplatesApi.attachCredential(templateId, selectedCredential);
-      setSelectedCredential('');
+      setChosen('');
       refresh();
       toast.success('Credential attached');
     } catch (err: unknown) {
       console.error('Failed to attach credential:', err);
-      toast.error(err instanceof Error ? err.message : 'Failed to attach credential');
+      setRefusal(err instanceof Error ? err.message : 'Failed to attach credential');
+      // The choice, or what the template holds, may be out of date.
+      await Promise.all([refetchOptions(), queryClient.invalidateQueries({ queryKey })]);
     } finally {
       setBusy(false);
     }
@@ -65,6 +84,7 @@ export function TemplateCredentialsCard({ templateId, canManage, orgCredentials 
 
   const handleDetach = async (credentialId: string) => {
     setBusy(true);
+    setRefusal(undefined);
     try {
       await ansibleJobTemplatesApi.detachCredential(templateId, credentialId);
       refresh();
@@ -102,7 +122,7 @@ export function TemplateCredentialsCard({ templateId, canManage, orgCredentials 
               <div key={cred.id} className="flex items-center justify-between rounded-md border px-3 py-2 text-sm">
                 <div className="flex items-center gap-2 min-w-0">
                   <span className="truncate font-medium">{cred.name}</span>
-                  <Badge variant="outline">{cred.credential_type}</Badge>
+                  <Badge variant="outline">{cred.type_label}</Badge>
                   {cred.vault_id && <Badge variant="secondary">vault-id: {cred.vault_id}</Badge>}
                 </div>
                 {canManage && (
@@ -122,16 +142,31 @@ export function TemplateCredentialsCard({ templateId, canManage, orgCredentials 
           </div>
         )}
 
-        {canManage && (
+        {canManage && optionsFailed && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <FieldError>The credentials could not be loaded.</FieldError>
+            <Button variant="outline" size="sm" onClick={() => { void refetchOptions(); }}>Retry</Button>
+          </div>
+        )}
+        {canManage && !optionsFailed && (
           <div className="flex items-center gap-2">
-            <Select value={selectedCredential} onValueChange={setSelectedCredential}>
-              <SelectTrigger className="flex-1">
-                <SelectValue placeholder="Attach a credential" />
+            <Select
+              value={selectedCredential}
+              onValueChange={(id) => { setChosen(id); setRefusal(undefined); }}
+              disabled={optionsLoading}
+            >
+              <SelectTrigger
+                className="min-w-0 flex-1"
+                aria-label="Attach a credential"
+                aria-describedby={refusal ? 'attach-credential-error' : undefined}
+                aria-invalid={refusal ? true : undefined}
+              >
+                <SelectValue placeholder={optionsLoading ? 'Loading credentials...' : 'Attach a credential'} />
               </SelectTrigger>
               <SelectContent emptyMessage="No credentials available">
                 {attachable.map((c) => (
                   <SelectItem key={c.id} value={c.id}>
-                    {c.name} ({c.type})
+                    {c.name} ({credentialTypeLabel(c.type, c.credential_type_name)})
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -146,6 +181,7 @@ export function TemplateCredentialsCard({ templateId, canManage, orgCredentials 
             </Button>
           </div>
         )}
+        {refusal && <FieldError id="attach-credential-error">{refusal}</FieldError>}
       </CardContent>
     </Card>
   );

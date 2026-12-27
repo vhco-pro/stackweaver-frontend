@@ -11,7 +11,6 @@ import {
   ansibleJobsApi,
   ansiblePlaybooksApi,
   ansibleInventoriesApi,
-  ansibleCredentialsApi,
   ansibleHostsApi,
   ansibleSchedulesApi,
   ansibleLaunchPoolsApi,
@@ -21,7 +20,6 @@ import {
   type AnsibleJob,
   type AnsiblePlaybook,
   type AnsibleInventory,
-  type AnsibleCredential,
 } from '@/api/ansible';
 import {
   variableSetsApi,
@@ -34,7 +32,6 @@ import {
   getAnsibleJobFromJsonApi,
   getAnsiblePlaybookFromJsonApi,
   getAnsibleInventoryFromJsonApi,
-  getAnsibleCredentialFromJsonApi,
   getAnsibleScheduleFromJsonApi,
   readLaunchPools,
 } from '@/utils/ansible-jsonapi';
@@ -70,7 +67,7 @@ import { TemplateCredentialsCard } from '@/components/ansible/TemplateCredential
 import { TemplateNotificationsCard } from '@/components/ansible/TemplateNotificationsCard';
 import { TemplateAccessCard } from '@/components/ansible/TemplateAccessCard';
 import { PlaybookSourcePicker } from '@/components/ansible/PlaybookSourcePicker';
-import { credentialsForProject, resolvePlaybookSelection, type PlaybookSelection } from '@/components/ansible/playbook-selection';
+import { resolvePlaybookSelection, type PlaybookSelection } from '@/components/ansible/playbook-selection';
 import { AgentPoolSelect } from '@/components/ansible/AgentPoolSelect';
 import { TemplateRunModeFields, type TemplateRunMode } from '@/components/ansible/TemplateRunModeFields';
 import { LaunchPromptCheckbox, LaunchPromptGroup } from '@/components/ansible/LaunchPromptFields';
@@ -129,6 +126,8 @@ import { IdentityBindingSelect, InheritedHint, RunImageSelect } from '@/componen
 import { useIdentityBindingOptions, useRunImages } from '@/hooks/useRunPlacement';
 import { bindingLabel, formatSeconds, runImageLabel } from '@/lib/runPlacement';
 import { attributeRefusal } from '@/lib/attributeRefusal';
+import { ForksInputField } from '@/components/ansible/ForksInputField';
+import { formatForks, forksText, parseForks } from '@/lib/ansibleForks';
 import { TIMEOUT_HINT, minutesText, parseTimeoutMinutes } from '@/lib/runTimeout';
 
 
@@ -160,7 +159,6 @@ interface TemplateDetailData {
   recentJobs: AnsibleJob[] | null;
   /** The newest failed run's failed job, which may be older than the ten newest jobs. */
   failedJob: AnsibleJob | null;
-  credentials: AnsibleCredential[];
   inventories: AnsibleInventory[];
   variableSets: VariableSet[];
   templateVariables: TemplateVariable[];
@@ -179,7 +177,8 @@ const EMPTY_EDIT_FORM = {
   tags: '',
   skip_tags: '',
   verbosity: 0,
-  forks: 5,
+  // '' means 0 (set by ansible.cfg, or Ansible's default of 5).
+  forks: '',
   inventory_id: '',
   agent_pool_id: '',
   enabled: true,
@@ -197,9 +196,10 @@ const EMPTY_EDIT_FORM = {
 
 /** The values the edit dialog saves, as the API takes them. */
 function templateEdit(form: typeof EMPTY_EDIT_FORM, runMode: TemplateRunMode, prompts: TemplateLaunchPrompts) {
-  const { timeout_minutes, retention_days, ...values } = form;
+  const { forks, timeout_minutes, retention_days, ...values } = form;
   return {
     ...values,
+    forks: parseForks(forks).forks ?? 0,
     timeout_seconds: parseTimeoutMinutes(timeout_minutes).seconds ?? 0,
     // '' = inherit org setting; the API clears the override on -1
     retention_days: retention_days === '' ? -1 : Number(retention_days),
@@ -247,6 +247,8 @@ export default function JobTemplateDetail() {
   // The API's message when it refused the timeout: only it knows the operator's maximum.
   const [timeoutRefused, setTimeoutRefused] = useState<string>();
   const editTimeoutError = editTimeout.error ?? timeoutRefused;
+  const editForks = parseForks(editForm.forks);
+  const [forksRefused, setForksRefused] = useState<string>();
   const { data: effective } = useQuery({
     queryKey: ['effectiveSettings', 'job-template', templateId],
     queryFn: () => effectiveSettingsApi.get('job-template', templateId!),
@@ -334,17 +336,12 @@ export default function JobTemplateDetail() {
         }
       }
 
-      let fetchedCredentials: AnsibleCredential[] = [];
       let fetchedInventories: AnsibleInventory[] = [];
       try {
-        const [credRes, invListRes] = await Promise.all([
-          ansibleCredentialsApi.list(orgName!),
-          ansibleInventoriesApi.list(orgName!),
-        ]);
-        fetchedCredentials = (credRes.data || []).map(getAnsibleCredentialFromJsonApi);
+        const invListRes = await ansibleInventoriesApi.list(orgName!);
         fetchedInventories = (invListRes.data || []).map(getAnsibleInventoryFromJsonApi);
       } catch (err) {
-        console.warn('Failed to load credentials/inventories:', err);
+        console.warn('Failed to load inventories:', err);
       }
 
       let fetchedVariableSets: VariableSet[] = [];
@@ -380,7 +377,6 @@ export default function JobTemplateDetail() {
         inventory: fetchedInventory,
         recentJobs: relatedJobs,
         failedJob,
-        credentials: credentialsForProject(fetchedCredentials, tmpl.project_id),
         inventories: fetchedInventories,
         variableSets: fetchedVariableSets,
         templateVariables: fetchedTemplateVariables,
@@ -394,7 +390,6 @@ export default function JobTemplateDetail() {
   const playbook = queryData?.playbook ?? null;
   const inventory = queryData?.inventory ?? null;
   const recentJobs = queryData?.recentJobs ?? null;
-  const credentials = useMemo(() => queryData?.credentials ?? [], [queryData?.credentials]);
   const inventories = useMemo(() => queryData?.inventories ?? [], [queryData?.inventories]);
   const variableSets = useMemo(() => queryData?.variableSets ?? [], [queryData?.variableSets]);
   const templateVariables = useMemo(() => queryData?.templateVariables ?? [], [queryData?.templateVariables]);
@@ -474,6 +469,7 @@ export default function JobTemplateDetail() {
     setPrevEditDialogOpen(editDialogOpen);
     if (editDialogOpen && template) {
       setTimeoutRefused(undefined);
+      setForksRefused(undefined);
       const form = {
         name: template.name || '',
         description: template.description || '',
@@ -481,7 +477,7 @@ export default function JobTemplateDetail() {
         tags: template.tags || '',
         skip_tags: template.skip_tags || '',
         verbosity: template.verbosity || 0,
-        forks: template.forks || 5,
+        forks: forksText(template.forks),
         inventory_id: template.inventory_id || '',
         agent_pool_id: template.agent_pool_id || '',
         enabled: template.enabled,
@@ -540,6 +536,11 @@ export default function JobTemplateDetail() {
       return;
     }
 
+    if (editForks.error) {
+      toast.error(editForks.error);
+      return;
+    }
+
     setSaving(true);
     try {
       // A repository-file selection registers the playbook now (find-or-create).
@@ -572,7 +573,9 @@ export default function JobTemplateDetail() {
       console.error('Failed to update job template:', err);
       const refused = attributeRefusal(err, 'timeout-seconds');
       setTimeoutRefused(refused);
-      if (refused) return;
+      const refusedForks = attributeRefusal(err, 'forks');
+      setForksRefused(refusedForks);
+      if (refused || refusedForks) return;
       const message = err instanceof Error ? err instanceof Error ? err.message : 'Unknown error' : 'Failed to update job template';
       toast.error(message);
     } finally {
@@ -659,7 +662,7 @@ export default function JobTemplateDetail() {
     ['Tags', template.tags],
     ['Skip tags', template.skip_tags],
     ['Verbosity', verbosityText(template.verbosity)],
-    ['Forks', String(template.forks ?? 5)],
+    ['Forks', formatForks(template.forks)],
     ['Privilege escalation', template.become ? 'on (become)' : 'off'],
     ...(jobTypesSupported ? [['Job type', templateJobType === 'check' ? 'Check' : 'Run'] as [string, React.ReactNode]] : []),
     ['Diff mode', template.diff_mode ? 'on' : 'off'],
@@ -748,7 +751,7 @@ export default function JobTemplateDetail() {
           runsCommit={runsFrom?.kind === 'commit' ? runsFrom.commit : null}
           inventory={inventory ? { id: inventory.id, name: inventory.name } : null}
           hostCount={hostCount}
-          credentials={attachedCredentials.map((c) => ({ id: c.id, name: c.name, type: c.credential_type }))}
+          credentials={attachedCredentials.map((c) => ({ id: c.id, name: c.name, type: c.type_label }))}
           poolName={poolName}
           poolInherited={inheritedFrom(effective?.agent_pool_id?.level)}
           timeoutSeconds={effective?.run_timeout?.value ?? template.timeout_seconds}
@@ -856,7 +859,7 @@ export default function JobTemplateDetail() {
 
           <TabsContent value="settings" className="mt-0">
             <SettingsSection rows={settingRows}>
-              <TemplateCredentialsCard templateId={template.id} canManage={canManageJobTemplates} orgCredentials={credentials} />
+              <TemplateCredentialsCard templateId={template.id} canManage={canManageJobTemplates} orgName={orgName!} projectId={template.project_id} />
             </SettingsSection>
           </TabsContent>
 
@@ -1140,16 +1143,13 @@ export default function JobTemplateDetail() {
                   onChange={(e) => setEditForm({ ...editForm, verbosity: parseInt(e.target.value) || 0 })}
                 />
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="forks">Forks</Label>
-                <Input
-                  id="forks"
-                  type="number"
-                  min="1"
-                  value={editForm.forks}
-                  onChange={(e) => setEditForm({ ...editForm, forks: parseInt(e.target.value) || 5 })}
-                />
-              </div>
+              <ForksInputField
+                id="forks"
+                value={editForm.forks}
+                onChange={(value) => { setEditForm({ ...editForm, forks: value }); setForksRefused(undefined); }}
+                refusedError={forksRefused}
+                errorTestId="template-forks-error"
+              />
             </div>
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
