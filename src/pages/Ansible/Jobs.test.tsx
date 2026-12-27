@@ -190,6 +190,19 @@ describe('Jobs template filter and shared rows (#1312)', () => {
     await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('Failed to relaunch job', { description: reason }); });
   });
 
+  it('offers Delete only for a finished job, since the API refuses to delete an unfinished one', async () => {
+    vi.mocked(ansibleJobsApi.listByOrganization).mockImplementation(() =>
+      Promise.resolve({ data: [job('job-1', 'Done', 'pb-1'), job('job-2', 'Busy', 'pb-1', 'running')] }));
+    renderAt('/app/acme/ansible/jobs');
+    const user = userEvent.setup();
+    await user.click(within(await screen.findByTestId('recent-job-job-1')).getByRole('button', { name: /actions/i }));
+    expect(await screen.findByRole('menuitem', { name: 'Delete' })).toBeTruthy();
+    await user.keyboard('{Escape}');
+    await user.click(within(screen.getByTestId('recent-job-job-2')).getByRole('button', { name: /actions/i }));
+    expect(await screen.findByRole('menuitem', { name: 'Cancel' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull();
+  });
+
   it('links each commit to the repository its job recorded, and leaves it plain without one', async () => {
     const sha = '9c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d';
     const withAttrs = (r: ReturnType<typeof job>, attrs: Record<string, unknown>) => ({ ...r, attributes: { ...r.attributes, ...attrs } });

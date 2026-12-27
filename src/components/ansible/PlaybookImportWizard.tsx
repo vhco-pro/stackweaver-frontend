@@ -1,6 +1,8 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { useState } from 'react';
+import { vcsCanBrowse } from '@/lib/vcs';
+import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import { ansiblePlaybooksApi, type AnsiblePlaybook, type BulkImportMeta } from '@/api/ansible';
 import { getAnsiblePlaybookFromJsonApi } from '@/utils/ansible-jsonapi';
@@ -50,6 +52,7 @@ interface PlaybookImportWizardProps {
  */
 export function PlaybookImportWizard({ open, onOpenChange, organizationName, playbooks, onImported }: PlaybookImportWizardProps) {
   const [scopePath, setScopePath] = useState('');
+  const [manualPaths, setManualPaths] = useState('');
   const [sourceMode, setSourceMode] = useState('cached');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [importing, setImporting] = useState(false);
@@ -63,6 +66,7 @@ export function PlaybookImportWizard({ open, onOpenChange, organizationName, pla
   if (selectedForKey !== selectionKey) {
     setSelectedForKey(selectionKey);
     setSelected(new Set());
+    setManualPaths('');
     setResult(null);
   }
 
@@ -92,8 +96,11 @@ export function PlaybookImportWizard({ open, onOpenChange, organizationName, pla
     });
   };
 
+  const canBrowseFiles = vcsCanBrowse(browser.connection, 'file-browsing');
+  const chosenPaths = canBrowseFiles ? Array.from(selected) : Array.from(new Set(manualPaths.split('\n').map(path => path.trim()).filter(Boolean)));
+
   const handleImport = async () => {
-    if (selected.size === 0) return;
+    if (chosenPaths.length === 0) return;
     setImporting(true);
     try {
       const res = await ansiblePlaybooksApi.bulkImport(organizationName, {
@@ -101,7 +108,7 @@ export function PlaybookImportWizard({ open, onOpenChange, organizationName, pla
         repository: browser.repository,
         branch: browser.branch,
         source_mode: sourceMode,
-        playbooks: Array.from(selected).sort().map((path) => ({ path })),
+        playbooks: chosenPaths.sort().map((path) => ({ path })),
       });
       // data holds the playbooks that exist afterwards (created and already
       // registered alike); meta carries the tallies and the failed files.
@@ -126,6 +133,7 @@ export function PlaybookImportWizard({ open, onOpenChange, organizationName, pla
   const handleOpenChange = (nextOpen: boolean) => {
     if (!nextOpen) {
       setScopePath('');
+      setManualPaths('');
       setSourceMode('cached');
       setSelected(new Set());
       setResult(null);
@@ -183,17 +191,17 @@ export function PlaybookImportWizard({ open, onOpenChange, organizationName, pla
             {browser.branch && (
               <>
                 <div className="grid grid-cols-2 gap-4">
-                  <Field label="Directory Filter" hint="Optionally narrow the list to one directory." hintSize="sm">
+                  {canBrowseFiles && <Field label="Directory Filter" hint="Optionally narrow the list to one directory." hintSize="sm">
                     <Input
                       placeholder="e.g. playbooks"
                       value={scopePath}
                       onChange={(e) => { setScopePath(e.target.value); }}
                     />
-                  </Field>
+                  </Field>}
                   <div className="space-y-2">
-                    <Label>Source Mode</Label>
+                    <Label htmlFor="playbookimportwizard-source-mode">Source Mode</Label>
                     <Select value={sourceMode} onValueChange={setSourceMode}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
+                      <SelectTrigger id="playbookimportwizard-source-mode"><SelectValue /></SelectTrigger>
                       <SelectContent>
                         <SelectItem value="cached">Cached snapshot (default)</SelectItem>
                         <SelectItem value="fresh">Fresh from VCS at runtime</SelectItem>
@@ -202,9 +210,13 @@ export function PlaybookImportWizard({ open, onOpenChange, organizationName, pla
                   </div>
                 </div>
 
-                <div className="flex min-h-0 flex-col gap-2">
+                {!canBrowseFiles ? (
+                  <Field label="Playbook files" hint="Enter one repository-relative file path per line.">
+                    <Textarea value={manualPaths} onChange={event => setManualPaths(event.target.value)} placeholder="playbooks/site.yml" />
+                  </Field>
+                ) : <div className="flex min-h-0 flex-col gap-2">
                   <div className="flex items-center justify-between">
-                    <Label>Playbook Files</Label>
+                    <Label id="playbook-import-files-label">Playbook Files</Label>
                     {importable.length > 0 && (
                       <button type="button" className="text-xs text-muted-foreground hover:text-foreground" onClick={toggleAll}>
                         {allSelected ? 'Deselect all' : `Select all (${importable.length})`}
@@ -219,7 +231,7 @@ export function PlaybookImportWizard({ open, onOpenChange, organizationName, pla
                   ) : (
                     // Keep short lists at their row height when the flex column is squeezed.
                     // Longer lists retain their scrollable minimum height.
-                    <div className={cn('border rounded-md overflow-y-auto divide-y', files.length > 3 ? 'min-h-32' : 'shrink-0')}>
+                    <div role="group" aria-labelledby="playbook-import-files-label" className={cn('border rounded-md overflow-y-auto divide-y', files.length > 3 ? 'min-h-32' : 'shrink-0')}>
                       {files.length === 0 ? (
                         <p className="p-3 text-sm text-muted-foreground">
                           No playbook files found. YAML files inside conventional non-playbook
@@ -252,7 +264,7 @@ export function PlaybookImportWizard({ open, onOpenChange, organizationName, pla
                       ? `Select the playbook files to register (${importable.length} of ${files.length} not yet registered)`
                       : ''}
                   </FieldHint>
-                </div>
+                </div>}
               </>
             )}
           </div>
@@ -264,9 +276,9 @@ export function PlaybookImportWizard({ open, onOpenChange, organizationName, pla
           ) : (
             <>
               <Button variant="outline" onClick={() => { handleOpenChange(false); }}>Cancel</Button>
-              <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { void handleImport(); }} disabled={importing || selected.size === 0}>
+              <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { void handleImport(); }} disabled={importing || !browser.branch || chosenPaths.length === 0}>
                 {importing && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
-                Import {selected.size > 0 ? `${selected.size} playbook${selected.size === 1 ? '' : 's'}` : 'playbooks'}
+                Import {chosenPaths.length > 0 ? `${chosenPaths.length} playbook${chosenPaths.length === 1 ? '' : 's'}` : 'playbooks'}
               </GradientButton>
             </>
           )}

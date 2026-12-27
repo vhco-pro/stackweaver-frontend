@@ -1,12 +1,12 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { toast } from '@/lib/toast';
-import { agentPoolsApi, projectsApi, type Project } from '@/api/client';
+import { agentPoolsApi, projectsApi, organizationsApi, platformSettingsApi, type ProviderLockMode, type Project } from '@/api/client';
 import { PageDialogContent } from '@/components/layout/Page';
-import { IdentityBindingSelect, RunImageSelect } from '@/components/settings/RunPlacementFields';
+import { ProviderLockSelect, IdentityBindingSelect, RunImageSelect } from '@/components/settings/RunPlacementFields';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { GradientButton } from '@/components/ui/gradient-button';
@@ -57,10 +57,24 @@ export function EditProjectDialog({ open, onOpenChange, orgName, project, onUpda
 }
 
 function EditProjectForm({ orgName, project, onOpenChange, onUpdated }: Omit<EditProjectDialogProps, 'open'>) {
+  const queryClient = useQueryClient();
   const [name, setName] = useState(project.name);
   const [description, setDescription] = useState(project.description ?? '');
   const [mode, setMode] = useState(project.settings_overwritten ? (project.default_execution_mode ?? 'remote') : INHERIT_MODE);
   const [poolId, setPoolId] = useState(project.default_agent_pool_id ?? '');
+  const [providerLock, setProviderLock] = useState<ProviderLockMode>(project.provider_lock_mode ?? 'inherit');
+  const { data: platform } = useQuery({ queryKey: ['platformSettings'], queryFn: () => platformSettingsApi.get() });
+  const defaultMode = platform?.deployment?.provider_lock_mode_default;
+  const { data: organization } = useQuery({
+    queryKey: ['organization', orgName],
+    queryFn: () => organizationsApi.get(orgName),
+    enabled: !!defaultMode,
+  });
+  const orgMode = organization?.provider_lock_mode;
+  const effective = orgMode === 'readonly' ? { value: orgMode, level: 'organization' as const }
+    : project.provider_lock_mode === 'readonly' ? { value: 'readonly', level: 'project' as const }
+    : orgMode === 'update' ? { value: orgMode, level: 'organization' as const }
+    : defaultMode && organization ? { value: defaultMode, level: 'deployment' as const } : undefined;
   const [timeoutMinutes, setTimeoutMinutes] = useState(minutesText(project.run_timeout));
   const [tofuImage, setTofuImage] = useState(project.tofu_run_image_id ?? '');
   const [ansibleImage, setAnsibleImage] = useState(project.ansible_run_image_id ?? '');
@@ -87,6 +101,7 @@ function EditProjectForm({ orgName, project, onOpenChange, onUpdated }: Omit<Edi
           : { default_execution_mode: mode, default_agent_pool_id: mode === 'agent' ? poolId : '' }),
         // Only a changed timeout is sent: one stored above a maximum that was lowered since would be
         // refused, and with it whatever else is saved.
+        ...(defaultMode && providerLock !== (project.provider_lock_mode ?? 'inherit') && { provider_lock_mode: providerLock }),
         ...(timeoutChanged && { run_timeout: timeout.seconds ?? 0 }),
         tofu_run_image_id: tofuImage,
         ansible_run_image_id: ansibleImage,
@@ -97,6 +112,7 @@ function EditProjectForm({ orgName, project, onOpenChange, onUpdated }: Omit<Edi
       });
     },
     onSuccess: (updated: Project) => {
+      void queryClient.invalidateQueries({ queryKey: ['effectiveSettings', 'workspace'] });
       toast.success('Project updated');
       onUpdated(updated);
       onOpenChange(false);
@@ -161,6 +177,7 @@ function EditProjectForm({ orgName, project, onOpenChange, onUpdated }: Omit<Edi
         <FieldHint size="sm">{TIMEOUT_HINT}</FieldHint>
         {timeoutError && <FieldError size="sm" data-testid="project-run-timeout-error">{timeoutError}</FieldError>}
       </div>
+      {defaultMode && <ProviderLockSelect level="project" value={providerLock} onChange={setProviderLock} effective={effective} />}
       <RunImageSelect
         id="project-tofu-run-image"
         label="OpenTofu run image"

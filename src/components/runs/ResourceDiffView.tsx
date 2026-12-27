@@ -564,10 +564,15 @@ function DiffLinesRenderer({
             const markerKey = line.unchangedKeys.join(',');
             const isExpanded = expandedUnchanged.has(markerKey);
             return (
-              <div 
-                key={idx} 
-                className="flex items-center cursor-pointer hover:bg-muted/50 px-1 rounded-sm group"
-                onClick={() => handleToggleUnchanged(markerKey)}
+              <button
+                type="button"
+                key={idx}
+                aria-expanded={isExpanded}
+                className="flex w-full max-sm:min-w-11 items-center text-left cursor-pointer hover:bg-muted/50 px-1 max-sm:min-h-12 rounded-sm group focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleToggleUnchanged(markerKey);
+                }}
               >
                 {isExpanded ? (
                   <ChevronDown className="h-3 w-3 text-muted-foreground mr-1" />
@@ -575,7 +580,7 @@ function DiffLinesRenderer({
                   <ChevronRight className="h-3 w-3 text-muted-foreground mr-1" />
                 )}
                 <span className="text-muted-foreground italic">{line.indent}{line.line}</span>
-              </div>
+              </button>
             );
           }
 

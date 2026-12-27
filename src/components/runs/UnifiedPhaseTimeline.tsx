@@ -153,7 +153,7 @@ export function UnifiedPhaseTimeline({
           <button
             onClick={onApplyClick}
             disabled={applying}
-            className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap flex items-center gap-2"
+            className="max-sm:min-h-11 max-sm:min-w-11 max-sm:justify-center px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-md text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap flex items-center gap-2"
           >
             {applying ? (
               <>
@@ -178,7 +178,8 @@ export function UnifiedPhaseTimeline({
           <button
             onClick={onDiscardClick}
             disabled={discarding}
-            className="px-4 py-2 border border-red-500/50 hover:border-red-500 text-red-600 hover:text-red-700 rounded-md text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap flex items-center gap-2"
+            aria-label={discarding ? 'Discarding plan' : 'Discard Plan'}
+            className="max-sm:min-h-11 max-sm:min-w-11 max-sm:justify-center px-4 py-2 border border-red-500/50 hover:border-red-500 text-red-600 hover:text-red-700 rounded-md text-sm font-medium disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap flex items-center gap-2"
           >
             {discarding ? (
               <>

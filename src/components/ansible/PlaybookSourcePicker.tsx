@@ -1,6 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { useRef, useState } from 'react';
+import { vcsCanBrowse } from '@/lib/vcs';
 import { type AnsiblePlaybook } from '@/api/ansible';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
@@ -61,6 +62,14 @@ export function PlaybookSourcePicker({ organizationName, playbooks, offeredOnly,
       : undefined,
   );
 
+  const manualFile = !vcsCanBrowse(browser.connection, 'file-browsing');
+  const picker = manualFile ? {
+    ...browser,
+    selectConnection: (id: string) => { browser.selectConnection(id); onChange(null); },
+    selectRepository: (path: string) => { browser.selectRepository(path); onChange(null); },
+    selectBranch: (branch: string) => { browser.selectBranch(branch); onChange(null); },
+  } : browser;
+
   // A selected playbook the form does not offer shows the prompt to pick one, not an empty field.
   const registeredValue = value?.kind === 'registered' && (!offeredOnly || playbooks.some((pb) => pb.id === value.playbookId))
     ? value.playbookId
@@ -94,9 +103,9 @@ export function PlaybookSourcePicker({ organizationName, playbooks, offeredOnly,
 
   return (
     <div className="space-y-4">
-      <div className="space-y-2">
+      <div role="group" aria-labelledby="playbook-source-label" className="space-y-2">
         <div className="flex items-center justify-between">
-          <Label>Playbook *</Label>
+          <Label id="playbook-source-label">Playbook *</Label>
           <SegmentedControl
             aria-label="Playbook source"
             value={mode}
@@ -127,13 +136,18 @@ export function PlaybookSourcePicker({ organizationName, playbooks, offeredOnly,
 
       {mode === 'browse' && (
         <>
-          <VcsRepoBranchPicker organizationName={organizationName} browser={browser} disabled={disabled} />
+          <VcsRepoBranchPicker organizationName={organizationName} browser={picker} disabled={disabled} />
 
           {/* Playbook file - same searchable select as the playbook create dialog */}
           {browser.connectionId && browser.repository && browser.branch && (
             <div className="space-y-2">
-              <Label>Playbook File *</Label>
-              {browser.loadingFiles ? (
+              <Label htmlFor="playbooksourcepicker-playbook-file">Playbook File *</Label>
+              {manualFile ? (
+                <Input id="playbooksourcepicker-playbook-file" placeholder="playbooks/site.yml" disabled={disabled}
+                  value={value?.kind === 'file' && value.connectionId === browser.connectionId &&
+                    value.repository === browser.repository && value.branch === browser.branch ? value.path : ''}
+                  onChange={event => { if (event.target.value) handleFilePick(event.target.value); else onChange(null); }} />
+              ) : browser.loadingFiles ? (
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" />
                   Loading playbook files...
@@ -150,7 +164,7 @@ export function PlaybookSourcePicker({ organizationName, playbooks, offeredOnly,
                     }
                   }}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="playbooksourcepicker-playbook-file">
                     <SelectValue placeholder="Select a playbook file" />
                   </SelectTrigger>
                   <SelectContent className="max-h-[300px]">

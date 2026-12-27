@@ -1,0 +1,46 @@
+// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, expect, it, vi } from 'vitest';
+import { toast } from '@/lib/toast';
+import { WorkspaceNotifications } from './WorkspaceNotifications';
+
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
+
+afterEach(() => { vi.unstubAllGlobals(); });
+
+it('shows a disable conflict and reloads the enabled notification at its current URL', async () => {
+  const previousURL = 'https://example.test/old';
+  const currentURL = 'https://example.test/new';
+  const detail = 'Another request changed these settings at the same moment. This request saved no changes. Read the current settings before retrying.';
+  let url = previousURL;
+  const fetchMock = vi.fn((_input: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') {
+      url = currentURL;
+      return Promise.resolve(Response.json({ errors: [{ code: 'edit_conflict', detail }] }, { status: 409 }));
+    }
+    return Promise.resolve(Response.json({ data: [{
+      id: 'nc-1', type: 'notification-configurations',
+      attributes: { name: 'Webhook', url, enabled: true, 'destination-type': 'generic', triggers: ['run:completed'] },
+    }] }));
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={client}>
+      <WorkspaceNotifications id="ws-1" />
+    </QueryClientProvider>,
+  );
+
+  expect(await screen.findByText(previousURL)).toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Disable' }));
+
+  expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/notification-configurations\/nc-1$/),
+    expect.objectContaining({ method: 'PATCH' }));
+  await waitFor(() => { expect(toast.error).toHaveBeenCalledWith(detail); });
+  expect(await screen.findByText(currentURL)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Disable' })).toBeEnabled();
+});

@@ -146,6 +146,12 @@ export default function StateVersionDetail() {
     workspaceName: string;
     stateVersionId: string;
   }>();
+  return <StateVersionPage key={`${orgName}/${workspaceName}/${stateVersionId}`} orgName={orgName} workspaceName={workspaceName} stateVersionId={stateVersionId} />;
+}
+
+function StateVersionPage(
+  { orgName, workspaceName, stateVersionId }: { orgName?: string; workspaceName?: string; stateVersionId?: string },
+) {
   const navigate = useNavigate();
   
   const [filter, setFilter] = useState('');
@@ -252,10 +258,15 @@ export default function StateVersionDetail() {
 
   const handleCopyId = async () => {
     if (!stateVersion?.id) return;
-    await navigator.clipboard.writeText(stateVersion.id);
-    setCopiedId(true);
-    setTimeout(() => setCopiedId(false), 2000);
-    toast.success('State version ID copied');
+    setCopiedId(false);
+    try {
+      await navigator.clipboard.writeText(stateVersion.id);
+      setCopiedId(true);
+      setTimeout(() => setCopiedId(false), 2000);
+      toast.success('State version ID copied');
+    } catch {
+      toast.error('Copying state version ID failed');
+    }
   };
 
   const handleDeleteStateVersion = async () => {
@@ -323,18 +334,18 @@ export default function StateVersionDetail() {
   return (
     <Page className={cn(isFullscreen && "fixed inset-0 z-50 bg-background p-6 overflow-auto")}>
       {/* Breadcrumb */}
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+      <div className="flex items-center gap-2 text-sm text-muted-foreground max-sm:flex-wrap">
         <span>{orgName}</span>
         <span>/</span>
-        <Link to={`/app/${orgName}/workspaces`} className="hover:text-foreground">
+        <Link to={`/app/${orgName}/workspaces`} className="hover:text-foreground max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center">
           Workspaces
         </Link>
         <span>/</span>
-        <Link to={`/app/${orgName}/workspaces/${workspaceName}`} className="hover:text-foreground">
+        <Link to={`/app/${orgName}/workspaces/${workspaceName}`} className="hover:text-foreground max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center">
           {workspaceName}
         </Link>
         <span>/</span>
-        <Link to={`/app/${orgName}/workspaces/${workspaceName}?tab=states`} className="hover:text-foreground">
+        <Link to={`/app/${orgName}/workspaces/${workspaceName}?tab=states`} className="hover:text-foreground max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center">
           States
         </Link>
         <span>/</span>
@@ -393,7 +404,7 @@ export default function StateVersionDetail() {
               {stateVersion.run_id && (
                 <Link 
                   to={`/app/${orgName}/workspaces/${workspaceName}/runs/${stateVersion.run_id}`}
-                  className="text-primary hover:underline flex items-center gap-1"
+                  className="text-primary hover:underline flex items-center gap-1 max-sm:min-h-11"
                 >
                   #{stateVersion.run_id}
                   <ExternalLink className="h-3 w-3" />
@@ -413,14 +424,14 @@ export default function StateVersionDetail() {
 
       {/* State JSON Viewer */}
       <div className="border rounded-lg overflow-hidden">
-        <div className="flex items-center justify-between p-3 border-b bg-muted/30">
+        <div className="flex items-center justify-between p-3 border-b bg-muted/30 max-sm:flex-wrap max-sm:gap-2">
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" onClick={() => { void handleDownload(); }}>
               <Download className="mr-2 h-4 w-4" />
               Download
             </Button>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 max-sm:flex-wrap">
             <div className="relative">
               <Input
                 placeholder="filter"
@@ -438,7 +449,7 @@ export default function StateVersionDetail() {
               href="https://developer.hashicorp.com/terraform/cloud-docs/api-docs/state-versions#filtering-json-data"
               target="_blank"
               rel="noopener noreferrer"
-              className="text-sm text-primary hover:underline flex items-center gap-1"
+              className="text-sm text-primary hover:underline flex items-center gap-1 max-sm:min-h-11"
             >
               Learn more about filtering JSON data.
             </a>
@@ -474,6 +485,7 @@ export default function StateVersionDetail() {
         <div className="border rounded-lg overflow-hidden">
           <div 
             className="flex items-center justify-between p-3 border-b bg-muted/30 cursor-pointer"
+            // a11y: pointer shortcut for expand-state-diff
             onClick={() => setIsDiffExpanded(!isDiffExpanded)}
           >
             <div className="flex items-center gap-2">
@@ -499,7 +511,16 @@ export default function StateVersionDetail() {
               )}
             </div>
             <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm">
+              <Button
+                data-a11y-control="expand-state-diff"
+                variant="outline"
+                size="sm"
+                aria-expanded={isDiffExpanded}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setIsDiffExpanded(!isDiffExpanded);
+                }}
+              >
                 {isDiffExpanded ? <ChevronUp className="mr-1 h-4 w-4" /> : <ChevronDown className="mr-1 h-4 w-4" />}
                 {isDiffExpanded ? 'Collapse' : 'Expand'}
               </Button>

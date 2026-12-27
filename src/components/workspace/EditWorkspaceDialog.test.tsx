@@ -20,7 +20,9 @@ import {
   type VCSConnection,
   type Workspace,
 } from '@/api/client';
-import { effectiveSettingsApi, type EffectiveSetting } from '@/api/runPlacement';
+import { effectiveSettingsApi, type EffectiveSetting, type EffectiveTofuVersion } from '@/api/runPlacement';
+import { queryClient } from '@/lib/queryClient';
+import { toast } from '@/lib/toast';
 import { EditWorkspaceDialog } from './EditWorkspaceDialog';
 
 vi.mock('@/api/client', () => ({
@@ -52,7 +54,7 @@ const baseWorkspace: Workspace = {
 
 function setup(
   workspace: Workspace,
-  tofuVersion: EffectiveSetting<string> = { value: '1.13.1', level: 'deployment' },
+  tofuVersion: EffectiveTofuVersion = { value: '1.13.1', level: 'deployment' },
   connections: VCSConnection[] = [],
 ) {
   vi.mocked(vcsConnectionsApi.list).mockResolvedValue(connections);
@@ -73,15 +75,26 @@ function setup(
   vi.mocked(workspacesApi.update).mockResolvedValue(workspace);
 
   const onUpdated = vi.fn();
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
+  const onOpenChange = vi.fn();
+  const client = new QueryClient({
+    defaultOptions: { queries: { ...queryClient.getDefaultOptions().queries, retry: false } },
+  });
+  const editor = (open: boolean, currentWorkspace: Workspace) => (
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/app/acme/workspaces/network-prod']}>
-        <EditWorkspaceDialog open onOpenChange={vi.fn()} orgName="acme" workspace={workspace} onUpdated={onUpdated} />
+        <EditWorkspaceDialog open={open} onOpenChange={onOpenChange} orgName="acme" workspace={currentWorkspace} onUpdated={onUpdated} />
       </MemoryRouter>
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
-  return { user: userEvent.setup(), onUpdated };
+  const { rerender } = render(editor(true, workspace));
+  return {
+    user: userEvent.setup(), onUpdated,
+    reopen: (currentWorkspace: Workspace) => {
+      expect(onOpenChange).toHaveBeenCalledWith(false);
+      rerender(editor(false, currentWorkspace));
+      rerender(editor(true, currentWorkspace));
+    },
+  };
 }
 
 const dialog = () => within(screen.getByRole('dialog'));
@@ -135,7 +148,7 @@ describe('EditWorkspaceDialog: Allow destroy plans (AC10)', () => {
 
     expect(orgName).toBe('acme');
     expect(workspaceName).toBe('network-prod');
-    expect(data).toMatchObject({ allow_destroy_plan: true, auto_apply: false, force_delete: false });
+    expect(data).toMatchObject({ allow_destroy_plan: true, force_delete: false });
     await waitFor(() => {
       expect(onUpdated).toHaveBeenCalledTimes(1);
     });
@@ -163,13 +176,14 @@ describe('EditWorkspaceDialog: Allow destroy plans (AC10)', () => {
     expect(data).toMatchObject({ allow_destroy_plan: sent });
   });
 
-  it('leaves the other checkboxes sending their own values', async () => {
+  it('sends force delete without deciding auto-apply', async () => {
     const { user } = setup({ ...baseWorkspace, allow_destroy_plan: false, auto_apply: true });
 
-    await user.click(dialog().getByRole('checkbox', { name: /^Allow force delete/ }));
+    await user.click(dialog().getByRole('checkbox', { name: /Allow force delete.*API.*workspace name/ }));
     const [, , data] = await save(user);
 
-    expect(data).toMatchObject({ allow_destroy_plan: false, auto_apply: true, force_delete: true });
+    expect(data).toMatchObject({ allow_destroy_plan: false, force_delete: true });
+    expect(data.auto_apply).toBeUndefined();
   });
 });
 
@@ -216,7 +230,86 @@ describe('EditWorkspaceDialog: OpenTofu version select (AC23)', () => {
     await user.click(versionTrigger());
     const options = (await screen.findAllByRole('option')).map((o) => o.textContent);
     expect(options[0]).toBe('Inherit');
+    expect(options).not.toContain('Latest');
+    expect(options).not.toContain('Constraint');
     await user.click(screen.getByRole('option', { name: 'Inherit' }));
+    const [, , data] = await save(user);
+    expect(data.terraform_version).toBeNull();
+  });
+
+  const constraint = { ...baseWorkspace, terraform_version: '~> 1.9.0' };
+  const unmatched = { value: null, level: 'workspace', setting: '~> 1.9.0' } satisfies EffectiveTofuVersion;
+  const constraintInput = () => dialog().findByRole('textbox', { name: 'Version constraint' });
+
+  it.each([
+    { choice: '1.9.0', version: '1.9.0' },
+    { choice: 'Latest', version: 'latest' },
+    { choice: 'Constraint', version: '>= 1.8, < 1.10' },
+  ])('saves $choice', async ({ choice, version }) => {
+    const { user } = setup(baseWorkspace, { value: '1.13.1', level: 'deployment', setting: null });
+    await dialog().findByTestId('edit-tofu-version-inherited');
+    await user.click(versionTrigger());
+    await user.click(await screen.findByRole('option', { name: choice }));
+    if (choice === 'Constraint') {
+      await user.click(await constraintInput());
+      await user.paste(version);
+    }
+    const [, , data] = await save(user);
+    expect(data.terraform_version).toBe(version);
+  });
+
+  it.each([null, '1.9.4'])('keeps the stored constraint on an unrelated save with resolution %s', async (value) => {
+    const { user } = setup(constraint, { ...unmatched, value });
+    expect(await constraintInput()).toHaveValue('~> 1.9.0');
+    if (value === null) {
+      expect(dialog().getByText('No enabled version matches')).toBeInTheDocument();
+    }
+    await user.click(allowDestroyPlans());
+    const [, , data] = await save(user);
+    expect(data.terraform_version).toBeUndefined();
+  });
+
+  it('edits an unmatched constraint and shows the reason for a refusal', async () => {
+    const { user } = setup(constraint, unmatched);
+    const reason = 'No enabled version satisfies "~> 2.0".';
+    vi.mocked(workspacesApi.update).mockRejectedValueOnce({ response: { data: { errors: [{ detail: reason }] } } });
+    const input = await constraintInput();
+    await user.clear(input);
+    await user.paste('~> 2.0');
+    const [, , data] = await save(user);
+    expect(data.terraform_version).toBe('~> 2.0');
+    expect(toast.error).toHaveBeenCalledWith(reason);
+  });
+
+  it('shows the saved constraint when reopened without a page reload', async () => {
+    const newSetting = '~> 1.10.0';
+    const updatedWorkspace = { ...constraint, terraform_version: newSetting };
+    const { user, onUpdated, reopen } = setup(constraint, { ...unmatched, value: '1.9.4' });
+    vi.mocked(workspacesApi.update).mockImplementationOnce(() => {
+      vi.mocked(effectiveSettingsApi.get).mockResolvedValue({
+        tofu_version: { value: '1.10.1', level: 'workspace', setting: newSetting },
+      });
+      return Promise.resolve(updatedWorkspace);
+    });
+
+    const input = await constraintInput();
+    expect(input).toHaveValue('~> 1.9.0');
+    await user.clear(input);
+    await user.paste(newSetting);
+    const [, , data] = await save(user);
+    expect(data.terraform_version).toBe(newSetting);
+    await waitFor(() => { expect(onUpdated).toHaveBeenCalledTimes(1); });
+
+    reopen(updatedWorkspace);
+    expect(await constraintInput()).toHaveValue(newSetting);
+  });
+
+  it('clears an unmatched constraint to inherit', async () => {
+    const { user } = setup(constraint, unmatched);
+    await constraintInput();
+    await user.click(versionTrigger());
+    await user.click(await screen.findByRole('option', { name: 'Inherit' }));
+    expect(dialog().queryByRole('textbox', { name: 'Version constraint' })).toBeNull();
     const [, , data] = await save(user);
     expect(data.terraform_version).toBeNull();
   });
@@ -305,13 +398,11 @@ describe('EditWorkspaceDialog: execution against an earlier API', () => {
   });
 });
 
-// Disconnecting is not available through an update: the API refuses a null connection on a connected
-// workspace, and one refused member fails the whole save (#1660).
 describe('EditWorkspaceDialog: the connection of a connected workspace', () => {
   const connected = {
     ...baseWorkspace, vcs_connection_id: 'conn-a', vcs_repository: 'acme/network', vcs_branch: 'release',
+    auto_apply: true, auto_queue_runs: true,
   };
-  const hint = 'You can choose another connection, but disconnecting is not available yet.';
 
   function setupConnected(workspace: Workspace) {
     const connections = ['a', 'b'].map((name) => ({
@@ -323,17 +414,31 @@ describe('EditWorkspaceDialog: the connection of a connected workspace', () => {
     return setup(workspace, undefined, connections);
   }
 
-  it('keeps the saved connection when it is clicked, says why, and leaves it out of the save', async () => {
+  it('sends no repository settings when editing the description', async () => {
     const { user } = setupConnected(connected);
 
     await user.click(await dialog().findByText(/account-a/));
-    expect(dialog().getByText(hint)).toBeInTheDocument();
     await user.clear(dialog().getByLabelText('Description'));
     await user.type(dialog().getByLabelText('Description'), 'Edited');
     const [, , data] = await save(user);
 
-    expect(data).toMatchObject({ description: 'Edited', vcs_repository: 'acme/network', vcs_branch: 'release' });
-    expect(data.vcs_connection_id).toBeUndefined();
+    expect(data).toMatchObject({ description: 'Edited' });
+    expect(data).not.toHaveProperty('vcs_connection_id');
+    expect(data).not.toHaveProperty('vcs_repository');
+    expect(data).not.toHaveProperty('vcs_branch');
+    expect(data).not.toHaveProperty('vcs_repo');
+    expect(data.auto_queue_runs).toBeUndefined();
+    expect(data.auto_apply).toBeUndefined();
+  });
+
+  it('sends false when the user turns off auto-queue and auto-apply', async () => {
+    const { user } = setupConnected(connected);
+
+    await user.click(dialog().getByRole('checkbox', { name: 'Automatically queue runs on VCS push' }));
+    await user.click(dialog().getByRole('checkbox', { name: 'Auto-apply runs' }));
+    const [, , data] = await save(user);
+
+    expect(data).toMatchObject({ auto_queue_runs: false, auto_apply: false });
   });
 
   it('returns to the saved repository and branch when the saved connection is chosen again', async () => {
@@ -344,14 +449,18 @@ describe('EditWorkspaceDialog: the connection of a connected workspace', () => {
     await user.click(dialog().getByText(/account-a/));
     const [, , data] = await save(user);
 
-    expect(data).toMatchObject({ vcs_repository: 'acme/network', vcs_branch: 'release' });
-    expect(data.vcs_connection_id).toBeUndefined();
+    expect(data).not.toHaveProperty('vcs_repository');
+    expect(data).not.toHaveProperty('vcs_branch');
+    expect(data).not.toHaveProperty('vcs_connection_id');
   });
 
-  it('sends another connection when it replaces the saved one', async () => {
-    const { user } = setupConnected(connected);
+  it.each([
+    { workspace: connected, autoQueueRuns: undefined },
+    { workspace: baseWorkspace, autoQueueRuns: false },
+  ])('sends a new connection and the queue choice only on the first link ($workspace.vcs_repository)', async ({ workspace, autoQueueRuns }) => {
+    const { user } = setupConnected(workspace);
     vi.mocked(vcsConnectionsApi.listAllRepositories).mockResolvedValue(
-      [{ id: 1, name: 'edge', full_name: 'acme/edge', private: false }] as unknown as Awaited<ReturnType<typeof vcsConnectionsApi.listAllRepositories>>,
+      [{ id: 1, name: 'edge', full_name: 'acme/edge', private: false, default_branch: 'trunk' }] as unknown as Awaited<ReturnType<typeof vcsConnectionsApi.listAllRepositories>>,
     );
     vi.mocked(vcsConnectionsApi.listBranches).mockResolvedValue(
       [{ name: 'main' }] as unknown as Awaited<ReturnType<typeof vcsConnectionsApi.listBranches>>,
@@ -361,11 +470,87 @@ describe('EditWorkspaceDialog: the connection of a connected workspace', () => {
     await user.click(await dialog().findByRole('combobox', { name: 'Repository *' }));
     await user.click(await screen.findByRole('option', { name: /acme\/edge/ }));
     await waitFor(() => {
-      expect(dialog().getByRole('combobox', { name: 'Branch *' })).toHaveTextContent('main');
+      expect(dialog().getByRole('combobox', { name: 'Branch *' })).toHaveTextContent('Default branch (trunk)');
     });
     const [, , data] = await save(user);
 
-    expect(data).toMatchObject({ vcs_connection_id: 'conn-b', vcs_repository: 'acme/edge', vcs_branch: 'main' });
+    expect(data).toMatchObject({ vcs_connection_id: 'conn-b', vcs_repository: 'acme/edge' });
+    expect(data.vcs_branch).toBe('');
+    expect(data.auto_queue_runs).toBe(autoQueueRuns);
+  });
+
+  it.each([
+    ['Default branch (trunk)', ''],
+    ['feature', 'feature'],
+  ])('saves the branch selection %s', async (option, branch) => {
+    const { user } = setupConnected(connected);
+    vi.mocked(vcsConnectionsApi.listAllRepositories).mockResolvedValue(
+      [{ id: 1, name: 'network', full_name: 'acme/network', private: false, default_branch: 'trunk' }] as Awaited<ReturnType<typeof vcsConnectionsApi.listAllRepositories>>,
+    );
+    vi.mocked(vcsConnectionsApi.listBranches).mockResolvedValue(
+      [{ name: 'trunk' }, { name: 'feature' }] as Awaited<ReturnType<typeof vcsConnectionsApi.listBranches>>,
+    );
+    await dialog().findByText(/account-a/);
+    await user.click(await dialog().findByRole('combobox', { name: 'Branch *' }));
+    expect((await screen.findAllByRole('option'))[0]).toHaveTextContent('Default branch (trunk)');
+    await user.click(screen.getByRole('option', { name: option }));
+    const [, , data] = await save(user);
+    expect(data.vcs_branch).toBe(branch);
+    expect(data).not.toHaveProperty('vcs_repository');
+    expect(data).not.toHaveProperty('vcs_connection_id');
+  });
+
+  it('disconnects only after confirmation', async () => {
+    const { user, onUpdated } = setupConnected(connected);
+    await user.type(dialog().getByLabelText('Description'), 'Unsaved description');
+    const open = async () => {
+      await user.click(await dialog().findByRole('button', { name: 'Disconnect repository' }));
+      return within(await screen.findByRole('dialog', { name: 'Disconnect repository?' }));
+    };
+    const first = await open();
+    expect(first.getByText(/acme\/network/)).toHaveTextContent(/pushes and pull requests/i);
+    expect(first.getByText(/acme\/network/)).toHaveTextContent(/unsaved changes will be discarded/i);
+    await user.click(first.getByRole('button', { name: 'Cancel' }));
+    expect(workspacesApi.update).not.toHaveBeenCalled();
+    expect(dialog().getByLabelText('Description')).toHaveValue('Unsaved description');
+
+    const second = await open();
+    await user.click(second.getByRole('button', { name: 'Disconnect repository' }));
+    await waitFor(() => {
+      expect(workspacesApi.update).toHaveBeenCalledWith('acme', connected.name, { vcs_connection_id: null });
+      expect(onUpdated).toHaveBeenCalledOnce();
+    });
+  });
+
+  it('keeps a typed branch required on Generic Git, beside the disconnect control', async () => {
+    const git = { id: 'conn-git', provider: 'git', account_name: 'Internal Git', url: 'https://git.example.com', capabilities: ['branch-listing'] } as VCSConnection;
+    const { user } = setup({ ...connected, vcs_connection_id: git.id, vcs_repository: 'team/network.git', ingress_submodules: true }, undefined, [git]);
+
+    expect(await dialog().findByRole('textbox', { name: /^Repository/ })).toHaveValue('team/network.git');
+    const branch = dialog().getByRole('combobox', { name: /^Branch/ });
+    expect(branch).toBeRequired();
+    expect(branch).toHaveValue('release');
+    expect(dialog().queryByText(/^Default branch/)).toBeNull();
+    expect(dialog().getByRole('button', { name: 'Disconnect repository' })).toBeEnabled();
+    await user.clear(branch);
+    await user.click(dialog().getByRole('button', { name: 'Update Workspace' }));
+    expect(workspacesApi.update).not.toHaveBeenCalled();
+    await user.type(branch, 'trunk');
+    const [, , data] = await save(user);
+    expect(data.vcs_branch).toBe('trunk');
+    expect(data).not.toHaveProperty('vcs_repository');
+  });
+
+  it('can disconnect a saved connection without a repository', async () => {
+    const { user } = setupConnected({ ...connected, vcs_repository: '' });
+
+    await user.click(dialog().getByRole('button', { name: 'Disconnect repository' }));
+    const confirmation = within(await screen.findByRole('dialog', { name: 'Disconnect repository?' }));
+    await user.click(confirmation.getByRole('button', { name: 'Disconnect repository' }));
+
+    await waitFor(() => {
+      expect(workspacesApi.update).toHaveBeenCalledWith('acme', connected.name, { vcs_connection_id: null });
+    });
   });
 
   it('still lets a workspace without a connection choose one and drop it again', async () => {
@@ -375,7 +560,6 @@ describe('EditWorkspaceDialog: the connection of a connected workspace', () => {
     expect(dialog().getByText('Repository *')).toBeInTheDocument();
     await user.click(dialog().getByText(/account-a/));
     expect(dialog().queryByText('Repository *')).toBeNull();
-    expect(dialog().queryByText(hint)).toBeNull();
     const [, , data] = await save(user);
 
     expect(data.vcs_connection_id).toBeUndefined();
@@ -398,7 +582,7 @@ describe('EditWorkspaceDialog: Include submodules (#1628, AC-11)', () => {
     await user.click(includeSubmodules());
     const [, , data] = await save(user);
 
-    expect(data).toMatchObject({ ingress_submodules: !stored });
+    expect(data).toMatchObject({ vcs_connection_id: 'conn-1', vcs_repo: { identifier: 'acme/network', 'ingress-submodules': !stored } });
   });
 
   it('is not offered, or sent, for a workspace without a connection', async () => {
@@ -407,6 +591,6 @@ describe('EditWorkspaceDialog: Include submodules (#1628, AC-11)', () => {
     expect(dialog().queryByRole('checkbox', { name: 'Include submodules' })).toBeNull();
     const [, , data] = await save(user);
 
-    expect(data.ingress_submodules).toBeUndefined();
+    expect(data).not.toHaveProperty('vcs_repo');
   });
 });

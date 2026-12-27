@@ -381,7 +381,7 @@ export default function Jobs() {
                       Cancel
                     </DropdownMenuItem>
                   )}
-                  {canExecuteJobs && (
+                  {canExecuteJobs && job.status !== 'pending' && job.status !== 'running' && (
                     <>
                       <DropdownMenuSeparator />
                       <DropdownMenuItem

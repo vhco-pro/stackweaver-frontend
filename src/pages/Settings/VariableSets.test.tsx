@@ -74,6 +74,75 @@ describe('Variable Sets', () => {
     vi.mocked(variableSetsApi.unassignProject).mockImplementation((_org, _set, id) => { calls.push(`leave ${id}`); return Promise.resolve({} as never); });
   });
 
+  it.each(['retry', 'add'])('clears the failed import refresh after %s reads the set', async (recovery) => {
+    const user = show();
+    await user.click(await screen.findByRole('button', { name: /manage/i }));
+    await user.click(await screen.findByRole('tab', { name: 'Variables' }));
+    await user.click(screen.getByRole('button', { name: 'Import .env' }));
+    const importDialog = within(await screen.findByRole('dialog', { name: 'Import from a .env file' }));
+    const file = new File(['DEPLOY_REGION=eu'], '.env', { type: 'text/plain' });
+    fireEvent.drop(importDialog.getByText('Drop a', { exact: false }), { dataTransfer: { files: [file] } });
+    vi.mocked(variableSetsApi.createVariable).mockResolvedValue({} as never);
+    vi.mocked(variableSetsApi.get).mockRejectedValueOnce(new Error('Unavailable'));
+    await user.click(await importDialog.findByRole('button', { name: 'Import 1 variable' }));
+    await user.click(await importDialog.findByRole('button', { name: 'Done' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Could not refresh variables after import');
+    const imported = { id: 'var1', key: 'DEPLOY_REGION', value: 'eu', category: 'env' };
+    const added = { id: 'var2', key: 'region', value: 'eu', category: 'terraform' };
+    const variables = recovery === 'retry' ? [imported] : [imported, added];
+    vi.mocked(variableSetsApi.get).mockResolvedValue({ ...set, variables: variables as VariableSet['variables'] });
+    if (recovery === 'retry') {
+      await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    } else {
+      await user.type(screen.getByLabelText('Key *'), 'region');
+      await user.type(screen.getByLabelText('Value *'), 'eu');
+      await user.click(screen.getByRole('button', { name: 'Add Variable' }));
+    }
+    expect(await screen.findByText('DEPLOY_REGION')).toBeVisible();
+    expect(screen.queryByText('Could not refresh variables after import')).not.toBeInTheDocument();
+    expect(screen.queryByText('Showing variables from before the refresh')).not.toBeInTheDocument();
+    expect(variableSetsApi.createVariable).toHaveBeenCalledTimes(variables.length);
+  });
+
+  it('offers the selected-project actions to keyboard menu navigation', async () => {
+    const user = show();
+    await user.click(await screen.findByRole('button', { name: /new variable set/i }));
+    await user.click(screen.getByLabelText('Apply to specific projects and workspaces'));
+    await user.click(screen.getByRole('button', { name: /apply to projects select projects/i }));
+    await user.click(await screen.findByRole('menuitemcheckbox', { name: 'Alpha' }));
+    const filter = screen.getByRole('menuitemcheckbox', { name: 'Show selected' });
+    const clear = screen.getByRole('menuitem', { name: 'Clear selected' });
+    await user.keyboard('{End}');
+    expect(clear).toHaveFocus();
+    await user.keyboard('{ArrowUp}');
+    expect(filter).toHaveFocus();
+  });
+
+  it.each(['create', 'edit'])('clears the project filter after deselecting the last project in %s', async (mode) => {
+    const user = show();
+    if (mode === 'create') {
+      await user.click(await screen.findByRole('button', { name: /new variable set/i }));
+      await user.click(screen.getByLabelText('Apply to specific projects and workspaces'));
+      await user.click(screen.getByRole('button', { name: /apply to projects select projects/i }));
+      await user.click(await screen.findByRole('menuitemcheckbox', { name: 'Alpha' }));
+    } else {
+      await user.click(await screen.findByRole('button', { name: /manage/i }));
+      await user.click(await screen.findByRole('tab', { name: /assignment/i }));
+      await user.click(await screen.findByRole('button', { name: /Alpha/ }));
+    }
+
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Show selected' }));
+    expect(screen.queryByRole('menuitemcheckbox', { name: 'Beta' })).toBeNull();
+
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Alpha' }));
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Beta' }));
+
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Show selected' })).not.toBeChecked();
+    expect(screen.getByRole('menuitemcheckbox', { name: 'Alpha' })).toBeVisible();
+  });
+
   it('applies the set to its new project before it leaves the old one', async () => {
     vi.mocked(variableSetsApi.assignProject).mockImplementation(async (_org, _set, id) => {
       await new Promise(resolve => setTimeout(resolve, 20));

@@ -7,12 +7,14 @@
 // organization payload carries `can-manage-git-credentials`, which an older API does not send.
 
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { gitCredentialsApi, type GitCredential } from '@/api/gitCredentials';
 import { organizationsApi, projectsApi, vcsConnectionsApi, workspacesApi, type Organization } from '@/api/client';
+import { OrganizationGuard } from '@/components/routes/OrganizationGuard';
+import { OrganizationContext } from '@/contexts/OrganizationContext';
 import GitCredentials from './GitCredentials';
 import Settings from '../Settings';
 
@@ -143,6 +145,47 @@ async function chooseKind(user: ReturnType<typeof userEvent.setup>, label: strin
 }
 
 describe('Git credentials page', () => {
+  it('discards the credential draft when browser Back changes the organization', async () => {
+    const user = userEvent.setup();
+    const acme = org({ 'can-manage-git-credentials': true });
+    const globex = { ...acme, id: 'globex', name: 'globex' };
+    vi.mocked(organizationsApi.get).mockImplementation((name) => Promise.resolve(name === 'acme' ? acme : globex));
+    vi.mocked(gitCredentialsApi.list).mockImplementation((name) => Promise.resolve([cred({ name: `${name}-modules` })]));
+    const router = createMemoryRouter([{
+      path: '/app/:orgName/settings/git-credentials',
+      element: <OrganizationGuard><GitCredentials /></OrganizationGuard>,
+    }], { initialEntries: ['/app/acme/settings/git-credentials'] });
+
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <OrganizationContext.Provider value={{
+          currentOrg: acme,
+          organizations: [acme, globex],
+          loading: false,
+          setCurrentOrg: vi.fn(),
+          switchOrganization: vi.fn(),
+          hasAccess: (name) => name === acme.name || name === globex.name,
+          refreshOrganizations: vi.fn(),
+        }}>
+          <RouterProvider router={router} />
+        </OrganizationContext.Provider>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText('acme-modules')).toBeInTheDocument();
+    await act(() => router.navigate('/app/globex/settings/git-credentials'));
+    expect(await screen.findByText('globex-modules')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Add credential/ }));
+    await user.type(screen.getByLabelText('Token'), 'globex-test-token');
+    expect(screen.getByLabelText('Token')).toHaveValue('globex-test-token');
+
+    await act(() => router.navigate(-1));
+    expect(await screen.findByText('acme-modules')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Add credential/ }));
+    expect(screen.getByLabelText('Token')).toHaveValue('');
+  });
+
   it('lists each credential with its kind, host, path prefix and grants', async () => {
     renderPage();
     const https = await rowFor('gitlab-modules');

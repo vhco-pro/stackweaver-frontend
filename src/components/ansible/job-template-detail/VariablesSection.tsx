@@ -12,12 +12,13 @@
 
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ChevronDown, Edit, Lock, RefreshCw, Trash2 } from 'lucide-react';
+import { ChevronDown, Edit, Lock, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ansibleJobTemplatesApi, type EffectiveJobVariable, type EffectiveVariableEntry, type EffectiveVariableSource } from '@/api/ansible';
 import { foot, head, row, table, td, th, tsub } from '@/components/ansible/playbook-detail/tableStyle';
 import { pillBase, pillPlain } from '@/components/ansible/playbook-detail/pillStyle';
 import { textScale } from '@/lib/controlStyles';
+import { ReadError } from '@/components/layout/ReadError';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -47,11 +48,11 @@ export interface FallbackVariableSet {
 export interface VariablesSectionProps<V extends SavedTemplateVariable = SavedTemplateVariable> {
   orgName: string;
   templateId: string;
-  templateVariables: V[];
+  templateVariables?: V[];
   /** The template's own extra vars, for the fallback lists. */
   extraVars: Record<string, unknown>;
   /** The variable sets that apply, for the fallback lists. */
-  variableSets: FallbackVariableSet[];
+  variableSets?: FallbackVariableSet[];
   canManage: boolean;
   onEditVariable: (variable: V) => void;
   onDeleteVariable: (variable: V) => void;
@@ -380,15 +381,15 @@ function FallbackLists<V extends SavedTemplateVariable>({
       </Card>
       <Card className="overflow-hidden p-0">
         <h3 className={cn("px-[18px] pt-3 font-semibold", textScale.bodySm)}>Template variables</h3>
-        <TemplateVariablesView variables={props.templateVariables} canManage={props.canManage} onEdit={props.onEditVariable} onDelete={props.onDeleteVariable} />
+        {props.templateVariables && <TemplateVariablesView variables={props.templateVariables} canManage={props.canManage} onEdit={props.onEditVariable} onDelete={props.onDeleteVariable} />}
       </Card>
       <Card className="overflow-hidden p-0">
         <h3 className={cn("px-[18px] pt-3 font-semibold", textScale.bodySm)}>Variable sets</h3>
-        {props.variableSets.length === 0 ? (
+        {props.variableSets?.length === 0 ? (
           <p className="px-[18px] py-3 text-sm text-muted-foreground">None apply to this template's project.</p>
         ) : (
           <ul>
-            {props.variableSets.map((vs) => (
+            {props.variableSets?.map((vs) => (
               <li key={vs.id} className="border-t border-slate-200 px-[18px] py-2 first:border-t-0 dark:border-white/8">
                 <div className={cn("font-semibold", textScale.control)}>{vs.name}</div>
                 <div className={tsub}>{(vs.variables ?? []).map((v) => v.key).join(', ')}</div>
@@ -421,18 +422,10 @@ export function VariablesSection<V extends SavedTemplateVariable>(props: Variabl
   });
 
   if (preview.isLoading) return <Skeleton className="h-40 w-full rounded-2xl" data-testid="variables-loading" />;
-  if (preview.isError) {
-    return (
-      <Card className={cn('flex flex-wrap items-center gap-3 p-4 text-muted-foreground', textScale.bodySm)}>
-        <span>Stackweaver could not load the variables a launch passes: {preview.error.message}.</span>
-        <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={() => { void preview.refetch(); }}>
-          <RefreshCw aria-hidden="true" className="mr-2 h-4 w-4" />
-          Retry
-        </Button>
-      </Card>
-    );
-  }
-  if (!preview.data) return <FallbackLists props={props} />;
+  const previewError = preview.isError && (
+    <ReadError message="Could not load the variables a launch passes" retry={() => { void preview.refetch(); }} fetching={preview.isFetching} />
+  );
+  if (!preview.data) return previewError || <FallbackLists props={props} />;
 
   const { entries, 'job-variables': jobVariables } = preview.data;
   // An API whose jobs set their own variables has no entries of the platform's.
@@ -441,12 +434,13 @@ export function VariablesSection<V extends SavedTemplateVariable>(props: Variabl
   const allCount = new Set(entries.filter((e) => e.wins).map((e) => e.name)).size;
   const options = [
     { value: 'all' as Filter, label: 'All', count: allCount },
-    { value: 'template-variable' as Filter, label: <SourceLabel source="template-variable" />, count: props.templateVariables.length, 'aria-label': `Template variables ${props.templateVariables.length}` },
+    { value: 'template-variable' as Filter, label: <SourceLabel source="template-variable" />, count: props.templateVariables?.length, 'aria-label': props.templateVariables && `Template variables ${props.templateVariables.length}` },
     ...sources.map((s) => ({ value: s.value, label: <SourceLabel source={s.value} />, count: names(s.value), 'aria-label': `${s.label} ${names(s.value)}` })),
   ].sort((a, b) => order(a.value) - order(b.value));
 
   return (
     <Card className="overflow-hidden p-0">
+      {previewError}
       <div className="flex flex-wrap items-center gap-2 px-[18px] py-3">
         <ToggleChips aria-label="Filter by source" options={options} value={filter} onValueChange={setFilter} />
       </div>
@@ -459,7 +453,7 @@ export function VariablesSection<V extends SavedTemplateVariable>(props: Variabl
         <p className={cn("mx-[18px] mb-2 text-muted-foreground", textScale.bodySm)}>Some variables come from variable sets you cannot read and are not shown.</p>
       )}
       {filter === 'all' && <AllView entries={entries} jobVariables={jobVariables} orgName={orgName} />}
-      {filter === 'template-variable' && (
+      {filter === 'template-variable' && props.templateVariables && (
         <TemplateVariablesView variables={props.templateVariables} entries={entries} canManage={props.canManage} onEdit={props.onEditVariable} onDelete={props.onDeleteVariable} />
       )}
       {filter !== 'all' && filter !== 'template-variable' && <SourceView entries={entries} source={filter} orgName={orgName} />}

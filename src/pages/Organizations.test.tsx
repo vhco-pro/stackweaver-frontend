@@ -7,21 +7,28 @@
 // creates organizations instead. When it is true the page is unchanged. The page reads the
 // permission from the account resource alone and never asks /platform/settings.
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { accountApi, organizationsApi, platformSettingsApi, type Organization, type UserProfile } from '@/api/client';
+import { toast } from '@/lib/toast';
 import Organizations from './Organizations';
 
-vi.mock('@/api/client', () => ({
+vi.mock('@/api/client', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/api/client')>(),
   accountApi: { details: vi.fn() },
   organizationsApi: { list: vi.fn(), create: vi.fn(), delete: vi.fn() },
   platformSettingsApi: { get: vi.fn() },
 }));
 
+const { refreshOrganizations } = vi.hoisted(() => ({ refreshOrganizations: vi.fn() }));
 vi.mock('@/contexts/OrganizationContext', () => ({
-  useOrganization: () => ({ refreshOrganizations: vi.fn(), switchOrganization: vi.fn() }),
+  useOrganization: () => ({ refreshOrganizations, switchOrganization: vi.fn() }),
+}));
+vi.mock('@/contexts/AuthContext', () => ({
+  useAuth: () => ({ session: { user: { id: 'ada' } } }),
 }));
 
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -60,7 +67,9 @@ const SUBSTITUTE =
 describe('Organizations: creation follows the account permission', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ data: [] }))));
   });
+  afterEach(() => vi.unstubAllGlobals());
 
   it('hides creation in the empty state and says who creates organizations when it is not allowed', async () => {
     vi.mocked(accountApi.details).mockResolvedValue(profile(false));
@@ -97,5 +106,99 @@ describe('Organizations: creation follows the account permission', () => {
     expect(await screen.findByText('acme')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Create Organization/ })).toBeInTheDocument();
     expect(platformSettingsApi.get).not.toHaveBeenCalled();
+  });
+
+  it('gives opening and deleting the card separate controls', async () => {
+    vi.mocked(accountApi.details).mockResolvedValue(profile(true));
+    vi.mocked(organizationsApi.list).mockResolvedValue({ data: [acme], total: 1 });
+    renderPage();
+
+    const remove = await screen.findByRole('button', { name: 'Delete organization acme' });
+    const link = screen.getByRole('link', { name: /acme/ });
+    expect(link).toHaveAttribute('href', '/app/acme/workspaces');
+    expect(remove.closest('a')).toBeNull();
+  });
+});
+
+describe('organization invitations', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(accountApi.details).mockResolvedValue(profile(false));
+    vi.mocked(organizationsApi.list).mockResolvedValue({ data: [], total: 0 });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  const invitation = (id: string, name: string) => ({
+    type: 'organization-invitations',
+    id,
+    attributes: { 'organization-name': name, 'created-at': '2026-07-12T12:00:00Z' },
+  });
+
+  it('accepts and declines invitations and refreshes the organizations after acceptance', async () => {
+    let invitations = [invitation('invite-1', 'acme'), invitation('invite-2', 'globex')];
+    const request = vi.fn((path: string) => {
+      if (path.endsWith('/invite-1/actions/accept')) {
+        invitations = invitations.filter(({ id }) => id !== 'invite-1');
+        vi.mocked(organizationsApi.list).mockResolvedValue({ data: [acme], total: 1 });
+        return Promise.resolve(Response.json({ data: {} }));
+      }
+      if (path.endsWith('/invite-2/actions/decline')) {
+        invitations = [];
+        return Promise.resolve(new Response(null, { status: 204 }));
+      }
+      return Promise.resolve(Response.json({ data: invitations }));
+    });
+    vi.stubGlobal('fetch', request);
+    const user = userEvent.setup();
+    renderPage();
+
+    const section = await screen.findByRole('region', { name: 'Invitations' });
+    expect(screen.queryByText(SUBSTITUTE)).not.toBeInTheDocument();
+    expect(within(section).getByText('acme')).toBeInTheDocument();
+    expect(within(section).getByText('globex')).toBeInTheDocument();
+    await user.click(within(section).getAllByRole('button', { name: 'Accept' })[0]);
+    expect(await screen.findByRole('link', { name: /acme/ })).toBeInTheDocument();
+    expect(refreshOrganizations).toHaveBeenCalledOnce();
+    await user.click(within(section).getByRole('button', { name: 'Decline' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'Invitations' })).not.toBeInTheDocument();
+    });
+    expect(request).toHaveBeenCalledWith(expect.stringMatching(/invite-1\/actions\/accept$/), expect.objectContaining({ method: 'POST' }));
+    expect(request).toHaveBeenCalledWith(expect.stringMatching(/invite-2\/actions\/decline$/), expect.objectContaining({ method: 'POST' }));
+  });
+
+  it('clears a withdrawn invitation when accepting it returns 404', async () => {
+    let invitations = [invitation('invite-1', 'acme')];
+    vi.stubGlobal('fetch', vi.fn((path: string) => {
+      if (path.endsWith('/invite-1/actions/accept')) {
+        invitations = [];
+        return Promise.resolve(Response.json({
+          errors: [{ status: '404', title: 'Not Found', detail: 'Invitation not found' }],
+        }, { status: 404 }));
+      }
+      return Promise.resolve(Response.json({ data: invitations }));
+    }));
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Accept' }));
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/invitation not found/i));
+      expect(screen.queryByRole('region', { name: 'Invitations' })).not.toBeInTheDocument();
+    });
+    expect(refreshOrganizations).not.toHaveBeenCalled();
+  });
+
+  it.each([200, 404])('keeps the existing page when the invitation list returns %s with no invitations', async (status) => {
+    const request = vi.fn(() => Promise.resolve(Response.json({ data: [] }, { status })));
+    vi.stubGlobal('fetch', request);
+    vi.mocked(organizationsApi.list).mockResolvedValue({ data: [acme], total: 1 });
+    renderPage();
+
+    expect(await screen.findByRole('link', { name: /acme/ })).toBeInTheDocument();
+    await waitFor(() => { expect(request).toHaveBeenCalledWith(expect.stringContaining('/account/organization-invitations'), expect.anything()); });
+    expect(screen.queryByRole('region', { name: 'Invitations' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 });

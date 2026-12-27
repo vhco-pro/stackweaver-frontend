@@ -152,16 +152,19 @@ function ResourceChangeCard({ resource }: { resource: ResourceChange }) {
   return (
     <div
       className={cn(
-        "border rounded-lg overflow-hidden hover:border-primary/50 transition-colors",
-        hasChanges && "cursor-pointer"
+        "border rounded-lg overflow-hidden hover:border-primary/50 transition-colors"
       )}
-      onClick={() => hasChanges && setShowDetails(!showDetails)}
     >
       <div className={cn(
         "px-4 transition-all",
         showDetails && hasChanges ? "py-4" : "py-3"
       )}>
-        <div className="flex items-start justify-between gap-4">
+        <div
+          className={cn("flex items-start justify-between gap-4", hasChanges && "cursor-pointer")}
+          // a11y: pointer shortcut for expand-resource
+          // Only the header: a click in the details (selecting text, a diff toggle) leaves them open.
+          onClick={() => hasChanges && setShowDetails(!showDetails)}
+        >
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2">
               {/* Provider Icon */}
@@ -206,20 +209,21 @@ function ResourceChangeCard({ resource }: { resource: ResourceChange }) {
                     toast.error('Failed to copy to clipboard');
                   });
                 }}
-                className="p-1 hover:bg-muted rounded-sm transition-colors"
+                className="p-1 hover:bg-muted rounded-sm transition-colors max-sm:inline-flex max-sm:size-11 max-sm:items-center max-sm:justify-center"
                 title={`Copy resource address: ${resource.address}`}
                 aria-label={`Copy address ${resource.address}`}
               >
                 <Copy className="h-4 w-4 text-muted-foreground" />
               </button>
               <button
+                data-a11y-control="expand-resource"
                 onClick={(e) => {
                   e.stopPropagation();
                   setShowDetails(!showDetails);
                 }}
                 aria-label={`${showDetails ? 'Collapse' : 'Expand'} details for ${resource.address}`}
                 aria-expanded={showDetails}
-                className="text-sm text-primary hover:underline flex items-center gap-1"
+                className="text-sm text-primary hover:underline flex items-center gap-1 max-sm:size-11 max-sm:justify-center"
               >
                 {showDetails ? <ChevronDown className="h-4 w-4 rotate-180 transition-transform" /> : <ChevronDown className="h-4 w-4 transition-transform" />}
               </button>
@@ -266,16 +270,19 @@ function OutputChangeCard({ output }: { output: OutputChange }) {
   return (
     <div
       className={cn(
-        "border rounded-lg overflow-hidden hover:border-primary/50 transition-colors",
-        hasValues && "cursor-pointer"
+        "border rounded-lg overflow-hidden hover:border-primary/50 transition-colors"
       )}
-      onClick={() => hasValues && setShowDetails(!showDetails)}
     >
       <div className={cn(
         "px-4 transition-all",
         showDetails && hasValues ? "py-4" : "py-3"
       )}>
-        <div className="flex items-start justify-between gap-4">
+        <div
+          className={cn("flex items-start justify-between gap-4", hasValues && "cursor-pointer")}
+          // a11y: pointer shortcut for expand-output
+          // Only the header: a click in the details (selecting text, a diff toggle) leaves them open.
+          onClick={() => hasValues && setShowDetails(!showDetails)}
+        >
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2">
               {/* Outputs belong to the engine, not to a provider */}
@@ -309,20 +316,21 @@ function OutputChangeCard({ output }: { output: OutputChange }) {
                     toast.error('Failed to copy to clipboard');
                   });
                 }}
-                className="p-1 hover:bg-muted rounded-sm transition-colors"
+                className="p-1 hover:bg-muted rounded-sm transition-colors max-sm:inline-flex max-sm:size-11 max-sm:items-center max-sm:justify-center"
                 title={`Copy output name: output.${output.name}`}
                 aria-label={`Copy reference output.${output.name}`}
               >
                 <Copy className="h-4 w-4 text-muted-foreground" />
               </button>
               <button
+                data-a11y-control="expand-output"
                 onClick={(e) => {
                   e.stopPropagation();
                   setShowDetails(!showDetails);
                 }}
                 aria-label={`${showDetails ? 'Collapse' : 'Expand'} details for output.${output.name}`}
                 aria-expanded={showDetails}
-                className="text-sm text-primary hover:underline flex items-center gap-1"
+                className="text-sm text-primary hover:underline flex items-center gap-1 max-sm:size-11 max-sm:justify-center"
               >
                 {showDetails ? <ChevronDown className="h-4 w-4 rotate-180 transition-transform" /> : <ChevronDown className="h-4 w-4 transition-transform" />}
               </button>
@@ -873,7 +881,7 @@ export function OutputViewer({ data, showJsonViewer = true, title = "OpenTofu Pl
                     <button
                       onClick={() => setRawOutputView('plan')}
                       className={cn(
-                        "px-3 py-1.5 text-sm rounded-md transition-colors",
+                        "px-3 py-1.5 text-sm rounded-md transition-colors max-sm:min-h-11 max-sm:min-w-11",
                         rawOutputView === 'plan'
                           ? "bg-primary text-primary-foreground"
                           : "bg-muted hover:bg-muted/80 text-muted-foreground"
@@ -885,7 +893,7 @@ export function OutputViewer({ data, showJsonViewer = true, title = "OpenTofu Pl
                       <button
                         onClick={() => setRawOutputView('terminal')}
                         className={cn(
-                          "px-3 py-1.5 text-sm rounded-md transition-colors",
+                          "px-3 py-1.5 text-sm rounded-md transition-colors max-sm:min-h-11 max-sm:min-w-11",
                           rawOutputView === 'terminal'
                             ? "bg-primary text-primary-foreground"
                             : "bg-muted hover:bg-muted/80 text-muted-foreground"
@@ -898,7 +906,7 @@ export function OutputViewer({ data, showJsonViewer = true, title = "OpenTofu Pl
                       <button
                         onClick={() => setRawOutputView('json')}
                         className={cn(
-                          "px-3 py-1.5 text-sm rounded-md transition-colors",
+                          "px-3 py-1.5 text-sm rounded-md transition-colors max-sm:min-h-11 max-sm:min-w-11",
                           rawOutputView === 'json'
                             ? "bg-primary text-primary-foreground"
                             : "bg-muted hover:bg-muted/80 text-muted-foreground"

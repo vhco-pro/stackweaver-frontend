@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { GitBranch, Plus, Trash2, CheckCircle2, ExternalLink, AlertCircle, RefreshCw } from 'lucide-react';
+import { Activity, GitBranch, Plus, Trash2, CheckCircle2, ExternalLink, AlertCircle, RefreshCw, MoreHorizontal } from 'lucide-react';
 import { getVcsProviderIcon, getVcsProviderLabel, getVcsManageUrl } from '@/lib/vcs';
 import { Button } from '@/components/ui/button';
 import { Surface } from '@/components/ui/surface';
@@ -16,6 +16,9 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Field, FieldHint } from '@/components/ui/field';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { GitConnectionDialog, type GitConnectionAction } from '@/components/vcs/GitConnectionDialog';
+import { ConnectionHealthBadge, ConnectionHealthDialog } from '@/components/vcs/ConnectionHealth';
 import { organizationsApi, vcsConnectionsApi, type Organization, type VCSConnection } from '@/api/client';
 import { usePermissions } from '@/hooks/usePermissions';
 import { Switch } from '@/components/ui/switch';
@@ -46,19 +49,23 @@ export default function VCSConnections() {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [connectionToDelete, setConnectionToDelete] = useState<VCSConnection | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [healthOf, setHealthOf] = useState<VCSConnection | null>(null);
   const [adoDialogOpen, setAdoDialogOpen] = useState(false);
   const [adoOrg, setAdoOrg] = useState('');
   const [adoConnecting, setAdoConnecting] = useState(false);
 
-  const { data: connections = [], isLoading: loading, isError: loadFailed, refetch: refetchConnections } = useQuery({
-    queryKey: ['vcsConnections', orgName],
-    queryFn: async () => {
-      const conns = await vcsConnectionsApi.list(orgName!);
-      const arr = Array.isArray(conns) ? conns : [];
-      return Array.from(new Map(arr.map(conn => [conn.id, conn])).values());
-    },
+  const [gitDialog, setGitDialog] = useState<{ action: GitConnectionAction; connection?: VCSConnection }>();
+  const { data: available, isLoading: loading, isError: loadFailed, refetch: refetchConnections } = useQuery({
+    queryKey: ['vcsConnectionsSettings', orgName],
+    queryFn: () => vcsConnectionsApi.listWithSupport(orgName!),
     enabled: !!orgName,
   });
+  const connections = Array.from(new Map((available?.connections ?? []).map(conn => [conn.id, conn])).values());
+  const supportsGit = available?.supportedProviders.includes('git') ?? false;
+  function refreshConnections() {
+    void refetchConnections();
+    void queryClient.invalidateQueries({ queryKey: ['vcsConnections', orgName] });
+  }
 
   // The organization setting that lets a stored credential reach agent pools (#1113, D2). It shares
   // the Organization settings page's query, so both pages show the saved value.
@@ -128,7 +135,7 @@ export default function VCSConnections() {
       toast.success('VCS connection deleted successfully');
       setDeleteDialogOpen(false);
       setConnectionToDelete(null);
-      void refetchConnections();
+      refreshConnections();
     } catch (error: unknown) {
       console.error('Failed to delete VCS connection:', error);
       // Handle v2 error format: { errors: [{ detail: "...", ... }] }
@@ -188,6 +195,7 @@ export default function VCSConnections() {
             variant="tile"
             interactive="glow-border"
             className="group relative overflow-hidden p-6 cursor-pointer"
+            // a11y: pointer shortcut for connect-github
             onClick={() => { void handleConnectGitHub(); }}
           >
             <div className="flex items-start justify-between mb-4">
@@ -208,7 +216,15 @@ export default function VCSConnections() {
             <p className="text-sm text-muted-foreground mb-4">
               Connect your GitHub account using GitHub App for secure, self-service repository access.
             </p>
-            <Button variant="outline" className="w-full">
+            <Button
+              data-a11y-control="connect-github"
+              variant="outline"
+              className="w-full"
+              onClick={(e) => {
+                e.stopPropagation();
+                void handleConnectGitHub();
+              }}
+            >
               <Plus className="h-4 w-4 mr-2" />
               {connections.some(c => c.provider === 'github') ? 'Add GitHub account' : 'Connect GitHub'}
             </Button>
@@ -219,6 +235,7 @@ export default function VCSConnections() {
             variant="tile"
             interactive="glow-border"
             className="group relative overflow-hidden p-6 cursor-pointer"
+            // a11y: pointer shortcut for connect-ado
             onClick={() => setAdoDialogOpen(true)}
           >
             <div className="flex items-start justify-between mb-4">
@@ -239,11 +256,36 @@ export default function VCSConnections() {
             <p className="text-sm text-muted-foreground mb-4">
               Connect your Azure DevOps organization for secure repository access to workspaces and Ansible resources.
             </p>
-            <Button variant="outline" className="w-full">
+            <Button
+              data-a11y-control="connect-ado"
+              variant="outline"
+              className="w-full"
+              onClick={(e) => {
+                e.stopPropagation();
+                setAdoDialogOpen(true);
+              }}
+            >
               <Plus className="h-4 w-4 mr-2" />
               {connections.some(c => c.provider === 'azure_devops') ? 'Add Azure DevOps organization' : 'Connect Azure DevOps'}
             </Button>
           </Surface>
+
+          {supportsGit && (
+            <Surface variant="tile" className="p-6" interactive="glow-border">
+              <div className="mb-4 flex items-center gap-3">
+                <div className="flex size-12 items-center justify-center rounded-xl bg-muted">
+                  {getVcsProviderIcon('git', 'size-6')}
+                </div>
+                <div>
+                  <h3 className="text-lg font-semibold">Generic Git</h3>
+                  <p className="text-sm text-muted-foreground">HTTPS or SSH</p>
+                </div>
+              </div>
+              <Button variant="outline" className="w-full" onClick={() => setGitDialog({ action: 'connect' })}>
+                <Plus className="mr-2 size-4" /> Connect Generic Git
+              </Button>
+            </Surface>
+          )}
 
           {/* GitLab (Coming Soon) */}
           <div className={cn(
@@ -324,13 +366,31 @@ export default function VCSConnections() {
                     </Badge>
                   </TableCell>
                   <TableCell>
-                    <Badge variant="default" className="bg-green-500">
-                      <CheckCircle2 className="h-3 w-3 mr-1" />
-                      Connected
-                    </Badge>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {conn.provider === 'git' && !conn['verified-at'] ? (
+                        <Badge variant="outline" className="text-muted-foreground">Not verified</Badge>
+                      ) : (
+                        <Badge variant="default" className="bg-green-500">
+                          <CheckCircle2 className="h-3 w-3 mr-1" aria-hidden="true" />
+                          Connected
+                        </Badge>
+                      )}
+                      {conn['health-status'] && <ConnectionHealthBadge status={conn['health-status']} />}
+                    </div>
                   </TableCell>
                   <TableCell>
                     <div className="flex flex-wrap items-center gap-2">
+                      {conn['health-status'] && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          aria-label={`Health of ${conn.account_name}`}
+                          onClick={() => { setHealthOf(conn); }}
+                        >
+                          <Activity className="h-4 w-4 mr-2" />
+                          Health
+                        </Button>
+                      )}
                       {(() => {
                         // Only an App connection has an installation to configure on GitHub.
                         const manageUrl = getVcsManageUrl(conn.provider, conn.installation_id ?? '', conn.account_name, conn.account_type);
@@ -343,18 +403,27 @@ export default function VCSConnections() {
                           </Button>
                         ) : null;
                       })()}
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className={dangerOutline}
-                        onClick={() => {
-                          setConnectionToDelete(conn);
-                          setDeleteDialogOpen(true);
-                        }}
-                      >
-                        <Trash2 className="h-4 w-4 mr-2" />
-                        Disconnect
-                      </Button>
+                      {conn.provider === 'git' ? (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon" aria-label={`Actions for ${conn.account_name}`}>
+                              <MoreHorizontal className="size-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem onSelect={() => setGitDialog({ action: 'test', connection: conn })}>Test connection</DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => setGitDialog({ action: 'replace', connection: conn })}>Replace credential</DropdownMenuItem>
+                            {conn['public-key'] && <DropdownMenuItem onSelect={() => setGitDialog({ action: 'show-key', connection: conn })}>Show public key</DropdownMenuItem>}
+                            {conn['pending-public-key'] && <DropdownMenuItem onSelect={() => setGitDialog({ action: 'activate', connection: conn })}>Activate SSH key</DropdownMenuItem>}
+                            <DropdownMenuItem onSelect={() => { setConnectionToDelete(conn); setDeleteDialogOpen(true); }}>Disconnect</DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      ) : (
+                        <Button variant="outline" size="sm" className={dangerOutline}
+                          onClick={() => { setConnectionToDelete(conn); setDeleteDialogOpen(true); }}>
+                          <Trash2 className="mr-2 size-4" /> Disconnect
+                        </Button>
+                      )}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -373,7 +442,7 @@ export default function VCSConnections() {
               Allow stored VCS credentials on agent pools
             </Label>
             <FieldHint>
-              A stored credential (from a GitHub token, GitLab, Bitbucket or Azure DevOps connection) then reaches
+              A stored credential (from a GitHub token, GitLab, Bitbucket, Azure DevOps or Generic Git connection) then reaches
               the agent pools that run this organization&apos;s file syncs. GitHub App connections always give file
               syncs a read-only token for one repository.
             </FieldHint>
@@ -405,6 +474,8 @@ export default function VCSConnections() {
           )}
         </div>
       </div>
+
+      <ConnectionHealthDialog connection={healthOf} onClose={() => { setHealthOf(null); }} />
 
       {/* Azure DevOps Connect Dialog */}
       <Dialog open={adoDialogOpen} onOpenChange={(open) => { setAdoDialogOpen(open); if (!open) setAdoOrg(''); }}>
@@ -447,6 +518,12 @@ export default function VCSConnections() {
           </DialogFooter>
         </PageDialogContent>
       </Dialog>
+
+      {gitDialog && orgName && (
+        <GitConnectionDialog key={`${orgName}/${gitDialog.connection?.id ?? 'new'}/${gitDialog.action}`}
+          organization={orgName} connection={gitDialog.connection} action={gitDialog.action}
+          onClose={() => setGitDialog(undefined)} onChange={refreshConnections} />
+      )}
 
       {/* Delete Confirmation Dialog */}
       <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>

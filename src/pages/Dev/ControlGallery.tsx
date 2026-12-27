@@ -1,7 +1,7 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-import { useState, type ReactNode } from 'react';
-import { ChevronDown, Globe, Search } from 'lucide-react';
+import { useId, useState, type ReactNode } from 'react';
+import { Globe, Search } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Combobox } from '@/components/ui/combobox';
 import { Field, FieldHint } from '@/components/ui/field';
@@ -64,6 +64,8 @@ function Primitives({ style }: { style: ControlStyle }) {
   const [template, setTemplate] = useState<string | undefined>('patch');
   const [repeat, setRepeat] = useState<(typeof REPEATS)[number]['value']>('weeks');
   const [days, setDays] = useState<string[]>(['Mon', 'Wed', 'Fri']);
+  const enabledId = useId();
+  const notifyId = useId();
   const [enabled, setEnabled] = useState(true);
   const [notify, setNotify] = useState(true);
   const [scope, setScope] = useState('all');
@@ -139,12 +141,12 @@ function Primitives({ style }: { style: ControlStyle }) {
       <Row title="Switch, checkbox, radio">
         <div className="space-y-3">
           <div className="flex items-center gap-2">
-            <Switch id={`enabled-${style}`} checked={enabled} onCheckedChange={setEnabled} />
-            <Label variant="choice" htmlFor={`enabled-${style}`}>{enabled ? 'Enabled' : 'Disabled'}</Label>
+            <Switch id={enabledId} checked={enabled} onCheckedChange={setEnabled} />
+            <Label variant="choice" htmlFor={enabledId}>{enabled ? 'Enabled' : 'Disabled'}</Label>
           </div>
           <div className="flex items-center gap-2">
-            <Checkbox id={`notify-${style}`} checked={notify} onCheckedChange={(v) => { setNotify(v === true); }} />
-            <Label variant="choice" htmlFor={`notify-${style}`}>Notify on failure</Label>
+            <Checkbox id={notifyId} checked={notify} onCheckedChange={(v) => { setNotify(v === true); }} />
+            <Label variant="choice" htmlFor={notifyId}>Notify on failure</Label>
           </div>
           <RadioGroup aria-label="Scope" value={scope} onValueChange={setScope}>
             <RadioOption value="all" label="Apply to all projects and workspaces" description="Current and future workspaces read it." />
@@ -189,10 +191,23 @@ function LabControls({ dark }: { dark: boolean }) {
         </div>
       </Row>
       <Row title="Select and combobox">
-        <div style={{ display: 'grid', gap: 12 }}>
-          <div className="fld"><label>Job template</label><div className="inp sel wide" role="combobox" aria-expanded="false" tabIndex={0}><span style={{ display: 'flex', gap: 8, alignItems: 'center' }}><Search className="h-4 w-4" style={{ color: 'var(--muted)' }} />{TEMPLATES[0].label}</span><ChevronDown className="h-3.5 w-3.5" /></div></div>
-          <div className="fld"><label>Time zone</label><div className="inp sel wide" role="combobox" aria-expanded="false" tabIndex={0}><span style={{ display: 'flex', gap: 8, alignItems: 'center' }}><Globe className="h-4 w-4" style={{ color: 'var(--muted)' }} />Europe/Brussels</span><ChevronDown className="h-3.5 w-3.5" /></div><span className="hint">Run times follow this zone&apos;s clock.</span></div>
-        </div>
+        <dl style={{ display: 'grid', gap: 12 }}>
+          <div className="fld">
+            <dt className="lb">Job template</dt>
+            <dd className="inp wide">
+              <Search className="h-4 w-4" style={{ color: 'var(--muted)' }} aria-hidden="true" />
+              {TEMPLATES[0].label}
+            </dd>
+          </div>
+          <div className="fld">
+            <dt className="lb">Time zone</dt>
+            <dd className="inp wide">
+              <Globe className="h-4 w-4" style={{ color: 'var(--muted)' }} aria-hidden="true" />
+              Europe/Brussels
+            </dd>
+            <dd className="hint">Run times follow this zone&apos;s clock.</dd>
+          </div>
+        </dl>
       </Row>
       <Row title="Segmented and day chips">
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 12 }}>

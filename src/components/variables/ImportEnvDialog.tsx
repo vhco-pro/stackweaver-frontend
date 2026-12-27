@@ -1,6 +1,7 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { useRef, useState } from 'react';
+import { useMountEffect } from '@/hooks/useMountEffect';
 import { cn } from '@/lib/utils';
 import { parseDotenv, looksSensitive, isValidVariableKey, type DotenvIssue } from '@/lib/dotenv';
 import { Button } from '@/components/ui/button';
@@ -158,6 +159,9 @@ export function ImportEnvDialog({
   const [progress, setProgress] = useState(0);
   const [outcomes, setOutcomes] = useState<RowOutcome[] | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  // Only the latest source can update the preview. Leaving the page also invalidates pending work.
+  const sourceNumber = useRef(0);
+  useMountEffect(() => () => { sourceNumber.current++; });
 
   const existing = new Set(existingKeys);
   const platformKeys = new Set(overrideWarningKeys ?? []);
@@ -178,6 +182,7 @@ export function ImportEnvDialog({
 
   /** Parse `text` into preview rows. Any manual row edits are replaced. */
   const applySource = (text: string) => {
+    sourceNumber.current++;
     setSource(text);
     setOutcomes(null);
     const parsed = parseDotenv(text);
@@ -197,14 +202,17 @@ export function ImportEnvDialog({
   };
 
   const readFile = async (file: File) => {
+    if (importing) return;
+    const number = ++sourceNumber.current;
     if (file.size > MAX_FILE_BYTES) {
       toast.error(`${file.name} is larger than ${Math.round(MAX_FILE_BYTES / 1024)} KB`);
       return;
     }
     try {
-      applySource(await file.text());
+      const text = await file.text();
+      if (number === sourceNumber.current) applySource(text);
     } catch {
-      toast.error(`Could not read ${file.name}`);
+      if (number === sourceNumber.current) toast.error(`Could not read ${file.name}`);
     }
   };
 
@@ -225,6 +233,7 @@ export function ImportEnvDialog({
     const queue = selected.filter((row) => conflictPolicy === 'overwrite' || !isConflict(row));
     if (queue.length === 0) return;
 
+    const number = ++sourceNumber.current;
     setImporting(true);
     setProgress(0);
     const results: RowOutcome[] = new Array<RowOutcome>(queue.length);
@@ -243,8 +252,17 @@ export function ImportEnvDialog({
             detail: err instanceof Error ? err.message : 'Import failed',
           };
         }
-        setProgress((done) => done + 1);
+        if (number === sourceNumber.current) setProgress((done) => done + 1);
       });
+
+      const written = results.filter((r) => r.status !== 'failed').length;
+      const failed = results.length - written;
+      const failureMessage = `Could not import ${failed} variable${failed === 1 ? '' : 's'}`;
+      if (written > 0) onImported?.();
+      if (number !== sourceNumber.current) {
+        if (failed > 0) toast.error(`${failureMessage} into the ${targetLabel} you left`);
+        return;
+      }
 
       const skipped = selected
         .filter((row) => conflictPolicy !== 'overwrite' && isConflict(row))
@@ -256,21 +274,20 @@ export function ImportEnvDialog({
 
       setOutcomes([...results, ...skipped]);
 
-      const written = results.filter((r) => r.status !== 'failed').length;
-      const failed = results.length - written;
-      if (written > 0) onImported?.();
       if (failed > 0) {
-        toast.error(`${failed} variable${failed === 1 ? '' : 's'} failed to import`);
+        toast.error(failureMessage);
       } else {
         toast.success(`Imported ${written} variable${written === 1 ? '' : 's'}`);
       }
     } finally {
-      setImporting(false);
+      if (number === sourceNumber.current) setImporting(false);
     }
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
+    if (importing) return;
     if (!nextOpen) {
+      sourceNumber.current++;
       setSource('');
       setRows([]);
       setIssues([]);
@@ -294,7 +311,7 @@ export function ImportEnvDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       {/* Pinned header/footer with only the middle scrolling, so the action
           buttons stay reachable no matter how long the variable list is. */}
-      <DialogContent className="max-w-[min(56rem,calc(100vw-2rem))] max-h-[90vh] flex flex-col">
+      <DialogContent hideCloseButton={importing} className="max-w-[min(56rem,calc(100vw-2rem))] max-h-[90vh] flex flex-col">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <FileUp className="h-5 w-5" />
@@ -385,6 +402,7 @@ export function ImportEnvDialog({
               type="file"
               accept=".env,.env.*,text/plain"
               className="hidden"
+              disabled={importing}
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (file) void readFile(file);
@@ -404,6 +422,7 @@ export function ImportEnvDialog({
                     variant="ghost"
                     size="sm"
                     className="h-7 text-xs"
+                    disabled={importing}
                     onClick={() => fileInputRef.current?.click()}
                   >
                     Choose another file
@@ -418,6 +437,7 @@ export function ImportEnvDialog({
                 rows={rows.length === 0 ? 5 : 3}
                 mono
                 spellCheck={false}
+                disabled={importing}
                 aria-describedby="env-source-hint"
               />
               <FieldHint size="sm" id="env-source-hint">
@@ -502,7 +522,7 @@ export function ImportEnvDialog({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <Label>Variables ({rows.length})</Label>
+                  <Label id="env-import-variables-label">Variables ({rows.length})</Label>
                   <div className="flex items-center gap-4">
                     <div className="flex items-center gap-2">
                       <Switch id="env-show-values" checked={showValues} onCheckedChange={setShowValues} />
@@ -528,7 +548,7 @@ export function ImportEnvDialog({
                 </div>
 
                 <div className="border rounded-lg overflow-auto max-h-80">
-                  <Table>
+                  <Table aria-labelledby="env-import-variables-label">
                     <TableHeader>
                       <TableRow>
                         <TableHead className="w-10 px-3">

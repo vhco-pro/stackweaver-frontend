@@ -26,15 +26,20 @@ import {
 } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { toast } from '@/lib/toast';
-import { Loader2, GitBranch, Plus, CheckCircle2 } from 'lucide-react';
-import { getVcsProviderIcon, getVcsConnectionLabel, getVcsManageUrl } from '@/lib/vcs';
+import { Loader2, GitBranch, Plus } from 'lucide-react';
+import { getVcsManageUrl } from '@/lib/vcs';
 import { workspacesApi, vcsConnectionsApi, projectsApi, agentPoolsApi, terraformVersionsApi } from '@/api/client';
+import { ManualVcsRepository } from '@/components/vcs/ManualVcsRepository';
+import { vcsCanBrowse } from '@/lib/vcs';
 import { VCSProviderSelector } from '@/components/vcs/VCSProviderSelector';
 import { VCSProjectSelect } from '@/components/vcs/VCSProjectSelect';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { IdentityBindingSelect, RunImageSelect } from '@/components/settings/RunPlacementFields';
-import { autoFillWorkspaceName, resolveBranch, resolveProjectId } from './CreateWorkspaceDialog.helpers';
+import { autoFillWorkspaceName, resolveProjectId } from './CreateWorkspaceDialog.helpers';
+import { defaultBranchLabel, defaultBranchOption } from './EditWorkspaceDialog.helpers';
+import { VcsConnectionOption } from '@/components/vcs/VcsConnectionOption';
+import { WorkspaceVersionField, type WorkspaceVersionChoice } from './WorkspaceVersionField';
 
 interface CreateWorkspaceDialogProps {
   open: boolean;
@@ -55,15 +60,13 @@ export function CreateWorkspaceDialog({
   // Form state
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  // The project and the branch the user picked, '' until they pick one. What the form shows and
-  // submits is derived below (resolveProjectId, resolveBranch), never stored from a query.
   const [selectedProjectId, setSelectedProjectId] = useState<string>('');
   const [vcsConnectionId, setVcsConnectionId] = useState<string>('');
   const [selectedVcsProject, setSelectedVcsProject] = useState<string>('');
   const [selectedRepository, setSelectedRepository] = useState<string>('');
   const [selectedBranch, setSelectedBranch] = useState<string>('');
   const [workingDirectory, setWorkingDirectory] = useState('');
-  const [terraformVersion, setTerraformVersion] = useState('');
+  const [versionChoice, setVersionChoice] = useState<WorkspaceVersionChoice>({ kind: 'version', value: '' });
   const [autoQueueRuns, setAutoQueueRuns] = useState(false);
   const [ingressSubmodules, setIngressSubmodules] = useState(false);
   const [autoApply, setAutoApply] = useState(false);
@@ -96,7 +99,7 @@ export function CreateWorkspaceDialog({
       }
 
       const [tfRes, projectsRes, vcsRes, poolsRes] = await Promise.all([
-        terraformVersionsApi.listEnabled().catch(() => ({ data: [] })),
+        terraformVersionsApi.listEnabled().catch(() => undefined),
         projectsApi.list(orgName),
         vcsConnectionsApi.list(orgName),
         agentPoolsApi.list(orgName),
@@ -104,6 +107,7 @@ export function CreateWorkspaceDialog({
 
       return {
         tfVersions: Array.isArray(tfRes?.data) ? tfRes.data : [],
+        versionConstraints: tfRes?.meta?.['workspace-version-constraints'] === true,
         projects: projectsRes?.data || [],
         vcsConnections: Array.isArray(vcsRes) ? vcsRes : [],
         agentPools: Array.isArray(poolsRes?.data) ? poolsRes.data : [],
@@ -114,6 +118,9 @@ export function CreateWorkspaceDialog({
   const availableTfVersions = dialogData?.tfVersions ?? [];
   const projects = dialogData?.projects ?? [];
   const vcsConnections = dialogData?.vcsConnections ?? [];
+  const selectedConnection = vcsConnections.find(conn => conn.id === vcsConnectionId);
+  const manualRepository = selectedConnection && !vcsCanBrowse(selectedConnection, 'repository-listing') ? selectedConnection : undefined;
+  const genericGit = selectedConnection?.provider === 'git';
   const agentPools = dialogData?.agentPools ?? [];
   const effectiveProjectId = resolveProjectId(selectedProjectId, projectId, projects);
 
@@ -124,7 +131,7 @@ export function CreateWorkspaceDialog({
       const repos = await vcsConnectionsApi.listAllRepositories(vcsConnectionId, selectedVcsProject || undefined);
       return repos || [];
     },
-    enabled: !!vcsConnectionId && open,
+    enabled: !!vcsConnectionId && open && !manualRepository,
   });
 
   // Load branches when repository is selected
@@ -140,13 +147,9 @@ export function CreateWorkspaceDialog({
       const brs = await vcsConnectionsApi.listBranches(vcsConnectionId, owner, repo);
       return brs || [];
     },
-    enabled: !!selectedRepository && !!vcsConnectionId && open,
+    enabled: !!selectedRepository && !!vcsConnectionId && open && !manualRepository,
   });
-  const effectiveBranch = resolveBranch(
-    selectedBranch,
-    repositories.find(r => r.full_name === selectedRepository),
-    branches,
-  );
+  const repositoryDefaultBranch = repositories.find(r => r.full_name === selectedRepository)?.default_branch;
 
   // Auto-fill the workspace name from a repository the user picks, only when the
   // name field is still empty (don't overwrite typed input). Handled at the
@@ -181,10 +184,13 @@ export function CreateWorkspaceDialog({
       toast.error('Project is required');
       return;
     }
+    if (versionChoice.kind === 'constraint' && !versionChoice.value.trim()) {
+      toast.error('Version constraint is required');
+      return;
+    }
 
-    // If VCS connection is selected, repository and branch are required
-    if (vcsConnectionId && (!selectedRepository || !effectiveBranch)) {
-      toast.error('Repository and branch are required when VCS connection is selected');
+    if (vcsConnectionId && !selectedRepository) {
+      toast.error('Choose a repository for this connection');
       return;
     }
 
@@ -197,10 +203,10 @@ export function CreateWorkspaceDialog({
         project_id: effectiveProjectId,
         vcs_connection_id: vcsConnectionId || undefined,
         vcs_repository: selectedRepository || undefined,
-        vcs_branch: effectiveBranch || undefined,
-        ingress_submodules: vcsConnectionId ? ingressSubmodules : undefined,
+        vcs_branch: selectedRepository ? selectedBranch : undefined,
+        ingress_submodules: vcsConnectionId ? !genericGit && ingressSubmodules : undefined,
         working_directory: workingDirectory.trim() || undefined,
-        terraform_version: terraformVersion || undefined,
+        terraform_version: versionChoice.value || undefined,
         auto_queue_runs: vcsConnectionId ? autoQueueRuns : undefined,
         auto_apply: autoApply,
         allow_destroy_plan: allowDestroyPlan,
@@ -221,7 +227,7 @@ export function CreateWorkspaceDialog({
       setSelectedRepository('');
       setSelectedBranch('');
       setWorkingDirectory('');
-      setTerraformVersion('');
+      setVersionChoice({ kind: 'version', value: '' });
       setAutoQueueRuns(false);
       setIngressSubmodules(false);
       setAutoApply(false);
@@ -300,8 +306,8 @@ export function CreateWorkspaceDialog({
           </div>
 
           {/* VCS Connection */}
-          <div className="space-y-2">
-            <Label htmlFor="vcs-connection">VCS Connection (Optional)</Label>
+          <div role="group" aria-labelledby="vcs-connection-label" className="space-y-2">
+            <Label id="vcs-connection-label">VCS Connection (Optional)</Label>
             {loadingVCS ? (
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -322,37 +328,18 @@ export function CreateWorkspaceDialog({
             ) : (
               <div className="space-y-2">
                 {vcsConnections.map((conn) => (
-                  <div
+                  <VcsConnectionOption
                     key={conn.id}
-                    className={cn(
-                      'p-3 border-2 rounded-lg cursor-pointer transition-all',
-                      vcsConnectionId === conn.id
-                        ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/20'
-                        : 'border-gray-200 dark:border-white/10 hover:border-blue-300'
-                    )}
-                    onClick={() => {
+                    connection={conn}
+                    selected={vcsConnectionId === conn.id}
+                    onToggle={() => {
                       const newValue = vcsConnectionId === conn.id ? '' : conn.id;
                       setVcsConnectionId(newValue);
                       setSelectedVcsProject('');
                       setSelectedRepository('');
                       setSelectedBranch('');
                     }}
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        {getVcsProviderIcon(conn.provider)}
-                        <span className="text-sm font-medium">
-                          {getVcsConnectionLabel(conn)}
-                        </span>
-                        <Badge variant="outline" className="text-xs">
-                          {conn.account_type}
-                        </Badge>
-                      </div>
-                      {vcsConnectionId === conn.id && (
-                        <CheckCircle2 className="h-4 w-4 text-blue-500" />
-                      )}
-                    </div>
-                  </div>
+                  />
                 ))}
                 <Button
                   type="button"
@@ -383,7 +370,11 @@ export function CreateWorkspaceDialog({
           )}
 
           {/* Repository (conditional on VCS connection) */}
-          {vcsConnectionId && (
+          {manualRepository && (
+            <ManualVcsRepository connection={manualRepository} repository={selectedRepository} branch={selectedBranch}
+              onRepositoryChange={value => { setSelectedRepository(value); setSelectedBranch(''); }} onBranchChange={setSelectedBranch} />
+          )}
+          {vcsConnectionId && !manualRepository && (
             <div className="space-y-2">
               <Label htmlFor="repository">Repository *</Label>
               {loadingRepos ? (
@@ -472,7 +463,7 @@ export function CreateWorkspaceDialog({
           )}
 
           {/* Branch (conditional on repository) */}
-          {selectedRepository && (
+          {selectedRepository && !manualRepository && (
             <div className="space-y-2">
               <Label htmlFor="branch">Branch *</Label>
               {loadingBranches ? (
@@ -482,14 +473,15 @@ export function CreateWorkspaceDialog({
                 </div>
               ) : (
                 <Select
-                  value={effectiveBranch}
-                  onValueChange={setSelectedBranch}
+                  value={selectedBranch || defaultBranchOption}
+                  onValueChange={(value) => setSelectedBranch(value === defaultBranchOption ? '' : value)}
                   required
                 >
                   <SelectTrigger id="branch">
                     <SelectValue placeholder="Select a branch" />
                   </SelectTrigger>
                   <SelectContent>
+                    <SelectItem value={defaultBranchOption}>{defaultBranchLabel(repositoryDefaultBranch)}</SelectItem>
                     {branches.map((branch) => (
                       <SelectItem key={branch.name} value={branch.name}>
                         {branch.name} {branch.protected ? '(Protected)' : ''}
@@ -513,26 +505,13 @@ export function CreateWorkspaceDialog({
             </Field>
           )}
 
-          {/* OpenTofu Version */}
-          <div className="space-y-2">
-            <Label htmlFor="terraform-version">OpenTofu Version</Label>
-            <Select
-              value={terraformVersion || '__default__'}
-              onValueChange={(value) => { setTerraformVersion(value === '__default__' ? '' : value); }}
-            >
-              <SelectTrigger id="terraform-version">
-                <SelectValue placeholder="Inherit" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="__default__">Inherit</SelectItem>
-                {availableTfVersions.map((v) => (
-                  <SelectItem key={v.id} value={v.attributes.version}>
-                    {v.attributes.version}{v.attributes.beta ? ' (Beta)' : ''}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
+          <WorkspaceVersionField
+            id="terraform-version"
+            choice={versionChoice}
+            onChange={setVersionChoice}
+            versions={availableTfVersions}
+            supportsConstraints={dialogData?.versionConstraints === true}
+          />
 
           {/* Auto Queue Runs */}
           {vcsConnectionId && (
@@ -549,7 +528,7 @@ export function CreateWorkspaceDialog({
           )}
 
           {/* Include Submodules */}
-          {vcsConnectionId && (
+          {vcsConnectionId && !genericGit && (
             <div className="flex items-start space-x-2">
               <Checkbox
                 id="ingress-submodules"

@@ -1,5 +1,6 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
+import type { ProviderLockMode } from '@/api/client';
 import type { ReactNode } from 'react';
 import { Layers } from 'lucide-react';
 import type { EffectiveSetting, RunImageKind, SettingLevel } from '@/api/runPlacement';
@@ -173,6 +174,34 @@ export function IdentityBindingSelect({ id, orgName, poolId, inventoryId, value,
       <FieldHint size="sm">
         The cloud identity jobs run as. A binding belongs to a pool and applies when the job runs on that pool.
       </FieldHint>
+    </div>
+  );
+}
+
+export function ProviderLockSelect({ level, value, effective, onChange, disabled }: {
+  level: 'organization' | 'project' | 'workspace';
+  value: ProviderLockMode;
+  effective?: EffectiveSetting<string>;
+  onChange: (mode: ProviderLockMode) => void;
+  disabled?: boolean;
+}) {
+  const id = level + '-provider-lock-mode';
+  return (
+    <div className="space-y-2">
+      <Label htmlFor={id}>Provider lock file</Label>
+      <Select value={value} disabled={disabled} onValueChange={mode => {
+        if (mode === 'inherit' || mode === 'readonly' || (mode === 'update' && level === 'organization')) onChange(mode);
+      }}>
+        <SelectTrigger id={id} aria-label="Provider lock file"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="inherit">Inherit</SelectItem>
+          {level === 'organization' && <SelectItem value="update">Allow changes</SelectItem>}
+          <SelectItem value="readonly">Use the committed lock file only</SelectItem>
+        </SelectContent>
+      </Select>
+      {effective?.level && <FieldHint size="sm">
+        {effective.value === 'readonly' ? 'Read-only' : 'Allow changes'} set by {LEVEL_LABELS[effective.level]}.
+      </FieldHint>}
     </div>
   );
 }

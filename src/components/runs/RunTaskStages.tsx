@@ -79,7 +79,7 @@ function ResultRow({ result }: { result: TaskResult }) {
           {result.url && (
             <a
               href={result.url} target="_blank" rel="noreferrer"
-              className="text-sm text-muted-foreground hover:text-foreground inline-flex items-center gap-1"
+              className="text-sm text-muted-foreground hover:text-foreground inline-flex items-center gap-1 max-sm:min-h-11"
             >
               Details <ExternalLink className="h-3 w-3" />
             </a>
@@ -103,7 +103,7 @@ function ResultRow({ result }: { result: TaskResult }) {
                   {o.outcome_id && <span className="text-xs font-mono text-muted-foreground">{o.outcome_id}</span>}
                   <span className="text-sm font-medium">{o.description}</span>
                   {o.url && (
-                    <a href={o.url} target="_blank" rel="noreferrer" className="text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1">
+                    <a href={o.url} target="_blank" rel="noreferrer" aria-label={`Open details of ${o.description}`} className="text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1 max-sm:min-h-11 max-sm:min-w-11 max-sm:justify-center">
                       <ExternalLink className="h-3 w-3" />
                     </a>
                   )}

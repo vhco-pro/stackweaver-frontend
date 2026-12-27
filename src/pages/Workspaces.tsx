@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useNavigate } from 'react-router-dom';
-import { workspacesApi, organizationsApi, projectsApi, changeRequestsApi, type Organization, type Project, type Workspace } from '@/api/client';
+import { isWorkspaceUnsafeDeleteConflict, workspacesApi, organizationsApi, projectsApi, changeRequestsApi, type Organization, type Project, type Workspace } from '@/api/client';
 import { usePermissions } from '@/hooks/usePermissions';
 import { EditWorkspaceDialog } from '@/components/workspace/EditWorkspaceDialog';
 import { getRunStatus, getRunOperation, getAttribute, type JsonApiResource } from '@/utils/jsonapi';
@@ -204,7 +204,11 @@ export default function Workspaces() {
 
     setDeleting(true);
     try {
-      await workspacesApi.delete(selectedOrg, workspaceToDelete.name, force);
+      if (force) {
+        await workspacesApi.forceDeleteById(workspaceToDelete.id);
+      } else {
+        await workspacesApi.safeDeleteById(workspaceToDelete.id);
+      }
       toast.success('Workspace deleted successfully');
       setDeleteDialogOpen(false);
       setWorkspaceToDelete(null);
@@ -217,28 +221,15 @@ export default function Workspaces() {
         (prev) => prev?.filter(w => w.id !== workspaceToDelete.id) ?? []
       );
 
-      // Then do a full re-fetch in background to ensure consistency (with enrichment)
-      await refetchWorkspaces();
+      // Refresh the enriched list in the background without blocking the next dialog.
+      void refetchWorkspaces();
     } catch (error: unknown) {
-      console.error('Failed to delete workspace:', error);
-      // Check if this is a 409 Conflict (active infrastructure)
-      const isConflict = error instanceof Error && 'response' in error &&
-        typeof error.response === 'object' && error.response !== null &&
-        'status' in error.response && error.response.status === 409;
-
-      if (isConflict && !force) {
+      if (!force && isWorkspaceUnsafeDeleteConflict(error)) {
         setForceDeleteMode(true);
-        setDeleting(false);
         return;
       }
 
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access
-      const errorMessage = (error instanceof Error && 'response' in error && typeof error.response === 'object' && error.response !== null && 'data' in error.response && typeof error.response.data === 'object' && error.response.data !== null && 'errors' in error.response.data && Array.isArray(error.response.data.errors) && error.response.data.errors.length > 0 && typeof error.response.data.errors[0] === 'object' && error.response.data.errors[0] !== null && 'detail' in error.response.data.errors[0] && typeof error.response.data.errors[0].detail === 'string')
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
-        ? error.response.data.errors[0].detail
-        : (error instanceof Error ? error.message : 'Failed to delete workspace');
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-      toast.error(errorMessage);
+      toast.error(error instanceof Error ? error.message : 'Could not delete the workspace.');
     } finally {
       setDeleting(false);
     }
@@ -515,7 +506,7 @@ export default function Workspaces() {
                             href={repoUrl}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="flex items-center gap-1.5 text-sm text-foreground hover:underline group"
+                            className="flex items-center gap-1.5 text-sm text-foreground hover:underline group max-sm:min-h-11"
                           >
                             {getVcsProviderIcon(workspace.vcs_provider ?? '', 'h-3.5 w-3.5')}
                             <span className="truncate max-w-[200px]">{workspace.vcs_repository}</span>
@@ -752,19 +743,20 @@ export default function Workspaces() {
 
       {/* Delete Workspace Dialog */}
       <Dialog open={deleteDialogOpen} onOpenChange={(open) => {
+        if (deleting) return;
         setDeleteDialogOpen(open);
         if (!open) {
           setForceDeleteMode(false);
           setDeleteConfirmName('');
         }
       }}>
-        <DialogContent>
+        <DialogContent hideCloseButton={deleting}>
           <DialogHeader>
             <DialogTitle>{forceDeleteMode ? 'Force Delete Workspace' : 'Delete Workspace'}</DialogTitle>
             <DialogDescription>
               {forceDeleteMode ? (
                 <>
-                  This workspace has active infrastructure. Force deleting will remove the workspace and all its data <strong>without</strong> destroying the managed resources.
+                  This workspace may be managing infrastructure. Force deleting removes the workspace and all its data and leaves any managed resources in place.
                   This may leave orphaned infrastructure in your cloud provider.
                   <br /><br />
                   Type <strong>{workspaceToDelete?.name}</strong> to confirm.

@@ -1081,7 +1081,7 @@ export default function Credentials() {
                         variant="ghost"
                         size="icon"
                         aria-label="Credential actions"
-                        className="opacity-0 group-hover:opacity-100 transition-opacity"
+                        className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity"
                       >
                         <MoreVertical className="h-4 w-4" />
                       </Button>

@@ -117,11 +117,15 @@ export function RunCommandDialog({ open, onOpenChange, inventoryId, orgName, pro
   // The pools a Run Command on this inventory may use (#1376), readable without pool management.
   // Null is an API without the read, which keeps the earlier choices: Hosted capacity and the
   // organization's agent pools.
-  const { data: launchPools, isSuccess: launchPoolsRead } = useQuery({
+  const {
+    data: launchPools, error: launchPoolsError, isError: launchPoolsFailed,
+    isFetching: launchPoolsFetching, refetch: refetchLaunchPools,
+  } = useQuery({
     queryKey: ['ansibleLaunchPools', 'inventory', inventoryId],
     queryFn: () => readLaunchPools(() => ansibleLaunchPoolsApi.forInventory(inventoryId)),
     enabled: !!inventoryId && open,
   });
+  const launchPoolsRead = launchPools !== undefined;
 
   const { data: agentPools = [] } = useQuery({
     queryKey: ['agentPools', orgName],
@@ -129,10 +133,11 @@ export function RunCommandDialog({ open, onOpenChange, inventoryId, orgName, pro
       const res = await agentPoolsApi.list(orgName);
       return res.data || [];
     },
-    enabled: !!orgName && open && launchPoolsRead && !launchPools,
+    enabled: !!orgName && open && launchPools === null,
   });
 
   const handleRun = async () => {
+    if (!launchPoolsRead) return;
     if (!form.module) {
       toast.error('Pick a module');
       return;
@@ -235,7 +240,16 @@ export function RunCommandDialog({ open, onOpenChange, inventoryId, orgName, pro
           </div>
           <div className="space-y-2">
             <Label htmlFor="adhoc-pool">Runs on</Label>
-            {launchPools ? (
+            {!launchPoolsRead ? (
+              launchPoolsFailed && !launchPoolsFetching ? (
+                <div role="alert" className="flex items-center justify-between gap-4 text-sm text-destructive">
+                  <span>{launchPoolsError?.message || 'The launch pools could not be loaded.'}</span>
+                  <Button variant="outline" size="sm" onClick={() => { void refetchLaunchPools(); }}>Try again</Button>
+                </div>
+              ) : (
+                <p role="status" className="text-sm text-muted-foreground">Loading launch pools</p>
+              )
+            ) : launchPools ? (
               <Select value={form.agent_pool_id || 'default'} onValueChange={(v) => { setForm({ ...form, agent_pool_id: v === 'default' ? '' : v }); }}>
                 <SelectTrigger id="adhoc-pool">
                   <SelectValue />
@@ -306,7 +320,7 @@ export function RunCommandDialog({ open, onOpenChange, inventoryId, orgName, pro
         </div>
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={() => { setOpen(false); }}>Cancel</Button>
-          <GradientButton ramp="app" className="w-auto" disabled={busy || lookingUp || !form.module} onClick={() => { void handleRun(); }}>
+          <GradientButton ramp="app" className="w-auto" disabled={busy || lookingUp || !form.module || !launchPoolsRead} onClick={() => { void handleRun(); }}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Terminal className="h-4 w-4 mr-2" />}
             Run
           </GradientButton>

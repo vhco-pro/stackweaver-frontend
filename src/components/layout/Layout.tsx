@@ -1,6 +1,8 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { useState, type ReactNode } from 'react';
+import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { useMountEffect } from '@/hooks/useMountEffect';
 import { Sidebar } from './Sidebar';
 import { Navbar } from '../Navbar';
 import { PageContainer, type PageWidth } from './PageContainer';
@@ -22,6 +24,15 @@ export function Layout({ children, width }: LayoutProps) {
     return saved === 'true';
   });
 
+  useMountEffect(() => {
+    const desktop = window.matchMedia('(min-width: 48rem)');
+    const closeOnDesktop = (event: MediaQueryListEvent) => {
+      if (event.matches) setSidebarOpen(false);
+    };
+    desktop.addEventListener('change', closeOnDesktop);
+    return () => desktop.removeEventListener('change', closeOnDesktop);
+  });
+
   const setSidebarCollapsed = (collapsed: boolean) => {
     setSidebarCollapsedState(collapsed);
     localStorage.setItem('sidebarCollapsed', String(collapsed));
@@ -29,27 +40,30 @@ export function Layout({ children, width }: LayoutProps) {
 
   return (
     <div className="flex h-screen overflow-hidden bg-background">
-      {/* Mobile overlay */}
-      {sidebarOpen && (
-        <div
-          className="fixed inset-0 z-30 bg-black/50 backdrop-blur-xs md:hidden"
-          onClick={() => setSidebarOpen(false)}
-        />
-      )}
-      <Sidebar 
-        isOpen={sidebarOpen} 
-        onClose={() => setSidebarOpen(false)}
+      <Sidebar
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => setSidebarCollapsed(!sidebarCollapsed)}
       />
-      <div className="flex flex-1 flex-col overflow-hidden relative">
-        <Navbar onMenuClick={() => setSidebarOpen(!sidebarOpen)} />
-        <main data-app-canvas className="flex-1 overflow-y-auto bg-gradient-to-br from-background via-background/95 to-background/90">
-          <PageContainer width={width}>
-            {children}
-          </PageContainer>
-        </main>
-      </div>
+      <DialogPrimitive.Root open={sidebarOpen} onOpenChange={setSidebarOpen}>
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Overlay className="fixed inset-0 z-30 bg-black/50 backdrop-blur-xs md:hidden" />
+          <DialogPrimitive.Content
+            className="fixed inset-y-0 left-0 z-40 w-64 outline-hidden md:hidden"
+            aria-describedby={undefined}
+          >
+            <DialogPrimitive.Title className="sr-only">Navigation menu</DialogPrimitive.Title>
+            <Sidebar isOpen onClose={() => setSidebarOpen(false)} />
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Portal>
+        <div className="flex flex-1 flex-col overflow-hidden relative">
+          <Navbar />
+          <main data-app-canvas className="flex-1 overflow-y-auto bg-gradient-to-br from-background via-background/95 to-background/90">
+            <PageContainer width={width}>
+              {children}
+            </PageContainer>
+          </main>
+        </div>
+      </DialogPrimitive.Root>
     </div>
   );
 }

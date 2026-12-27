@@ -130,7 +130,7 @@ export default function ProfileSettings() {
                   <button
                     type="button"
                     aria-label="Change profile picture"
-                    className="absolute bottom-0 right-0 h-8 w-8 rounded-full bg-gradient-to-br from-blue-500 to-cyan-500 flex items-center justify-center text-white shadow-lg hover:scale-110 transition-transform"
+                    className="absolute bottom-0 right-0 h-8 w-8 rounded-full max-sm:after:absolute max-sm:after:-inset-1.5 max-sm:after:content-[''] bg-gradient-to-br from-blue-500 to-cyan-500 flex items-center justify-center text-white shadow-lg transition-[opacity,transform] hover:opacity-90 active:opacity-80 motion-safe:active:scale-[0.97]"
                   >
                     <Camera className="h-4 w-4" />
                   </button>

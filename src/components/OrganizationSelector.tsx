@@ -3,6 +3,7 @@
 import { useContext } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { Building2, ChevronDown, Layers, Settings } from 'lucide-react';
+import { useOrganizationInvitations } from '@/hooks/useOrganizationInvitations';
 import { OrganizationContext } from '@/contexts/OrganizationContext';
 import {
   DropdownMenu,
@@ -14,6 +15,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { Loader2 } from 'lucide-react';
@@ -44,6 +46,16 @@ export function OrganizationSelector({ className }: OrganizationSelectorProps) {
 
   // Safely check if context is available (handles hot reload and initial render)
   const context = useContext(OrganizationContext);
+
+  const { data: invitations } = useOrganizationInvitations();
+  const pendingCount = invitations?.length ?? 0;
+  const pendingLabel = `${pendingCount} pending invitation${pendingCount === 1 ? '' : 's'}`;
+  const countBadge = pendingCount > 0 && (
+    <Badge variant="secondary">
+      <span aria-hidden="true">{pendingCount}</span>
+      <span className="sr-only">{pendingLabel}</span>
+    </Badge>
+  );
 
   const isOrgScopedRoute = location.pathname.startsWith('/app/');
 
@@ -78,6 +90,7 @@ export function OrganizationSelector({ className }: OrganizationSelectorProps) {
         <Button variant="outline" size="sm" className={cn("gap-2", className)}>
           <Building2 className="h-4 w-4" />
           <span>Organizations</span>
+          {countBadge}
         </Button>
       </Link>
     );
@@ -105,11 +118,17 @@ export function OrganizationSelector({ className }: OrganizationSelectorProps) {
               {selectedOrgName ?? ALL_ORGANIZATIONS_LABEL}
             </span>
           </div>
+          {countBadge}
           <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" />
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-[280px]">
         <DropdownMenuLabel>Organizations</DropdownMenuLabel>
+        {pendingCount > 0 && (
+          <DropdownMenuItem asChild>
+            <Link to="/organizations">{pendingLabel}</Link>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         {/* A radio group, so a screen reader announces which entry is chosen (aria-checked). */}
         <DropdownMenuRadioGroup value={selectedOrgName ?? ALL_ORGANIZATIONS_VALUE}>

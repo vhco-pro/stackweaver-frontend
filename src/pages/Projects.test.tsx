@@ -49,4 +49,16 @@ describe('Projects first load', () => {
     expect(screen.getByTestId('page-header-action-skeleton')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New Project' })).not.toBeInTheDocument();
   });
+
+  it('gives opening and deleting the card separate controls', async () => {
+    vi.mocked(projectsApi.list).mockResolvedValue({
+      data: [{ id: 'prj-1', organization_id: 'org-1', name: 'payments', created_at: '', updated_at: '' }],
+    } as Awaited<ReturnType<typeof projectsApi.list>>);
+    renderPage();
+
+    const remove = await screen.findByRole('button', { name: 'Delete project payments' });
+    const link = screen.getByRole('link', { name: /payments/ });
+    expect(link).toHaveAttribute('href', '/app/acme/projects/payments');
+    expect(remove.closest('a')).toBeNull();
+  });
 });

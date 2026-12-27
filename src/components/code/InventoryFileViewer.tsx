@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { toast } from '@/lib/toast';
 import { Copy, Check, WrapText } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 
@@ -371,9 +372,14 @@ export function InventoryFileViewer({
   }, [content, format]);
   
   const handleCopy = async () => {
-    await navigator.clipboard.writeText(content);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    setCopied(false);
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      toast.error('Copying inventory file failed');
+    }
   };
   
   return (

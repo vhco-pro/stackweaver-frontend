@@ -14,6 +14,7 @@ import ProjectDetail from '../ProjectDetail';
 vi.mock('@/api/client', () => ({
   vcsConnectionsApi: {
     list: vi.fn().mockResolvedValue([]),
+    listWithSupport: vi.fn().mockResolvedValue({ connections: [], supportedProviders: [] }),
     createConnectionFromInstallation: vi.fn(),
   },
   projectsApi: { get: vi.fn().mockReturnValue(new Promise(() => {})) },

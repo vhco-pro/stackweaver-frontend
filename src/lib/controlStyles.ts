@@ -161,7 +161,8 @@ export const fieldRecipes = {
     pickerBox: 'h-auto min-h-9 max-sm:min-h-11 py-1 cursor-pointer',
     /** .inp as a wrapper: an icon or button beside a borderless input. */
     adorned: ['flex h-9 max-sm:h-11 w-full items-center gap-2 px-[11px]', fieldBox, fieldHover, labFocusWithin, 'has-[[aria-invalid=true]]:border-red-600 dark:has-[[aria-invalid=true]]:border-red-400', 'text-slate-500 dark:text-slate-400'].join(' '),
-    adornedInput: ['h-full w-full min-w-0 border-0 bg-transparent p-0 text-[14.5px] text-slate-900 dark:text-slate-100 outline-none', fieldPlaceholder, fieldDisabled].join(' '),
+    // On a phone the input also covers the box's 1px border, so the whole 44px box takes a tap.
+    adornedInput: ['h-full max-sm:-my-px max-sm:h-[calc(100%+2px)] w-full min-w-0 border-0 bg-transparent p-0 text-[14.5px] text-slate-900 dark:text-slate-100 outline-none', fieldPlaceholder, fieldDisabled].join(' '),
     /** textarea.inp: at least 72px, 8px 11px inset, vertical resize. */
     textarea: ['flex min-h-[72px] w-full px-[11px] py-2 resize-y', fieldBox, fieldHover, fieldPlaceholder, fieldDisabled, fieldInvalid, labFocus].join(' '),
     /** .mono inside a field: the lab's code face at 12.5px. */
@@ -190,7 +191,7 @@ export const fieldRecipes = {
     /** .seg.ed-seg */
     segmented: 'inline-flex max-w-full flex-wrap gap-0.5 rounded-[9px] border border-slate-300 p-0.5 dark:border-white/14',
     segment: [
-      'inline-flex min-h-8 max-sm:min-h-11 items-center justify-center gap-1.5 rounded-[7px] px-[11px] py-1.5 text-[14px] text-slate-500 dark:text-slate-400',
+      'inline-flex min-h-8 max-sm:min-h-11 max-sm:min-w-11 items-center justify-center gap-1.5 rounded-[7px] px-[11px] py-1.5 text-[14px] text-slate-500 dark:text-slate-400',
       'transition-[background-color,color] duration-150 ease-out hover:bg-violet-600/8 hover:text-slate-900 dark:hover:bg-violet-400/10 dark:hover:text-slate-100',
       'aria-pressed:bg-slate-900/5 aria-pressed:font-semibold aria-pressed:text-slate-900 dark:aria-pressed:bg-white/6 dark:aria-pressed:text-slate-100',
       fieldDisabled, edgeFocus,
@@ -210,7 +211,9 @@ export const fieldRecipes = {
       'transition-[background-color,border-color] duration-150 ease-out hover:border-slate-400 dark:hover:border-slate-500',
       'data-[state=checked]:border-violet-600 data-[state=checked]:bg-violet-600 data-[state=checked]:text-white dark:data-[state=checked]:border-violet-400 dark:data-[state=checked]:bg-violet-400 dark:data-[state=checked]:text-slate-950',
       'data-[state=indeterminate]:border-violet-600 data-[state=indeterminate]:bg-violet-600 data-[state=indeterminate]:text-white',
-      "max-sm:after:absolute max-sm:after:-inset-3.5 max-sm:after:content-['']",
+      // A 44px hit area on a phone (index.css). A fixed -inset-3.5 fell 2px short: it is measured
+      // inside the 1px border.
+      'touch-target',
       fieldDisabled, labFocus,
     ].join(' '),
     checkIcon: 'h-3 w-3 stroke-[3]',
@@ -219,7 +222,9 @@ export const fieldRecipes = {
       'peer relative mt-0.5 h-4 w-4 shrink-0 cursor-pointer appearance-none rounded-full border border-slate-300 bg-white/75 dark:border-white/14 dark:bg-white/[0.045]',
       'transition-[border-color,box-shadow] duration-150 ease-out hover:border-slate-400 dark:hover:border-slate-500',
       'checked:border-violet-600 checked:shadow-[inset_0_0_0_4px_var(--color-violet-600)] dark:checked:border-violet-400 dark:checked:shadow-[inset_0_0_0_4px_var(--color-violet-400)]',
-      "max-sm:after:absolute max-sm:after:-inset-3.5 max-sm:after:content-['']",
+      // A 44px hit area on a phone (index.css). A fixed -inset-3.5 fell 2px short: it is measured
+      // inside the 1px border.
+      'touch-target',
       fieldDisabled, labFocus,
     ].join(' '),
   },
@@ -247,7 +252,7 @@ export const fieldRecipes = {
     choiceLabel: 'text-sm font-normal leading-none',
     choiceLabelSm: 'text-xs font-normal leading-none',
     segmented: 'inline-flex max-w-full flex-wrap rounded-xl border border-white/20 bg-white/5 p-1 dark:border-white/10',
-    segment: 'min-h-[32px] max-sm:min-h-11 rounded-lg px-3 text-xs font-semibold transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 text-muted-foreground hover:text-foreground aria-pressed:bg-gradient-to-r aria-pressed:from-purple-500 aria-pressed:to-indigo-500 aria-pressed:text-white aria-pressed:shadow-sm disabled:cursor-not-allowed disabled:opacity-50',
+    segment: 'min-h-[32px] max-sm:min-h-11 max-sm:min-w-11 rounded-lg px-3 text-xs font-semibold transition-[background-color,color,box-shadow] duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 text-muted-foreground hover:text-foreground aria-pressed:bg-gradient-to-r aria-pressed:from-purple-500 aria-pressed:to-indigo-500 aria-pressed:text-white aria-pressed:shadow-sm disabled:cursor-not-allowed disabled:opacity-50',
     chips: 'flex flex-wrap gap-1.5',
     chip: 'rounded-full border px-3 py-1 max-sm:min-h-11 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 border-white/15 text-muted-foreground hover:text-foreground aria-pressed:border-purple-500/60 aria-pressed:bg-purple-500/15 aria-pressed:text-foreground disabled:cursor-not-allowed disabled:opacity-50',
     checkbox: 'peer h-4 w-4 shrink-0 rounded-xs border border-primary ring-offset-background focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary data-[state=checked]:text-primary-foreground',

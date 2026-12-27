@@ -7,6 +7,8 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
+import { createElement, type PropsWithChildren } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { Run } from '@/api/client';
 
 const mocks = vi.hoisted(() => ({
@@ -23,7 +25,7 @@ vi.mock('@/api/client', () => ({
   runsApi: {
     get: mocks.get,
     getPlanLogs: mocks.getPlanLogs,
-    getPlan: mocks.getPlan,
+    getPlanDocument: mocks.getPlan,
     getApply: mocks.getApply,
     getApplyLogs: mocks.getApplyLogs,
     getLogs: mocks.getLogs,
@@ -45,15 +47,22 @@ const flush = async () => {
 };
 
 describe('useRunPolling', () => {
+  let client: QueryClient;
+  function wrapper({ children }: PropsWithChildren) {
+    return createElement(QueryClientProvider, { client, children });
+  }
+
   beforeEach(() => {
     vi.useFakeTimers();
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     mocks.status.value = 'planning';
     mocks.get.mockImplementation((id: string) =>
       Promise.resolve({ data: { id, status: mocks.status.value } }));
     mocks.getPlanLogs.mockResolvedValue({ bytes: 0, text: '', done: false });
-    mocks.getPlan.mockResolvedValue({});
+    mocks.getPlan.mockResolvedValue({ output: {}, protectedPlan: false, canReadValues: false });
   });
   afterEach(() => {
+    client.clear();
     vi.useRealTimers();
     vi.clearAllMocks();
   });
@@ -61,7 +70,7 @@ describe('useRunPolling', () => {
   it('does not restart polling when callback identities change between renders', async () => {
     const { rerender } = renderHook(
       ({ cb }) => useRunPolling({ runId: 'run-1', pollInterval: 2000, onStatusChange: cb }),
-      { initialProps: { cb: (r: Run) => { void r; } } },
+      { wrapper, initialProps: { cb: (r: Run) => { void r; } } },
     );
     await flush();
     expect(mocks.get).toHaveBeenCalledTimes(1);
@@ -79,8 +88,34 @@ describe('useRunPolling', () => {
     expect(mocks.get).toHaveBeenCalledTimes(2);
   });
 
+  it('recovers run status automatically after the API returns two 503 responses', async () => {
+    client.setDefaultOptions({ queries: { retry: 1, retryDelay: 10 } });
+    const onStatusChange = vi.fn();
+    const { result } = renderHook(() => {
+      const { run, runQuery } = useRunPolling({ runId: 'run-1', pollInterval: 2000, onStatusChange });
+      return { run, isError: runQuery.isError };
+    }, { wrapper });
+    await flush();
+    const unavailable = Object.assign(new Error('Service unavailable'), { status: 503 });
+    mocks.get.mockRejectedValueOnce(unavailable).mockRejectedValueOnce(unavailable);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+    expect(mocks.get).toHaveBeenCalledTimes(3);
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(result.current.isError).toBe(true);
+    expect(result.current.run?.status).toBe('planning');
+
+    mocks.status.value = 'planned_and_finished';
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(result.current.run?.status).toBe('planned_and_finished');
+    expect(result.current.isError).toBe(false);
+    expect(onStatusChange).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 'planned_and_finished' }));
+    expect(mocks.get).toHaveBeenCalledTimes(4);
+  });
+
   it('keeps polling a plan waiting for its confirmation', async () => {
-    renderHook(() => useRunPolling({ runId: 'run-1', pollInterval: 2000 }));
+    renderHook(() => useRunPolling({ runId: 'run-1', pollInterval: 2000 }), { wrapper });
     await flush();
     mocks.status.value = 'planned';
     await act(async () => {
@@ -93,12 +128,34 @@ describe('useRunPolling', () => {
     expect(mocks.get.mock.calls.length).toBeGreaterThan(calls);
   });
 
+  it('keeps the previous log when the last tail fails and retries the same byte offset', async () => {
+    mocks.getPlanLogs
+      .mockResolvedValueOnce({ bytes: 15, text: 'first\n', done: false })
+      .mockRejectedValueOnce(new Error('Unavailable'))
+      .mockResolvedValueOnce({ bytes: 6, text: 'last\n', done: true });
+    const { result } = renderHook(() => useRunPolling({ runId: 'run-1', pollInterval: 2000 }), { wrapper });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(result.current.planLogs).toBe('first\n');
+
+    mocks.status.value = 'planned_and_finished';
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(result.current.planLog.isError).toBe(true);
+    expect(result.current.planLogs).toBe('first\n');
+
+    await act(async () => { await result.current.planLog.refetch(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(result.current.planLogs).toBe('first\nlast\n');
+    expect(mocks.getPlanLogs.mock.calls.map(([, policy]) => policy.offset)).toEqual([0, 15, 15]);
+  });
+
   it('invokes the latest onStatusChange and stops on a terminal status', async () => {
     const first = vi.fn();
     const latest = vi.fn();
     const { rerender } = renderHook(
       ({ cb }) => useRunPolling({ runId: 'run-1', pollInterval: 2000, onStatusChange: cb }),
-      { initialProps: { cb: first } },
+      { wrapper, initialProps: { cb: first } },
     );
     await flush();
     rerender({ cb: latest });

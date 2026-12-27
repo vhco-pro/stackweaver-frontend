@@ -74,6 +74,22 @@ it('says that the credentials could not be loaded, and tries again', async () =>
   await pick('key (ssh)');
 });
 
+it('does not show an empty attachment list when the attached credentials cannot be read', async () => {
+  const answer = http.get.getMockImplementation()!;
+  http.get.mockImplementation((path: string) => path.includes('/job-templates/')
+    ? Promise.reject(new Error('Unavailable')) : answer(path) as unknown);
+  renderCard();
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Could not load attached credentials');
+  expect(screen.queryByText('No credentials attached.')).not.toBeInTheDocument();
+  expect(screen.queryByRole('combobox', { name: 'Attach a credential' })).not.toBeInTheDocument();
+
+  http.get.mockImplementation(answer);
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('prod-token')).toBeVisible();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
 it('reads no list for someone who may not attach', async () => {
   renderCard(false);
   expect(await screen.findByText('My Cloud')).toBeInTheDocument();
@@ -82,7 +98,8 @@ it('reads no list for someone who may not attach', async () => {
 });
 
 it('reads the choices again after a refusal, and drops a choice that is gone', async () => {
-  http.post.mockRejectedValueOnce(new Error('Credential not found'));
+  const detail = 'credential not found among the credentials of the organization or of project "Operations"';
+  http.post.mockRejectedValueOnce(new Error(detail));
   renderCard();
   await pick('late-token (Other Cloud)');
   const answer = http.get.getMockImplementation()!;
@@ -91,7 +108,7 @@ it('reads the choices again after a refusal, and drops a choice that is gone', a
   await userEvent.click(screen.getByRole('button', { name: 'Attach' }));
   await waitFor(() => { expect(screen.getByRole('button', { name: 'Attach' })).toBeDisabled(); });
   await waitFor(() => { expect(screen.getByRole('combobox')).toHaveTextContent('Attach a credential'); });
-  expect(screen.getByRole('alert')).toHaveTextContent('Credential not found');
+  expect(screen.getByRole('alert')).toHaveTextContent(detail);
   await userEvent.click(screen.getByRole('combobox'));
   expect((await screen.findAllByRole('option')).map((option) => option.textContent)).toEqual(['key (ssh)']);
 });

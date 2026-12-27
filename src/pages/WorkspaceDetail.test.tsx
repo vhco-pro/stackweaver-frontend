@@ -1,0 +1,130 @@
+// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes } from 'react-router-dom';
+import { afterEach, expect, it, vi } from 'vitest';
+import { apiClient } from '@/api/client';
+import WorkspaceDetail from './WorkspaceDetail';
+
+afterEach(() => { vi.restoreAllMocks(); });
+
+function renderWorkspace({ seedWorkspace = true } = {}) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  if (seedWorkspace) {
+    client.setQueryData(['workspace-detail', 'acme', 'sample'], {
+      workspace: { id: 'ws-one', name: 'sample', permissions: {} },
+      runs: [], variables: [], variableSets: [], stateVersions: [], platformVariableKeys: [],
+    });
+  }
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/acme/sample']}>
+        <Routes><Route path="/:orgName/:workspaceName" element={<WorkspaceDetail />} /></Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+it('shows empty tabs for a workspace without state', async () => {
+  vi.spyOn(apiClient, 'get').mockRejectedValue(Object.assign(new Error('No state'), { status: 404 }));
+  renderWorkspace();
+  expect(await screen.findByText('This workspace does not have any resources.')).toBeInTheDocument();
+  await userEvent.click(await screen.findByRole('tab', { name: 'Outputs (0)' }));
+  expect(screen.getByText('No outputs available.')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('tab', { name: 'States' }));
+  expect(screen.getByText('No state versions found.')).toBeInTheDocument();
+});
+
+it('shows state versions after retrying a failed list', async () => {
+  const version = {
+    id: 'sv-one', type: 'state-versions', attributes: { 'state-version': 1, 'created-at': '2026-01-01T00:00:00Z' },
+  };
+  let listRequests = 0;
+  vi.spyOn(apiClient, 'get').mockImplementation(path => {
+    if (path === '/organizations/acme/workspaces/sample') {
+      return Promise.resolve({ data: { id: 'ws-one', type: 'workspaces', attributes: { name: 'sample' } } });
+    }
+    if (path === '/workspaces/ws-one/state-versions') {
+      listRequests++;
+      if (listRequests === 1) {
+        return Promise.reject(Object.assign(new Error('Unavailable'), { status: 500 }));
+      }
+      return Promise.resolve({ data: [version] });
+    }
+    if (path === '/state-versions/sv-one') return Promise.resolve({ data: version });
+    return Promise.resolve({ data: [] });
+  });
+  renderWorkspace({ seedWorkspace: false });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('tab', { name: 'States' }));
+  expect(screen.getByRole('alert')).toHaveTextContent('Could not load state versions.');
+  expect(screen.queryByText('No state versions found.')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Retry state versions' }));
+  expect(await screen.findByRole('link', { name: /State version #1/ })).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('shows rows and counts after retrying failed state requests', async () => {
+  const failed = new Set<string>();
+  vi.spyOn(apiClient, 'get').mockImplementation(path => {
+    if (!failed.has(path)) {
+      failed.add(path);
+      return Promise.reject(new Error('Unavailable'));
+    }
+    return Promise.resolve({ data: path.endsWith('outputs')
+      ? [{ id: 'out', attributes: { name: 'region', value: 'west' } }]
+      : [{ id: 'res', attributes: { mode: 'managed', address: 'terraform_data.one', name: 'one', type: 'terraform_data' } }] });
+  });
+  renderWorkspace();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Retry resources' }));
+  expect(await screen.findByText('terraform_data.one')).toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: 'Resources (1)' })).toBeInTheDocument();
+  await user.click(screen.getByRole('tab', { name: 'Outputs' }));
+  await user.click(await screen.findByRole('button', { name: 'Retry outputs' }));
+  expect(await screen.findByText('region')).toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: 'Outputs (1)' })).toBeInTheDocument();
+});
+
+it('shows managed resources, data sources and outputs on the first read', async () => {
+  vi.spyOn(apiClient, 'get').mockImplementation(path => Promise.resolve({ data: path.endsWith('outputs')
+    ? [{ id: 'out', attributes: { name: 'region', value: 'west' } }]
+    : [
+      { id: 'res', attributes: { mode: 'managed', address: 'terraform_data.one', name: 'one', type: 'terraform_data' } },
+      { id: 'data', attributes: { mode: 'data', address: 'data.example.two', name: 'two', type: 'example' } },
+    ] }));
+  renderWorkspace();
+  expect(await screen.findByText('terraform_data.one')).toBeInTheDocument();
+  await userEvent.click(screen.getByRole('tab', { name: 'Data Sources (1)' }));
+  expect(screen.getByText('two')).toBeInTheDocument();
+  await userEvent.click(await screen.findByRole('tab', { name: 'Outputs (1)' }));
+  expect(screen.getByText('region')).toBeInTheDocument();
+});
+
+it.each(['Import .env', 'Delete'])('closes the %s dialog on a workspace switch', async (action) => {
+  vi.spyOn(apiClient, 'get').mockResolvedValue({ data: [] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  for (const name of ['one', 'two']) {
+    client.setQueryData(['workspace-detail', 'acme', name], {
+      workspace: { id: `ws-${name}`, name, permissions: {} },
+      runs: [], variables: [], variableSets: [], stateVersions: [], platformVariableKeys: [],
+    });
+  }
+  const router = createMemoryRouter(
+    [{ path: '/:orgName/workspaces/:workspaceName', element: <WorkspaceDetail /> }],
+    { initialEntries: ['/acme/workspaces/one?tab=variables'] },
+  );
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: action }));
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+  if (action === 'Import .env') {
+    fireEvent.change(screen.getByLabelText('Or paste the contents'), { target: { value: 'FOR_ONE=1' } });
+    expect(screen.getByDisplayValue('FOR_ONE')).toBeInTheDocument();
+  }
+  await act(() => router.navigate('/acme/workspaces/two?tab=variables'));
+  expect(screen.getByRole('heading', { name: 'two', hidden: true })).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});

@@ -84,6 +84,78 @@
    with it over the Classic classes, so dark mode keeps the Classic classes untouched. */
 @custom-variant light (&:where(:not(.dark *)));
 
+/* A 44px touch target on a phone around a control drawn smaller (a switch, a checkbox, a tab, a
+   copy icon), without changing how it looks: an invisible hit area, centred on the control and at
+   least 44px each way, that the browser hit-tests as the control. Desktop keeps its density. The
+   control's neighbours should sit at least the difference away, or their hit areas overlap. */
+@utility touch-target-area {
+  &::after {
+    content: "";
+    position: absolute;
+    /* Expand each axis by half its shortfall. Inset percentages use the padding box. */
+    inset: min(0px, calc((100% - 2.75rem) / 2));
+  }
+}
+
+@utility touch-target {
+  @media (width < 40rem) {
+    position: relative;
+    @apply touch-target-area;
+  }
+}
+
+/* Phone sizes for the application controls. Match the primitives' rendered attributes here so
+   callers share the recipe. A dialog's built-in Close button keeps its absolute positioning. */
+@layer utilities {
+  @media (width < 40rem) {
+    button[role="switch"][data-state],
+    button[role="checkbox"][data-state] {
+      position: relative;
+      @apply touch-target-area;
+    }
+
+    /* DialogContent in components/ui/dialog.tsx renders Close as a direct child with these
+       position classes. Keep this selector in sync if that markup changes. */
+    [role="dialog"][data-state] > button.absolute.right-4.top-4 {
+      @apply touch-target-area;
+    }
+
+    [role="menuitemcheckbox"],
+    [role="tablist"][data-orientation] [role="tab"] {
+      min-height: 2.75rem;
+    }
+
+    [role="tablist"][data-orientation] {
+      height: auto;
+    }
+
+    /* A native radio needs its associated label to own the area around the input. */
+    [role="radiogroup"] > div:has(> input[type="radio"]) {
+      position: relative;
+      min-height: 2.75rem;
+      align-items: center;
+
+      & > input[type="radio"] {
+        margin-top: 0;
+      }
+
+      & label::before {
+        content: "";
+        position: absolute;
+        inset-block: 0;
+        inset-inline-start: -0.875rem;
+        width: 2.75rem;
+      }
+    }
+
+    /* CollapsibleSection in components/ui/collapsible-section.tsx gives its hint this ID
+       and a negative top margin. Clear the margin so the hint stays below the phone target. */
+    section p[id^="section-"][id$="-hint"] {
+      margin-top: 0;
+    }
+  }
+}
+
 @layer base {
   html.web-fonts {
     --font-sans: "Plus Jakarta Sans", system-ui, sans-serif;

@@ -13,6 +13,7 @@ import { Surface } from '@/components/ui/surface';
 import { GENERAL_PREFERENCES_STORAGE_KEY } from '@/lib/timeFormat';
 import { useRunDisplayPreferences } from '@/contexts/RunDisplayPreferencesContext';
 import { useControlStyleSetting } from '@/contexts/ControlStyleContext';
+import { useTheme } from '@/contexts/ThemeContext';
 import { useToastStyleSetting } from '@/contexts/ToastStyleContext';
 import type { ControlStyle } from '@/lib/controlStyles';
 import type { ToastStyle } from '@/lib/toastStyles';
@@ -57,7 +58,6 @@ const TOAST_STYLE_OPTIONS: { value: ToastStyle; label: string; description: stri
 const PREFS_STORAGE_KEY = GENERAL_PREFERENCES_STORAGE_KEY;
 
 interface GeneralPreferences {
-  theme: string;
   language: string;
   timezone: string;
   /** Set only by the time zone field: the saved zone is a choice, not the default (the Schedules editor's default). */
@@ -71,7 +71,6 @@ interface GeneralPreferences {
 const BROWSER_TIMEZONE = 'browser';
 
 const defaultPreferences: GeneralPreferences = {
-  theme: 'system',
   language: 'en',
   timezone: 'UTC',
   dateFormat: 'YYYY-MM-DD',
@@ -83,7 +82,8 @@ function loadPreferences(): GeneralPreferences {
   try {
     const stored = localStorage.getItem(PREFS_STORAGE_KEY);
     if (stored) {
-      const parsed = JSON.parse(stored) as Partial<GeneralPreferences>;
+      const parsed = JSON.parse(stored) as Partial<GeneralPreferences> & { theme?: unknown };
+      delete parsed.theme;
       return { ...defaultPreferences, ...parsed };
     }
   } catch {
@@ -95,6 +95,7 @@ function loadPreferences(): GeneralPreferences {
 export default function PreferencesSettings() {
   const { preferences: runDisplayPrefs, updatePreference: updateRunDisplayPref } = useRunDisplayPreferences();
   const { style: controlStyle, setStyle: setControlStyle } = useControlStyleSetting();
+  const { theme, setTheme } = useTheme();
   const { style: toastStyle, setStyle: setToastStyle } = useToastStyleSetting();
   const [preferences, setPreferencesRaw] = useState<GeneralPreferences>(loadPreferences);
 
@@ -137,8 +138,8 @@ export default function PreferencesSettings() {
                   classicLook="tiles"
                   className="grid grid-cols-3 gap-3"
                   options={[{ value: 'light', label: 'Light' }, { value: 'dark', label: 'Dark' }, { value: 'system', label: 'System' }]}
-                  value={preferences.theme}
-                  onValueChange={(theme) => setPreferences(prev => ({ ...prev, theme }))}
+                  value={theme}
+                  onValueChange={setTheme}
                 />
               </div>
 

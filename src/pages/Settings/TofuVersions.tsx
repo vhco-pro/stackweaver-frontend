@@ -194,7 +194,7 @@ export default function TofuVersions() {
         )
       ) : (
         <>
-          <div className="rounded-lg border bg-card">
+          <div className="rounded-lg border bg-card max-sm:overflow-x-auto">
             <table className="w-full">
               <thead>
                 <tr className="border-b text-left text-sm text-muted-foreground">

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  isWorkspaceUnsafeDeleteConflict,
   workspacesApi,
   runsApi,
   offersRunCreateAttribute,
@@ -13,7 +14,6 @@ import {
   vcsConnectionsApi,
   type Run,
   type RunIntent,
-  type StateVersion,
   type Variable,
   type VariableSet
 } from '@/api/client';
@@ -30,6 +30,7 @@ import { WorkspaceTags } from '@/components/workspace/WorkspaceTags';
 import { WorkspaceNotifications } from '@/components/workspace/WorkspaceNotifications';
 import { WorkspaceChangeRequests } from '@/components/workspace/WorkspaceChangeRequests';
 import { WorkspaceRunTasks } from '@/components/workspace/WorkspaceRunTasks';
+import { WorkspaceProviderLock } from '@/components/workspace/WorkspaceProviderLock';
 import { RunTimeoutDialog } from '@/components/workspace/RunTimeoutDialog';
 import { RunTimeoutSummary } from '@/components/workspace/RunTimeoutSummary';
 import { WorkspaceGitCredentials } from '@/components/workspace/WorkspaceGitCredentials';
@@ -149,11 +150,16 @@ function apiErrorDetail(err: unknown, fallback: string): string {
   return err.message;
 }
 
+/** Dialogs and drafts belong to the workspace where they were opened. */
 export default function WorkspaceDetail() {
   const { orgName, workspaceName } = useParams<{
     orgName: string;
     workspaceName: string;
   }>();
+  return <WorkspacePage key={`${orgName}/${workspaceName}`} orgName={orgName} workspaceName={workspaceName} />;
+}
+
+function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspaceName?: string }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   // workspace, runs, stateVersions, variables, variableSets, platformVariableKeys
@@ -171,7 +177,7 @@ export default function WorkspaceDetail() {
   const [isCreatingRun, setIsCreatingRun] = useState(false);
   const [createVariableDialogOpen, setCreateVariableDialogOpen] = useState(false);
   const [editingVariable, setEditingVariable] = useState<Variable | null>(null);
-  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [workspaceToDelete, setWorkspaceToDelete] = useState<{ id: string; name: string } | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [forceDeleteMode, setForceDeleteMode] = useState(false);
   const [deleteConfirmName, setDeleteConfirmName] = useState('');
@@ -276,7 +282,7 @@ export default function WorkspaceDetail() {
   };
 
   // Main data fetch: workspace + runs + state versions + variables + variable sets + platform keys
-  const { isLoading: loading, data: workspaceData, refetch: refetchData } = useQuery({
+  const { isLoading: loading, isFetching, data: workspaceData, refetch: refetchData } = useQuery({
     queryKey: ['workspace-detail', orgName, workspaceName],
     queryFn: async () => {
       console.log('WorkspaceDetail: Fetching workspace', { orgName, workspaceName });
@@ -292,10 +298,7 @@ export default function WorkspaceDetail() {
       // Fetch all data in parallel
       const [runsRes, statesRes, varsRes, varSetsRes, platformKeysRes] = await Promise.all([
         runsApi.list(workspaceRes.id).catch(() => ({ data: [], meta: {} })),
-        stateVersionsApi.list(workspaceRes.id).catch((err) => {
-          console.error('Failed to load state versions:', err);
-          return [];
-        }),
+        stateVersionsApi.list(workspaceRes.id).catch(() => null),
         variablesApi.list(workspaceRes.id).catch(() => []),
         orgName ? variableSetsApi.list(orgName).catch(() => []) : Promise.resolve([]),
         variablesApi.getPlatformVariableKeys(workspaceRes.id).catch(() => []),
@@ -331,21 +334,6 @@ export default function WorkspaceDetail() {
       const uniqueRuns = Array.from(
         new Map(filteredRuns.map((run: Run) => [run.id, run])).values()
       );
-      
-      // Handle state versions response - backend returns { data: StateVersion[], meta: {...} }
-      // stateVersionsApi.list() extracts .data, so statesRes should be StateVersion[]
-      // Backend returns models.StateVersion with JSON tags (snake_case), so field names should match
-      let stateVersionsData: StateVersion[] = [];
-      if (Array.isArray(statesRes)) {
-        stateVersionsData = statesRes as StateVersion[];
-      } else if (statesRes && typeof statesRes === 'object' && 'data' in statesRes) {
-        // Handle case where response wrapper wasn't unwrapped
-        const data = (statesRes as { data?: unknown }).data;
-        if (Array.isArray(data)) {
-          stateVersionsData = data as StateVersion[];
-        }
-      }
-      console.log('State versions loaded:', stateVersionsData.length, stateVersionsData);
       
       // Filter variable sets to only show those applicable to this workspace
       // Organization-scoped sets apply to all workspaces (unless filtered by project)
@@ -396,7 +384,7 @@ export default function WorkspaceDetail() {
       return {
         workspace: workspaceRes,
         runs: uniqueRuns,
-        stateVersions: stateVersionsData,
+        stateVersions: statesRes,
         variables: Array.isArray(varsRes) ? varsRes as Variable[] : [],
         variableSets: filteredSets,
         platformVariableKeys: Array.isArray(platformKeysRes) ? platformKeysRes as string[] : [],
@@ -414,12 +402,12 @@ export default function WorkspaceDetail() {
 
   // Derive fetched data from the query result
   const workspace = workspaceData?.workspace ?? null;
-  // The run timeout the workspace inherits when it sets none (#933, D0).
   const { data: effectiveSettings } = useQuery({
-    queryKey: ['effectiveSettings', 'workspace', workspace?.id, workspace?.run_timeout],
+    queryKey: ['effectiveSettings', 'workspace', workspace?.id, workspace?.run_timeout, workspace?.provider_lock_mode],
     queryFn: () => effectiveSettingsApi.get('workspace', workspace!.id),
     enabled: !!workspace?.id,
   });
+  const effectiveVersion = effectiveSettings?.tofu_version;
   const runs = workspaceData?.runs ?? [];
   const stateVersions = workspaceData?.stateVersions ?? [];
   const variables = workspaceData?.variables ?? [];
@@ -702,36 +690,31 @@ export default function WorkspaceDetail() {
   };
 
   const handleDeleteWorkspace = async (force = false) => {
-    if (!workspace || !orgName) return;
+    if (!workspaceToDelete || !orgName) return;
 
-    // Force delete requires typing the workspace name
-    if (force && deleteConfirmName !== workspace.name) {
+    if (force && deleteConfirmName !== workspaceToDelete.name) {
       toast.error('Please type the workspace name to confirm force deletion');
       return;
     }
 
     setDeleting(true);
     try {
-      await workspacesApi.delete(orgName, workspace.name, force);
+      if (force) {
+        await workspacesApi.forceDeleteById(workspaceToDelete.id);
+      } else {
+        await workspacesApi.safeDeleteById(workspaceToDelete.id);
+      }
       toast.success('Workspace deleted successfully');
-      setDeleteDialogOpen(false);
+      setWorkspaceToDelete(null);
       void navigate(`/app/${orgName}/workspaces`);
     } catch (error: unknown) {
-      console.error('Failed to delete workspace:', error);
-      // Check if this is a 409 Conflict (active infrastructure)
-      const isConflict = error instanceof Error && 'response' in error &&
-        typeof error.response === 'object' && error.response !== null &&
-        'status' in error.response && error.response.status === 409;
-
-      if (isConflict && !force) {
-        // Switch to force delete mode
+      if (!force && isWorkspaceUnsafeDeleteConflict(error)) {
         setForceDeleteMode(true);
-        setDeleting(false);
         return;
       }
 
-      const errorMessage = apiErrorDetail(error, 'Failed to delete workspace');
-      toast.error(errorMessage);
+      toast.error(apiErrorDetail(error, 'Could not delete the workspace.'));
+    } finally {
       setDeleting(false);
     }
   };
@@ -804,19 +787,21 @@ export default function WorkspaceDetail() {
 
   // Materialized current-state resources/outputs (State Storage Rework) - served from the
   // dedicated tables, so the tabs/counts no longer parse the raw state blob.
-  const { data: currentResourcesData } = useQuery({
+  const currentResources = useQuery({
     queryKey: ['current-state-resources', workspace?.id],
+    retry: false,
     queryFn: () => stateVersionsApi.currentResources(workspace!.id),
     enabled: !!workspace?.id,
   });
-  const { data: currentOutputsData } = useQuery({
+  const currentOutputs = useQuery({
     queryKey: ['current-state-outputs', workspace?.id],
+    retry: false,
     queryFn: () => stateVersionsApi.currentOutputs(workspace!.id),
     enabled: !!workspace?.id,
   });
-  const managedResources = (currentResourcesData ?? []).filter(r => r.mode === 'managed');
-  const dataSources = (currentResourcesData ?? []).filter(r => r.mode === 'data');
-  const stateOutputs = currentOutputsData ?? [];
+  const managedResources = (currentResources.data ?? []).filter(r => r.mode === 'managed');
+  const dataSources = (currentResources.data ?? []).filter(r => r.mode === 'data');
+  const stateOutputs = currentOutputs.data ?? [];
   const stateCreatedAt = latestStateVersion?.created_at;
 
   if (loading) {
@@ -850,7 +835,7 @@ export default function WorkspaceDetail() {
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
         <span>{orgName}</span>
         <span>/</span>
-        <Link to={`/app/${orgName}/workspaces`} className="hover:text-foreground">
+        <Link to={`/app/${orgName}/workspaces`} className="touch-target hover:text-foreground">
           Workspaces
         </Link>
         <span>/</span>
@@ -881,12 +866,17 @@ export default function WorkspaceDetail() {
           <>
             <div className="flex items-center gap-2 text-sm text-muted-foreground mb-4">
               <span>ID: {workspace.id}</span>
-              <Copy
-                className="h-3.5 w-3.5 cursor-pointer hover:text-foreground"
+              <button
+                type="button"
+                aria-label="Copy workspace ID"
+                title="Copy workspace ID"
+                className="inline-flex h-6 w-6 items-center justify-center rounded-sm transition-colors hover:text-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring max-sm:h-11 max-sm:w-11"
                 onClick={() => { void navigator.clipboard.writeText(workspace.id).then(() => {
                   toast.success('Workspace ID copied');
                 }); }}
-              />
+              >
+                <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+              </button>
             </div>
             {isEditingDescription ? (
               <div className="flex items-center gap-2">
@@ -929,7 +919,8 @@ export default function WorkspaceDetail() {
               </div>
             ) : (
               <button
-                className="text-sm text-muted-foreground hover:text-foreground transition-colors"
+                type="button"
+                className="touch-target text-sm text-muted-foreground hover:text-foreground transition-colors"
                 onClick={() => {
                   setInlineDescription(workspace.description || '');
                   setIsEditingDescription(true);
@@ -957,15 +948,19 @@ export default function WorkspaceDetail() {
             </div>
             <div className="flex items-center gap-1.5 text-muted-foreground">
               <FolderOpen className="h-4 w-4" />
-              <span>Resources {managedResources.length}</span>
+              <span>Resources{currentResources.isSuccess && ` ${managedResources.length}`}</span>
             </div>
             <div className="flex items-center gap-1.5 text-muted-foreground">
               <Tag className="h-4 w-4" />
-              <span>Outputs {stateOutputs.length}</span>
+              <span>Outputs{currentOutputs.isSuccess && ` ${stateOutputs.length}`}</span>
             </div>
             {workspace.terraform_version && (
               <div className="flex items-center gap-1.5 text-muted-foreground">
-                <span>OpenTofu {workspace.terraform_version}</span>
+                <span>
+                  OpenTofu {workspace.terraform_version}
+                  {effectiveVersion?.setting === workspace.terraform_version &&
+                    (effectiveVersion.value ? `, currently ${effectiveVersion.value}` : ', no enabled version matches')}
+                </span>
               </div>
             )}
             <div className="flex items-center gap-1.5 text-muted-foreground">
@@ -1045,7 +1040,10 @@ export default function WorkspaceDetail() {
               variant="outline"
               size="sm"
               className={dangerOutline}
-              onClick={() => { setDeleteDialogOpen(true); }}
+              disabled={!workspace}
+              onClick={() => {
+                if (workspace) setWorkspaceToDelete({ id: workspace.id, name: workspace.name });
+              }}
             >
               <Trash2 className="mr-2 h-4 w-4" />
               Delete
@@ -1062,7 +1060,7 @@ export default function WorkspaceDetail() {
 
       {/* Tabs */}
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as TabType)}>
-        <TabsList className="grid w-full grid-cols-8">
+        <TabsList className="w-full max-sm:justify-start max-sm:overflow-x-auto sm:grid sm:grid-cols-8">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="runs">Runs</TabsTrigger>
           <TabsTrigger value="states">States</TabsTrigger>
@@ -1095,7 +1093,7 @@ export default function WorkspaceDetail() {
                          latestRun.operation.charAt(0).toUpperCase() + latestRun.operation.slice(1) + ' Run'} {latestRun.id}
                       </div>
                       <div className="text-sm text-muted-foreground mt-1">
-                        <RunSourceDisplay run={latestRun} workspace={workspace || undefined} />
+                        <RunSourceDisplay run={latestRun} />
                       </div>
                     </div>
                   </div>
@@ -1197,19 +1195,28 @@ export default function WorkspaceDetail() {
             <Tabs defaultValue="resources" className="w-full">
               <TabsList>
                 <TabsTrigger value="resources">
-                  Resources ({managedResources.length})
+                  Resources{currentResources.isSuccess && ` (${managedResources.length})`}
                 </TabsTrigger>
                 <TabsTrigger value="data-sources">
-                  Data Sources ({dataSources.length})
+                  Data Sources{currentResources.isSuccess && ` (${dataSources.length})`}
                 </TabsTrigger>
                 <TabsTrigger value="outputs">
-                  Outputs ({stateOutputs.length})
+                  Outputs{currentOutputs.isSuccess && ` (${stateOutputs.length})`}
                 </TabsTrigger>
               </TabsList>
               
               <TabsContent value="resources" className="mt-4">
                 <div className="border rounded-lg overflow-hidden">
-                  {managedResources.length === 0 ? (
+                  {currentResources.isError ? (
+                    <div className="p-8 text-center" role="alert">
+                      <p>Could not load resources.</p>
+                      <Button variant="outline" className="mt-2" onClick={() => { void currentResources.refetch(); }}>
+                        Retry resources
+                      </Button>
+                    </div>
+                  ) : currentResources.isPending ? (
+                    <p className="p-8 text-center text-muted-foreground">Loading resources...</p>
+                  ) : managedResources.length === 0 ? (
                     <div className="p-8 text-center text-muted-foreground">
                       <p>This workspace does not have any resources.</p>
                       <p className="text-sm mt-2">Resources will appear here after you apply your first OpenTofu configuration.</p>
@@ -1298,7 +1305,16 @@ export default function WorkspaceDetail() {
               
               <TabsContent value="data-sources" className="mt-4">
                 <div className="border rounded-lg overflow-hidden">
-                  {dataSources.length === 0 ? (
+                  {currentResources.isError ? (
+                    <div className="p-8 text-center" role="alert">
+                      <p>Could not load data sources.</p>
+                      <Button variant="outline" className="mt-2" onClick={() => { void currentResources.refetch(); }}>
+                        Retry resources
+                      </Button>
+                    </div>
+                  ) : currentResources.isPending ? (
+                    <p className="p-8 text-center text-muted-foreground">Loading data sources...</p>
+                  ) : dataSources.length === 0 ? (
                     <div className="p-8 text-center text-muted-foreground">
                       <p>This workspace does not have any data sources.</p>
                       <p className="text-sm mt-2">Data sources will appear here after you apply your first OpenTofu configuration.</p>
@@ -1372,7 +1388,16 @@ export default function WorkspaceDetail() {
               
               <TabsContent value="outputs" className="mt-4">
                 <div className="border rounded-lg overflow-hidden">
-                  {stateOutputs.length === 0 ? (
+                  {currentOutputs.isError ? (
+                    <div className="p-8 text-center" role="alert">
+                      <p>Could not load outputs.</p>
+                      <Button variant="outline" className="mt-2" onClick={() => { void currentOutputs.refetch(); }}>
+                        Retry outputs
+                      </Button>
+                    </div>
+                  ) : currentOutputs.isPending ? (
+                    <p className="p-8 text-center text-muted-foreground">Loading outputs...</p>
+                  ) : stateOutputs.length === 0 ? (
                     <div className="p-8 text-center text-muted-foreground">
                       <p>No outputs available.</p>
                       <p className="text-sm mt-2">Outputs will appear here when defined in your OpenTofu configuration.</p>
@@ -1501,7 +1526,14 @@ export default function WorkspaceDetail() {
                   Applies will be automatically cancelled after this duration
                 </div>
               </div>
-              {workspace.vcs_repository && (() => {
+              {orgName && workspaceName && <WorkspaceProviderLock
+                orgName={orgName}
+                workspaceName={workspaceName}
+                mode={workspace.provider_lock_mode}
+                effective={effectiveSettings?.provider_lock_mode}
+                onUpdated={() => { void refetchData(); }}
+              />}
+              {workspace.vcs_repository ? (() => {
                 const repoUrl = getVcsRepoUrl(
                   workspace.vcs_provider ?? '',
                   workspace.vcs_repository,
@@ -1515,7 +1547,7 @@ export default function WorkspaceDetail() {
                         href={repoUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400 hover:underline"
+                        className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400 hover:underline max-sm:min-h-11"
                       >
                         {getVcsProviderIcon(workspace.vcs_provider ?? '', 'h-3.5 w-3.5')}
                         <span>{workspace.vcs_repository}</span>
@@ -1526,9 +1558,15 @@ export default function WorkspaceDetail() {
                         <span>{workspace.vcs_repository}</span>
                       </span>
                     )}
+                    <div className="mt-1 text-xs text-muted-foreground">{workspace.vcs_branch || 'Default branch'}</div>
                   </div>
                 );
-              })()}
+              })() : (
+                <div>
+                  <div className="text-muted-foreground mb-1">Source</div>
+                  <span>No repository connected</span>
+                </div>
+              )}
             </div>
           </div>
           
@@ -1600,7 +1638,6 @@ export default function WorkspaceDetail() {
                   getRunStatusBadge={getRunStatusBadge}
                   orgName={orgName || ''}
                   workspaceName={workspaceName || ''}
-                  workspace={workspace || undefined}
                 />
               ))}
             </div>
@@ -1613,7 +1650,14 @@ export default function WorkspaceDetail() {
             <h2 className="text-xl font-semibold">State Versions</h2>
           </div>
 
-          {stateVersions.length === 0 ? (
+          {workspaceData?.stateVersions === null ? (
+            <div className="p-8 text-center border rounded-lg" role="alert">
+              <p>Could not load state versions.</p>
+              <Button variant="outline" className="mt-2" disabled={isFetching} onClick={() => { void refetchData(); }}>
+                Retry state versions
+              </Button>
+            </div>
+          ) : stateVersions.length === 0 ? (
             <div className="text-center py-12 text-muted-foreground border rounded-lg">
               <p>No state versions found.</p>
               <p className="text-sm mt-2">State versions are created when runs are applied.</p>
@@ -2251,27 +2295,27 @@ export default function WorkspaceDetail() {
       </Dialog>
 
       {/* Delete Workspace Dialog */}
-      <Dialog open={deleteDialogOpen} onOpenChange={(open) => {
-        setDeleteDialogOpen(open);
-        if (!open) {
+      <Dialog open={workspaceToDelete !== null} onOpenChange={(open) => {
+        if (!open && !deleting) {
+          setWorkspaceToDelete(null);
           setForceDeleteMode(false);
           setDeleteConfirmName('');
         }
       }}>
-        <DialogContent>
+        <DialogContent hideCloseButton={deleting}>
           <DialogHeader>
             <DialogTitle>{forceDeleteMode ? 'Force Delete Workspace' : 'Delete Workspace'}</DialogTitle>
             <DialogDescription>
               {forceDeleteMode ? (
                 <>
-                  This workspace has active infrastructure. Force deleting will remove the workspace and all its data <strong>without</strong> destroying the managed resources. 
+                  This workspace may be managing infrastructure. Force deleting removes the workspace and all its data and leaves any managed resources in place.
                   This may leave orphaned infrastructure in your cloud provider.
                   <br /><br />
-                  Type <strong>{workspace?.name}</strong> to confirm.
+                  Type <strong>{workspaceToDelete?.name}</strong> to confirm.
                 </>
               ) : (
                 <>
-                  Are you sure you want to delete the workspace &quot;{workspace?.name}&quot;? 
+                  Are you sure you want to delete the workspace &quot;{workspaceToDelete?.name}&quot;?
                   This action cannot be undone and will delete all associated runs, state versions, and variables.
                 </>
               )}
@@ -2280,7 +2324,7 @@ export default function WorkspaceDetail() {
           {forceDeleteMode && (
             <div className="py-2">
               <Input
-                placeholder={workspace?.name}
+                placeholder={workspaceToDelete?.name}
                 value={deleteConfirmName}
                 onChange={(e) => { setDeleteConfirmName(e.target.value); }}
                 autoFocus
@@ -2288,14 +2332,14 @@ export default function WorkspaceDetail() {
             </div>
           )}
           <DialogFooter>
-            <Button variant="outline" onClick={() => { setDeleteDialogOpen(false); setForceDeleteMode(false); setDeleteConfirmName(''); }} disabled={deleting}>
+            <Button variant="outline" onClick={() => { setWorkspaceToDelete(null); setForceDeleteMode(false); setDeleteConfirmName(''); }} disabled={deleting}>
               Cancel
             </Button>
             {forceDeleteMode ? (
               <Button
                 variant="destructive"
                 onClick={() => { void handleDeleteWorkspace(true); }}
-                disabled={deleting || deleteConfirmName !== workspace?.name}
+                disabled={deleting || deleteConfirmName !== workspaceToDelete?.name}
               >
                 {deleting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Force Delete

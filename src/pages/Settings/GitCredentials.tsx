@@ -1,6 +1,6 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, ChevronDown, FolderKey, Loader2, Plus, RefreshCw, Settings2, Trash2 } from 'lucide-react';
@@ -137,15 +137,16 @@ function GrantPicker({ label, hint, choices, selected, onChange, emptyMessage, d
   emptyMessage: string;
   disabled?: boolean;
 }) {
+  const id = useId();
   return (
     <div className="space-y-1.5">
-      <Label>{label}</Label>
+      <Label id={`${id}-label`} htmlFor={id}>{label}</Label>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <PickerBox aria-label={label} disabled={disabled}>
+          <PickerBox id={id} aria-labelledby={`${id}-label ${id}-value`} disabled={disabled}>
             <ChevronDown className="mr-2 h-4 w-4 shrink-0" aria-hidden="true" />
             {selected.length > 0 ? (
-              <span className="flex flex-1 flex-wrap gap-1.5">
+              <span id={`${id}-value`} className="flex flex-1 flex-wrap gap-1.5">
                 {selected.map(id => (
                   <Badge key={id} variant="secondary" className="text-xs">
                     {choices.find(c => c.id === id)?.name ?? id}
@@ -153,11 +154,11 @@ function GrantPicker({ label, hint, choices, selected, onChange, emptyMessage, d
                 ))}
               </span>
             ) : (
-              <span className="flex-1 text-muted-foreground">Select {label.toLowerCase()}</span>
+              <span id={`${id}-value`} className="flex-1 text-muted-foreground">Select {label.toLowerCase()}</span>
             )}
           </PickerBox>
         </DropdownMenuTrigger>
-        <DropdownMenuContent emptyMessage={emptyMessage} className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
+        <DropdownMenuContent aria-labelledby={`${id}-label`} emptyMessage={emptyMessage} className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
           {choices.map(choice => (
             <DropdownMenuCheckboxItem
               key={choice.id}

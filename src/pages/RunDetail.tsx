@@ -4,7 +4,7 @@
 import { useEffect, useState, useRef, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams, Link } from 'react-router-dom';
-import { runsApi, workspacesApi } from '@/api/client';
+import { runsApi } from '@/api/client';
 import { getRunFromJsonApi } from '@/utils/jsonapi';
 import { OutputViewer } from '@/components/runs/OutputViewer';
 import { ProtectedPlanViewer } from '@/components/runs/ProtectedPlanViewer';
@@ -16,6 +16,7 @@ import { BrandIcon } from '@/components/brand/BrandIcon';
 import { brandById } from '@/lib/brands';
 import { UnifiedPhaseTimeline } from '@/components/runs/UnifiedPhaseTimeline';
 import { RunTaskStages } from '@/components/runs/RunTaskStages';
+import { ProviderLockPanel } from '@/components/runs/ProviderLockPanel';
 import { PlacementRecord, QueueReasonNotice } from '@/components/runners/PlacementRecord';
 import { hasPlacement } from '@/lib/placement';
 import { ErrorDisplay } from '@/components/runs/ErrorDisplay';
@@ -28,6 +29,7 @@ import { TerminalOutput } from '@/components/runs/TerminalOutput';
 import { Button } from '@/components/ui/button';
 import { Surface } from '@/components/ui/surface';
 import { GradientButton } from '@/components/ui/gradient-button';
+import { ReadError } from '@/components/layout/ReadError';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import {
@@ -62,6 +64,10 @@ export default function RunDetail() {
     orgName: string;
     workspaceName: string;
   }>();
+  return <RunPage key={`${runId}/${orgName}/${workspaceName}`} runId={runId} orgName={orgName} workspaceName={workspaceName} />;
+}
+
+function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: string; workspaceName?: string }) {
   const id = runId;
   const org = orgName;
   const wsName = workspaceName;
@@ -77,13 +83,6 @@ export default function RunDetail() {
   const [isApplyStarting, setIsApplyStarting] = useState(false); // Track when apply button is clicked
   const [copiedRunId, setCopiedRunId] = useState(false);
 
-  // Fetch workspace info for commit links
-  const { data: workspaceData } = useQuery({
-    queryKey: ['workspace-for-run', org, wsName],
-    queryFn: () => workspacesApi.get(org!, wsName!),
-    enabled: !!org && !!wsName,
-  });
-
   // Use real-time polling hook (TFE-like experience)
   // Poll more frequently during apply phase for better real-time updates
   const [pollInterval, setPollInterval] = useState(2000);
@@ -97,6 +96,11 @@ export default function RunDetail() {
     planLogs: polledPlanLogs,
     applyState: polledApplyState,
     loading: pollingLoading,
+    runQuery,
+    plan: planQuery,
+    planLog: planLogQuery,
+    apply: applyStateQuery,
+    applyLog: applyLogQuery,
     refetch: refetchRun,
   } = useRunPolling({
     runId: id || null,
@@ -113,26 +117,19 @@ export default function RunDetail() {
         toast.error('Run failed');
       }
     },
-    onPlanOutputChange: () => {
-      // Plan output updated - will be set automatically by hook
-    },
-    onLogsChange: () => {
-      // Logs updated (for apply/destroy runs) - will be set automatically by hook
-    },
-    onPlanLogsChange: () => {
-      // Plan logs updated - will be set automatically by hook
-    },
   });
 
   // Use polled data if available
   const run = polledRun;
   const planOutput = polledPlanOutput;
+  const planVersion = planOutput?.terraform_version;
+  const engineVersion = run?.engine_version ?? (typeof planVersion === 'string' ? planVersion : undefined);
   const runLogs = polledLogs;
   const planLogs = polledPlanLogs;
   const loading = pollingLoading;
 
   // Fetch run outputs from state (TFE-aligned) when apply completes. 404 falls back to log parsing in ApplyOutputViewer.
-  const { data: runOutputs } = useQuery({
+  const outputsQuery = useQuery({
     queryKey: ['run-outputs', id],
     queryFn: async () => {
       try {
@@ -149,12 +146,15 @@ export default function RunDetail() {
   // Where the run's latest attempt ran, and why it waits on a hosted pool (#933, AC56, AC77). The
   // record changes when a phase is placed, so it polls while the run is still moving.
   const runSettled = isRunSettled(run);
-  const { data: placement } = useQuery({
+  const placementQuery = useQuery({
     queryKey: ['run-placement', id],
     queryFn: () => runsApi.getPlacement(id!),
     enabled: !!id && !!run,
     refetchInterval: runSettled ? false : 3000,
   });
+
+  const runOutputs = outputsQuery.data;
+  const placement = placementQuery.data;
 
   // Adjust polling frequency based on run status - poll faster (750ms) during the
   // apply phase for real-time resource updates, 2s otherwise. Derived during render
@@ -353,6 +353,10 @@ export default function RunDetail() {
     );
   }
 
+  if (!run && runQuery.isError && (runQuery.error as { status?: number })?.status !== 404) {
+    return <ReadError message="Could not load run" retry={refetchRun} fetching={runQuery.isFetching} />;
+  }
+
   if (!run) {
     return (
       <div className="flex min-h-[400px] items-center justify-center">
@@ -465,13 +469,24 @@ export default function RunDetail() {
 
   return (
     <Page>
+      {([
+        ['run', runQuery],
+        ['plan output', planQuery],
+        ['plan log', planLogQuery],
+        ['apply state', applyStateQuery],
+        ['apply log', applyLogQuery],
+        ['run outputs', outputsQuery],
+        ['run placement', placementQuery],
+      ] as const).map(([name, query]) => query.isError && (
+        <ReadError key={name} message={`Could not load ${name}`} retry={() => { void query.refetch(); }} fetching={query.isFetching} />
+      ))}
       {/* Breadcrumb */}
       <div className="flex items-center gap-2 text-sm text-muted-foreground">
         {org && wsName ? (
           <>
             <span>{org}</span>
             <span>/</span>
-            <Link to={`/app/${org}/workspaces/${wsName}`} className="hover:text-foreground transition-colors">
+            <Link to={`/app/${org}/workspaces/${wsName}`} className="touch-target hover:text-foreground transition-colors">
               {wsName}
             </Link>
             <span>/</span>
@@ -479,7 +494,7 @@ export default function RunDetail() {
           </>
         ) : (
           <>
-            <Link to="/workspaces" className="hover:text-foreground transition-colors">
+            <Link to="/workspaces" className="touch-target hover:text-foreground transition-colors">
               Workspaces
             </Link>
             <span>/</span>
@@ -506,25 +521,21 @@ export default function RunDetail() {
         }
         stats={
           <div className="flex flex-wrap items-center gap-2">
-            <RunSourceDisplay run={run} workspace={workspaceData || undefined} className="contents" />
+            <RunSourceDisplay run={run} className="contents" />
             <ConfigurationContent configurationVersionId={run.configuration_version_id} />
-            {planOutput && 'terraform_version' in planOutput && (() => {
-              const raw = planOutput.terraform_version;
-              // eslint-disable-next-line @typescript-eslint/no-base-to-string
-              const version = raw ? (typeof raw === 'string' ? raw : String(raw)) : '';
-              return version ? (
-                <MetaChip
-                  title={`OpenTofu v${version}`}
-                  icon={opentofuBrand ? <BrandIcon brand={opentofuBrand} className="text-sm" /> : undefined}
-                >
-                  v{version}
-                </MetaChip>
-              ) : null;
-            })()}
+            {engineVersion && (
+              <MetaChip
+                title={`OpenTofu v${engineVersion}`}
+                icon={opentofuBrand ? <BrandIcon brand={opentofuBrand} className="text-sm" /> : undefined}
+              >
+                v{engineVersion}
+              </MetaChip>
+            )}
             {/* The launcher that ran it; opens the placement record once the run was placed */}
             {(run.runner_name || hasPlacement(placement)) && (
               <PlacementRecord placement={placement} runnerName={run.runner_name || undefined} />
             )}
+            <ProviderLockPanel runId={run.id} status={run.status} />
             <MetaChip
               trailing={<button
                 onClick={() => {
@@ -539,7 +550,7 @@ export default function RunDetail() {
                     }
                   })();
                 }}
-                className="rounded-full p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                className="touch-target rounded-full p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                 title="Copy run ID"
                 aria-label="Copy run ID"
               >
@@ -562,7 +573,7 @@ export default function RunDetail() {
               onClick={() => { void handleCancel(); }}
               disabled={cancelling}
               aria-label="Cancel run"
-              className={cn(dangerOutline, 'whitespace-nowrap')}
+              className={cn(dangerOutline, 'shrink-0 whitespace-nowrap max-sm:min-w-11')}
             >
               {cancelling ? (
                 <>
@@ -599,8 +610,8 @@ export default function RunDetail() {
           run={run}
           planOutput={planOutput}
           applyOutput={runLogs || null}
-          planOutputLoading={loading && !planOutput}
-          applyOutputLoading={loading && !runLogs}
+          planOutputLoading={planQuery.isLoading}
+          applyOutputLoading={applyLogQuery.isLoading}
           isApplyStarting={isApplyStarting}
           canApply={canApply}
           canDiscard={canDiscard}
@@ -656,10 +667,7 @@ export default function RunDetail() {
                       logs={displayPlanLogs || undefined}
                       runId={id || undefined}
                     />
-                  ) : !loading && !run.error_message && !runLogs && !pollingLoading ? (
-                    // Plan completed (has planned-at) but no planOutput - likely means no changes
-                    // Show "No changes detected" message instead of "No plan output available"
-                    // Only show this if we're not still loading (pollingLoading check prevents showing during initial load)
+                  ) : planQuery.isSuccess && !run.error_message && !runLogs ? (
                     <div className="border rounded-lg p-8 text-center text-muted-foreground">
                       <CheckCircle2 className="h-12 w-12 mx-auto mb-3 opacity-50" />
                       <p className="font-medium">No changes detected</p>
@@ -667,8 +675,7 @@ export default function RunDetail() {
                     </div>
                   ) : null
                 )}
-                {/* Show "No plan output available" only if plan completed but we're still loading or in unexpected state */}
-                {run['status-timestamps']?.['planned-at'] && !planOutput && loading && (
+                {run['status-timestamps']?.['planned-at'] && !planOutput && planQuery.isLoading && (
                   <div className="border rounded-lg p-8 text-center text-muted-foreground">
                     <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2" />
                     <p>Loading plan output...</p>
@@ -697,7 +704,8 @@ export default function RunDetail() {
                 {(planOutput || runLogs || polledApplyState) ? (
                   <ApplyOutputViewer
                     logs={runLogs || ''}
-                    showJsonViewer={true}
+                    showJsonViewer={!applyLogQuery.isError || !!runLogs}
+                    resourceReadFailed={planQuery.isError || applyStateQuery.isError || applyLogQuery.isError}
                     planOutput={planOutput || undefined}
                     isApplying={run.status === 'applying' || isApplyStarting}
                     isCancelled={(run.status === 'canceled' || run.status === 'force_canceled') && run['status-timestamps']?.['applying-at'] !== undefined}
@@ -707,7 +715,7 @@ export default function RunDetail() {
                     runOutputs={runOutputs ?? undefined}
                     isDestroyRun={run.operation === 'destroy'}
                   />
-                ) : (
+                ) : !applyStateQuery.isError && !applyLogQuery.isError && (
                   <div className="border rounded-lg p-8 text-center text-muted-foreground">
                     <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2" />
                     <p>Loading apply output...</p>

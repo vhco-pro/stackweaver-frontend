@@ -404,8 +404,8 @@ export default function ApiKeysSettings() {
               {/* The organization is fixed to the one this settings page belongs
                   to. It is shown read-only so it's clear which org the key binds
                   to; there is deliberately no picker to mint keys for other orgs. */}
-              <div className="space-y-2">
-                <Label>Organization</Label>
+              <div role="group" aria-labelledby="api-key-org-label" className="space-y-2">
+                <Label id="api-key-org-label">Organization</Label>
                 <div className="flex items-center gap-2 px-3 py-2 rounded-lg bg-white/5 dark:bg-black/10 border border-white/10 dark:border-white/5 text-sm">
                   <Building2 className="h-4 w-4 text-muted-foreground" />
                   <span>{orgName}</span>
@@ -439,11 +439,11 @@ export default function ApiKeysSettings() {
 
               {scopeType !== 'runner' && (
                 <div className="space-y-2">
-                  <Label>Permissions</Label>
-                  <div className="space-y-2">
+                  <Label id="api-key-permissions-label">Permissions</Label>
+                  <div role="group" aria-labelledby="api-key-permissions-label" className="space-y-2">
                     {PERMISSIONS.map((permission) => (
                       <div key={permission}>
-                        <div className="flex items-center space-x-2">
+                        <div className="flex items-center space-x-2 max-sm:min-h-11">
                           <Checkbox
                             id={`perm-${permission}`}
                             aria-describedby={`perm-${permission}-hint`}

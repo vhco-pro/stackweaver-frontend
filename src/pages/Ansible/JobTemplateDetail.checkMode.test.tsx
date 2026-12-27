@@ -35,7 +35,6 @@ vi.mock('@/api/client', async (importOriginal) => {
   };
 });
 
-vi.mock('@/api/runPlacement', () => ({ effectiveSettingsApi: { get: vi.fn().mockResolvedValue({}) } }));
 vi.mock('@/hooks/useRunPlacement', () => ({
   useRunImages: () => ({ data: [] }),
   useIdentityBindingOptions: () => ({ data: [] }),
@@ -105,12 +104,25 @@ const notFound = () => Object.assign(new Error('Not Found'), { status: 404 });
 const emptyList = { data: [], meta: { pagination: { 'current-page': 1, 'next-page': null } } };
 
 /** Serves the page's reads: the template given, and the launch pools or a 404 for an older API. */
-function serve(template: ReturnType<typeof templateResource>, launchPools: 'present' | 'absent') {
+function serve(
+  template: ReturnType<typeof templateResource>,
+  launchPools: 'present' | 'absent' | 'retry' | 'refresh-error',
+  effective: Attributes = {},
+) {
+  let poolReads = 0;
   http.get.mockImplementation((endpoint: string) => {
     const path = endpoint.split('?')[0];
     if (path === '/ansible/job-templates/tpl-1') return Promise.resolve({ data: template });
+    if (path === '/ansible/job-templates/tpl-1/effective-settings') {
+      return Promise.resolve({ data: { id: 'tpl-1', type: 'effective-settings', attributes: effective } });
+    }
     if (path === '/projects/proj-1/ansible/launch-pools') {
-      return launchPools === 'present' ? Promise.resolve(launchPoolsDoc) : Promise.reject(notFound());
+      poolReads += 1;
+      if (launchPools === 'absent') return Promise.reject(notFound());
+      if ((launchPools === 'retry' && poolReads === 1) || (launchPools === 'refresh-error' && poolReads > 1)) {
+        return Promise.reject(Object.assign(new Error('Internal Server Error'), { status: 500 }));
+      }
+      return Promise.resolve(launchPoolsDoc);
     }
     if (path === '/organizations/acme/ansible/inventories') {
       return Promise.resolve({ ...emptyList, data: [{ id: 'inv-1', type: 'ansible-inventories', attributes: { name: 'production' } }] });
@@ -133,8 +145,7 @@ function sentAttributes(method: 'post' | 'patch', endpoint: string): Attributes 
   return body.data?.attributes ?? {};
 }
 
-function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/app/acme/ansible/job-templates/tpl-1']}>
@@ -172,10 +183,76 @@ beforeEach(() => {
   http.get.mockReset();
   http.post.mockReset();
   http.patch.mockReset();
+  vi.mocked(agentPoolsApi.list).mockReset();
   vi.mocked(agentPoolsApi.list).mockResolvedValue({ data: [{ id: 'pool-org', name: 'edge-pool' }] } as never);
 });
 
 describe('JobTemplateDetail against an API with job types and launch pools', () => {
+  it('names the stored pool after access is revoked and leaves it alone on an unrelated edit', async () => {
+    const user = userEvent.setup();
+    const template = templateResource(jobTypeAttributes('run', false, false, false));
+    const storedTemplate = {
+      ...template,
+      relationships: {
+        ...template.relationships,
+        'agent-pool': { data: { id: 'pool-revoked', type: 'agent-pools' } },
+      },
+    };
+    serve(storedTemplate, 'present', {
+      'agent-pool-id': { value: 'pool-revoked', level: 'job-template' },
+      'agent-pool-name': 'restricted-agents',
+    });
+    renderPage();
+
+    expect(await within(await screen.findByTestId('identity-card')).findByText('restricted-agents')).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: /Settings/ }));
+    expect(await cardValue('Runs on')).toHaveTextContent('restricted-agents');
+
+    const dialog = await openDialog(user, 'Edit');
+    const pool = dialog.getByRole('combobox', { name: 'Agent pool (optional)' });
+    expect(pool).toHaveTextContent('restricted-agents (unavailable)');
+    await user.click(pool);
+    expect(screen.getByRole('option', { name: 'restricted-agents (unavailable)' })).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Escape}');
+    await user.type(dialog.getByLabelText('Name'), '-edited');
+    await user.click(dialog.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => { expect(http.patch).toHaveBeenCalled(); });
+    expect(sentAttributes('patch', '/ansible/job-templates/tpl-1')).toEqual({ name: 'deploy-web-edited' });
+    expect(http.patch.mock.calls[0][1]).not.toHaveProperty('data.relationships');
+    expect(agentPoolsApi.list).not.toHaveBeenCalled();
+  });
+
+  it('offers a retry when the edit dialog cannot load the launch pools', async () => {
+    const user = userEvent.setup();
+    serve(templateResource(jobTypeAttributes('run', false, false, false)), 'retry');
+    renderPage();
+
+    const dialog = await openDialog(user, 'Edit');
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Internal Server Error');
+    expect(dialog.queryByRole('combobox', { name: 'Agent pool (optional)' })).toBeNull();
+    expect(agentPoolsApi.list).not.toHaveBeenCalled();
+
+    await user.click(dialog.getByRole('button', { name: 'Try again' }));
+    expect(await dialog.findByRole('combobox', { name: 'Agent pool (optional)' })).toHaveTextContent('Project default (production-agents)');
+  });
+
+  it('keeps a changed pool and Save Changes available after a failed refresh', async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    serve(templateResource(jobTypeAttributes('run', false, false, false)), 'refresh-error');
+    renderPage(client);
+
+    const dialog = await openDialog(user, 'Edit');
+    await user.click(await dialog.findByRole('combobox', { name: 'Agent pool (optional)' }));
+    await user.click(await screen.findByRole('option', { name: 'build-agents' }));
+    const refresh = client.refetchQueries({ queryKey: ['ansibleLaunchPools', 'project', 'proj-1'] }, { throwOnError: true });
+    await waitFor(() => expect(refresh).rejects.toThrow('Internal Server Error'));
+
+    expect(dialog.getByRole('combobox', { name: 'Agent pool (optional)' })).toHaveTextContent('build-agents');
+    expect(dialog.getByRole('button', { name: 'Save Changes' })).toBeEnabled();
+    expect(agentPoolsApi.list).not.toHaveBeenCalled();
+  });
+
   it('shows the job type, diff mode and both prompts in the settings', async () => {
     const user = userEvent.setup();
     serve(templateResource(jobTypeAttributes('check', true, true, false)), 'present');

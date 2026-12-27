@@ -22,6 +22,7 @@ import {
   ansibleSchedulesApi,
 } from '@/api/ansible';
 import { vcsConnectionsApi, azureOIDCConfigApi, permissionsApi, type EffectivePermissions } from '@/api/client';
+import { toast } from '@/lib/toast';
 import InventoryDetail from './InventoryDetail';
 
 vi.mock('@/api/ansible', () => ({
@@ -328,6 +329,26 @@ describe('InventoryDetail source schedules', () => {
   async function openSources(user: ReturnType<typeof userEvent.setup>) {
     await user.click(await screen.findByRole('tab', { name: /Sources/ }));
   }
+
+  it('reports refused copies of a sync error and sync log without claiming success', async () => {
+    const failed = source('src-1', 'aws-eu');
+    const successful = source('src-2', 'aws-us');
+    vi.mocked(ansibleInventorySourcesApi.list).mockResolvedValue(page([
+      { ...failed, attributes: { ...failed.attributes, status: 'failed', 'last-sync-error': 'Inventory unavailable' } },
+      { ...successful, attributes: { ...successful.attributes, 'last-sync-log': 'Sync completed' } },
+    ]) as never);
+    const user = userEvent.setup();
+    const denied = new DOMException('Denied', 'NotAllowedError');
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(denied).mockRejectedValueOnce(denied);
+    renderPage();
+    await openSources(user);
+    for (const [name, content] of [['error', 'Inventory unavailable'], ['log', 'Sync completed']]) {
+      await user.click(await screen.findByRole('button', { name: `Copy ${name} to clipboard` }));
+      expect(write).toHaveBeenLastCalledWith(content);
+    }
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledTimes(2);
+  });
 
   it("shows each source's next scheduled sync from the schedules that name it, or Not scheduled", async () => {
     const user = userEvent.setup();

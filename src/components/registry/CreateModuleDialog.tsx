@@ -24,13 +24,14 @@ import {
 } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { toast } from '@/lib/toast';
-import { Loader2, GitBranch, Plus, CheckCircle2 } from 'lucide-react';
-import { getVcsProviderIcon, getVcsConnectionLabel } from '@/lib/vcs';
+import { Loader2, GitBranch, Plus } from 'lucide-react';
 import { registryApi, vcsConnectionsApi } from '@/api/client';
+import { ManualVcsRepository } from '@/components/vcs/ManualVcsRepository';
+import { vcsCanBrowse } from '@/lib/vcs';
 import { VCSProviderSelector } from '@/components/vcs/VCSProviderSelector';
 import { VCSProjectSelect } from '@/components/vcs/VCSProjectSelect';
 import { Badge } from '@/components/ui/badge';
-import { cn } from '@/lib/utils';
+import { VcsConnectionOption } from '@/components/vcs/VcsConnectionOption';
 
 interface CreateModuleDialogProps {
   open: boolean;
@@ -71,6 +72,9 @@ export function CreateModuleDialog({
     enabled: open,
   });
 
+  const selectedConnection = vcsConnections.find(conn => conn.id === vcsConnectionId);
+  const manualRepository = selectedConnection && !vcsCanBrowse(selectedConnection, 'repository-listing') ? selectedConnection : undefined;
+
   // Load repositories when VCS connection is selected
   const { data: repositories = [], isLoading: loadingRepos } = useQuery({
     queryKey: ['vcs-repositories', vcsConnectionId, selectedVcsProject],
@@ -78,7 +82,7 @@ export function CreateModuleDialog({
       const repos = await vcsConnectionsApi.listAllRepositories(vcsConnectionId, selectedVcsProject || undefined);
       return repos || [];
     },
-    enabled: !!vcsConnectionId && open && publishMethod === 'vcs',
+    enabled: !!vcsConnectionId && open && publishMethod === 'vcs' && !manualRepository,
   });
 
   // Parse Terraform module name from repository name
@@ -231,9 +235,9 @@ export function CreateModuleDialog({
 
           {/* Publishing Method */}
           <div className="space-y-4">
-            <Label>Publishing Method</Label>
+            <Label htmlFor="createmoduledialog-publishing-method">Publishing Method</Label>
             <Select value={publishMethod} onValueChange={(value: 'vcs' | 'manual') => setPublishMethod(value)}>
-              <SelectTrigger>
+              <SelectTrigger id="createmoduledialog-publishing-method">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -246,7 +250,7 @@ export function CreateModuleDialog({
           {/* VCS Configuration */}
           {publishMethod === 'vcs' && (
             <div className="space-y-4 border-t pt-4">
-              <Label>VCS Connection</Label>
+              <Label id="createmoduledialog-vcs-connection">VCS Connection</Label>
               {loadingVCS ? (
                 <div className="flex items-center gap-2 text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -260,30 +264,15 @@ export function CreateModuleDialog({
                   showConfigureOption={false}
                 />
               ) : (
-                <div className="space-y-2">
+                <div role="group" aria-labelledby="createmoduledialog-vcs-connection" className="space-y-2">
                   {vcsConnections.map((conn) => (
-                    <div
+                    <VcsConnectionOption
                       key={conn.id}
-                      className={cn(
-                        'p-3 border-2 rounded-lg cursor-pointer transition-all',
-                        vcsConnectionId === conn.id
-                          ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/20'
-                          : 'border-gray-200 dark:border-white/10 hover:border-blue-300'
-                      )}
-                      onClick={() => { const newValue = vcsConnectionId === conn.id ? '' : conn.id; setVcsConnectionId(newValue); setSelectedVcsProject(''); setSelectedRepository(''); }}
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          {getVcsProviderIcon(conn.provider)}
-                          <span className="text-sm font-medium">
-                            {getVcsConnectionLabel(conn)}
-                          </span>
-                        </div>
-                        {vcsConnectionId === conn.id && (
-                          <CheckCircle2 className="h-4 w-4 text-blue-500" />
-                        )}
-                      </div>
-                    </div>
+                      connection={conn}
+                      selected={vcsConnectionId === conn.id}
+                      onToggle={() => { const newValue = vcsConnectionId === conn.id ? '' : conn.id; setVcsConnectionId(newValue); setSelectedVcsProject(''); setSelectedRepository(''); }}
+                      showAccountType={false}
+                    />
                   ))}
                   <Button
                     type="button"
@@ -307,9 +296,10 @@ export function CreateModuleDialog({
                 />
               )}
 
-              {vcsConnectionId && (
+              {manualRepository && <ManualVcsRepository connection={manualRepository} repository={selectedRepository} onRepositoryChange={setSelectedRepository} />}
+              {vcsConnectionId && !manualRepository && (
                 <div>
-                  <Label>Repository</Label>
+                  <Label htmlFor="createmoduledialog-repository">Repository</Label>
                   {loadingRepos ? (
                     <div className="flex items-center gap-2 text-muted-foreground mt-2">
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -327,7 +317,7 @@ export function CreateModuleDialog({
                         open={repositorySelectOpen}
                         onOpenChange={setRepositorySelectOpen}
                       >
-                        <SelectTrigger>
+                        <SelectTrigger id="createmoduledialog-repository">
                           <SelectValue placeholder="Select repository" />
                         </SelectTrigger>
                         <SelectContent className="max-h-[300px]">

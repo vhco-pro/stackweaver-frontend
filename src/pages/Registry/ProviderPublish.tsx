@@ -1,7 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { Upload } from 'lucide-react';
 import { GradientButton } from '@/components/ui/gradient-button';
@@ -33,20 +33,33 @@ import {
 export default function ProviderPublish() {
   // A provider is addressed by the composite (registry_name, namespace, name): the same name can
   // exist under `private` and under `public`, so the name alone does not identify one.
-  const params = useParams<{ orgName: string; registryName: string; namespace: string; providerName: string }>();
-  const orgName = params.orgName;
-  const registryName = params.registryName;
-  const namespace = params.namespace;
-  const providerName = params.providerName;
+  const { orgName, registryName, namespace, providerName } = useParams<{ orgName: string; registryName: string; namespace: string; providerName: string }>();
+  return (
+    <ProviderPage
+      key={`${orgName}/${registryName}/${namespace}/${providerName}`}
+      orgName={orgName}
+      registryName={registryName}
+      namespace={namespace}
+      providerName={providerName}
+    />
+  );
+}
+
+function ProviderPage(
+  { orgName, registryName, namespace, providerName }: { orgName?: string; registryName?: string; namespace?: string; providerName?: string },
+) {
   const [versions] = useState<ProviderVersion[]>([]);
   const [uploading, setUploading] = useState(false);
   const [version, setVersion] = useState('');
   const [os, setOs] = useState('');
   const [arch, setArch] = useState('');
   const [file, setFile] = useState<File | null>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const queryClient = useQueryClient();
+  const providerKey = ['provider', orgName, registryName, namespace, providerName];
 
   const { data: provider = null, isLoading: loading } = useQuery({
-    queryKey: ['provider', orgName, registryName, namespace, providerName],
+    queryKey: providerKey,
     queryFn: async () => {
       return await registryApi.providers.get(orgName!, registryName!, namespace!, providerName!);
     },
@@ -73,8 +86,8 @@ export default function ProviderPublish() {
       setOs('');
       setArch('');
       setFile(null);
-      // Refresh provider data
-      window.location.reload();
+      if (fileInput.current) fileInput.current.value = '';
+      void queryClient.invalidateQueries({ queryKey: providerKey, exact: true });
     } catch (err: unknown) {
       console.error('Failed to upload provider binary:', err);
       const errorMessage = err && typeof err === 'object' && 'message' in err
@@ -142,7 +155,7 @@ export default function ProviderPublish() {
             <div>
               <Label htmlFor="os">Operating System *</Label>
               <Select value={os} onValueChange={setOs} required>
-                <SelectTrigger>
+                <SelectTrigger id="os">
                   <SelectValue placeholder="Select OS" />
                 </SelectTrigger>
                 <SelectContent>
@@ -155,7 +168,7 @@ export default function ProviderPublish() {
             <div>
               <Label htmlFor="arch">Architecture *</Label>
               <Select value={arch} onValueChange={setArch} required>
-                <SelectTrigger>
+                <SelectTrigger id="arch">
                   <SelectValue placeholder="Select Arch" />
                 </SelectTrigger>
                 <SelectContent>
@@ -168,6 +181,7 @@ export default function ProviderPublish() {
           </div>
           <Field label="Provider Binary (ZIP) *" hint="Upload the provider binary as a ZIP file" hintSize="sm">
             <Input
+              ref={fileInput}
               id="file"
               type="file"
               accept=".zip"

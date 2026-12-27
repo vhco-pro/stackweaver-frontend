@@ -14,10 +14,11 @@ import {
   ansibleInventoriesApi,
   ansibleJobTemplatesApi,
   ansibleJobsApi,
+  ansibleLaunchPoolsApi,
   ansiblePlaybooksApi,
   ansibleSchedulesApi,
 } from '@/api/ansible';
-import { agentPoolsApi, type AgentPool } from '@/api/client';
+import { agentPoolsApi, variableSetsApi, type AgentPool } from '@/api/client';
 import { effectiveSettingsApi } from '@/api/runPlacement';
 import type { JsonApiResource } from '@/utils/jsonapi';
 import JobTemplateDetail from './JobTemplateDetail';
@@ -36,6 +37,7 @@ vi.mock('@/api/ansible', () => ({
     deleteVariable: vi.fn(),
   },
   ansibleJobsApi: { listByOrganization: vi.fn(), listByProject: vi.fn(), get: vi.fn() },
+  ansibleLaunchPoolsApi: { forProject: vi.fn() },
   ansiblePlaybooksApi: { get: vi.fn(), listByOrganization: vi.fn() },
   ansibleInventoriesApi: { get: vi.fn(), list: vi.fn() },
   ansibleHostsApi: { list: vi.fn() },
@@ -187,6 +189,7 @@ function serve() {
     data: [{ id: 'cred-1', type: 'ansible-credentials', attributes: { name: 'prod-ssh-key', 'credential-type': 'machine' } }],
   });
   vi.mocked(ansibleJobTemplatesApi.effectiveVariables).mockRejectedValue(Object.assign(new Error('Not Found'), { status: 404 }));
+  vi.mocked(ansibleLaunchPoolsApi.forProject).mockRejectedValue(Object.assign(new Error('Not Found'), { status: 404 }));
   vi.mocked(ansiblePlaybooksApi.get).mockImplementation(() => Promise.resolve({ data: playbook }));
   vi.mocked(ansibleInventoriesApi.get).mockResolvedValue({
     data: { id: 'inv-1', type: 'ansible-inventories', attributes: { name: 'production-inventory' } },
@@ -209,11 +212,11 @@ function serve() {
   vi.mocked(effectiveSettingsApi.get).mockImplementation(() => Promise.resolve(effective));
 }
 
-function renderPage() {
+function renderPage(search = '') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/app/acme/ansible/job-templates/tpl-1']}>
+      <MemoryRouter initialEntries={[`/app/acme/ansible/job-templates/tpl-1${search}`]}>
         <Routes>
           <Route path="/app/:orgName/ansible/job-templates/:templateId" element={<JobTemplateDetail />} />
         </Routes>
@@ -240,6 +243,20 @@ beforeEach(() => {
 });
 
 describe('landing', () => {
+  it('names an unreadable credentials list and retries it without hiding the template', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansibleJobTemplatesApi.listCredentials).mockRejectedValueOnce(new Error('Unavailable'));
+    renderPage();
+    await loaded();
+    const card = within(screen.getByTestId('identity-card'));
+    expect(card.queryByText('None')).not.toBeInTheDocument();
+    const alert = await screen.findByText('Could not load credentials');
+    await user.click(within(alert.closest('[role="alert"]') as HTMLElement).getByRole('button', { name: 'Try again' }));
+    expect(await card.findByText('prod-ssh-key')).toBeVisible();
+    expect(screen.queryByText('Could not load credentials')).not.toBeInTheDocument();
+    expect(ansibleJobTemplatesApi.get).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the header, identity card, tiles, section bar, notice, Recent jobs and the dates in order', async () => {
     renderPage();
     await loaded();
@@ -402,11 +419,42 @@ describe('job read boundary and sliced launches', () => {
     expect(ansibleJobsApi.listByOrganization).not.toHaveBeenCalled();
   });
 
+  it('retries unreadable detail sections and keeps the listed variable sets and recent jobs', async () => {
+    vi.mocked(ansibleInventoriesApi.get).mockRejectedValueOnce(new Error('Unavailable'));
+    vi.mocked(ansibleJobTemplatesApi.effectiveVariables).mockRejectedValueOnce(Object.assign(new Error('Not found'), { status: 404 }));
+    const listedSet = {
+      id: 'vs-shared', name: 'Shared variables', organization_id: '', description: '',
+      scope: 'workspace' as const, priority: false, variables: [], projects: [], workspaces: [],
+      created_at: '', updated_at: '',
+    };
+    vi.mocked(variableSetsApi.listByJobTemplate).mockResolvedValueOnce([listedSet]);
+    vi.mocked(variableSetsApi.get).mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce({
+      ...listedSet,
+      variables: [{
+        id: 'v1', variable_set_id: listedSet.id, key: 'REGION', value: 'eu',
+        sensitive: false, encrypted: false, created_at: '', updated_at: '',
+      }],
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    const inventoryError = (await screen.findByText('Could not load inventory')).closest('[role="alert"]')!;
+    expect(await screen.findByTestId('recent-job-job-3')).toBeInTheDocument();
+    await user.click(within(inventoryError as HTMLElement).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('production-inventory')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('tab', { name: 'Variables' }));
+    const setError = (await screen.findByText('Could not load details for variable set Shared variables')).closest('[role="alert"]')!;
+    expect(await screen.findByText('Shared variables')).toBeVisible();
+    await user.click(within(setError as HTMLElement).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('REGION')).toBeVisible();
+  });
+
   it('renders the template when every job read is refused', async () => {
     vi.mocked(ansibleJobsApi.listByProject).mockRejectedValue(Object.assign(new Error('Forbidden'), { status: 403 }));
     renderPage();
     await loaded();
-    expect(await screen.findByText("You cannot see this template's jobs")).toBeInTheDocument();
+    expect(await screen.findByText("Could not load recent jobs")).toBeInTheDocument();
     expect(screen.getByText('production-inventory')).toBeInTheDocument();
     expect(screen.queryByTestId('latest-failure')).not.toBeInTheDocument();
   });
@@ -560,6 +608,28 @@ describe('the timeout field (#1618, AC-11)', () => {
 // #1118, AC-13 and AC-22: the edit dialog sets which launch values a template prompts for, and the
 // launch dialog lets a person change only those. An API without the prompts keeps the earlier page.
 describe('edit dialog', () => {
+  it('opens the edit link with the stored values after a failed read and retry', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansibleJobTemplatesApi.get).mockRejectedValueOnce(new Error('Unavailable'));
+    vi.mocked(ansibleJobTemplatesApi.update).mockResolvedValue({ data: template });
+    renderPage('?edit=true');
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Could not load job template');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByLabelText('Limit')).toHaveValue('web:&eu');
+    expect(dialog.getByLabelText('Tags')).toHaveValue('patch,reboot');
+    await user.clear(dialog.getByLabelText('Description'));
+    await user.type(dialog.getByLabelText('Description'), 'New description');
+    await user.click(dialog.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => {
+      expect(ansibleJobTemplatesApi.update).toHaveBeenCalledWith('tpl-1', { description: 'New description' });
+    });
+  });
+
   // An attribute left out of a PATCH keeps what is stored, so an emptied field has to be sent.
   it('clears an emptied description, limit, tags and skip tags', async () => {
     const user = userEvent.setup();

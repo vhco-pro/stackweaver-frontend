@@ -25,7 +25,7 @@ import { StreamView } from './StreamView';
 import { TimelineView } from './TimelineView';
 import { cellMatches, isFiltering, normalizeQuery, streamLineMatches, type RunFilters } from './filters';
 import { drawerTargetLabel, resultFor, type DrawerTarget, type RunStatus } from './model';
-import { STATUS_META, formatDuration } from './status';
+import { STATUS_META, countNoun, formatDuration } from './status';
 import { HostStatusIcon } from '@/components/ansible/HostStatus';
 
 interface RunViewProps {
@@ -241,7 +241,7 @@ export function RunView({
             {model.playName && <span className="font-medium">{model.playName}</span>}
             <span className="flex items-center gap-1.5 text-muted-foreground">
               <Layers className="h-3.5 w-3.5" />
-              {model.tasks.length} tasks
+              {model.tasks.length} {countNoun(model.tasks.length, 'task')}
             </span>
             {elapsedMs > 0 && (
               <span className={cn('tabular-nums text-muted-foreground', jobRunning && 'text-blue-600 dark:text-blue-400')}>
@@ -260,7 +260,7 @@ export function RunView({
                 {merged.slices.map((slice) => (
                   <span
                     key={slice.jobId}
-                    title={`Slice ${slice.sliceNumber}: ${slice.hosts} hosts${slice.worst ? `, worst ${STATUS_META[slice.worst].label}` : ''}`}
+                    title={`Slice ${slice.sliceNumber}: ${slice.hosts} ${countNoun(slice.hosts, 'host')}${slice.worst ? `, worst ${STATUS_META[slice.worst].label}` : ''}`}
                     className={cn(
                       'inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[11px]',
                       slice.jobId === jobId ? 'border-primary/50' : 'border-border/60',

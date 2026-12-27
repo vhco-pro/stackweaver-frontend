@@ -137,7 +137,7 @@ import { Field, FieldHint } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
 
 /** A card's actions, shown while the card is hovered, an action has keyboard focus or its menu is open. */
-const REVEALED_ON_HOVER = 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100';
+const REVEALED_ON_HOVER = 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 data-[state=open]:opacity-100';
 
 interface InventoryDetailData {
   inventory: AnsibleInventory;
@@ -238,8 +238,21 @@ function SyncWarningCard({ title, log }: { title: string; log: string }) {
   );
 }
 
+async function copySyncText(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast.success('Copied to clipboard');
+  } catch {
+    toast.error('Copying sync output failed');
+  }
+}
+
 export default function InventoryDetail() {
   const { orgName, inventoryId } = useParams<{ orgName: string; inventoryId: string }>();
+  return <InventoryPage key={`${orgName}/${inventoryId}`} orgName={orgName} inventoryId={inventoryId} />;
+}
+
+function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId?: string }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
 
@@ -673,6 +686,8 @@ export default function InventoryDetail() {
     }
   };
 
+  // When the inline editor closes, focus goes back to the description button that opened it.
+  const restoreDescriptionFocus = useRef(false);
   const handleSaveInlineDescription = async () => {
     if (!inventory) return;
 
@@ -683,6 +698,7 @@ export default function InventoryDetail() {
         description: inlineDescription.trim() || undefined,
       });
       await refetch();
+      restoreDescriptionFocus.current = true;
       setIsEditingDescription(false);
       toast.success('Description updated successfully');
     } catch (err: unknown) {
@@ -696,6 +712,7 @@ export default function InventoryDetail() {
 
   const handleCancelInlineDescription = () => {
     setInlineDescription(inventory?.description || '');
+    restoreDescriptionFocus.current = true;
     setIsEditingDescription(false);
   };
 
@@ -1499,15 +1516,23 @@ export default function InventoryDetail() {
               </Button>
             </div>
           ) : (
-            <p
-              className="text-muted-foreground cursor-pointer hover:text-foreground transition-colors"
+            <button
+              type="button"
+              ref={(el) => {
+                if (el && restoreDescriptionFocus.current) {
+                  restoreDescriptionFocus.current = false;
+                  el.focus();
+                }
+              }}
+              aria-label={inventory.description ? `Edit description: ${inventory.description}` : 'Add description'}
+              className="touch-target block text-left text-muted-foreground cursor-pointer hover:text-foreground transition-colors rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring"
               onClick={() => {
                 setInlineDescription(inventory.description || '');
                 setIsEditingDescription(true);
               }}
             >
               {inventory.description || 'add description'}
-            </p>
+            </button>
           )
         }
         actions={
@@ -1607,8 +1632,8 @@ export default function InventoryDetail() {
                   {inventory.type === 'constructed' && (
                     <>
                       <div className="space-y-2">
-                        <Label>Input inventories (in order)</Label>
-                        <div className="max-h-40 overflow-y-auto rounded-md border divide-y">
+                        <Label id="inventory-edit-inputs-label">Input inventories (in order)</Label>
+                        <div role="group" aria-labelledby="inventory-edit-inputs-label" className="max-h-40 overflow-y-auto rounded-md border divide-y">
                           {allInventories.filter((inv) => inv.type !== 'constructed' && inv.id !== inventory.id).map((inv) => {
                             const idx = editForm.input_inventory_ids.indexOf(inv.id);
                             return (
@@ -1677,7 +1702,11 @@ export default function InventoryDetail() {
                           The identity this inventory&apos;s file syncs run with. A binding of an agent pool runs them on that pool, which must reach the repository. Leave it to inherit.
                         </p>
                       </div>
-                      {credentialId !== null && (
+                      {inventoryVcsConn?.provider === 'git' ? (
+                        <FieldHint size="sm">
+                          A Generic Git connection can&apos;t approve a repository for a credential. Use an identity binding or connect through the GitHub or Azure DevOps integration.
+                        </FieldHint>
+                      ) : credentialId !== null && (
                         <InventoryCredentialField
                           orgName={orgName || ''}
                           inventory={inventory}
@@ -2062,7 +2091,7 @@ export default function InventoryDetail() {
                             <span className="text-muted-foreground">Repository:</span>
                             {repoUrl ? (
                               <a href={repoUrl} target="_blank" rel="noopener noreferrer"
-                                className={`${accentClass} hover:underline font-medium flex items-center gap-1`}>
+                                className={`${accentClass} hover:underline font-medium flex items-center gap-1 max-sm:min-h-11`}>
                                 {inventory.vcs_repository}
                                 <ExternalLink className="h-3 w-3" />
                               </a>
@@ -2084,7 +2113,7 @@ export default function InventoryDetail() {
                             href={getVcsFileUrl(inventoryVcsConn?.provider ?? '', inventory.vcs_repository || '', inventory.vcs_branch || 'main', inventory.inventory_path, inventoryVcsConn?.account_name) ?? '#'}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className={`${dynamicPlugin ? `${dynamicPlugin.textClass} ${dynamicPlugin.darkTextClass}` : 'text-purple-600 dark:text-purple-400'} hover:underline font-medium flex items-center gap-1`}
+                            className={`${dynamicPlugin ? `${dynamicPlugin.textClass} ${dynamicPlugin.darkTextClass}` : 'text-purple-600 dark:text-purple-400'} hover:underline font-medium flex items-center gap-1 max-sm:min-h-11`}
                           >
                             {inventory.inventory_path}
                             <ExternalLink className="h-3 w-3" />
@@ -2301,6 +2330,7 @@ export default function InventoryDetail() {
                   interactive={hostEditable ? 'border' : 'colors'}
                   key={host.id}
                   className={hostEditable ? 'group cursor-pointer' : 'group'}
+                  // a11y: pointer shortcut for edit-host
                   onClick={() => {
                     if (inventory.type === 'static') {
                       handleEditHost(host);
@@ -2354,11 +2384,12 @@ export default function InventoryDetail() {
                           </>
                         ) : (
                           <button
+                            type="button"
                             onClick={(e) => {
                               e.stopPropagation();
                               void handleToggleHostEnabled(host);
                             }}
-                            className="cursor-pointer"
+                            className="touch-target cursor-pointer"
                           >
                             <Badge variant={host.enabled !== false ? 'default' : 'secondary'} className="text-xs">
                               {host.enabled !== false ? 'Enabled' : 'Disabled'}
@@ -2381,6 +2412,7 @@ export default function InventoryDetail() {
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
                               <DropdownMenuItem
+                                data-a11y-control="edit-host"
                                 onClick={() => { void handleEditHost(host); }}
                               >
                                 <Edit className="h-4 w-4 mr-2" />
@@ -2778,7 +2810,7 @@ export default function InventoryDetail() {
                           ...(value === 'custom' ? { enabled_var: undefined, enabled_value: undefined } : {}),
                         })}
                       >
-                        <SelectTrigger>
+                        <SelectTrigger id="source-type">
                           <SelectValue placeholder="Select source type" />
                         </SelectTrigger>
                         <SelectContent>
@@ -2793,7 +2825,7 @@ export default function InventoryDetail() {
                     {/* Azure Auth Method Selection */}
                     {sourceForm.type === 'azure' && (
                       <div className="space-y-2">
-                        <Label>Authentication Method</Label>
+                        <Label htmlFor="inventorydetail-authentication-method">Authentication Method</Label>
                         <Select
                           value={azureAuthMethod}
                           onValueChange={(value) => {
@@ -2804,7 +2836,7 @@ export default function InventoryDetail() {
                             }
                           }}
                         >
-                          <SelectTrigger>
+                          <SelectTrigger id="inventorydetail-authentication-method">
                             <SelectValue placeholder="Select authentication method" />
                           </SelectTrigger>
                           <SelectContent>
@@ -2858,7 +2890,7 @@ export default function InventoryDetail() {
                           value={sourceForm.credential_id || 'none'} 
                           onValueChange={(value) => setSourceForm({ ...sourceForm, credential_id: value === 'none' ? undefined : value })}
                         >
-                          <SelectTrigger>
+                          <SelectTrigger id="source-credential">
                             <SelectValue placeholder="Select credential (optional)" />
                           </SelectTrigger>
                           <SelectContent>
@@ -3023,7 +3055,7 @@ export default function InventoryDetail() {
                               <>
                                 <span>•</span>
                                 {nextSyncs[source.id] ? (
-                                  <Link to={`/app/${orgName}/ansible/schedules/${nextSyncs[source.id]!.id}`} className="hover:underline">
+                                  <Link to={`/app/${orgName}/ansible/schedules/${nextSyncs[source.id]!.id}`} className="hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">
                                     Next sync: {new Date(nextSyncs[source.id]!.next_run_at!).toLocaleString()}
                                   </Link>
                                 ) : (
@@ -3055,7 +3087,7 @@ export default function InventoryDetail() {
                               variant="ghost"
                               size="icon"
                               aria-label="Source actions"
-                              className="opacity-0 group-hover:opacity-100"
+                              className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100"
                             >
                               <MoreVertical className="h-4 w-4" />
                             </Button>
@@ -3095,10 +3127,7 @@ export default function InventoryDetail() {
                               size="icon"
                               aria-label="Copy error to clipboard"
                               className="h-6 w-6 shrink-0 opacity-60 hover:opacity-100"
-                              onClick={() => {
-                                void navigator.clipboard.writeText(source.last_sync_error || '');
-                                toast.success('Copied to clipboard');
-                              }}
+                              onClick={() => { void copySyncText(source.last_sync_error || ''); }}
                             >
                               <Copy className="h-3 w-3" />
                             </Button>
@@ -3117,10 +3146,7 @@ export default function InventoryDetail() {
                               size="icon"
                               aria-label="Copy log to clipboard"
                               className="h-6 w-6 shrink-0 opacity-60 hover:opacity-100"
-                              onClick={() => {
-                                void navigator.clipboard.writeText(source.last_sync_log || '');
-                                toast.success('Copied to clipboard');
-                              }}
+                              onClick={() => { void copySyncText(source.last_sync_log || ''); }}
                             >
                               <Copy className="h-3 w-3" />
                             </Button>
@@ -3270,8 +3296,8 @@ export default function InventoryDetail() {
                 onChange={(e) => setEditSourceForm({ ...editSourceForm, description: e.target.value })}
               />
             </div>
-            <div className="space-y-2">
-              <Label>Source Type</Label>
+            <div role="group" aria-labelledby="edit-source-type-label" className="space-y-2">
+              <Label id="edit-source-type-label">Source Type</Label>
               <div className="flex items-center gap-2">
                 <Badge variant="outline" className="uppercase text-sm py-1 px-3">
                   {editSourceForm.type}
@@ -3349,7 +3375,7 @@ export default function InventoryDetail() {
                   value={editSourceForm.credential_id || 'none'}
                   onValueChange={(value) => setEditSourceForm({ ...editSourceForm, credential_id: value === 'none' ? undefined : value })}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="edit-source-credential">
                     <SelectValue placeholder="Select credential (optional)" />
                   </SelectTrigger>
                   <SelectContent>

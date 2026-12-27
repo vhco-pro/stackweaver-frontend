@@ -1,12 +1,13 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-import { useParams, useNavigate } from 'react-router-dom';
+import { ReadError } from '@/components/layout/ReadError';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { Package, Upload, Tag, Download, ExternalLink, Clock, Settings, Code, Copy, CheckCircle2, Trash2, AlertTriangle } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { Badge } from '@/components/ui/badge';
+import { Badge, badgeVariants } from '@/components/ui/badge';
 import { registryApi, type ModuleVersion } from '@/api/client';
 import { toast } from '@/lib/toast';
 import { Input } from '@/components/ui/input';
@@ -275,6 +276,10 @@ export default function ModuleDetail() {
     moduleName: string;
     provider: string;
   }>();
+  return <ModulePage key={`${orgName}/${moduleName}/${provider}`} orgName={orgName} moduleName={moduleName} provider={provider} />;
+}
+
+function ModulePage({ orgName, moduleName, provider }: { orgName?: string; moduleName?: string; provider?: string }) {
   const navigate = useNavigate();
   const [selectedVersion, setSelectedVersion] = useState<ModuleVersion | null>(null);
   const [activeTab, setActiveTab] = useState<TabType>('inputs');
@@ -283,35 +288,39 @@ export default function ModuleDetail() {
   const [version, setVersion] = useState('');
   const [file, setFile] = useState<File | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copyConfigFailed, setCopyConfigFailed] = useState(false);
+  const [failedDefaultId, setFailedDefaultId] = useState<string | null>(null);
   const [copiedDefaultId, setCopiedDefaultId] = useState<string | null>(null);
   const [manageDialogOpen, setManageDialogOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState<{ kind: ConfirmKind; version?: string } | null>(null);
 
-  const { isLoading: loading, data: moduleData, refetch: refetchModule } = useQuery({
+  const canLoadModule = !!orgName && !!moduleName && !!provider;
+  const moduleQuery = useQuery({
     queryKey: ['moduleDetail', orgName, moduleName, provider],
+    queryFn: () => registryApi.modules.get(orgName!, moduleName!, provider!),
+    enabled: canLoadModule,
+  });
+  const versionsQuery = useQuery({
+    queryKey: ['moduleVersions', orgName, moduleName, provider],
     // Each successful response is a selection boundary, including identical empty
     // responses after a user has manually switched away from the Versions tab.
     structuralSharing: false,
     queryFn: async () => {
-      const [moduleRes, versionsData] = await Promise.all([
-        registryApi.modules.get(orgName!, moduleName!, provider!),
-        registryApi.modules.getVersions(orgName!, moduleName!, provider!).catch(() => []),
-      ]);
-      const versionsList = Array.isArray(versionsData) ? versionsData : [];
-      return { module: moduleRes, versions: versionsList };
+      const versions = await registryApi.modules.getVersions(orgName!, moduleName!, provider!);
+      return Array.isArray(versions) ? [...versions] : [];
     },
-    enabled: !!orgName && !!moduleName && !!provider,
+    enabled: canLoadModule,
   });
 
-  const module = moduleData?.module ?? null;
-  const versions = moduleData?.versions ?? [];
-  const [selectionData, setSelectionData] = useState<typeof moduleData>();
+  const module = moduleQuery.data;
+  const versions = versionsQuery.data ?? [];
+  const [selectionData, setSelectionData] = useState<typeof versionsQuery.data>();
 
   // Observe cached and fetched results equally. Existing selections stay pinned
   // until an empty response or the upload/delete handlers explicitly reset them.
-  if (moduleData && moduleData !== selectionData) {
-    setSelectionData(moduleData);
+  if (versionsQuery.data && versionsQuery.data !== selectionData) {
+    setSelectionData(versionsQuery.data);
     if (versions.length > 0) {
       setSelectedVersion(prev => prev ?? versions[0]);
     } else {
@@ -322,6 +331,7 @@ export default function ModuleDetail() {
 
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (uploading) return;
 
     if (!version.trim() || !file) {
       toast.error('Version and file are required');
@@ -339,7 +349,8 @@ export default function ModuleDetail() {
       setFile(null);
       // Refresh module data and versions via React Query
       setSelectedVersion(null); // Reset so the refreshed result selects its first version
-      void refetchModule();
+      void moduleQuery.refetch();
+      void versionsQuery.refetch();
     } catch (err: unknown) {
       console.error('Failed to publish version:', err);
       const errorMessage = err && typeof err === 'object' && 'message' in err
@@ -357,13 +368,19 @@ export default function ModuleDetail() {
   version = "${selectedVersion?.version || 'latest'}"
   # insert required variables here
 }`;
-    await navigator.clipboard.writeText(config);
-    setCopied(true);
-    toast.success('Configuration copied to clipboard');
-    setTimeout(() => setCopied(false), 2000);
+    setCopyConfigFailed(false);
+    setCopied(false);
+    try {
+      await navigator.clipboard.writeText(config);
+      setCopied(true);
+      toast.success('Configuration copied to clipboard');
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopyConfigFailed(true);
+    }
   };
 
-  if (loading) {
+  if (moduleQuery.isLoading) {
     return (
       <div className="p-8">
         <div className="flex items-center gap-2 text-muted-foreground">
@@ -374,6 +391,12 @@ export default function ModuleDetail() {
     );
   }
 
+  const moduleReadError = moduleQuery.isError && (
+    <ReadError message="Could not load module" retry={() => { void moduleQuery.refetch(); }} fetching={moduleQuery.isFetching} />
+  );
+
+  if (!module && moduleQuery.isError && (moduleQuery.error as { status?: number }).status !== 404) return moduleReadError;
+
   if (!module) {
     return (
       <div className="p-8">
@@ -381,6 +404,9 @@ export default function ModuleDetail() {
       </div>
     );
   }
+
+  const versionReadIncomplete = !versionsQuery.data ||
+    (!selectedVersion && (versionsQuery.isError || (versions.length > 0 && versionsQuery.isFetching)));
 
   // Type-safe access to module metadata
   const inputs = (selectedVersion?.inputs as ModuleInputsData | undefined);
@@ -393,19 +419,20 @@ export default function ModuleDetail() {
 
   return (
     <Page className="min-h-screen bg-background space-y-0">
+      {moduleReadError}
       {/* Breadcrumb Header */}
       <div className="border-b border-border/40 bg-background/95 backdrop-blur-sm supports-[backdrop-filter]:bg-background/60">
         <div className="px-6 py-3">
           <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
             <span>{orgName}</span>
             <span>/</span>
-            <span className="inline-flex min-h-11 items-center hover:text-foreground cursor-pointer lg:min-h-0" onClick={() => { void Promise.resolve(navigate(`/app/${orgName}/registry`)); }}>
+            <Link to={`/app/${orgName}/registry`} className="inline-flex min-h-11 items-center hover:text-foreground lg:min-h-0">
               Registry
-            </span>
+            </Link>
             <span>/</span>
-            <span className="inline-flex min-h-11 items-center hover:text-foreground cursor-pointer lg:min-h-0" onClick={() => { void Promise.resolve(navigate(`/app/${orgName}/registry`)); }}>
+            <Link to={`/app/${orgName}/registry`} className="inline-flex min-h-11 items-center hover:text-foreground lg:min-h-0">
               Modules
-            </span>
+            </Link>
             <span>/</span>
             <span className="text-foreground font-medium">private</span>
             <span>/</span>
@@ -452,7 +479,7 @@ export default function ModuleDetail() {
                     {provider}
                   </Badge>
                 </div>
-                {versions.length > 0 && (
+                {!versionReadIncomplete && versions.length > 0 && (
                   <>
                     <div className="flex items-center gap-2">
                       <span className="font-medium text-foreground">Version</span>
@@ -487,7 +514,7 @@ export default function ModuleDetail() {
                   const repoUrl = getVcsRepoUrl(module.vcs_provider ?? '', module.vcs_repository ?? '', module.vcs_account_name);
                   return repoUrl ? (
                     <a href={repoUrl} target="_blank" rel="noopener noreferrer"
-                      className="flex items-center gap-1.5 hover:underline">
+                      className="flex items-center gap-1.5 hover:underline max-sm:min-h-11">
                       {getVcsProviderIcon(module.vcs_provider ?? '', 'h-3.5 w-3.5 dark:text-white')}
                       <span>{module.vcs_repository}</span>
                       <ExternalLink className="h-3 w-3" />
@@ -574,14 +601,20 @@ export default function ModuleDetail() {
                       : 'border-transparent text-muted-foreground hover:text-foreground'
                   )}
                 >
-                  Versions {versions.length > 0 && ` ${versions.length}`}
+                  Versions {!versionReadIncomplete && versions.length > 0 && ` ${versions.length}`}
                 </button>
               </div>
             </div>
 
             {/* Tab Content */}
             <div className="space-y-6">
-              {activeTab === 'readme' && (
+              {versionsQuery.isError && (
+                <ReadError message="Could not load module versions" retry={() => { void versionsQuery.refetch(); }} fetching={versionsQuery.isFetching} />
+              )}
+              {versionReadIncomplete && versionsQuery.isFetching && !versionsQuery.isError && (
+                <p role="status" className="text-sm text-muted-foreground">Loading module versions...</p>
+              )}
+              {activeTab === 'readme' && !versionReadIncomplete && (
                 <div className="max-w-4xl">
                   {selectedVersion?.readme ? (
                     <MarkdownRenderer
@@ -596,7 +629,7 @@ export default function ModuleDetail() {
                 </div>
               )}
 
-              {activeTab === 'inputs' && (
+              {activeTab === 'inputs' && !versionReadIncomplete && (
                 <div>
                   {requiredInputs.length > 0 && (
                     <div className="mb-8">
@@ -716,12 +749,14 @@ export default function ModuleDetail() {
                               }
                               
                               const handleCopyDefault = async () => {
+                                setFailedDefaultId(null);
+                                setCopiedDefaultId(null);
                                 try {
                                   await navigator.clipboard.writeText(defaultStr);
                                   setCopiedDefaultId(defaultId);
                                   setTimeout(() => setCopiedDefaultId(null), 2000);
-                                } catch (err) {
-                                  console.error('Failed to copy default value:', err);
+                                } catch {
+                                  setFailedDefaultId(defaultId);
                                 }
                               };
                               
@@ -736,6 +771,7 @@ export default function ModuleDetail() {
                                       onClick={() => { void handleCopyDefault(); }}
                                       className="flex items-center text-muted-foreground hover:text-foreground transition-colors p-1 shrink-0"
                                       title="Copy default value"
+                                      aria-label="Copy default value"
                                     >
                                       {copiedDefaultId === defaultId ? (
                                         <CheckCircle2 className="h-4 w-4" />
@@ -744,6 +780,7 @@ export default function ModuleDetail() {
                                       )}
                                     </button>
                                   </div>
+                                  {failedDefaultId === defaultId && <p role="alert" className="text-sm text-destructive">Copying default value failed</p>}
                                 </div>
                               );
                             })()}
@@ -758,7 +795,7 @@ export default function ModuleDetail() {
                 </div>
               )}
 
-              {activeTab === 'outputs' && (
+              {activeTab === 'outputs' && !versionReadIncomplete && (
                 <div>
                   {(outputs?.outputs?.length ?? 0) > 0 ? (
                     <div className="space-y-4">
@@ -780,7 +817,7 @@ export default function ModuleDetail() {
                 </div>
               )}
 
-              {activeTab === 'dependencies' && (
+              {activeTab === 'dependencies' && !versionReadIncomplete && (
                 <div>
                   {(dependencies?.dependencies?.length ?? 0) > 0 ? (
                     <div className="space-y-4">
@@ -799,7 +836,7 @@ export default function ModuleDetail() {
                 </div>
               )}
 
-              {activeTab === 'resources' && (
+              {activeTab === 'resources' && !versionReadIncomplete && (
                 <div>
                   {(resources?.resources?.length ?? 0) > 0 ? (
                     <div className="space-y-4">
@@ -815,57 +852,59 @@ export default function ModuleDetail() {
                 </div>
               )}
 
-              {activeTab === 'versions' && (
+              {activeTab === 'versions' && !versionReadIncomplete && (
                 <div>
                   {versions.length > 0 ? (
                     <div className="space-y-4">
                       {versions.map((v) => (
-                        <div
+                        <button
+                          type="button"
                           key={v.id}
+                          aria-current={selectedVersion?.id === v.id ? true : undefined}
                           className={cn(
-                            'border rounded-lg p-4 cursor-pointer transition-colors',
+                            'block w-full border rounded-lg p-4 text-left cursor-pointer transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
                             selectedVersion?.id === v.id
                               ? 'border-primary bg-primary/5'
                               : 'hover:bg-muted/50'
                           )}
                           onClick={() => setSelectedVersion(v)}
                         >
-                          <div className="flex flex-wrap items-center justify-between gap-3">
-                            <div className="flex items-center gap-3">
-                              <div className="flex items-center gap-2">
+                          <span className="flex flex-wrap items-center justify-between gap-3">
+                            <span className="flex items-center gap-3">
+                              <span className="flex items-center gap-2">
                                 <Tag className="h-4 w-4 text-muted-foreground" />
                                 <span className="font-semibold text-lg">{v.version}</span>
                                 {v.version === versions[0].version && (
-                                  <Badge variant="outline" className="bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/20">
+                                  <span className={cn(badgeVariants({ variant: 'outline' }), 'bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/20')}>
                                     Latest
-                                  </Badge>
+                                  </span>
                                 )}
-                              </div>
-                            </div>
-                            <div className="flex items-center gap-4 text-sm text-muted-foreground">
-                              <div className="flex items-center gap-1">
+                              </span>
+                            </span>
+                            <span className="flex items-center gap-4 text-sm text-muted-foreground">
+                              <span className="flex items-center gap-1">
                                 <Clock className="h-4 w-4" />
                                 <span>{new Date(v.published_at).toLocaleDateString()}</span>
-                              </div>
-                              <div className="flex items-center gap-1">
+                              </span>
+                              <span className="flex items-center gap-1">
                                 <Download className="h-4 w-4" />
                                 <span>{v.downloads || 0} downloads</span>
-                              </div>
+                              </span>
                               {v.tarball_size && (
                                 <span className="text-xs">
                                   {(v.tarball_size / 1024).toFixed(2)} KB
                                 </span>
                               )}
-                            </div>
-                          </div>
+                            </span>
+                          </span>
                           {v.version === selectedVersion?.version && (
-                            <div className="mt-3 pt-3 border-t">
-                              <p className="text-sm text-muted-foreground">
+                            <span className="block mt-3 pt-3 border-t">
+                              <span className="block text-sm text-muted-foreground">
                                 Currently viewing this version
-                              </p>
-                            </div>
+                              </span>
+                            </span>
                           )}
-                        </div>
+                        </button>
                       ))}
                     </div>
                   ) : (
@@ -899,7 +938,7 @@ export default function ModuleDetail() {
               </Button>
             </div>
 
-            <div className="border rounded-lg p-4 space-y-4">
+            <div hidden={versionReadIncomplete} className="border rounded-lg p-4 space-y-4">
               <h3 className="font-semibold">Usage Instructions</h3>
               <p className="text-sm text-muted-foreground">
                 Copy and paste into your Terraform configuration and set values for the input variables. Or, design a configuration to easily use module and workspace outputs as inputs.
@@ -928,6 +967,7 @@ export default function ModuleDetail() {
                   </>
                 )}
               </Button>
+              {copyConfigFailed && <p role="alert" className="text-sm text-destructive">Copying configuration failed</p>}
               <div className="pt-4 border-t">
                 <p className="text-xs text-muted-foreground mb-2">
                   When running Terraform on the CLI, you must configure credentials to access this module:
@@ -1043,7 +1083,7 @@ export default function ModuleDetail() {
               await registryApi.modules.deleteVersion(orgName, moduleName, provider, confirmDialog.version);
               toast.success(`Version ${confirmDialog.version} deleted successfully`);
               setSelectedVersion(null);
-              await refetchModule();
+              await Promise.all([moduleQuery.refetch(), versionsQuery.refetch()]);
             } else if (confirmDialog.kind === 'module') {
               await registryApi.modules.delete(orgName, moduleName, provider);
               toast.success('Module deleted successfully');
@@ -1068,8 +1108,10 @@ export default function ModuleDetail() {
       />
 
       {/* Upload Dialog */}
-      <Dialog open={uploadDialogOpen} onOpenChange={setUploadDialogOpen}>
-        <DialogContent>
+      <Dialog open={uploadDialogOpen} onOpenChange={(open) => {
+        if (!uploading) setUploadDialogOpen(open);
+      }}>
+        <DialogContent hideCloseButton={uploading}>
           <DialogHeader>
             <DialogTitle>Upload Module Version</DialogTitle>
             <DialogDescription>
@@ -1083,6 +1125,7 @@ export default function ModuleDetail() {
                 value={version}
                 onChange={(e) => setVersion(e.target.value)}
                 placeholder="e.g., 1.0.0"
+                disabled={uploading}
                 required
               />
             </Field>
@@ -1093,11 +1136,12 @@ export default function ModuleDetail() {
                 type="file"
                 accept=".tar.gz,.tgz"
                 onChange={(e) => setFile(e.target.files?.[0] || null)}
+                disabled={uploading}
                 required
               />
             </div>
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={() => setUploadDialogOpen(false)}>
+              <Button type="button" variant="outline" disabled={uploading} onClick={() => setUploadDialogOpen(false)}>
                 Cancel
               </Button>
               <GradientButton ramp="app" className="w-auto px-4 py-2" type="submit" disabled={uploading || !version || !file}>

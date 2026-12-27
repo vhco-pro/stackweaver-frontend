@@ -31,9 +31,11 @@ import { WorkspaceNotifications } from '@/components/workspace/WorkspaceNotifica
 import { Plus, FolderKanban, Building2, Loader2, Server, FileCode, Layers, Workflow, Key, ChevronRight, ChevronDown, Settings2 } from 'lucide-react';
 
 export default function ProjectDetail() {
-  const params = useParams<{ orgName: string; projectName: string }>();
-  const orgName = params.orgName;
-  const projectName = params.projectName;
+  const { orgName, projectName } = useParams<{ orgName: string; projectName: string }>();
+  return <ProjectPage key={`${orgName}/${projectName}`} orgName={orgName} projectName={projectName} />;
+}
+
+function ProjectPage({ orgName, projectName }: { orgName?: string; projectName?: string }) {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -129,7 +131,7 @@ export default function ProjectDetail() {
         )}
         <Link 
           to={orgName ? `/app/${orgName}/projects` : '/projects'}
-          className="hover:text-foreground transition-colors"
+          className="touch-target hover:text-foreground transition-colors"
         >
           Projects
         </Link>
@@ -152,7 +154,7 @@ export default function ProjectDetail() {
                   <Building2 className="h-4 w-4 text-muted-foreground" />
                   <Link
                     to={`/app/${orgName}/workspaces`}
-                    className="text-sm text-muted-foreground hover:text-primary transition-colors"
+                    className="touch-target text-sm text-muted-foreground hover:text-primary transition-colors"
                   >
                     {orgName}
                   </Link>
@@ -219,7 +221,8 @@ export default function ProjectDetail() {
           <div>
             <button
               onClick={() => setExpandedSections(prev => ({ ...prev, workspaces: !prev.workspaces }))}
-              className="w-full flex items-center justify-between mb-4 text-left hover:opacity-80 transition-opacity"
+              aria-expanded={expandedSections.workspaces}
+              className="w-full max-sm:min-h-11 flex items-center justify-between mb-4 text-left hover:opacity-80 transition-opacity"
             >
               <h2 className="text-2xl font-semibold">Workspaces</h2>
               <div className="flex items-center gap-3">
@@ -266,7 +269,8 @@ export default function ProjectDetail() {
           <div>
             <button
               onClick={() => setExpandedSections(prev => ({ ...prev, inventories: !prev.inventories }))}
-              className="w-full flex items-center justify-between mb-4 text-left hover:opacity-80 transition-opacity"
+              aria-expanded={expandedSections.inventories}
+              className="w-full max-sm:min-h-11 flex items-center justify-between mb-4 text-left hover:opacity-80 transition-opacity"
             >
               <h2 className="text-2xl font-semibold">Inventories</h2>
               <div className="flex items-center gap-3">
@@ -313,7 +317,8 @@ export default function ProjectDetail() {
           <div>
             <button
               onClick={() => setExpandedSections(prev => ({ ...prev, playbooks: !prev.playbooks }))}
-              className="w-full flex items-center justify-between mb-4 text-left hover:opacity-80 transition-opacity"
+              aria-expanded={expandedSections.playbooks}
+              className="w-full max-sm:min-h-11 flex items-center justify-between mb-4 text-left hover:opacity-80 transition-opacity"
             >
               <h2 className="text-2xl font-semibold">Playbooks</h2>
               <div className="flex items-center gap-3">
@@ -360,7 +365,8 @@ export default function ProjectDetail() {
           <div>
             <button
               onClick={() => setExpandedSections(prev => ({ ...prev, jobTemplates: !prev.jobTemplates }))}
-              className="w-full flex items-center justify-between mb-4 text-left hover:opacity-80 transition-opacity"
+              aria-expanded={expandedSections.jobTemplates}
+              className="w-full max-sm:min-h-11 flex items-center justify-between mb-4 text-left hover:opacity-80 transition-opacity"
             >
               <h2 className="text-2xl font-semibold">Job Templates</h2>
               <div className="flex items-center gap-3">
@@ -407,7 +413,8 @@ export default function ProjectDetail() {
           <div>
             <button
               onClick={() => setExpandedSections(prev => ({ ...prev, workflows: !prev.workflows }))}
-              className="w-full flex items-center justify-between mb-4 text-left hover:opacity-80 transition-opacity"
+              aria-expanded={expandedSections.workflows}
+              className="w-full max-sm:min-h-11 flex items-center justify-between mb-4 text-left hover:opacity-80 transition-opacity"
             >
               <h2 className="text-2xl font-semibold">Workflows</h2>
               <div className="flex items-center gap-3">
@@ -454,7 +461,8 @@ export default function ProjectDetail() {
           <div>
             <button
               onClick={() => setExpandedSections(prev => ({ ...prev, credentials: !prev.credentials }))}
-              className="w-full flex items-center justify-between mb-4 text-left hover:opacity-80 transition-opacity"
+              aria-expanded={expandedSections.credentials}
+              className="w-full max-sm:min-h-11 flex items-center justify-between mb-4 text-left hover:opacity-80 transition-opacity"
             >
               <h2 className="text-2xl font-semibold">Credentials</h2>
               <div className="flex items-center gap-3">

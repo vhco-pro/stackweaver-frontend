@@ -95,6 +95,19 @@ describe('run placement resources', () => {
     expect(effectiveSettingsFromJsonApi({ id: 'x', type: 'effective-settings', attributes: { 'run-timeout': { value: 1, level: 'bogus' } } }).run_timeout?.level).toBeNull();
   });
 
+  it.each([
+    { value: '1.9.4', level: 'workspace', setting: '~> 1.9.0' },
+    { value: null, level: 'workspace', setting: '~> 1.9.0' },
+    { value: '1.10.1', level: 'project', setting: null },
+    { value: '1.9.2', level: 'workspace' },
+  ])('reads the OpenTofu setting $setting with resolved value $value', async (version) => {
+    stubFetch({
+      data: { id: 'ws-1', type: 'effective-settings', attributes: { 'tofu-version': version } },
+    });
+    const effective = await effectiveSettingsApi.get('workspace', 'ws-1');
+    expect(effective.tofu_version).toEqual(version);
+  });
+
   it('lists an organization\'s bindings, the hosted one marked', async () => {
     const fetchMock = stubFetch({
       data: [

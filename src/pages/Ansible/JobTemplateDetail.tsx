@@ -2,7 +2,7 @@
 
 // eslint-disable-next-line no-restricted-imports -- legitimate dependency-based effect
 import { useEffect, useMemo, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate, Link, useSearchParams } from 'react-router-dom';
 import { textScale } from '@/lib/controlStyles';
 import { AnsibleValueHint } from '@/components/variables/AnsibleValueHint';
@@ -14,17 +14,12 @@ import {
   ansibleHostsApi,
   ansibleSchedulesApi,
   ansibleLaunchPoolsApi,
-  type AnsibleSchedule,
-  type AnsibleJobTemplate,
   type AnsibleTemplateJobType,
   type AnsibleJob,
-  type AnsiblePlaybook,
-  type AnsibleInventory,
 } from '@/api/ansible';
 import {
   variableSetsApi,
   agentPoolsApi,
-  type VariableSet,
   type AgentPool,
 } from '@/api/client';
 import {
@@ -75,6 +70,7 @@ import { LaunchTemplateDialog } from '@/components/ansible/LaunchTemplateDialog'
 import { hasLaunchPrompts, launchPromptsOf, NO_LAUNCH_PROMPTS, type TemplateLaunchPrompts } from '@/components/ansible/launch-prompts';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
+import { ReadError } from '@/components/layout/ReadError';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Input } from '@/components/ui/input';
@@ -150,20 +146,6 @@ interface TemplateVariable {
   updated_at: string;
 }
 
-// Shape of all server data fetched for this page
-interface TemplateDetailData {
-  template: AnsibleJobTemplate;
-  playbook: AnsiblePlaybook | null;
-  inventory: AnsibleInventory | null;
-  /** The ten newest jobs; null when the caller may not read them or the read was refused. */
-  recentJobs: AnsibleJob[] | null;
-  /** The newest failed run's failed job, which may be older than the ten newest jobs. */
-  failedJob: AnsibleJob | null;
-  inventories: AnsibleInventory[];
-  variableSets: VariableSet[];
-  templateVariables: TemplateVariable[];
-}
-
 /** The page's sections, in the section bar's order. */
 type TemplateSection = 'jobs' | 'settings' | 'variables' | 'schedules' | 'notifications' | 'access';
 
@@ -214,6 +196,10 @@ type TemplateEdit = ReturnType<typeof templateEdit> & { playbook_id: string };
 
 export default function JobTemplateDetail() {
   const { orgName, templateId } = useParams<{ orgName: string; templateId: string }>();
+  return <JobTemplatePage key={`${orgName}/${templateId}`} orgName={orgName} templateId={templateId} />;
+}
+
+function JobTemplatePage({ orgName, templateId }: { orgName?: string; templateId?: string }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -249,14 +235,14 @@ export default function JobTemplateDetail() {
   const editTimeoutError = editTimeout.error ?? timeoutRefused;
   const editForks = parseForks(editForm.forks);
   const [forksRefused, setForksRefused] = useState<string>();
-  const { data: effective } = useQuery({
+  const effectiveQuery = useQuery({
     queryKey: ['effectiveSettings', 'job-template', templateId],
     queryFn: () => effectiveSettingsApi.get('job-template', templateId!),
     enabled: !!templateId,
   });
+  const { data: effective, refetch: refetchEffective } = effectiveQuery;
   const { data: runImages } = useRunImages(orgName || '');
   const { data: bindingOptions } = useIdentityBindingOptions(orgName || '');
-  const [editPlaybooks, setEditPlaybooks] = useState<AnsiblePlaybook[]>([]);
   const [editPlaybookSelection, setEditPlaybookSelection] = useState<PlaybookSelection>(null);
 
   // Delete state
@@ -282,146 +268,107 @@ export default function JobTemplateDetail() {
     encrypted: false,
   });
 
-  // Fetch template details - return actual data instead of setting state
-  const { data: queryData, isLoading: loading, refetch } = useQuery({
-    queryKey: ['jobTemplateDetail', templateId, orgName],
-    queryFn: async (): Promise<TemplateDetailData> => {
-      const tmplRes = await ansibleJobTemplatesApi.get(templateId!);
-      const tmpl = getAnsibleJobTemplateFromJsonApi(tmplRes.data);
-
-      let fetchedPlaybook: AnsiblePlaybook | null = null;
-      if (tmpl.playbook_id) {
-        try {
-          const pbRes = await ansiblePlaybooksApi.get(tmpl.playbook_id);
-          fetchedPlaybook = getAnsiblePlaybookFromJsonApi(pbRes.data);
-        } catch (err) {
-          console.warn('Could not load playbook:', err);
-        }
-      }
-
-      let fetchedInventory: AnsibleInventory | null = null;
-      if (tmpl.inventory_id) {
-        try {
-          const invRes = await ansibleInventoriesApi.get(tmpl.inventory_id);
-          fetchedInventory = getAnsibleInventoryFromJsonApi(invRes.data);
-        } catch (err) {
-          console.warn('Could not load inventory:', err);
-        }
-      }
-
-      // The template's jobs come from its project's list, narrowed to the template, under the
-      // project job read that recent-runs reflects. A null recent-runs means that read is not
-      // granted, so no job request is sent; a refused read never stops the page.
-      let relatedJobs: AnsibleJob[] | null = null;
-      let failedJob: AnsibleJob | null = null;
-      if (tmpl.recent_runs !== null && tmpl.project_id) {
-        try {
-          const jobsRes = await ansibleJobsApi.listByProject(tmpl.project_id, { page: 1, pageSize: 10 }, { jobTemplateId: templateId! });
-          relatedJobs = (jobsRes.data || []).map(getAnsibleJobFromJsonApi);
-        } catch (err) {
-          console.warn('Could not load the template\'s jobs:', err);
-        }
-        // The notice names the newest failed run's failed job, read by id when it is older than
-        // the ten newest jobs (a sliced launch has up to 50).
-        const failedId = (tmpl.recent_runs ?? []).find((r) => outcomeOf(r.status) === 'failed')?.failed_job_id;
-        if (relatedJobs && failedId) {
-          failedJob = relatedJobs.find((j) => j.id === failedId) ?? null;
-          if (!failedJob) {
-            try {
-              failedJob = getAnsibleJobFromJsonApi((await ansibleJobsApi.get(failedId)).data);
-            } catch (err) {
-              console.warn('Could not load the failed job:', err);
-            }
-          }
-        }
-      }
-
-      let fetchedInventories: AnsibleInventory[] = [];
-      try {
-        const invListRes = await ansibleInventoriesApi.list(orgName!);
-        fetchedInventories = (invListRes.data || []).map(getAnsibleInventoryFromJsonApi);
-      } catch (err) {
-        console.warn('Failed to load inventories:', err);
-      }
-
-      let fetchedVariableSets: VariableSet[] = [];
-      try {
-        const assignedSets = await variableSetsApi.listByJobTemplate(templateId!);
-        const setsWithDetails = await Promise.all(
-          assignedSets.map(async (vs) => {
-            try {
-              const fullSet = await variableSetsApi.get(orgName!, vs.id);
-              return fullSet;
-            } catch (err) {
-              console.error(`Failed to load details for variable set ${vs.id}:`, err);
-              return null;
-            }
-          })
-        );
-        fetchedVariableSets = setsWithDetails.filter((vs): vs is VariableSet => vs !== null);
-      } catch (err) {
-        console.warn('Failed to load variable sets for job template:', err);
-      }
-
-      let fetchedTemplateVariables: TemplateVariable[] = [];
-      try {
-        const vars = await ansibleJobTemplatesApi.listVariables(templateId!);
-        fetchedTemplateVariables = Array.isArray(vars) ? vars : [];
-      } catch (err) {
-        console.warn('Failed to load template variables:', err);
-      }
-
-      return {
-        template: tmpl,
-        playbook: fetchedPlaybook,
-        inventory: fetchedInventory,
-        recentJobs: relatedJobs,
-        failedJob,
-        inventories: fetchedInventories,
-        variableSets: fetchedVariableSets,
-        templateVariables: fetchedTemplateVariables,
-      };
-    },
+  const detailKey = ['jobTemplateDetail', templateId, orgName];
+  const templateQuery = useQuery({
+    queryKey: detailKey,
+    queryFn: async () => getAnsibleJobTemplateFromJsonApi((await ansibleJobTemplatesApi.get(templateId!)).data),
     enabled: !!templateId && !!orgName,
   });
+  const { data: template, isLoading: loading, refetch } = templateQuery;
+  const playbookQuery = useQuery({
+    queryKey: [...detailKey, 'playbook', template?.playbook_id],
+    queryFn: async () => getAnsiblePlaybookFromJsonApi((await ansiblePlaybooksApi.get(template!.playbook_id)).data),
+    enabled: !!template?.playbook_id,
+  });
+  const inventoryQuery = useQuery({
+    queryKey: [...detailKey, 'inventory', template?.inventory_id],
+    queryFn: async () => getAnsibleInventoryFromJsonApi((await ansibleInventoriesApi.get(template!.inventory_id)).data),
+    enabled: !!template?.inventory_id,
+  });
+  // A null recent-runs means the caller cannot read this project's jobs.
+  const mayReadJobs = !!template?.project_id && template.recent_runs !== null;
+  const jobsQuery = useQuery({
+    queryKey: [...detailKey, 'recent-jobs', template?.project_id],
+    queryFn: async () => {
+      const response = await ansibleJobsApi.listByProject(template!.project_id, { page: 1, pageSize: 10 }, { jobTemplateId: templateId! });
+      return (response.data ?? []).map(getAnsibleJobFromJsonApi);
+    },
+    enabled: mayReadJobs,
+  });
+  const failedId = template?.recent_runs?.find((run) => outcomeOf(run.status) === 'failed')?.failed_job_id;
+  // A sliced launch can have more jobs than the recent list holds.
+  const recentFailedJob = jobsQuery.data?.find((job) => job.id === failedId);
+  const failedJobQuery = useQuery({
+    queryKey: [...detailKey, 'failed-job', failedId],
+    queryFn: async () => getAnsibleJobFromJsonApi((await ansibleJobsApi.get(failedId!)).data),
+    enabled: mayReadJobs && !!failedId && (jobsQuery.isSuccess || jobsQuery.isError) && !recentFailedJob,
+  });
+  const inventoriesQuery = useQuery({
+    queryKey: [...detailKey, 'inventories'],
+    queryFn: async () => ((await ansibleInventoriesApi.list(orgName!)).data ?? []).map(getAnsibleInventoryFromJsonApi),
+    enabled: !!template,
+  });
+  const variableSetsQuery = useQuery({
+    queryKey: [...detailKey, 'variable-sets'],
+    queryFn: () => variableSetsApi.listByJobTemplate(templateId!),
+    enabled: !!template,
+  });
+  const variableSetDetails = useQueries({
+    queries: (variableSetsQuery.data ?? []).map((set) => ({
+      queryKey: [...detailKey, 'variable-set', set.id],
+      queryFn: () => variableSetsApi.get(orgName!, set.id),
+    })),
+  });
+  const templateVariablesQuery = useQuery({
+    queryKey: [...detailKey, 'template-variables'],
+    queryFn: async (): Promise<TemplateVariable[]> => {
+      const variables = await ansibleJobTemplatesApi.listVariables(templateId!);
+      return Array.isArray(variables) ? variables : [];
+    },
+    enabled: !!template,
+  });
 
-  // Derive component variables from query data
-  const template = queryData?.template ?? null;
-  const playbook = queryData?.playbook ?? null;
-  const inventory = queryData?.inventory ?? null;
-  const recentJobs = queryData?.recentJobs ?? null;
-  const inventories = useMemo(() => queryData?.inventories ?? [], [queryData?.inventories]);
-  const variableSets = useMemo(() => queryData?.variableSets ?? [], [queryData?.variableSets]);
-  const templateVariables = useMemo(() => queryData?.templateVariables ?? [], [queryData?.templateVariables]);
+  const playbook = playbookQuery.data ?? null;
+  const inventory = inventoryQuery.data ?? null;
+  const recentJobs = jobsQuery.data;
+  const inventories = inventoriesQuery.data ?? [];
+  const variableSets = variableSetsQuery.data?.map((set, index) => {
+    const details = variableSetDetails[index].data;
+    return details ?? { id: set.id, name: set.name };
+  });
 
   // The pools a launch in the template's project may use (#1376): the edit dialog's pool choices
   // and the names the identity card shows, readable without pool management. Null is an API
   // without the read, which keeps the earlier pool choices.
-  const { data: launchPools, isSuccess: launchPoolsRead } = useQuery({
+  const {
+    data: launchPools, error: launchPoolsError, isError: launchPoolsFailed,
+    isFetching: launchPoolsFetching, refetch: refetchLaunchPools,
+  } = useQuery({
     queryKey: ['ansibleLaunchPools', 'project', template?.project_id],
     queryFn: () => readLaunchPools(() => ansibleLaunchPoolsApi.forProject(template!.project_id)),
     enabled: !!template?.project_id,
   });
   // The organization's agent pools, which only a pool manager may list, are read only against an
   // API without the launch-pools read: for the edit dialog's choices and the pool names.
-  const { data: agentPools = NO_AGENT_POOLS } = useQuery<AgentPool[]>({
+  const agentPoolsQuery = useQuery<AgentPool[]>({
     queryKey: ['agentPools', orgName],
     queryFn: async () => (await agentPoolsApi.list(orgName!)).data || [],
-    enabled: !!orgName && launchPoolsRead && !launchPools,
+    enabled: !!orgName && launchPools === null,
   });
   // The API has template job types when the template read carries one, or the launch-pools read
   // answered. Against an older API the page shows and sends none of them.
+  const agentPools = agentPoolsQuery.data ?? NO_AGENT_POOLS;
   const jobTypesSupported = template?.job_type !== undefined || !!launchPools;
   const promptsSupported = !!template && hasLaunchPrompts(template);
   const templateJobType: AnsibleTemplateJobType = template?.job_type ?? 'run';
   // The identity card's reads: the effective pool's name, the inventory's host count (the hosts
   // list's total), and the attached credentials.
   const poolNames = useMemo(
-    () => new Map([...(launchPools?.pools ?? []), ...agentPools].map((p) => [p.id, p.name])),
+    () => new Map((launchPools === null ? agentPools : launchPools?.pools ?? []).map((p) => [p.id, p.name])),
     [launchPools, agentPools],
   );
   const inventoryId = template?.inventory_id;
-  const { data: hostCount } = useQuery({
+  const hostCountQuery = useQuery({
     queryKey: ['inventoryHostCount', inventoryId],
     queryFn: async () => {
       const res = await ansibleHostsApi.list(inventoryId!, { page: 1, pageSize: 1 });
@@ -429,30 +376,28 @@ export default function JobTemplateDetail() {
     },
     enabled: !!inventoryId,
   });
-  const { data: attachedCredentials = [] } = useTemplateCredentials(templateId ?? '');
+  const credentialsQuery = useTemplateCredentials(templateId ?? '');
+  const attachedCredentials = credentialsQuery.isError && !credentialsQuery.data?.length
+    ? undefined : credentialsQuery.data;
   const { data: notificationAttachments } = useTemplateNotifications(templateId ?? '');
   const { data: teamAccess } = useTemplateAccess(templateId ?? '');
-  // Every page of the schedule list narrowed to this template. An API without the filter answers
-  // with every schedule, so the rows are narrowed here too; null when the read is refused.
-  const { data: schedules } = useQuery({
+  // The API may ignore the template filter, so narrow every page to this template.
+  const scheduleQuery = useQuery({
     queryKey: ['templateSchedules', orgName, templateId],
-    queryFn: async (): Promise<AnsibleSchedule[] | null> => {
-      try {
-        const { items } = await fetchAllPages((page, pageSize) =>
-          ansibleSchedulesApi.list(orgName!, { page, pageSize }, { jobTemplateId: templateId! }));
-        return items.map(getAnsibleScheduleFromJsonApi).filter((sch) => sch.job_template_id === templateId);
-      } catch {
-        return null;
-      }
+    queryFn: async () => {
+      const { items } = await fetchAllPages((page, pageSize) =>
+        ansibleSchedulesApi.list(orgName!, { page, pageSize }, { jobTemplateId: templateId! }));
+      return items.map(getAnsibleScheduleFromJsonApi).filter((sch) => sch.job_template_id === templateId);
     },
     enabled: !!orgName && !!templateId,
   });
+  const schedules = scheduleQuery.data;
   const { session } = useAuth();
   const [dismissedFailure, dismissFailure] = useFailureDismissal(session?.user.id ?? 'anonymous', templateId ?? '', 'job-template');
 
   // Auto-open edit dialog if ?edit=true in URL. The open is a guarded during-render
   // state set; the URL param is cleared in an effect (router navigation, not state).
-  if (!loading && searchParams.get('edit') === 'true' && !editParamHandled) {
+  if (template && !loading && searchParams.get('edit') === 'true' && !editParamHandled) {
     setEditParamHandled(true);
     setEditDialogOpen(true);
   }
@@ -505,15 +450,15 @@ export default function JobTemplateDetail() {
     }
   }
 
-  // Load registered playbooks while the edit dialog is open (async setState in .then - not a
-  // synchronous effect set).
-  useEffect(() => {
-    if (!editDialogOpen || !orgName) return;
-    void fetchAllPages((page, pageSize) =>
-      ansiblePlaybooksApi.listByOrganization(orgName, { page, pageSize }))
-      .then(({ items }) => setEditPlaybooks(items.map(getAnsiblePlaybookFromJsonApi)))
-      .catch((err) => console.error('Failed to load playbooks:', err));
-  }, [editDialogOpen, orgName]);
+  const editPlaybooksQuery = useQuery({
+    queryKey: [...detailKey, 'registered-playbooks'],
+    queryFn: async () => {
+      const { items } = await fetchAllPages((page, pageSize) =>
+        ansiblePlaybooksApi.listByOrganization(orgName!, { page, pageSize }));
+      return items.map(getAnsiblePlaybookFromJsonApi);
+    },
+    enabled: editDialogOpen && !!orgName,
+  });
 
   const handleUpdate = async () => {
     if (!template || !editForm.name.trim()) {
@@ -560,7 +505,7 @@ export default function JobTemplateDetail() {
       }
       
       await ansibleJobTemplatesApi.update(template.id, updateData);
-      await refetch();
+      await Promise.all([refetch(), refetchEffective()]);
       // The list shows the name, the description and the enabled badge.
       void queryClient.invalidateQueries({ queryKey: listQueryKey });
       // The schedule editor offers the launch values the template prompts for.
@@ -622,6 +567,10 @@ export default function JobTemplateDetail() {
     );
   }
 
+  if (!template && templateQuery.isError && (templateQuery.error as { status?: number })?.status !== 404) {
+    return <ReadError message="Could not load job template" retry={() => { void refetch(); }} fetching={templateQuery.isFetching} />;
+  }
+
   if (!template) {
     return (
       <div className="container py-6">
@@ -643,15 +592,16 @@ export default function JobTemplateDetail() {
   }
 
   const runs = templateRuns(template);
-  const jobsVisible = runs !== null && recentJobs !== null;
-  const jobs = jobsVisible ? newestJobs(recentJobs) : [];
+  const jobs = recentJobs ? newestJobs(recentJobs) : [];
   // An API without failed-job-id: the newest failed job among those loaded.
-  const latestFailure = jobsVisible ? (queryData?.failedJob ?? (runs.some((r) => r.failed_job_id) ? null : latestFailedJob(jobs))) : null;
+  const latestFailure = mayReadJobs ? recentFailedJob ?? failedJobQuery.data ?? (failedId ? null : latestFailedJob(jobs)) : null;
   const showFailure = latestFailure !== null && latestFailure.id !== dismissedFailure;
   const banner = templateBanner(template, playbook);
   const runsFrom = playbook ? launchRuns(playbook) : null;
   const poolId = effective?.agent_pool_id?.value;
-  const poolName = effective?.agent_pool_id === undefined ? undefined : poolId ? (poolNames?.get(poolId) ?? poolId) : null;
+  const poolName = poolId
+    ? poolNames.get(poolId) ?? effective?.agent_pool_name ?? 'Unavailable pool'
+    : effective?.agent_pool_id?.value;
   // Every execution setting; the playbook and inventory live in the identity card alone.
   const inherited = (level: Parameters<typeof inheritedFrom>[0]) => {
     const from = inheritedFrom(level);
@@ -747,25 +697,38 @@ export default function JobTemplateDetail() {
         <IdentityCard
           orgName={orgName ?? ''}
           template={template}
-          playbook={playbook ? { id: playbook.id, name: playbook.name } : null}
+          playbook={playbook ?? (template.playbook_id ? undefined : null)}
           runsCommit={runsFrom?.kind === 'commit' ? runsFrom.commit : null}
-          inventory={inventory ? { id: inventory.id, name: inventory.name } : null}
-          hostCount={hostCount}
-          credentials={attachedCredentials.map((c) => ({ id: c.id, name: c.name, type: c.type_label }))}
+          inventory={inventory ?? (template.inventory_id ? undefined : null)}
+          hostCount={hostCountQuery.data}
+          credentials={attachedCredentials?.map((c) => ({ id: c.id, name: c.name, type: c.type_label }))}
           poolName={poolName}
           poolInherited={inheritedFrom(effective?.agent_pool_id?.level)}
           timeoutSeconds={effective?.run_timeout?.value ?? template.timeout_seconds}
           timeoutInherited={inheritedFrom(effective?.run_timeout?.level)}
         />
 
-        <TemplateTiles runs={runs} next={nextRun(template, schedules === undefined ? [] : schedules)} onOpen={setSection} />
+        {([
+          ['job template', templateQuery],
+          ['playbook', playbookQuery],
+          ['inventory', inventoryQuery],
+          ['recent jobs', jobsQuery],
+          ['the failed job', failedJobQuery],
+          ['inventory host count', hostCountQuery],
+          ['credentials', credentialsQuery],
+          ['effective settings', effectiveQuery],
+          ['agent pools', agentPoolsQuery],
+        ] as const).map(([name, query]) => query.isError && (name !== 'the failed job' || !recentFailedJob) && (name !== 'credentials' || section !== 'settings') && (
+          <ReadError key={name} message={`Could not load ${name}`} retry={() => { void query.refetch(); }} fetching={query.isFetching} />
+        ))}
+        <TemplateTiles runs={runs} next={nextRun(template, schedules ?? (scheduleQuery.isError ? null : []))} onOpen={setSection} />
 
         <Tabs value={section} onValueChange={(v) => { setSection(v as TemplateSection); }} className="space-y-4">
           <SectionSelectorBar
             phoneGrid
             actions={
               <>
-                {section === 'jobs' && jobsVisible && (
+                {section === 'jobs' && mayReadJobs && (
                   <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" asChild>
                     <Link to={`/app/${orgName}/ansible/jobs?template=${template.id}`}>
                       All jobs for this template
@@ -799,7 +762,7 @@ export default function JobTemplateDetail() {
             <SectionSelectorTrigger
               value="jobs"
               icon={<Play className="h-4 w-4 text-green-500" />}
-              count={jobsVisible ? jobs.length : undefined}
+              count={recentJobs ? jobs.length : undefined}
               indicator={
                 newestRunFailed(runs) ? (
                   <span title="The last job failed" className="inline-flex" data-testid="recent-jobs-failed-icon">
@@ -838,11 +801,13 @@ export default function JobTemplateDetail() {
           )}
 
           <TabsContent value="jobs" className="mt-0">
-            {!jobsVisible ? (
+            {!mayReadJobs ? (
               <PageEmptyState icon={Play} title="You cannot see this template's jobs" description="Your access lets you read this template but not its project's jobs." />
-            ) : jobs.length === 0 ? (
+            ) : jobsQuery.isLoading ? (
+              <Loader2 className="mx-auto my-6 h-5 w-5 animate-spin text-muted-foreground" />
+            ) : recentJobs && jobs.length === 0 && !jobsQuery.isError ? (
               <PageEmptyState icon={Play} title="No jobs yet" description="Launch the template, or add a schedule, to run it." />
-            ) : (
+            ) : jobs.length > 0 && (
               <Card className="overflow-hidden">
                 <RecentJobsTable
                   orgName={orgName ?? ''}
@@ -864,12 +829,21 @@ export default function JobTemplateDetail() {
           </TabsContent>
 
           <TabsContent value="variables" className="mt-0 space-y-6">
+            {variableSetsQuery.isError && (
+              <ReadError message="Could not load variable sets" retry={() => { void variableSetsQuery.refetch(); }} fetching={variableSetsQuery.isFetching} />
+            )}
+            {templateVariablesQuery.isError && (
+              <ReadError message="Could not load template variables" retry={() => { void templateVariablesQuery.refetch(); }} fetching={templateVariablesQuery.isFetching} />
+            )}
+            {variableSetDetails.map((query, index) => query.isError && (
+              <ReadError key={variableSets![index].id} message={`Could not load details for variable set ${variableSets![index].name}`} retry={() => { void query.refetch(); }} fetching={query.isFetching} />
+            ))}
             <VariablesSection
               orgName={orgName ?? ''}
               templateId={template.id}
-              templateVariables={templateVariables}
+              templateVariables={templateVariablesQuery.data}
               extraVars={template.extra_vars ?? {}}
-              variableSets={variableSets.map((vs) => ({ id: vs.id, name: vs.name, variables: vs.variables }))}
+              variableSets={variableSets}
               canManage={canManageJobTemplates}
               onEditVariable={(variable) => {
                 setEditingTemplateVariable(variable);
@@ -892,7 +866,10 @@ export default function JobTemplateDetail() {
           </TabsContent>
 
           <TabsContent value="schedules" className="mt-0">
-            <SchedulesSection orgName={orgName ?? ''} schedules={schedules ?? []} templateEnabled={template.enabled} />
+            {scheduleQuery.isError && (
+              <ReadError message="Could not load schedules" retry={() => { void scheduleQuery.refetch(); }} fetching={scheduleQuery.isFetching} />
+            )}
+            {schedules && <SchedulesSection orgName={orgName ?? ''} schedules={schedules} templateEnabled={template.enabled} />}
           </TabsContent>
 
           <TabsContent value="notifications" className="mt-0">
@@ -1012,7 +989,7 @@ export default function JobTemplateDetail() {
                 setVariableForm({ key: '', value: '', description: '', category: 'env', hcl: false, sensitive: false, encrypted: false });
                 // Reload all data including template variables, and the preview they feed
                 void queryClient.invalidateQueries({ queryKey: effectiveVariablesKey(template.id) });
-                await refetch();
+                await templateVariablesQuery.refetch();
               } catch (err) {
                 console.error('Failed to save template variable:', err);
                 toast.error(err instanceof Error ? err.message : 'Failed to save template variable');
@@ -1064,7 +1041,7 @@ export default function JobTemplateDetail() {
                     setVariableToDelete(null);
                     // Reload all data including template variables, and the preview they feed
                     void queryClient.invalidateQueries({ queryKey: effectiveVariablesKey(template.id) });
-                    await refetch();
+                    await templateVariablesQuery.refetch();
                   } catch (err) {
                     console.error('Failed to delete template variable:', err);
                     toast.error('Failed to delete template variable');
@@ -1091,7 +1068,7 @@ export default function JobTemplateDetail() {
               Update the job template configuration.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4 py-4 max-h-[calc(100vh-200px)] overflow-y-auto">
+          <div className="space-y-4 py-4 max-h-[calc(100vh-200px)] max-sm:max-h-[calc(100dvh-16rem)] overflow-y-auto">
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="name">Name</Label>
@@ -1303,11 +1280,14 @@ export default function JobTemplateDetail() {
               key={String(editDialogOpen)}
               organizationName={orgName || ''}
               // A job runs a playbook of its own project only.
-              playbooks={editPlaybooks.filter((pb) => pb.project_id === template.project_id)}
+              playbooks={(editPlaybooksQuery.data ?? []).filter((pb) => pb.project_id === template.project_id)}
               offeredOnly
               value={editPlaybookSelection}
               onChange={setEditPlaybookSelection}
             />
+            {editPlaybooksQuery.isError && (
+              <ReadError message="Could not load registered playbooks" retry={() => { void editPlaybooksQuery.refetch(); }} fetching={editPlaybooksQuery.isFetching} />
+            )}
             {playbook && playbook.project_id !== template.project_id
               && editPlaybookSelection?.kind === 'registered' && editPlaybookSelection.playbookId === playbook.id && (
               <p className="text-sm text-destructive">
@@ -1317,11 +1297,14 @@ export default function JobTemplateDetail() {
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="inventory_id">Inventory *</Label>
+                {inventoriesQuery.isError && (
+                  <ReadError message="Could not load inventories" retry={() => { void inventoriesQuery.refetch(); }} fetching={inventoriesQuery.isFetching} />
+                )}
                 <Select
                   value={editForm.inventory_id}
                   onValueChange={(value) => setEditForm({ ...editForm, inventory_id: value })}
                 >
-                  <SelectTrigger>
+                  <SelectTrigger id="inventory_id">
                     <SelectValue placeholder="Select an inventory" />
                   </SelectTrigger>
                   <SelectContent>
@@ -1336,6 +1319,9 @@ export default function JobTemplateDetail() {
               id="agent_pool_id"
               agentPools={agentPools}
               launchPools={launchPools}
+              launchPoolsError={launchPoolsError?.message}
+              retryLaunchPools={launchPoolsFailed && !launchPoolsFetching ? () => { void refetchLaunchPools(); } : undefined}
+              unavailablePoolName={editForm.agent_pool_id === poolId ? effective?.agent_pool_name : undefined}
               value={editForm.agent_pool_id}
               onChange={(agentPoolId) => { setEditForm({ ...editForm, agent_pool_id: agentPoolId }); }}
             />
@@ -1379,7 +1365,7 @@ export default function JobTemplateDetail() {
             <Button variant="outline" onClick={() => setEditDialogOpen(false)}>
               Cancel
             </Button>
-            <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { void handleUpdate(); }} disabled={saving || !!editTimeout.error}>
+            <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { void handleUpdate(); }} disabled={saving || !!editTimeout.error || (launchPools === undefined && editForm.agent_pool_id !== editOpened.agent_pool_id)}>
               {saving && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
               Save Changes
             </GradientButton>

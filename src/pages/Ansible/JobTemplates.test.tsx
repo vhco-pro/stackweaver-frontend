@@ -257,6 +257,12 @@ beforeEach(() => {
 });
 
 describe('JobTemplates: a return inside the stale window', () => {
+  it('links the template title to its details', async () => {
+    renderPage(cachingClient());
+    expect(await screen.findByRole('link', { name: 'deploy-web' }))
+      .toHaveAttribute('href', '/app/acme/ansible/job-templates/tpl-1');
+  });
+
   it('still lists the templates and their last run, without asking for them again', async () => {
     const client = cachingClient();
     const view = renderPage(client);
@@ -686,13 +692,14 @@ describe('JobTemplates: a return inside the stale window', () => {
     const view = renderPage(client);
 
     await user.click(await screen.findByRole('button', { name: 'New Job Template' }));
-    await within(await screen.findByRole('dialog')).findByRole('button', { name: 'site.yml' });
+    await user.click(await within(await screen.findByRole('dialog')).findByRole('button', { name: 'site.yml' }));
+    await waitFor(() => { expect(agentPoolsApi.list).toHaveBeenCalledTimes(1); });
 
     await remount(view, client);
     await user.click(await screen.findByRole('button', { name: 'New Job Template' }));
     const dialog = within(await screen.findByRole('dialog'));
 
-    expect(await dialog.findByRole('button', { name: 'site.yml' })).toBeInTheDocument();
+    await user.click(await dialog.findByRole('button', { name: 'site.yml' }));
     // Each select is opened and its option chosen, which also closes it for the next one. The
     // credential and agent pool selects start on their "none" entry, so that is what they show.
     await user.click(selectShowing(dialog, 'Select an inventory'));
@@ -715,6 +722,48 @@ describe('JobTemplates: a return inside the stale window', () => {
 // launch prompts, and names the project default pool, against an API that has them; against an
 // older API it is the dialog it was.
 describe('JobTemplates: job type and launch pools in the create dialog', () => {
+  it('retries a refused pool read on an empty template list', async () => {
+    const user = userEvent.setup();
+    serverTemplates = [];
+    const reason = "You don't have permission to launch Ansible jobs in this project";
+    launchPools.forProject.mockRejectedValueOnce(Object.assign(new Error(reason), { status: 403 }))
+      .mockResolvedValue(launchPoolsDoc([
+        { id: 'pool-prod', name: 'production-agents', kind: 'customer', default: true },
+      ], 'project'));
+    renderPage(cachingClient());
+
+    await user.click(await screen.findByRole('button', { name: 'New Job Template' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(await dialog.findByRole('button', { name: 'site.yml' }));
+    expect(await dialog.findByRole('alert')).toHaveTextContent(reason);
+    expect(dialog.queryByRole('combobox', { name: 'Agent pool (optional)' })).toBeNull();
+    expect(dialog.getByRole('button', { name: 'Create Template' })).toBeDisabled();
+    expect(agentPoolsApi.list).not.toHaveBeenCalled();
+
+    await user.click(dialog.getByRole('button', { name: 'Try again' }));
+    expect(await dialog.findByRole('combobox', { name: 'Agent pool (optional)' })).toHaveTextContent('Project default (production-agents)');
+  });
+
+  it('keeps the pool picker and Create Template available after a failed refresh', async () => {
+    const user = userEvent.setup();
+    const client = cachingClient();
+    launchPools.forProject.mockResolvedValueOnce(launchPoolsDoc([
+      { id: 'pool-prod', name: 'production-agents', kind: 'customer', default: true },
+    ], 'project')).mockRejectedValue(new Error('Connection lost'));
+    renderPage(client);
+
+    await user.click(await screen.findByRole('button', { name: 'New Job Template' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(await dialog.findByRole('button', { name: 'site.yml' }));
+    expect(await dialog.findByRole('combobox', { name: 'Agent pool (optional)' })).toHaveTextContent('Project default (production-agents)');
+    const refresh = client.refetchQueries({ queryKey: ['ansibleLaunchPools', 'project', 'proj-1'] }, { throwOnError: true });
+    await waitFor(() => expect(refresh).rejects.toThrow('Connection lost'));
+
+    expect(dialog.getByRole('combobox', { name: 'Agent pool (optional)' })).toHaveTextContent('Project default (production-agents)');
+    expect(dialog.getByRole('button', { name: 'Create Template' })).toBeEnabled();
+    expect(agentPoolsApi.list).not.toHaveBeenCalled();
+  });
+
   it('sets job type, diff mode and both prompts, and names the project default pool', async () => {
     const user = userEvent.setup();
     serverTemplates = [checkTemplate('tpl-1', 'deploy-web')];

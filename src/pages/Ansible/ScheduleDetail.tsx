@@ -79,6 +79,10 @@ function isoDate(iso: string): string {
 
 export default function ScheduleDetail() {
   const { orgName = '', scheduleId = '' } = useParams<{ orgName: string; scheduleId: string }>();
+  return <SchedulePage key={`${orgName}/${scheduleId}`} orgName={orgName} scheduleId={scheduleId} />;
+}
+
+function SchedulePage({ orgName, scheduleId }: { orgName: string; scheduleId: string }) {
   const navigate = useNavigate();
   const { session } = useAuth();
   const { canManageSchedules } = usePermissions(orgName);
@@ -301,7 +305,7 @@ export default function ScheduleDetail() {
             <div className="flex min-w-0 flex-col gap-1 border-slate-200 px-4 py-3.5 dark:border-white/10 max-lg:border-b lg:border-r">
               <span className={cellKey}><Play aria-hidden="true" className="h-3.5 w-3.5" />Target</span>
               <span className={cn(cellValue, 'truncate')}>
-                {target.href && !target.missing ? <Link to={target.href} className="underline-offset-2 hover:underline">{target.name || '…'}</Link> : target.missing ? 'Deleted target' : target.name || 'Not available from this API version'}
+                {target.href && !target.missing ? <Link to={target.href} className="underline-offset-2 hover:underline max-sm:flex max-sm:min-h-11 max-sm:items-center"><span className="max-sm:truncate">{target.name || '…'}</span></Link> : target.missing ? 'Deleted target' : target.name || 'Not available from this API version'}
               </span>
               <span className={cellSub}>{SCHEDULE_TYPE_LABEL[schedule.type]}</span>
             </div>
@@ -381,12 +385,12 @@ export default function ScheduleDetail() {
                       <RunPill outcome={outcomeOf(schedule.last_run_status)} />
                     )}
                     {schedule.last_job_id && (
-                      <Link to={`/app/${orgName}/ansible/jobs/${schedule.last_job_id}`} onClick={(e) => { e.stopPropagation(); }} className={cn('font-mono font-semibold hover:underline', textScale.mono)}>
+                      <Link to={`/app/${orgName}/ansible/jobs/${schedule.last_job_id}`} onClick={(e) => { e.stopPropagation(); }} className={cn('font-mono font-semibold hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center', textScale.mono)}>
                         {schedule.last_job_id.slice(0, 12)}
                       </Link>
                     )}
                     {lastWorkflowRun && schedule.workflow_id && (
-                      <Link to={workflowRunHref(orgName, schedule.workflow_id, lastWorkflowRun)} onClick={(e) => { e.stopPropagation(); }} className={cn('font-mono font-semibold hover:underline', textScale.mono)}>
+                      <Link to={workflowRunHref(orgName, schedule.workflow_id, lastWorkflowRun)} onClick={(e) => { e.stopPropagation(); }} className={cn('font-mono font-semibold hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center', textScale.mono)}>
                         {lastWorkflowRun.slice(0, 12)}
                       </Link>
                     )}
@@ -574,7 +578,7 @@ export default function ScheduleDetail() {
                       return (
                         <TableRow key={r.id} className={labRow}>
                           <TableCell className={tdCls}>
-                            {href ? <Link to={href} className={cn('font-mono hover:underline', textScale.mono)}>{r.id.slice(0, 16)}</Link> : <span className="font-mono">{r.id}</span>}
+                            {href ? <Link to={href} className={cn('font-mono hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center', textScale.mono)}>{r.id.slice(0, 16)}</Link> : <span className="font-mono">{r.id}</span>}
                             <div className={cellSub}>{r.scheduledFor ? `scheduled ${showClock(zonedParts(r.scheduledFor, schedule.timezone).time)} ${zoneAbbreviation(r.scheduledFor, schedule.timezone)}` : 'Run now'}</div>
                           </TableCell>
                           <TableCell className={tdCls}><RunPill outcome={outcomeOf(r.status)} /></TableCell>

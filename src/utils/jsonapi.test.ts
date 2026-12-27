@@ -273,6 +273,16 @@ describe('normalizeJsonApiResponse', () => {
 });
 
 describe('getRunFromJsonApi', () => {
+  it.each(['1.9.2', null])('reads the run engine version %s independently of plan output', (version) => {
+    const run = getRunFromJsonApi({
+      id: 'run-1',
+      type: 'runs',
+      attributes: { 'engine-version': version, 'plan-output': { terraform_version: '1.9.4' } },
+    });
+    expect(run.engine_version).toBe(version);
+    expect(run.plan_output?.terraform_version).toBe('1.9.4');
+  });
+
   it('keeps the run actions, permissions and message the run page acts on', () => {
     const run = getRunFromJsonApi({
       id: 'run-1',

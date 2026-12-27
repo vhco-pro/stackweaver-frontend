@@ -8,11 +8,13 @@ import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { agentPoolsApi, projectsApi, type Project } from '@/api/client';
+import { agentPoolsApi, projectsApi, platformSettingsApi, type PlatformSettings, type Project } from '@/api/client';
 import { toast } from '@/lib/toast';
 import { EditProjectDialog } from './EditProjectDialog';
 
 vi.mock('@/api/client', () => ({
+  platformSettingsApi: { get: vi.fn().mockResolvedValue({}) },
+  organizationsApi: { get: vi.fn().mockResolvedValue({ provider_lock_mode: 'readonly' }) },
   agentPoolsApi: { list: vi.fn() },
   projectsApi: { update: vi.fn() },
 }));
@@ -45,6 +47,15 @@ describe('EditProjectDialog', () => {
     vi.mocked(projectsApi.update).mockResolvedValue(project);
   });
 
+  it('shows when the organization decides the lock mode', async () => {
+    vi.mocked(platformSettingsApi.get).mockResolvedValueOnce({ deployment: { provider_lock_mode_default: 'update' } } as PlatformSettings);
+    const client = new QueryClient();
+    render(<QueryClientProvider client={client}><EditProjectDialog open onOpenChange={vi.fn()} orgName="acme" project={project} onUpdated={vi.fn()} /></QueryClientProvider>);
+    expect(await screen.findByText(/Read-only.*organization/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('combobox', { name: 'Provider lock file' }));
+    expect(screen.queryByRole('option', { name: 'Allow changes' })).toBeNull();
+  });
+
   it('starts from the saved settings and inherits the organization defaults', async () => {
     const user = userEvent.setup();
     const onUpdated = vi.fn();
@@ -55,6 +66,7 @@ describe('EditProjectDialog', () => {
       </QueryClientProvider>,
     );
     expect(screen.getByLabelText('Run timeout (minutes)')).toHaveValue('60');
+    expect(screen.queryByRole('combobox', { name: 'Provider lock file' })).toBeNull();
     await user.click(screen.getByRole('combobox', { name: 'Default execution mode' }));
     await user.click(await screen.findByRole('option', { name: 'Inherit from the organization' }));
     await user.clear(screen.getByLabelText('Run timeout (minutes)'));

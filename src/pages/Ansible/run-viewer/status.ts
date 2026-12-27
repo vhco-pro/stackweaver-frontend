@@ -15,6 +15,10 @@
 // file, and a status is a status.
 export { HOST_STATUS_META as STATUS_META, DID_NOT_RUN_GLYPH } from '@/components/ansible/hostStatus';
 
+export function countNoun(count: number, noun: 'host' | 'task' | 'line'): string {
+  return count === 1 ? noun : `${noun}s`;
+}
+
 /** `+12.3s` - an offset from the start of the run, as used by the stream and drawer. */
 export function formatOffset(atMs: number, startMs: number): string {
   return `+${((atMs - startMs) / 1000).toFixed(1)}s`;

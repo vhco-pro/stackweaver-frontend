@@ -46,6 +46,14 @@ const emptyForm: TaskForm = {
   global_enabled: false, global_stages: ['post_plan'], global_enforcement_level: 'advisory',
 };
 
+function globalFormValues(task: RunTask) {
+  return {
+    global_enabled: task.global_enabled,
+    global_stages: task.global_stages.length > 0 ? task.global_stages : emptyForm.global_stages,
+    global_enforcement_level: task.global_enforcement_level || emptyForm.global_enforcement_level,
+  };
+}
+
 /**
  * RunTasks is the org settings page for run tasks (tfe_organization_run_task): external services
  * that receive signed webhooks at run stage boundaries and gate the run. Tasks defined here are
@@ -74,22 +82,28 @@ export default function RunTasks() {
   });
   const tasks = data?.data ?? [];
 
-  const invalidate = () => void queryClient.invalidateQueries({ queryKey: ['runTasks', orgName] });
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: ['runTasks', orgName] });
 
   const saveMutation = useMutation({
     mutationFn: async () => {
       if (editing) {
+        // Save defaults displayed for a global task that has missing settings.
+        const initial = form.global_enabled ? editing : globalFormValues(editing);
+        const globalChanged = form.global_enabled !== initial.global_enabled ||
+          form.global_enforcement_level !== initial.global_enforcement_level ||
+          form.global_stages.length !== initial.global_stages.length ||
+          form.global_stages.some(stage => !initial.global_stages.includes(stage));
         const updated = await runTasksApi.update(editing.id, {
           name: form.name,
           url: form.url,
           description: form.description,
           enabled: form.enabled,
           ...(form.hmac_key !== '' ? { hmac_key: form.hmac_key } : {}),
-          global: {
+          ...(globalChanged ? { global: {
             enabled: form.global_enabled,
             stages: form.global_stages,
             enforcement_level: form.global_enforcement_level,
-          },
+          } } : {}),
         });
         if (editedPlanData) await runTasksApi.setPlanData(editing.id, editedPlanData);
         return updated;
@@ -109,18 +123,24 @@ export default function RunTasks() {
       return created;
     },
     onSuccess: () => {
-      invalidate();
+      void invalidate();
       if (editing) void queryClient.invalidateQueries({ queryKey: ['task-plan-data', editing.id] });
       setDialogOpen(false);
       toast.success(editing ? 'Run task updated' : 'Run task created');
     },
-    onError: (e: unknown) => { toast.error(e instanceof Error ? e.message : 'Failed to save run task'); },
+    onError: (e: unknown) => {
+      toast.error(e instanceof Error ? e.message : 'Could not save run task');
+      if (e instanceof Error && 'code' in e && e.code === 'edit_conflict') {
+        setDialogOpen(false);
+      }
+      return invalidate();
+    },
   });
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => runTasksApi.delete(id),
     onSuccess: () => {
-      invalidate();
+      void invalidate();
       setDeleting(null);
       toast.success('Run task deleted');
     },
@@ -133,9 +153,7 @@ export default function RunTasks() {
     setEditedPlanData(null);
     setForm({
       name: t.name, url: t.url, description: t.description, hmac_key: '', enabled: t.enabled,
-      global_enabled: t.global_enabled,
-      global_stages: t.global_stages.length > 0 ? t.global_stages : ['post_plan'],
-      global_enforcement_level: t.global_enforcement_level || 'advisory',
+      ...globalFormValues(t),
     });
     setDialogOpen(true);
   };
@@ -218,7 +236,7 @@ export default function RunTasks() {
                 {t.description && <p className="text-sm text-muted-foreground mt-1">{t.description}</p>}
               </div>
               <div className="flex items-center gap-1 shrink-0">
-                <Button variant="ghost" size="icon" aria-label={`Edit ${t.name}`} onClick={() => { openEdit(t); }}>
+                <Button variant="ghost" size="icon" aria-label={`Edit ${t.name}`} disabled={saveMutation.isPending} onClick={() => { openEdit(t); }}>
                   <Pencil className="h-4 w-4" />
                 </Button>
                 <Button variant="ghost" size="icon" aria-label={`Delete ${t.name}`} className={dangerGhostIcon} onClick={() => { setDeleting(t); }}>

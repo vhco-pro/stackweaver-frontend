@@ -142,7 +142,7 @@ export default function PlatformOrganizations() {
                     <tr key={org.name} className={cn('border-b last:border-0 text-sm', glassDivider)}>
                       <td className="px-4 py-3 font-medium">
                         {isMember ? (
-                          <Link to={`/app/${encodeURIComponent(org.name)}/workspaces`} className="hover:underline underline-offset-2">
+                          <Link to={`/app/${encodeURIComponent(org.name)}/workspaces`} className="touch-target hover:underline underline-offset-2">
                             {org.name}
                           </Link>
                         ) : (

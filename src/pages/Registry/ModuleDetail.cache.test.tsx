@@ -2,7 +2,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { registryApi, type Module, type ModuleVersion } from '@/api/client';
 import ModuleDetail from './ModuleDetail';
@@ -33,14 +33,18 @@ const version = (n: number): ModuleVersion => ({
   inputs: { inputs: [{ name: `input_${n}`, type: 'string', required: true }] },
   outputs: { outputs: [{ name: `output_${n}` }] },
 });
-const queryKey = ['moduleDetail', 'fixture', 'network', 'aws'];
+const moduleKey = ['moduleDetail', 'fixture', 'network', 'aws'];
+const queryKey = ['moduleVersions', 'fixture', 'network', 'aws'];
 const clients: QueryClient[] = [];
 
 function mount(versions: ModuleVersion[], cached = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
   clients.push(client);
   vi.mocked(registryApi.modules.getVersions).mockResolvedValue(versions);
-  if (cached) client.setQueryData(queryKey, { module, versions });
+  if (cached) {
+    client.setQueryData(moduleKey, module);
+    client.setQueryData(queryKey, versions);
+  }
   render(<QueryClientProvider client={client}>
     <MemoryRouter initialEntries={['/app/fixture/registry/modules/network/aws']}>
       <Routes>
@@ -79,6 +83,23 @@ describe('ModuleDetail cached selection', () => {
 
   afterEach(() => {
     for (const client of clients.splice(0)) client.clear();
+  });
+
+  it('reports refused copies of both the configuration and a default value', async () => {
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(new Error('Denied'));
+    try {
+      mount([{
+        ...version(1),
+        inputs: { inputs: [{ name: 'region', type: 'string', default: 'eu' }] },
+      }], true);
+      fireEvent.click(screen.getByRole('button', { name: 'Copy configuration' }));
+      expect(await screen.findByText('Copying configuration failed')).toHaveAttribute('role', 'alert');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Copy default value' }));
+      expect(await screen.findByText('Copying default value failed')).toHaveAttribute('role', 'alert');
+    } finally {
+      write.mockRestore();
+    }
   });
 
   it('shows the first cached version metadata without requesting the fresh cache again', async () => {
@@ -161,6 +182,33 @@ describe('ModuleDetail cached selection', () => {
     expect(screen.getByText('No README available for this version.')).toBeInTheDocument();
   });
 
+  it('discards the upload draft when browser history opens another cached module', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    clients.push(client);
+    client.setQueryData(moduleKey, module);
+    client.setQueryData(queryKey, []);
+    client.setQueryData(['moduleDetail', 'fixture', 'storage', 'aws'], { ...module, id: 'storage-module', name: 'storage' });
+    client.setQueryData(['moduleVersions', 'fixture', 'storage', 'aws'], []);
+    const router = createMemoryRouter(
+      [{ path: '/app/:orgName/registry/modules/:moduleName/:provider', element: <ModuleDetail /> }],
+      { initialEntries: ['/app/fixture/registry/modules/storage/aws', '/app/fixture/registry/modules/network/aws'] },
+    );
+    render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole('button', { name: 'Upload Version' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Upload Module Version' }));
+    fireEvent.change(dialog.getByLabelText('Version *'), { target: { value: '2.0.0' } });
+    const file = new File(['fixture archive'], 'network.tar.gz', { type: 'application/gzip' });
+    fireEvent.change(dialog.getByLabelText('Tarball File *'), { target: { files: [file] } });
+    expect(dialog.getByRole('button', { name: 'Upload' })).toBeEnabled();
+
+    await act(() => router.navigate(-1));
+    expect(screen.getByRole('heading', { name: 'storage', hidden: true })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Upload Version' }));
+    expect(screen.getByLabelText('Version *')).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
+  });
+
   it('resets selection to the refreshed first version after a mocked upload', async () => {
     mount([]);
     await screen.findByText('No versions published yet');
@@ -172,7 +220,15 @@ describe('ModuleDetail cached selection', () => {
     vi.mocked(registryApi.modules.getVersions).mockResolvedValue([version(2), version(1)]);
     const form = within(dialog).getByRole('button', { name: 'Upload' }).closest('form');
     if (!form) throw new Error('Upload form is missing');
+    let finishUpload!: (result: Record<string, never>) => void;
+    const pending = new Promise<Record<string, never>>(resolve => { finishUpload = resolve; });
+    vi.mocked(registryApi.modules.publishVersion).mockReturnValueOnce(pending);
     fireEvent.submit(form);
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(screen.getByRole('dialog', { name: 'Upload Module Version' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(within(dialog).queryByRole('button', { name: 'Close' })).not.toBeInTheDocument();
+    await act(async () => { finishUpload({}); await pending; });
     await waitFor(() => { expect(screen.queryByRole('dialog', { name: 'Upload Module Version' })).not.toBeInTheDocument(); });
     tab('Inputs');
     expect(await screen.findByText('input_2')).toBeInTheDocument();
@@ -202,9 +258,10 @@ describe('ModuleDetail cached selection', () => {
   it('leaves selection cleared when a successful deletion is followed by a failed refetch', async () => {
     mount([version(1)]);
     await screen.findByText('input_1');
-    vi.mocked(registryApi.modules.get).mockRejectedValue(new Error('fixture refetch failure'));
+    vi.mocked(registryApi.modules.getVersions).mockRejectedValue(new Error('fixture refetch failure'));
     await deleteSelected('1.0.0');
-    expect(screen.getByText('No inputs defined for this module.')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load module versions');
+    expect(screen.queryByText('No inputs defined for this module.')).not.toBeInTheDocument();
     expect(screen.queryByText('input_1')).not.toBeInTheDocument();
   });
 
@@ -215,23 +272,55 @@ describe('ModuleDetail cached selection', () => {
     const pending = new Promise<ModuleVersion[]>(resolve => { finishRefetch = resolve; });
     vi.mocked(registryApi.modules.getVersions).mockReturnValue(pending);
     const deletion = deleteSelected('2.0.0');
-    await screen.findByText('No inputs defined for this module.');
+    await screen.findByText('Loading module versions...');
+    expect(screen.queryByText('No inputs defined for this module.')).not.toBeInTheDocument();
     expect(screen.queryByText('input_2')).not.toBeInTheDocument();
     await act(async () => { finishRefetch([version(1)]); await pending; });
     await deletion;
     expect(await screen.findByText('input_1')).toBeInTheDocument();
   });
 
-  it('preserves the existing empty-version fallback when the version request rejects', async () => {
+  it('keeps the previous versions visible and reports a failed refresh', async () => {
     const client = mount([version(1)]);
     await screen.findByText('input_1');
     vi.mocked(registryApi.modules.getVersions).mockRejectedValue(new Error('fixture failure'));
     await act(async () => { await client.refetchQueries({ queryKey }); });
-    expect(await screen.findByText('No versions published yet')).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load module versions');
+    expect(screen.getByText('input_1')).toBeVisible();
+    expect(screen.queryByText('No versions published yet')).not.toBeInTheDocument();
+  });
+
+  it('keeps module management available when versions fail on first load', async () => {
+    vi.mocked(registryApi.modules.getVersions).mockRejectedValueOnce(new Error('Unavailable'));
+    mount([version(1)]);
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Could not load module versions');
+    expect(screen.getByRole('heading', { name: 'network' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Manage Module for Organization' })).toBeEnabled();
+    tab('Versions');
+    expect(screen.queryByText('No versions published yet')).not.toBeInTheDocument();
+    fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    tab('Inputs');
+    expect(await screen.findByText('input_1')).toBeVisible();
+    expect(registryApi.modules.get).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows not found when the versions 404 arrives before the module 404', async () => {
+    const missing = Object.assign(new Error('fixture missing'), { status: 404 });
+    let refuseModule!: (reason: Error) => void;
+    const pending = new Promise<Module>((_resolve, reject) => { refuseModule = reject; });
+    vi.mocked(registryApi.modules.get).mockReturnValue(pending);
+    vi.mocked(registryApi.modules.getVersions).mockRejectedValueOnce(missing);
+    mount([]);
+
+    await act(async () => { await Promise.resolve(); });
+    await act(async () => { refuseModule(missing); await pending.catch(() => undefined); });
+    expect(await screen.findByText('Module not found')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
   it('preserves the module-not-found view when the module request rejects', async () => {
-    vi.mocked(registryApi.modules.get).mockRejectedValue(new Error('fixture missing'));
+    vi.mocked(registryApi.modules.get).mockRejectedValue(Object.assign(new Error('fixture missing'), { status: 404 }));
     mount([]);
     expect(await screen.findByText('Module not found')).toBeInTheDocument();
   });

@@ -240,21 +240,22 @@ export function WorkspaceRunTasks({ workspaceId, orgName }: { workspaceId: strin
           </DialogHeader>
           <div className="space-y-4">
             <div className="space-y-2">
-              <Label>Task</Label>
+              <Label htmlFor="workspaceruntasks-task">Task</Label>
               <Select value={taskId} onValueChange={setTaskId}>
-                <SelectTrigger><SelectValue placeholder="Pick a run task" /></SelectTrigger>
+                <SelectTrigger id="workspaceruntasks-task"><SelectValue placeholder="Pick a run task" /></SelectTrigger>
                 <SelectContent>
                   {attachable.map(t => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
             <div className="space-y-2">
-              <Label>Stages</Label>
-              <div className="flex flex-wrap gap-2">
+              <Label id="run-task-stages-label">Stages</Label>
+              <div role="group" aria-labelledby="run-task-stages-label" className="flex flex-wrap gap-2">
                 {ALL_STAGES.map(stage => (
                   <Button
                     key={stage} type="button" size="sm"
                     variant={stages.includes(stage) ? 'default' : 'outline'}
+                    aria-pressed={stages.includes(stage)}
                     onClick={() => { toggleStage(stage); }}
                   >
                     {STAGE_LABELS[stage]}
@@ -263,9 +264,9 @@ export function WorkspaceRunTasks({ workspaceId, orgName }: { workspaceId: strin
               </div>
             </div>
             <div className="space-y-2">
-              <Label>Enforcement</Label>
+              <Label htmlFor="workspaceruntasks-enforcement">Enforcement</Label>
               <Select value={enforcement} onValueChange={v => { setEnforcement(v as TaskEnforcementLevel); }}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger id="workspaceruntasks-enforcement"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="advisory">Advisory (never blocks the run)</SelectItem>
                   <SelectItem value="mandatory">Mandatory (failure blocks, can be overridden)</SelectItem>

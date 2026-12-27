@@ -2,8 +2,9 @@
 
 // eslint-disable-next-line no-restricted-imports -- the repository-search auto-focus is a legitimate DOM effect
 import { useState, useEffect, useRef } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { GradientButton } from '@/components/ui/gradient-button';
 import {
   Dialog,
@@ -24,23 +25,28 @@ import {
 } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
 import { toast } from '@/lib/toast';
-import { Loader2, GitBranch, Plus, CheckCircle2, AlertTriangle } from 'lucide-react';
-import { getVcsProviderIcon, getVcsConnectionLabel, getVcsManageUrl } from '@/lib/vcs';
+import { Loader2, GitBranch, Plus, AlertTriangle } from 'lucide-react';
+import { getVcsManageUrl } from '@/lib/vcs';
 import { workspacesApi, vcsConnectionsApi, agentPoolsApi, terraformVersionsApi, type Workspace } from '@/api/client';
+import { ManualVcsRepository } from '@/components/vcs/ManualVcsRepository';
+import { vcsCanBrowse } from '@/lib/vcs';
 import { VCSProviderSelector } from '@/components/vcs/VCSProviderSelector';
 import { VCSProjectSelect } from '@/components/vcs/VCSProjectSelect';
 import { Badge } from '@/components/ui/badge';
-import { cn } from '@/lib/utils';
 import { effectiveSettingsApi } from '@/api/runPlacement';
 import { IdentityBindingSelect, InheritedHint, RunImageSelect } from '@/components/settings/RunPlacementFields';
 import { useIdentityBindingOptions, useRunImages } from '@/hooks/useRunPlacement';
 import { bindingLabel, runImageLabel } from '@/lib/runPlacement';
 import {
   vcsConnectionExists,
-  resolveEffectiveBranch,
+  workspaceRepositoryUpdate,
+  defaultBranchLabel,
+  defaultBranchOption,
   hasStateInvalidatingChanges,
 } from './EditWorkspaceDialog.helpers';
 import { Field, FieldHint } from '@/components/ui/field';
+import { VcsConnectionOption } from '@/components/vcs/VcsConnectionOption';
+import { WorkspaceVersionField, type WorkspaceVersionChoice } from './WorkspaceVersionField';
 
 interface EditWorkspaceDialogProps {
   open: boolean;
@@ -105,25 +111,35 @@ function EditWorkspaceFormBody({
   onOpenChange,
   onUpdated,
 }: EditWorkspaceFormBodyProps) {
+  const queryClient = useQueryClient();
   const [updating, setUpdating] = useState(false);
+  const [confirmDisconnect, setConfirmDisconnect] = useState(false);
+  const [disconnectError, setDisconnectError] = useState('');
+  const disconnectButtonRef = useRef<HTMLButtonElement>(null);
 
   // Form state - initialized directly from the workspace (mount == dialog open).
-  const initialVcsId = workspace.vcs_connection_id ? String(workspace.vcs_connection_id) : '';
+  const [originalVcs] = useState(() => ({
+    vcsConnectionId: workspace.vcs_connection_id ? String(workspace.vcs_connection_id) : '',
+    selectedRepository: workspace.vcs_repository ?? '',
+    branch: workspace.vcs_branch ?? '',
+    ingressSubmodules: workspace.ingress_submodules ?? false,
+  }));
   const [name, setName] = useState(workspace.name || '');
   const [description, setDescription] = useState(workspace.description || '');
-  const [vcsConnectionId, setVcsConnectionId] = useState<string>(initialVcsId);
+  const [vcsConnectionId, setVcsConnectionId] = useState(originalVcs.vcsConnectionId);
   const [selectedVcsProject, setSelectedVcsProject] = useState<string>('');
-  const [selectedRepository, setSelectedRepository] = useState<string>(workspace.vcs_repository || '');
-  // '' means "auto" - resolveEffectiveBranch derives the default from the loaded list.
-  const [selectedBranch, setSelectedBranch] = useState<string>(workspace.vcs_branch || 'main');
+  const [selectedRepository, setSelectedRepository] = useState(originalVcs.selectedRepository);
+  const [selectedBranch, setSelectedBranch] = useState(originalVcs.branch);
   const [workingDirectory, setWorkingDirectory] = useState(workspace.working_directory || '');
-  // The version the user picked in this dialog; null until they touch the select. The workspace's
-  // terraform_version always reads a concrete version (the effective one), so whether the workspace
-  // pins it comes from the effective-settings level: only "workspace" is a stored pin.
-  const [versionChoice, setVersionChoice] = useState<string | null>(null);
-  const [autoQueueRuns, setAutoQueueRuns] = useState(workspace.auto_queue_runs || false);
-  const [ingressSubmodules, setIngressSubmodules] = useState(workspace.ingress_submodules || false);
-  const [autoApply, setAutoApply] = useState(workspace.auto_apply || false);
+  // Null until the user edits the version. An unrelated save leaves the stored setting alone.
+  const [versionChoice, setVersionChoice] = useState<WorkspaceVersionChoice | null>(null);
+  const [autoQueueChoice, setAutoQueueChoice] = useState<boolean>();
+  const storedAutoQueueRuns = workspace.auto_queue_runs ?? false;
+  const autoQueueRuns = autoQueueChoice ?? storedAutoQueueRuns;
+  const [ingressSubmodules, setIngressSubmodules] = useState(originalVcs.ingressSubmodules);
+  const [autoApplyChoice, setAutoApplyChoice] = useState<boolean>();
+  const storedAutoApply = workspace.auto_apply ?? false;
+  const autoApply = autoApplyChoice ?? storedAutoApply;
   // On unless the workspace says otherwise, the same reading the new-run dialog uses.
   const [allowDestroyPlan, setAllowDestroyPlan] = useState(workspace.allow_destroy_plan !== false);
   // 'inherit' takes the project's and organization's execution settings (TFE setting-overwrites false).
@@ -136,36 +152,39 @@ function EditWorkspaceFormBody({
   // '' inherits from the project, the organization or the platform (#933, D0).
   const [runImageId, setRunImageId] = useState(workspace.run_image_id ?? '');
   const [identityBindingId, setIdentityBindingId] = useState(workspace.identity_binding_id ?? '');
+  const effectiveSettingsKey = ['effectiveSettings', 'workspace', workspace.id];
   const { data: effective } = useQuery({
-    queryKey: ['effectiveSettings', 'workspace', workspace.id],
+    queryKey: effectiveSettingsKey,
     queryFn: () => effectiveSettingsApi.get('workspace', workspace.id),
   });
-  const pinnedVersion =
-    effective?.tofu_version?.level === 'workspace' ? (workspace.terraform_version || effective.tofu_version.value) : '';
-  const terraformVersion = versionChoice ?? pinnedVersion;
+  const effectiveVersion = effective?.tofu_version;
+  const storedVersion = effectiveVersion?.level === 'workspace'
+    ? effectiveVersion.setting ?? (workspace.terraform_version || effectiveVersion.value || '')
+    : '';
+  const terraformVersion: WorkspaceVersionChoice = versionChoice ?? {
+    kind: effectiveVersion?.setting && storedVersion !== 'latest' ? 'constraint' : 'version',
+    value: storedVersion,
+  };
   const { data: runImages } = useRunImages(orgName);
   const { data: bindingOptions } = useIdentityBindingOptions(orgName);
   const [repositorySearch, setRepositorySearch] = useState<string>('');
   const [repositorySelectOpen, setRepositorySelectOpen] = useState(false);
   const repositorySearchInputRef = useRef<HTMLInputElement>(null);
 
-  // Original (persisted) VCS values - constants for this mount, used to flag
-  // state-invalidating changes.
-  const originalVcsConnectionId = initialVcsId;
-  const originalRepository = workspace.vcs_repository || '';
-  const originalBranch = workspace.vcs_branch || 'main';
+  const { vcsConnectionId: originalVcsConnectionId, selectedRepository: originalRepository, branch: originalBranch } = originalVcs;
 
   // Org-level reference data: terraform versions, agent pools, VCS connections.
   const { data: orgData, isLoading: loadingVCS } = useQuery({
     queryKey: ['edit-workspace-data', orgName],
     queryFn: async () => {
       const [tfRes, poolsRes, vcsRes] = await Promise.all([
-        terraformVersionsApi.listEnabled().catch(() => ({ data: [] })),
+        terraformVersionsApi.listEnabled().catch(() => undefined),
         agentPoolsApi.list(orgName).catch(() => ({ data: [] })),
         vcsConnectionsApi.list(orgName),
       ]);
       return {
         tfVersions: Array.isArray(tfRes?.data) ? tfRes.data : [],
+        versionConstraints: tfRes?.meta?.['workspace-version-constraints'] === true,
         agentPools: Array.isArray(poolsRes?.data) ? poolsRes.data : [],
         vcsConnections: Array.isArray(vcsRes) ? vcsRes : [],
       };
@@ -175,6 +194,10 @@ function EditWorkspaceFormBody({
   const availableTfVersions = orgData?.tfVersions ?? [];
   const agentPools = orgData?.agentPools ?? [];
   const vcsConnections = orgData?.vcsConnections ?? [];
+  const selectedConnection = vcsConnections.find(conn => conn.id === vcsConnectionId);
+  const manualRepository = selectedConnection && !vcsCanBrowse(selectedConnection, 'repository-listing') ? selectedConnection : undefined;
+  const genericGit = selectedConnection?.provider === 'git';
+  const currentVcs = { vcsConnectionId, selectedRepository, branch: selectedBranch, ingressSubmodules: !genericGit && ingressSubmodules };
 
   const connectionReady = !loadingVCS && vcsConnections.length > 0;
   const repoConnectionValid = connectionReady && vcsConnectionExists(vcsConnections, vcsConnectionId);
@@ -195,7 +218,7 @@ function EditWorkspaceFormBody({
         return [];
       }
     },
-    enabled: repoConnectionValid,
+    enabled: repoConnectionValid && !manualRepository,
   });
 
   // Branches for the selected repository.
@@ -212,11 +235,10 @@ function EditWorkspaceFormBody({
         return [];
       }
     },
-    enabled: repoConnectionValid && !!selectedRepository && !!repoOwner && !!repoName,
+    enabled: repoConnectionValid && !manualRepository && !!repoOwner && !!repoName,
   });
 
-  // The branch actually in effect: an explicit pick wins, else the list default.
-  const effectiveBranch = resolveEffectiveBranch(selectedBranch, branches);
+  const repositoryDefaultBranch = repositories.find(r => r.full_name === selectedRepository)?.default_branch;
 
   // Auto-focus the repository search input when the select opens.
   useEffect(() => {
@@ -228,8 +250,7 @@ function EditWorkspaceFormBody({
     }
   }, [repositorySelectOpen]);
 
-  // An update cannot disconnect a workspace yet (#1646), so a saved connection can be replaced and not
-  // deselected. Choosing it again brings back its saved repository and branch.
+  // Choosing the saved connection again restores its repository and branch.
   const handleVcsConnectionChange = (newId: string) => {
     if (newId === vcsConnectionId || (!newId && originalVcsConnectionId)) return;
     const back = !!newId && newId === originalVcsConnectionId;
@@ -239,6 +260,22 @@ function EditWorkspaceFormBody({
     setSelectedBranch(back ? originalBranch : '');
   };
 
+  const disconnectRepository = async () => {
+    setUpdating(true);
+    setDisconnectError('');
+    try {
+      await workspacesApi.update(orgName, workspace.name, { vcs_connection_id: null });
+      toast.success('Repository disconnected');
+      setConfirmDisconnect(false);
+      onOpenChange(false);
+      onUpdated?.();
+    } catch (error: unknown) {
+      setDisconnectError(error instanceof Error ? error.message : 'Could not disconnect the repository');
+    } finally {
+      setUpdating(false);
+    }
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
@@ -246,31 +283,32 @@ function EditWorkspaceFormBody({
       toast.error('Workspace name is required');
       return;
     }
+    if (versionChoice?.kind === 'constraint' && !versionChoice.value.trim()) {
+      toast.error('Version constraint is required');
+      return;
+    }
 
-    // If VCS connection is selected, repository and branch are required
-    if (vcsConnectionId && (!selectedRepository || !effectiveBranch)) {
-      toast.error('Repository and branch are required when VCS connection is selected');
+    if (vcsConnectionId && !selectedRepository) {
+      toast.error('Choose a repository for this connection');
       return;
     }
 
     setUpdating(true);
 
     try {
+      // On the first link, send the checkbox value to override the API's default of true.
+      const linksFirstRepository = !originalRepository && !!selectedRepository;
       await workspacesApi.update(orgName, workspace.name, {
         name: name.trim(),
         // An update keeps an attribute it leaves out, so a cleared field sends "" to clear it.
         description: description.trim(),
-        // Left out while unchanged; it never becomes empty on a connected workspace.
-        vcs_connection_id: vcsConnectionId === originalVcsConnectionId ? undefined : vcsConnectionId,
-        vcs_repository: selectedRepository || undefined,
-        vcs_branch: effectiveBranch || undefined,
-        ingress_submodules: vcsConnectionId ? ingressSubmodules : undefined,
+        ...workspaceRepositoryUpdate(currentVcs, originalVcs),
         working_directory: workingDirectory.trim(),
         // Untouched, the version is not sent, so an unrelated save never stamps a pin; Inherit sends
         // null, which clears the workspace's own version (#1069, Q4).
-        terraform_version: versionChoice === null ? undefined : versionChoice || null,
-        auto_queue_runs: autoQueueRuns,
-        auto_apply: autoApply,
+        terraform_version: versionChoice === null ? undefined : versionChoice.value || null,
+        auto_queue_runs: linksFirstRepository || autoQueueRuns !== storedAutoQueueRuns ? autoQueueRuns : undefined,
+        auto_apply: autoApply !== storedAutoApply ? autoApply : undefined,
         allow_destroy_plan: allowDestroyPlan,
         execution_mode: executionMode === 'inherit' ? undefined : executionMode,
         // Null clears the pool, which also takes the workspace out of agent mode, so Agent without a
@@ -282,6 +320,7 @@ function EditWorkspaceFormBody({
         identity_binding_id: identityBindingId,
       });
 
+      await queryClient.invalidateQueries({ queryKey: effectiveSettingsKey });
       toast.success('Workspace updated successfully');
       onOpenChange(false);
       if (onUpdated) {
@@ -305,10 +344,7 @@ function EditWorkspaceFormBody({
     repo.full_name.toLowerCase().includes(repositorySearch.toLowerCase())
   );
 
-  const showStateWarning = hasStateInvalidatingChanges(
-    { vcsConnectionId, selectedRepository, effectiveBranch },
-    { vcsConnectionId: originalVcsConnectionId, selectedRepository: originalRepository, branch: originalBranch },
-  );
+  const showStateWarning = hasStateInvalidatingChanges(currentVcs, originalVcs);
 
   return (
     <>
@@ -351,8 +387,8 @@ function EditWorkspaceFormBody({
         </div>
 
         {/* VCS Connection */}
-        <div className="space-y-2">
-          <Label htmlFor="edit-vcs-connection">VCS Connection (Optional)</Label>
+        <div role="group" aria-labelledby="edit-vcs-connection-label" className="space-y-2">
+          <Label id="edit-vcs-connection-label">VCS Connection (Optional)</Label>
           {loadingVCS ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -374,34 +410,16 @@ function EditWorkspaceFormBody({
                 // state value is the single source of truth for selection.
                 const isSelected = stateVcsId === connIdStr && stateVcsId !== '';
                 return (
-                  <div
+                  <VcsConnectionOption
                     key={conn.id}
-                    className={cn(
-                      'p-3 border-2 rounded-lg transition-all',
-                      isSelected && originalVcsConnectionId ? 'cursor-default' : 'cursor-pointer',
-                      isSelected
-                        ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/20'
-                        : 'border-gray-200 dark:border-white/10 hover:border-blue-300'
-                    )}
-                    onClick={() => {
+                    connection={conn}
+                    // A workspace's own connection cannot be cleared here, only replaced.
+                    className={isSelected && originalVcsConnectionId ? 'cursor-default' : undefined}
+                    selected={isSelected}
+                    onToggle={() => {
                       handleVcsConnectionChange(isSelected ? '' : connIdStr);
                     }}
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        {getVcsProviderIcon(conn.provider)}
-                        <span className="text-sm font-medium">
-                          {getVcsConnectionLabel(conn)}
-                        </span>
-                        <Badge variant="outline" className="text-xs">
-                          {conn.account_type}
-                        </Badge>
-                      </div>
-                      {isSelected && (
-                        <CheckCircle2 className="h-4 w-4 text-blue-500" />
-                      )}
-                    </div>
-                  </div>
+                  />
                 );
               })}
               <Button
@@ -416,8 +434,20 @@ function EditWorkspaceFormBody({
               </Button>
             </div>
           )}
-          {originalVcsConnectionId && (
-            <FieldHint size="sm">You can choose another connection, but disconnecting is not available yet.</FieldHint>
+          {(originalRepository || originalVcsConnectionId) && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              ref={disconnectButtonRef}
+              disabled={updating}
+              onClick={() => {
+                setDisconnectError('');
+                setConfirmDisconnect(true);
+              }}
+            >
+              Disconnect repository
+            </Button>
           )}
         </div>
 
@@ -436,7 +466,11 @@ function EditWorkspaceFormBody({
         )}
 
         {/* Repository (conditional on VCS connection) */}
-        {vcsConnectionId && (
+        {manualRepository && (
+          <ManualVcsRepository connection={manualRepository} repository={selectedRepository} branch={selectedBranch}
+            onRepositoryChange={value => { setSelectedRepository(value); setSelectedBranch(''); }} onBranchChange={setSelectedBranch} />
+        )}
+        {vcsConnectionId && !manualRepository && (
           <div className="space-y-2">
             <Label htmlFor="edit-repository">Repository *</Label>
             {loadingRepos ? (
@@ -522,7 +556,7 @@ function EditWorkspaceFormBody({
         )}
 
         {/* Branch (conditional on repository) */}
-        {selectedRepository && (
+        {selectedRepository && !manualRepository && (
           <div className="space-y-2">
             <Label htmlFor="edit-branch">Branch *</Label>
             {loadingBranches ? (
@@ -532,38 +566,23 @@ function EditWorkspaceFormBody({
               </div>
             ) : (
               <Select
-                value={effectiveBranch}
-                onValueChange={setSelectedBranch}
+                value={selectedBranch || defaultBranchOption}
+                onValueChange={(value) => setSelectedBranch(value === defaultBranchOption ? '' : value)}
                 required
               >
                 <SelectTrigger id="edit-branch">
                   <SelectValue placeholder="Select a branch" />
                 </SelectTrigger>
                 <SelectContent>
-                  {/* Always include the currently selected branch even if not in branches list */}
-                  {effectiveBranch && !branches.some(b => b.name === effectiveBranch) && (
-                    <SelectItem key={effectiveBranch} value={effectiveBranch}>
-                      <div className="flex items-center gap-2">
-                        <GitBranch className="h-4 w-4" />
-                        <span>{effectiveBranch}</span>
-                        {(effectiveBranch === 'main' || effectiveBranch === 'master') && (
-                          <Badge variant="outline" className="ml-2 text-xs">
-                            Default
-                          </Badge>
-                        )}
-                      </div>
-                    </SelectItem>
+                  <SelectItem value={defaultBranchOption}>{defaultBranchLabel(repositoryDefaultBranch)}</SelectItem>
+                  {selectedBranch && !branches.some(b => b.name === selectedBranch) && (
+                    <SelectItem value={selectedBranch}>{selectedBranch}</SelectItem>
                   )}
                   {branches.map((branch) => (
                     <SelectItem key={branch.name} value={branch.name}>
                       <div className="flex items-center gap-2">
                         <GitBranch className="h-4 w-4" />
                         <span>{branch.name}</span>
-                        {(branch.name === 'main' || branch.name === 'master') && (
-                          <Badge variant="outline" className="ml-2 text-xs">
-                            Default
-                          </Badge>
-                        )}
                       </div>
                     </SelectItem>
                   ))}
@@ -583,35 +602,20 @@ function EditWorkspaceFormBody({
           />
         </Field>
 
-        {/* OpenTofu Version */}
         <div className="space-y-2">
-          <Label htmlFor="edit-terraform-version">OpenTofu Version</Label>
-          <Select
-            value={terraformVersion || '__default__'}
-            onValueChange={(value) => {
-              // Radix reports '' when the controlled value changes before its item renders; no
-              // choice here is empty, so that is not the user's pick.
-              if (!value) return;
-              setVersionChoice(value === '__default__' ? '' : value);
-            }}
-          >
-            <SelectTrigger id="edit-terraform-version">
-              <SelectValue placeholder="Inherit" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="__default__">Inherit</SelectItem>
-              {availableTfVersions.map((v) => (
-                <SelectItem key={v.id} value={v.attributes.version}>
-                  {v.attributes.version}{v.attributes.beta ? ' (Beta)' : ''}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {!terraformVersion && (
+          <WorkspaceVersionField
+            id="edit-terraform-version"
+            choice={terraformVersion}
+            onChange={setVersionChoice}
+            versions={availableTfVersions}
+            supportsConstraints={effectiveVersion?.setting !== undefined || orgData?.versionConstraints === true}
+            unmatched={versionChoice === null && !!effectiveVersion?.setting && effectiveVersion.value === null}
+          />
+          {terraformVersion.kind === 'version' && !terraformVersion.value && (
             <InheritedHint
               setting={effective?.tofu_version}
               ownLevel="workspace"
-              describe={v => v}
+              describe={v => v ?? ''}
               testId="edit-tofu-version-inherited"
             />
           )}
@@ -695,7 +699,7 @@ function EditWorkspaceFormBody({
             <Checkbox
               id="edit-auto-queue-runs"
               checked={autoQueueRuns}
-              onCheckedChange={(checked) => setAutoQueueRuns(checked === true)}
+              onCheckedChange={(checked) => setAutoQueueChoice(checked === true)}
             />
             <Label variant="choice" htmlFor="edit-auto-queue-runs">
               Automatically queue runs on VCS push
@@ -704,7 +708,7 @@ function EditWorkspaceFormBody({
         )}
 
         {/* Include Submodules */}
-        {vcsConnectionId && (
+        {vcsConnectionId && !genericGit && (
           <div className="flex items-start space-x-2">
             <Checkbox
               id="edit-ingress-submodules"
@@ -727,7 +731,7 @@ function EditWorkspaceFormBody({
           <Checkbox
             id="edit-auto-apply"
             checked={autoApply}
-            onCheckedChange={(checked) => setAutoApply(checked === true)}
+            onCheckedChange={(checked) => setAutoApplyChoice(checked === true)}
           />
           <Label variant="choice" htmlFor="edit-auto-apply">
             Auto-apply runs
@@ -759,7 +763,7 @@ function EditWorkspaceFormBody({
               onCheckedChange={(checked) => setForceDelete(checked === true)}
             />
             <Label variant="choice" htmlFor="edit-force-delete">
-              Allow force delete - permits deletion even when the workspace has active infrastructure
+              Allow force delete - use force deletion when an API request deletes by workspace name
             </Label>
           </div>
         </div>
@@ -779,6 +783,23 @@ function EditWorkspaceFormBody({
           </GradientButton>
         </DialogFooter>
       </form>
+      <ConfirmDialog
+        open={confirmDisconnect}
+        onOpenChange={(open) => {
+          if (!updating) setConfirmDisconnect(open);
+        }}
+        title="Disconnect repository?"
+        description={`Disconnect ${originalRepository || 'the saved VCS connection'} from this workspace. Pushes and pull requests will stop starting runs, and runs waiting for their configuration will end. Unsaved changes will be discarded.`}
+        confirmLabel="Disconnect repository"
+        variant="destructive"
+        onConfirm={disconnectRepository}
+        loading={updating}
+        error={disconnectError}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          disconnectButtonRef.current?.focus();
+        }}
+      />
     </>
   );
 }

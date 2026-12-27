@@ -4,7 +4,7 @@ import { useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Check, ChevronRight, Copy, PlayCircle } from 'lucide-react';
-import { runsApi, type Run, type Workspace } from '@/api/client';
+import { runsApi, type Run } from '@/api/client';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { metaChipActionClass, metaChipClass } from '@/lib/metaChip';
 import { toast } from '@/lib/toast';
@@ -20,10 +20,9 @@ interface RunCardProps {
   getRunStatusBadge: (run: Run) => ReactNode;
   orgName: string;
   workspaceName: string;
-  workspace?: Workspace | null;
 }
 
-export function RunCard({ run, formatTimeAgo, getRunStatusBadge, orgName, workspaceName, workspace }: RunCardProps) {
+export function RunCard({ run, formatTimeAgo, getRunStatusBadge, orgName, workspaceName }: RunCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
   const copyReset = useRef<number | undefined>(undefined);
@@ -72,7 +71,6 @@ export function RunCard({ run, formatTimeAgo, getRunStatusBadge, orgName, worksp
           <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2 @min-[461px]/run-card:flex-nowrap">
             <RunSourceDisplay
               run={run}
-              workspace={workspace || undefined}
               className="min-w-0 max-w-full [&>button]:relative [&>button]:z-10"
             />
             <span

@@ -12,12 +12,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { CheckCircle2, Loader2, Plus } from 'lucide-react';
-import { cn } from '@/lib/utils';
-import { getVcsProviderIcon, getVcsConnectionLabel, getVcsManageUrl } from '@/lib/vcs';
+import { Loader2, Plus } from 'lucide-react';
+import { getVcsProviderIcon, getVcsManageUrl, vcsCanBrowse } from '@/lib/vcs';
 import { VCSProviderSelector } from '@/components/vcs/VCSProviderSelector';
 import { VCSProjectSelect } from '@/components/vcs/VCSProjectSelect';
+import { ManualVcsRepository } from '@/components/vcs/ManualVcsRepository';
 import type { useVcsRepoBrowser } from '@/components/ansible/useVcsRepoBrowser';
+import { VcsConnectionOption } from '@/components/vcs/VcsConnectionOption';
 
 interface VcsRepoBranchPickerProps {
   organizationName: string;
@@ -38,6 +39,7 @@ export function VcsRepoBranchPicker({ organizationName, browser, disabled = fals
   const [repositorySearch, setRepositorySearch] = useState('');
   const repositorySearchInputRef = useRef<HTMLInputElement>(null);
 
+  const manualRepository = browser.connection && !vcsCanBrowse(browser.connection, 'repository-listing') ? browser.connection : undefined;
   const filteredRepositories = browser.repositories.filter((repo) =>
     repo.full_name.toLowerCase().includes(repositorySearch.toLowerCase())
   );
@@ -45,8 +47,8 @@ export function VcsRepoBranchPicker({ organizationName, browser, disabled = fals
   return (
     <>
       {/* VCS Connection */}
-      <div className="space-y-2">
-        <Label>VCS Connection *</Label>
+      <div role="group" aria-labelledby="vcsrepobranchpicker-vcs-connection" className="space-y-2">
+        <Label id="vcsrepobranchpicker-vcs-connection">VCS Connection *</Label>
         {browser.loadingConnections ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" />
@@ -62,36 +64,15 @@ export function VcsRepoBranchPicker({ organizationName, browser, disabled = fals
         ) : (
           <div className="space-y-2">
             {browser.connections.map((conn) => (
-              <div
+              <VcsConnectionOption
                 key={conn.id}
-                aria-disabled={disabled || undefined}
-                className={cn(
-                  'p-3 border-2 rounded-lg transition-colors',
-                  disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer',
-                  browser.connectionId === conn.id
-                    ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/20'
-                    : cn('border-gray-200 dark:border-white/10', !disabled && 'hover:border-blue-300')
-                )}
-                onClick={() => {
-                  if (disabled) return;
+                connection={conn}
+                disabled={disabled}
+                selected={browser.connectionId === conn.id}
+                onToggle={() => {
                   browser.selectConnection(browser.connectionId === conn.id ? '' : conn.id);
                 }}
-              >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    {getVcsProviderIcon(conn.provider, 'h-4 w-4')}
-                    <span className="text-sm font-medium">
-                      {getVcsConnectionLabel(conn)}
-                    </span>
-                    <Badge variant="outline" className="text-xs">
-                      {conn.account_type}
-                    </Badge>
-                  </div>
-                  {browser.connectionId === conn.id && (
-                    <CheckCircle2 className="h-4 w-4 text-blue-500" />
-                  )}
-                </div>
-              </div>
+              />
             ))}
             <Button
               type="button"
@@ -118,9 +99,13 @@ export function VcsRepoBranchPicker({ organizationName, browser, disabled = fals
       )}
 
       {/* Repository Selector */}
-      {browser.connectionId && (
+      {manualRepository && (
+        <ManualVcsRepository connection={manualRepository} repository={browser.repository}
+          branch={browser.branch} onRepositoryChange={browser.selectRepository} onBranchChange={browser.selectBranch} disabled={disabled} />
+      )}
+      {browser.connectionId && !manualRepository && (
         <div className="space-y-2">
-          <Label>Repository *</Label>
+          <Label htmlFor="vcsrepobranchpicker-repository">Repository *</Label>
           {browser.loadingRepos ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -151,7 +136,7 @@ export function VcsRepoBranchPicker({ organizationName, browser, disabled = fals
                 }
               }}
             >
-              <SelectTrigger>
+              <SelectTrigger id="vcsrepobranchpicker-repository">
                 <SelectValue placeholder="Select a repository" />
               </SelectTrigger>
               <SelectContent className="max-h-[300px]">
@@ -198,9 +183,9 @@ export function VcsRepoBranchPicker({ organizationName, browser, disabled = fals
       )}
 
       {/* Branch Selector */}
-      {browser.repository && (
+      {browser.repository && !manualRepository && (
         <div className="space-y-2">
-          <Label>Branch *</Label>
+          <Label htmlFor="vcsrepobranchpicker-branch">Branch *</Label>
           {browser.loadingBranches ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -208,7 +193,7 @@ export function VcsRepoBranchPicker({ organizationName, browser, disabled = fals
             </div>
           ) : (
             <Select value={browser.branch} onValueChange={browser.selectBranch}>
-              <SelectTrigger>
+              <SelectTrigger id="vcsrepobranchpicker-branch">
                 <SelectValue placeholder="Select a branch" />
               </SelectTrigger>
               <SelectContent>

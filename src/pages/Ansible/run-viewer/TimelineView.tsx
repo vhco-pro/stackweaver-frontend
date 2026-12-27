@@ -10,7 +10,7 @@
 import { cn } from '@/lib/utils';
 import { Surface } from '@/components/ui/surface';
 import { resultFor, taskAggregate, type RunModel, type TaskMeta } from './model';
-import { STATUS_META, formatDuration, shortPath } from './status';
+import { STATUS_META, countNoun, formatDuration, shortPath } from './status';
 
 interface TimelineViewProps {
   model: RunModel;
@@ -47,7 +47,7 @@ export function TimelineView({ model, tasks, onSelectTask }: TimelineViewProps) 
         const left = ((task.startMs - model.startMs) / totalMs) * 100;
         const width = Math.max(((task.endMs - task.startMs) / totalMs) * 100, 0.6);
         const duration = formatDuration(task.endMs - task.startMs);
-        const label = `${task.name}, ${duration}, ${hostCount} hosts${badCount > 0 ? `, ${badCount} failed or unreachable` : ''}. Open details.`;
+        const label = `${task.name}, ${duration}, ${hostCount} ${countNoun(hostCount, 'host')}${badCount > 0 ? `, ${badCount} failed or unreachable` : ''}. Open details.`;
 
         return (
           <div key={task.id} className="grid grid-cols-[minmax(140px,220px)_1fr_3.5rem] items-center gap-3">

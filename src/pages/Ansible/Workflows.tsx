@@ -339,7 +339,7 @@ export default function Workflows() {
                     <TableCell>
                       <Link 
                         to={`/${selectedOrg}/ansible/workflows/${workflow.id}`}
-                        className="flex flex-col hover:text-primary"
+                        className="flex flex-col hover:text-primary max-sm:min-h-11 max-sm:justify-center"
                       >
                         <span className="font-medium">{workflow.name}</span>
                         {workflow.description && (

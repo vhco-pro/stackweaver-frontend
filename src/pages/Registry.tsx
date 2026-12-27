@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Navigate, useParams, useNavigate } from 'react-router-dom';
+import { Link, Navigate, useParams, useNavigate } from 'react-router-dom';
 import { Package, Plus, Clock, Download, GitBranch, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
@@ -239,10 +239,10 @@ export default function Registry() {
           ) : (
             <div className="space-y-4">
               {filteredModules.map((module) => (
-                <div
+                <Link
                   key={module.id}
-                  className="group border rounded-lg p-6 hover:shadow-md transition-shadow cursor-pointer bg-card"
-                  onClick={() => { void navigate(`/app/${selectedOrg}/registry/modules/${module.name}/${module.provider}`); }}
+                  to={`/app/${selectedOrg}/registry/modules/${module.name}/${module.provider}`}
+                  className="group block border rounded-lg p-6 hover:shadow-md transition-shadow bg-card focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                 >
                   <div className="flex items-start justify-between mb-3">
                     <div className="min-w-0 flex-1">
@@ -287,7 +287,7 @@ export default function Registry() {
                       </div>
                     </div>
                   </div>
-                </div>
+                </Link>
               ))}
             </div>
           )}

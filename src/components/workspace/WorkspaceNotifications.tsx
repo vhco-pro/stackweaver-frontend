@@ -77,7 +77,8 @@ export function WorkspaceNotifications({ scope = 'workspaces', id }: { scope?: N
 
   const toggleMutation = useMutation({
     mutationFn: (c: NotificationConfig) => notificationsApi.update(c.id, { enabled: !c.enabled }),
-    onSuccess: () => void invalidate(),
+    onError: (e: unknown) => { toast.error(e instanceof Error ? e.message : 'Could not change notification delivery'); },
+    onSettled: () => void invalidate(),
   });
 
   const deleteMutation = useMutation({
@@ -118,13 +119,13 @@ export function WorkspaceNotifications({ scope = 'workspaces', id }: { scope?: N
         <div className="rounded-xl border border-white/10 bg-white/5 dark:bg-black/10 p-4 space-y-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label>Name</Label>
-              <Input value={name} onChange={e => { setName(e.target.value); }} placeholder="e.g. Slack #infra" />
+              <Label htmlFor="workspacenotifications-name">Name</Label>
+              <Input id="workspacenotifications-name" value={name} onChange={e => { setName(e.target.value); }} placeholder="e.g. Slack #infra" />
             </div>
             <div className="space-y-2">
-              <Label>Destination</Label>
+              <Label htmlFor="workspacenotifications-destination">Destination</Label>
               <Select value={destination} onValueChange={setDestination}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger id="workspacenotifications-destination"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {DESTINATIONS.map(d => <SelectItem key={d.value} value={d.value}>{d.label}</SelectItem>)}
                 </SelectContent>
@@ -132,18 +133,18 @@ export function WorkspaceNotifications({ scope = 'workspaces', id }: { scope?: N
             </div>
           </div>
           <div className="space-y-2">
-            <Label>URL</Label>
-            <Input value={url} onChange={e => { setUrl(e.target.value); }} placeholder="https://hooks.example.com/..." />
+            <Label htmlFor="workspacenotifications-url">URL</Label>
+            <Input id="workspacenotifications-url" value={url} onChange={e => { setUrl(e.target.value); }} placeholder="https://hooks.example.com/..." />
           </div>
           {destination === 'generic' && (
             <div className="space-y-2">
-              <Label>HMAC token (optional)</Label>
-              <Input type="password" value={token} onChange={e => { setToken(e.target.value); }} placeholder="Signs the payload with X-TFE-Notification-Signature" />
+              <Label htmlFor="workspacenotifications-hmac-token-optional">HMAC token (optional)</Label>
+              <Input id="workspacenotifications-hmac-token-optional" type="password" value={token} onChange={e => { setToken(e.target.value); }} placeholder="Signs the payload with X-TFE-Notification-Signature" />
             </div>
           )}
           <div className="space-y-2">
-            <Label>Triggers</Label>
-            <div className="flex flex-wrap gap-3">
+            <Label id="notification-triggers-label">Triggers</Label>
+            <div role="group" aria-labelledby="notification-triggers-label" className="flex flex-wrap gap-3">
               {availableTriggers.map(t => (
                 <label key={t.id} className="flex items-center gap-2 text-sm cursor-pointer">
                   <Checkbox checked={triggers.includes(t.id)} onCheckedChange={() => { toggleTrigger(t.id); }} />
