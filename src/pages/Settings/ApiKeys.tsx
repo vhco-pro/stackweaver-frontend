@@ -29,6 +29,26 @@ import { FieldHint } from '@/components/ui/field';
 // "acts-as-user" token is a separate, user-scoped surface (`terraform login`).
 type ScopeType = 'org' | 'project' | 'runner';
 
+const PERMISSIONS = ['read', 'write', 'admin'] as const;
+type Permission = (typeof PERMISSIONS)[number];
+
+const PERMISSION_LABELS: Record<Permission, string> = { read: 'Read', write: 'Write', admin: 'Admin' };
+
+// What each permission allows. The same three mean something else for a project key: Admin there
+// administers the project's workspaces, not the organization.
+const PERMISSION_HINTS: Record<Exclude<ScopeType, 'runner'>, Record<Permission, string>> = {
+  org: {
+    read: 'View what you can see in the organization.',
+    write: 'Also change workspaces, runs, variables, projects, the registry, run tasks and Ansible resources.',
+    admin: 'Also manage members, teams, organization and team tokens, organization settings, VCS connections, Git credentials, SSH keys, cloud identities and agent pools.',
+  },
+  project: {
+    read: "View the project's workspaces, runs, variables and Ansible resources.",
+    write: "Also start runs and jobs, and change the project's workspaces, variables and Ansible resources.",
+    admin: "Also administer the project's workspaces: force-unlock them and manage their run tasks, run triggers and notifications.",
+  },
+};
+
 export default function ApiKeysSettings() {
   const { orgName } = useParams<{ orgName: string }>();
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -43,7 +63,7 @@ export default function ApiKeysSettings() {
   // Scope selection state
   const [scopeType, setScopeType] = useState<ScopeType>('org');
   const [selectedProjectId, setSelectedProjectId] = useState<string>('');
-  const [permissions, setPermissions] = useState<{ read: boolean; write: boolean; admin: boolean }>({
+  const [permissions, setPermissions] = useState<Record<Permission, boolean>>({
     read: false,
     write: false,
     admin: false,
@@ -421,45 +441,27 @@ export default function ApiKeysSettings() {
                 <div className="space-y-2">
                   <Label>Permissions</Label>
                   <div className="space-y-2">
-                    <div className="flex items-center space-x-2">
-                      <Checkbox
-                        id="perm-read"
-                        checked={permissions.read}
-                        onCheckedChange={(checked) =>
-                          setPermissions({ ...permissions, read: checked === true })
-                        }
-                        disabled={creating}
-                      />
-                      <Label variant="choice" htmlFor="perm-read">
-                        Read
-                      </Label>
-                    </div>
-                    <div className="flex items-center space-x-2">
-                      <Checkbox
-                        id="perm-write"
-                        checked={permissions.write}
-                        onCheckedChange={(checked) =>
-                          setPermissions({ ...permissions, write: checked === true })
-                        }
-                        disabled={creating}
-                      />
-                      <Label variant="choice" htmlFor="perm-write">
-                        Write
-                      </Label>
-                    </div>
-                    <div className="flex items-center space-x-2">
-                      <Checkbox
-                        id="perm-admin"
-                        checked={permissions.admin}
-                        onCheckedChange={(checked) =>
-                          setPermissions({ ...permissions, admin: checked === true })
-                        }
-                        disabled={creating}
-                      />
-                      <Label variant="choice" htmlFor="perm-admin">
-                        Admin
-                      </Label>
-                    </div>
+                    {PERMISSIONS.map((permission) => (
+                      <div key={permission}>
+                        <div className="flex items-center space-x-2">
+                          <Checkbox
+                            id={`perm-${permission}`}
+                            aria-describedby={`perm-${permission}-hint`}
+                            checked={permissions[permission]}
+                            onCheckedChange={(checked) =>
+                              setPermissions({ ...permissions, [permission]: checked === true })
+                            }
+                            disabled={creating}
+                          />
+                          <Label variant="choice" htmlFor={`perm-${permission}`}>
+                            {PERMISSION_LABELS[permission]}
+                          </Label>
+                        </div>
+                        <FieldHint id={`perm-${permission}-hint`} className="ml-6">
+                          {PERMISSION_HINTS[scopeType][permission]}
+                        </FieldHint>
+                      </div>
+                    ))}
                   </div>
                 </div>
               )}

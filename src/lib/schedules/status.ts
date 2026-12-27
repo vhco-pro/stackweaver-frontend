@@ -136,8 +136,19 @@ export function cutRunsNote(schedule: AnsibleSchedule): string | null {
   return `Lists the newest ${schedule.recent_runs?.length ?? 0} of ${recentRunTotal(counts) + skipped} runs${skipped ? ' and skipped occurrences' : ''} in the last 24 hours.`;
 }
 
-/** The schedule's next run as a local time with its zone abbreviation, from S1 when served. */
-export function nextRunOf(schedule: AnsibleSchedule, upcoming: Upcoming | null | undefined, now: number) {
+/**
+ * The schedule's next run as a local time with its zone abbreviation, from S1 when served.
+ * An empty detail response (`bounded: false`) is authoritative and returns null. A horizon-bounded
+ * list response (`bounded: true`) falls back to `next_run_at` only for valid later runs: for an
+ * enabled schedule, a cursor already at or before `now` is suppressed because S1 would have
+ * returned it as due if it were still runnable.
+ */
+export function nextRunOf(
+  schedule: AnsibleSchedule,
+  upcoming: Upcoming | null | undefined,
+  now: number,
+  options?: { bounded?: boolean },
+) {
   const first = upcoming?.runs[0];
   const today = zonedParts(now, schedule.timezone).day;
   if (first) {
@@ -150,10 +161,52 @@ export function nextRunOf(schedule: AnsibleSchedule, upcoming: Upcoming | null |
       movedFrom: first.adjustment === 'moved' ? first.slot : undefined,
     };
   }
+  const bounded = options?.bounded === true;
+  if (upcoming && !bounded) return null;
   if (!schedule.next_run_at) return null;
+  if (bounded && schedule.status === 'enabled' && !(Date.parse(schedule.next_run_at) > now)) return null;
   const p = zonedParts(schedule.next_run_at, schedule.timezone);
   return { at: schedule.next_run_at, time: showClock(p.time), day: p.day === today ? '' : dayLabel(p.day, today), abbreviation: zoneAbbreviation(schedule.next_run_at, schedule.timezone), movedFrom: undefined };
 }
+
+/** The request for the upcoming runs of the listed schedules, as far as a page tells its states apart. */
+export interface UpcomingRequest {
+  data: Record<string, Upcoming> | null | undefined;
+  isPending: boolean;
+}
+
+/** Why the answer that holds a schedule's upcoming runs is not there. */
+export type UnknownRun = 'loading' | 'failed' | 'absent';
+
+/** Why a request for upcoming runs holds no answer, or undefined when it holds one. */
+export function unknownRunOf(request: { data: unknown; isPending: boolean }): UnknownRun | undefined {
+  if (request.isPending) return 'loading';
+  if (request.data === null) return 'absent';
+  return request.data === undefined ? 'failed' : undefined;
+}
+
+/**
+ * Why an enabled schedule on the list shows no next run (nextRunOf is null). The list asks for the
+ * next 24 hours, so an empty answer proves no more than that ('quiet'). The schedule has ended only
+ * when its end date has passed as well, or when the scheduler stored no next run for it.
+ */
+export type MissingRun = 'ended' | 'quiet' | UnknownRun;
+
+export function missingRunOf(schedule: AnsibleSchedule, request: UpcomingRequest, now: number): MissingRun {
+  const unknown = unknownRunOf(request);
+  if (unknown) return unknown;
+  if (!request.data?.[schedule.id]) return 'failed';
+  const isPastEnd = !!schedule.end_date_time && Date.parse(schedule.end_date_time) <= now;
+  return isPastEnd || !schedule.next_run_at ? 'ended' : 'quiet';
+}
+
+/** The words for a next run that is not shown. 'ended' has each page's own. */
+export const MISSING_RUN_TEXT: Record<Exclude<MissingRun, 'ended'>, string> = {
+  quiet: 'No run in the next 24 hours',
+  loading: 'Loading runs…',
+  failed: 'Runs could not be loaded',
+  absent: 'Not available from this API version',
+};
 
 /** The zone's short name at an instant, as the browser knows it ("CET", "GMT+1"). */
 export function zoneAbbreviation(iso: string, timeZone: string): string {

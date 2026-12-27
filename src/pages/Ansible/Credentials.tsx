@@ -1,9 +1,10 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
-import { useParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useParams } from 'react-router-dom';
 import { useOrganization } from '@/contexts/OrganizationContext';
+import { useCredentialTypes } from '@/hooks/useCredentialTypes';
 import { usePermissions } from '@/hooks/usePermissions';
 import {
   ansibleCredentialsApi,
@@ -15,6 +16,7 @@ import { projectsApi } from '@/api/client';
 import { getAnsibleCredentialFromJsonApi } from '@/utils/ansible-jsonapi';
 import { fetchAllPages } from '@/lib/pagination';
 import { refusedAttribute } from '@/lib/attributeRefusal';
+import { refreshCredentials } from '@/lib/credentialQueries';
 import {
   BecomePasswordInput,
   ConnectionSettingsFields,
@@ -36,9 +38,21 @@ import {
   describeConnection,
   draftForType,
   isMachineType,
+  normalizePrivateKey,
   refusalOf,
   type FieldRefusal,
 } from '@/components/ansible/credentialConnection';
+import { CustomCredentialFields } from '@/components/ansible/CustomCredentialFields';
+import {
+  NO_CUSTOM_FORM,
+  changedInputs,
+  currentDraft,
+  isOutdated,
+  missingFields,
+  newCustomDraft,
+  storedCustomDraft,
+  typeChanged,
+} from '@/components/ansible/customCredential';
 import { Pager } from '@/components/ui/pager';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
@@ -69,7 +83,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
-import { Field } from '@/components/ui/field';
+import { Field, FieldError } from '@/components/ui/field';
 import { Textarea } from '@/components/ui/textarea';
 import {
   Select,
@@ -91,6 +105,7 @@ import {
   Lock,
   Eye,
   EyeOff,
+  FileKey,
   KeyRound,
   Package,
 } from 'lucide-react';
@@ -107,20 +122,21 @@ const CREDENTIAL_TYPES: { value: CredentialType; label: string; description: str
   { value: 'registry', label: 'Container registry', description: 'Username and password or token to pull a run image' },
 ];
 
-// normalizePrivateKey repairs a pasted SSH private key so it loads cleanly.
-// CRLF and lone-CR line endings (common from browser/Windows pastes) and stray
-// surrounding whitespace otherwise make the key fail with "error in libcrypto"
-// on the runner. The backend normalizes too; this is a friendlier client-side
-// guard applied on submit (not while typing). Empty input is returned as-is.
-function normalizePrivateKey(key: string): string {
-  if (!key) return key;
-  return key.replace(/\r\n/g, '\n').replace(/\r/g, '').trim() + '\n';
-}
-
 /** The attributes whose refusal has a field to be shown at. */
 const FORM_ATTRIBUTES = new Set(['ssh-private-key', 'ssh-passphrase', 'ssh-become-user', 'become-method', 'ssh-port', 'become-password']);
 
 const WHOLE_ORGANIZATION = 'organization';
+
+/** A custom type as a choice of the type pickers, beside the built-in ones. */
+const CUSTOM = 'custom:';
+const customTypeOf = (choice: string) => (choice.startsWith(CUSTOM) ? choice.slice(CUSTOM.length) : undefined);
+
+/** What a credential's badge says: a custom one goes by the name of its type. */
+const typeLabel = (credential: AnsibleCredential) =>
+  (credential.type === 'custom' ? credential.credential_type_name || 'Custom' : credential.type.toUpperCase());
+
+/** The field of a custom credential's type that a refusal of the API names. */
+const refusedInput = (attribute: string | undefined) => (attribute?.startsWith('inputs/') ? attribute.slice('inputs/'.length) : undefined);
 
 /** Whether a credential serves the whole organization (null) or one project. */
 function AvailabilityField({ id, value, onChange, projects, loadFailed, organizationWide }: {
@@ -169,6 +185,23 @@ function canEditAzureSubscription(credential: AnsibleCredential): boolean {
 
 const NO_CREDENTIALS: { credentials: AnsibleCredential[]; connectionSettings: boolean } = { credentials: [], connectionSettings: false };
 
+/**
+ * Tells one opening of a dialog from the next, for an answer that arrives after the dialog was closed: it must
+ * change nothing in the one that is open by then.
+ */
+function newDialogTurns() {
+  let turn = 0;
+  return {
+    /** The dialog was closed. */
+    end: () => { turn += 1; },
+    /** Remembers the current opening, and says later whether it is still that one. */
+    current: () => {
+      const sent = turn;
+      return () => turn === sent;
+    },
+  };
+}
+
 export default function Credentials() {
   const { orgName } = useParams<{ orgName: string }>();
   const { currentOrg } = useOrganization();
@@ -179,15 +212,23 @@ export default function Credentials() {
     credential.project_id === null ? canManageAnsible : canManageCredentials;
 
   const [searchQuery, setSearchQuery] = useState('');
-  const [typeFilter, setTypeFilter] = useState<CredentialType | 'all'>('all');
+  const [typeFilter, setTypeFilter] = useState<string>('all');
   const [credPage, setCredPage] = useState(1);
 
-  const { data: { credentials, connectionSettings } = NO_CREDENTIALS, isLoading: loading, isError: loadFailed, refetch: refetchCredentials } = useQuery({
-    queryKey: ['credentials', selectedOrg, typeFilter],
+  const queryClient = useQueryClient();
+  // Null from an API without them and for someone who may not read them: only the built-in types are offered.
+  const { types: customTypes, isError: customTypesFailed, refetch: refetchCustomTypes } = useCredentialTypes(selectedOrg);
+  const customTypeById = (id?: string) => customTypes?.find((type) => type.id === id);
+  // The API filters by kind; which of the custom types is told apart here.
+  const customFilter = customTypeOf(typeFilter);
+  const listedType = typeFilter === 'all' ? undefined : customFilter ? 'custom' : typeFilter as CredentialType;
+
+  const { data: { credentials, connectionSettings } = NO_CREDENTIALS, isLoading: loading, isError: loadFailed } = useQuery({
+    queryKey: ['credentials', selectedOrg, listedType ?? 'all'],
     queryFn: async () => {
       let capabilities: string[] | undefined;
       const { items } = await fetchAllPages(
-        (page, pageSize) => ansibleCredentialsApi.list(selectedOrg, typeFilter === 'all' ? undefined : typeFilter, { page, pageSize }),
+        (page, pageSize) => ansibleCredentialsApi.list(selectedOrg, listedType, { page, pageSize }),
         (meta) => { capabilities = meta?.capabilities; },
       );
       return {
@@ -202,6 +243,9 @@ export default function Credentials() {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [credentialToDelete, setCredentialToDelete] = useState<AnsibleCredential | null>(null);
+  const [createTurns] = useState(newDialogTurns);
+  const [editTurns] = useState(newDialogTurns);
+  const [deleteTurns] = useState(newDialogTurns);
   const [creating, setCreating] = useState(false);
   const [deleting, setDeleting] = useState(false);
   
@@ -230,6 +274,16 @@ export default function Credentials() {
   const [connection, setConnection] = useState(NO_CONNECTION_SETTINGS);
   const [createRefusal, setCreateRefusal] = useState<FieldRefusal>();
 
+  // The values of a custom credential, for each dialog its own. Until one is changed the form shows what the
+  // type and the credential hold, which may arrive after the dialog opened.
+  const [createCustom, setCreateCustom] = useState(NO_CUSTOM_FORM);
+  const [editCustom, setEditCustom] = useState(NO_CUSTOM_FORM);
+  const createType = customTypeById(formData.credential_type_id);
+  const editType = customTypeById(credentialToEdit?.credential_type_id);
+  const createDraft = currentDraft(createCustom, createType) ?? newCustomDraft(createType?.inputs ?? {});
+  const storedDraft = storedCustomDraft(editType?.inputs ?? {}, credentialToEdit?.inputs);
+  const editDraft = currentDraft(editCustom, editType) ?? storedDraft;
+
   const { data: projects = [], isError: projectsFailed } = useQuery({
     queryKey: ['credentialProjects', selectedOrg],
     queryFn: () => projectsApi.listAll(selectedOrg),
@@ -238,8 +292,9 @@ export default function Credentials() {
 
   // Filter credentials
   const filteredCredentials = credentials.filter((cred) =>
-    cred.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    cred.description?.toLowerCase().includes(searchQuery.toLowerCase())
+    (!customFilter || cred.credential_type_id === customFilter) &&
+    (cred.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+    cred.description?.toLowerCase().includes(searchQuery.toLowerCase()))
   );
 
   const CRED_PAGE_SIZE = 12;
@@ -249,6 +304,8 @@ export default function Credentials() {
     (currentCredPage - 1) * CRED_PAGE_SIZE,
     currentCredPage * CRED_PAGE_SIZE,
   );
+
+  const refresh = () => { void refreshCredentials(queryClient, selectedOrg); };
 
   const handleCreate = async () => {
     if (!formData.name.trim()) {
@@ -264,46 +321,65 @@ export default function Credentials() {
     const refusal = withSettings ? refusalOf(connection) : undefined;
     setCreateRefusal(refusal);
     if (refusal) return;
+    const missing = createType ? missingFields(createType.inputs, createDraft) : {};
+    setCreateCustom((form) => ({ ...form, errors: missing }));
+    if (Object.keys(missing).length > 0) return;
 
+    const stillOpen = createTurns.current();
     setCreating(true);
     try {
       const payload: CreateCredentialInput = withSettings ? { ...formData, ...changedConnection(connection) } : { ...formData };
       if (payload.ssh_private_key) payload.ssh_private_key = normalizePrivateKey(payload.ssh_private_key);
+      if (createType) {
+        payload.inputs = changedInputs(createType.inputs, createDraft) ?? {};
+        payload.inputs_version = createType.inputs_version;
+      }
       const res = await ansibleCredentialsApi.create(selectedOrg, payload);
       getAnsibleCredentialFromJsonApi(res.data);
-      void refetchCredentials();
-      setCreateDialogOpen(false);
-      resetForm();
+      refresh();
+      if (stillOpen()) closeCreateDialog();
       toast.success('Credential created successfully');
     } catch (err: unknown) {
       console.error('Failed to create credential:', err);
       const errorMessage = err instanceof Error ? err.message : 'Failed to create credential';
       const attribute = refusedAttribute(err);
       const shown = withSettings ? FORM_ATTRIBUTES.has(attribute ?? '') : formData.type === 'vault' && attribute === 'vault-id';
-      if (attribute && shown) setCreateRefusal({ attribute, message: errorMessage });
+      const input = refusedInput(attribute);
+      if (typeChanged(err)) refresh();
+      if (!stillOpen()) toast.error(errorMessage);
+      else if (typeChanged(err)) {
+        setCreateCustom({ errors: {}, outdated: true });
+      } else if (input && createType?.inputs.fields?.some((field) => field.id === input)) setCreateCustom((form) => ({ ...form, errors: { [input]: errorMessage } }));
+      else if (attribute && shown) setCreateRefusal({ attribute, message: errorMessage });
       else toast.error(errorMessage);
     } finally {
-      setCreating(false);
+      if (stillOpen()) setCreating(false);
     }
   };
 
   const handleDelete = async () => {
     if (!credentialToDelete) return;
 
+    const stillOpen = deleteTurns.current();
     setDeleting(true);
     try {
       await ansibleCredentialsApi.delete(credentialToDelete.id);
-      void refetchCredentials();
-      setDeleteDialogOpen(false);
-      setCredentialToDelete(null);
+      refresh();
+      if (stillOpen()) closeDeleteDialog();
       toast.success('Credential deleted successfully');
     } catch (err: unknown) {
       console.error('Failed to delete credential:', err);
       const errorMessage = err instanceof Error ? err.message : 'Failed to delete credential';
       toast.error(errorMessage);
     } finally {
-      setDeleting(false);
+      if (stillOpen()) setDeleting(false);
     }
+  };
+
+  const closeDeleteDialog = () => {
+    deleteTurns.end();
+    setDeleteDialogOpen(false);
+    setDeleting(false);
   };
 
   const handleEdit = async () => {
@@ -325,7 +401,11 @@ export default function Credentials() {
     const refusal = withSettings ? refusalOf(editConnection, editKey, editBecomePassword) : undefined;
     setEditRefusal(refusal);
     if (refusal) return;
+    const missing = editType ? missingFields(editType.inputs, editDraft, credentialToEdit.secret_inputs_set) : {};
+    setEditCustom((form) => ({ ...form, errors: missing }));
+    if (Object.keys(missing).length > 0) return;
 
+    const stillOpen = editTurns.current();
     setSaving(true);
     try {
       const payload: Parameters<typeof ansibleCredentialsApi.update>[1] = {
@@ -355,23 +435,30 @@ export default function Credentials() {
         );
         if (payload.ssh_private_key) payload.ssh_private_key = normalizePrivateKey(payload.ssh_private_key);
       }
+      if (editType) {
+        payload.inputs = changedInputs(editType.inputs, editDraft, storedDraft);
+        payload.inputs_version = editType.inputs_version;
+      }
       const res = await ansibleCredentialsApi.update(credentialToEdit.id, payload);
       getAnsibleCredentialFromJsonApi(res.data);
-      void refetchCredentials();
-      setEditDialogOpen(false);
-      setCredentialToEdit(null);
-      setEditForm({ name: '', description: '', username: '', azureSubscriptionId: '', newPassword: '', confirmPassword: '', projectId: undefined });
-      setEditKey(KEEP_KEY);
-      setEditBecomePassword(KEEP_BECOME_PASSWORD);
+      refresh();
+      if (stillOpen()) closeEditDialog();
       toast.success('Credential updated successfully');
     } catch (err: unknown) {
       console.error('Failed to update credential:', err);
       const errorMessage = err instanceof Error ? err.message : 'Failed to update credential';
-      const attribute = withSettings ? refusedAttribute(err) : undefined;
-      if (attribute && FORM_ATTRIBUTES.has(attribute)) setEditRefusal({ attribute, message: errorMessage });
+      const refused = refusedAttribute(err);
+      const attribute = withSettings ? refused : undefined;
+      const input = refusedInput(refused);
+      if (typeChanged(err)) refresh();
+      if (!stillOpen()) toast.error(errorMessage);
+      else if (typeChanged(err)) {
+        setEditCustom({ errors: {}, outdated: true });
+      } else if (input && editType?.inputs.fields?.some((field) => field.id === input)) setEditCustom((form) => ({ ...form, errors: { [input]: errorMessage } }));
+      else if (attribute && FORM_ATTRIBUTES.has(attribute)) setEditRefusal({ attribute, message: errorMessage });
       else toast.error(errorMessage);
     } finally {
-      setSaving(false);
+      if (stillOpen()) setSaving(false);
     }
   };
 
@@ -391,10 +478,30 @@ export default function Credentials() {
     setEditBecomePassword(KEEP_BECOME_PASSWORD);
     setEditConnection(connectionFormOf(credential));
     setEditRefusal(undefined);
+    setEditCustom(NO_CUSTOM_FORM);
     setEditDialogOpen(true);
   };
 
-  const resetForm = () => {
+  // Every way out of a dialog comes here, so that nothing that was typed into it outlives it.
+  const closeEditDialog = () => {
+    editTurns.end();
+    setEditDialogOpen(false);
+    setSaving(false);
+    setCredentialToEdit(null);
+    setEditForm({ name: '', description: '', username: '', azureSubscriptionId: '', newPassword: '', confirmPassword: '', projectId: undefined });
+    setEditKey(KEEP_KEY);
+    setEditBecomePassword(KEEP_BECOME_PASSWORD);
+    setEditCustom(NO_CUSTOM_FORM);
+  };
+
+  const openCreateDialog = () => {
+    setCreateDialogOpen(true);
+  };
+
+  const closeCreateDialog = () => {
+    createTurns.end();
+    setCreateDialogOpen(false);
+    setCreating(false);
     setFormData({
       name: '',
       description: '',
@@ -402,6 +509,7 @@ export default function Credentials() {
     });
     setConnection(NO_CONNECTION_SETTINGS);
     setCreateRefusal(undefined);
+    setCreateCustom(NO_CUSTOM_FORM);
     // Reset password visibility
     setShowPassword(false);
     setShowVaultPassword(false);
@@ -423,6 +531,8 @@ export default function Credentials() {
         return <Server className="h-4 w-4" />;
       case 'registry':
         return <Package className="h-4 w-4" />;
+      case 'custom':
+        return <FileKey className="h-4 w-4" />;
       default:
         return <Shield className="h-4 w-4" />;
     }
@@ -445,6 +555,8 @@ export default function Credentials() {
         return 'bg-cyan-500/10 text-cyan-600 border-cyan-500/20';
       case 'registry':
         return 'bg-indigo-500/10 text-indigo-600 border-indigo-500/20';
+      case 'custom':
+        return 'bg-purple-500/10 text-purple-700 dark:text-purple-400 border-purple-500/20';
       default:
         return 'bg-gray-500/10 text-gray-600 border-gray-500/20';
     }
@@ -727,15 +839,30 @@ export default function Credentials() {
             </div>
           </>
         );
+      case 'custom':
+        return createType && (
+          <CustomCredentialFields
+            key={createType.id} idPrefix="custom-" type={createType.inputs}
+            draft={createDraft} errors={createCustom.errors} outdated={isOutdated(createCustom, createType)}
+            onChange={(draft) => { setCreateCustom({ draft, version: createType.inputs_version, errors: {} }); }}
+          />
+        );
       default:
         return null;
     }
   };
 
+  const customTypesError = customTypesFailed && (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <FieldError>The custom types could not be loaded.</FieldError>
+      <Button type="button" variant="outline" size="sm" onClick={() => { void refetchCustomTypes(); }}>Retry</Button>
+    </div>
+  );
+
   // Defined once and handed to both the header and the empty-state card: the header does not
   // render it while there is nothing to list, so the action never appears twice.
   const newCredentialAction = canManageAnsible ? (
-    <GradientButton ramp="app" onClick={() => setCreateDialogOpen(true)} className="w-auto px-4 py-2">
+    <GradientButton ramp="app" onClick={openCreateDialog} className="w-auto px-4 py-2">
       <Plus className="h-4 w-4 mr-2" />
       New Credential
     </GradientButton>
@@ -756,6 +883,14 @@ export default function Credentials() {
       subtitle="Manage Ansible credentials for automation"
       backTo={{ to: orgName ? `/app/${orgName}/settings` : '/settings', label: 'Back to Settings' }}
       action={newCredentialAction}
+      actions={customTypes && (
+        <Button asChild variant="outline">
+          <Link to={`/app/${selectedOrg}/settings/credential-types`}>
+            <FileKey className="h-4 w-4 mr-2" aria-hidden="true" />
+            Credential types
+          </Link>
+        </Button>
+      )}
       listState={listState}
     />
   );
@@ -776,7 +911,7 @@ export default function Credentials() {
       {header}
 
       {/* Create Credential Dialog */}
-      <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
+      <Dialog open={createDialogOpen} onOpenChange={(next) => { if (!next) closeCreateDialog(); }}>
         <PageDialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Create Credential</DialogTitle>
@@ -803,11 +938,19 @@ export default function Credentials() {
                 onChange={(e) => setFormData({ ...formData, description: e.target.value })}
               />
             </div>
-            <Field label="Type" htmlFor="type" hint={CREDENTIAL_TYPES.find((t) => t.value === formData.type)?.description} hintSize="sm">
+            <Field
+              label="Type"
+              htmlFor="type"
+              hint={createType ? createType.description : CREDENTIAL_TYPES.find((t) => t.value === formData.type)?.description}
+              hintSize="sm"
+            >
               <Select
-                value={formData.type}
-                onValueChange={(value: CredentialType) => {
-                  setFormData(draftForType(formData, value));
+                value={createType ? CUSTOM + createType.id : formData.type}
+                onValueChange={(choice) => {
+                  const type = customTypeById(customTypeOf(choice));
+                  const value = type ? 'custom' : choice as CredentialType;
+                  setFormData({ ...draftForType(formData, value), credential_type_id: type?.id });
+                  setCreateCustom(NO_CUSTOM_FORM);
                   if (!isMachineType(value)) setConnection(NO_CONNECTION_SETTINGS);
                   setCreateRefusal(undefined);
                 }}
@@ -824,9 +967,18 @@ export default function Credentials() {
                       </div>
                     </SelectItem>
                   ))}
+                  {customTypes?.map((type) => (
+                    <SelectItem key={type.id} value={CUSTOM + type.id}>
+                      <div className="flex items-center gap-2">
+                        {getTypeIcon('custom')}
+                        <span>{type.name}</span>
+                      </div>
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </Field>
+            {customTypesError}
             <AvailabilityField
               id="available-to"
               value={formData.project_id}
@@ -838,7 +990,7 @@ export default function Credentials() {
             {renderCredentialFields()}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setCreateDialogOpen(false)}>
+            <Button variant="outline" onClick={closeCreateDialog}>
               Cancel
             </Button>
             <GradientButton
@@ -866,9 +1018,9 @@ export default function Credentials() {
         />
         <Select
           value={typeFilter}
-          onValueChange={(value) => { setTypeFilter(value as CredentialType | 'all'); setCredPage(1); }}
+          onValueChange={(value) => { setTypeFilter(value); setCredPage(1); }}
         >
-          <SelectTrigger className="w-[180px]">
+          <SelectTrigger className="w-[180px]" aria-label="Filter by type">
             <SelectValue placeholder="Filter by type" />
           </SelectTrigger>
           <SelectContent>
@@ -877,6 +1029,9 @@ export default function Credentials() {
               <SelectItem key={type.value} value={type.value}>
                 {type.label}
               </SelectItem>
+            ))}
+            {customTypes?.map((type) => (
+              <SelectItem key={type.id} value={CUSTOM + type.id}>{type.name}</SelectItem>
             ))}
           </SelectContent>
         </Select>
@@ -957,7 +1112,7 @@ export default function Credentials() {
                     className={getTypeBadgeColor(credential.type)}
                   >
                     {getTypeIcon(credential.type)}
-                    <span className="ml-1">{credential.type.toUpperCase()}</span>
+                    <span className="ml-1">{typeLabel(credential)}</span>
                   </Badge>
                   {connectionSettings && credential.applies_connection_settings && (
                     <Badge variant="outline" title={describeConnection(credential)}>Connection settings</Badge>
@@ -981,7 +1136,7 @@ export default function Credentials() {
       )}
 
       {/* Delete Confirmation Dialog */}
-      <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
+      <Dialog open={deleteDialogOpen} onOpenChange={(next) => { if (!next) closeDeleteDialog(); }}>
         <PageDialogContent>
           <DialogHeader>
             <DialogTitle>Delete Credential</DialogTitle>
@@ -991,7 +1146,7 @@ export default function Credentials() {
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setDeleteDialogOpen(false)}>
+            <Button variant="outline" onClick={closeDeleteDialog}>
               Cancel
             </Button>
             <Button variant="destructive" onClick={() => { void handleDelete(); }} disabled={deleting}>
@@ -1003,7 +1158,7 @@ export default function Credentials() {
       </Dialog>
 
       {/* Edit Credential Dialog */}
-      <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
+      <Dialog open={editDialogOpen} onOpenChange={(next) => { if (!next) closeEditDialog(); }}>
         <PageDialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Edit Credential</DialogTitle>
@@ -1113,6 +1268,14 @@ export default function Credentials() {
                 />
               </>
             )}
+            {credentialToEdit?.type === 'custom' && (editType ? (
+              <CustomCredentialFields
+                key={credentialToEdit.id} idPrefix="edit-custom-" type={editType.inputs}
+                draft={editDraft} errors={editCustom.errors} outdated={isOutdated(editCustom, editType)}
+                onChange={(draft) => { setEditCustom({ draft, version: editType.inputs_version, errors: {} }); }}
+                stored={credentialToEdit.secret_inputs_set ?? []}
+              />
+            ) : customTypesError)}
             {editForm.projectId !== undefined && (
               <AvailabilityField
                 id="edit-available-to"
@@ -1127,14 +1290,14 @@ export default function Credentials() {
               <div className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Badge variant="outline" className={getTypeBadgeColor(credentialToEdit.type)}>
                   {getTypeIcon(credentialToEdit.type)}
-                  <span className="ml-1">{credentialToEdit.type.toUpperCase()}</span>
+                  <span className="ml-1">{typeLabel(credentialToEdit)}</span>
                 </Badge>
                 <span>Type cannot be changed</span>
               </div>
             )}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setEditDialogOpen(false)}>
+            <Button variant="outline" onClick={closeEditDialog}>
               Cancel
             </Button>
             <GradientButton

@@ -17,6 +17,16 @@ export function isMachineType(type: CredentialType): boolean {
   return type === 'ssh' || type === 'machine-ssh';
 }
 
+// normalizePrivateKey repairs a pasted SSH private key so it loads cleanly.
+// CRLF and lone-CR line endings (common from browser/Windows pastes) and stray
+// surrounding whitespace otherwise make the key fail with "error in libcrypto"
+// on the runner. The backend normalizes too; this is a friendlier client-side
+// guard applied on submit (not while typing). Empty input is returned as-is.
+export function normalizePrivateKey(key: string): string {
+  if (!key) return key;
+  return key.replace(/\r\n/g, '\n').replace(/\r/g, '').trim() + '\n';
+}
+
 /**
  * A new credential's form after its type was changed. What was typed into fields the new type does not
  * have is dropped: it is no longer on the page, and must not be sent or come back.

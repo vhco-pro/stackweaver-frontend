@@ -19,6 +19,9 @@ import type {
   AnsiblePlaybook,
   AnsibleInventory,
   AnsibleCredential,
+  AnsibleCredentialType,
+  CredentialInputValue,
+  CredentialTypeInputs,
   AnsibleJobTemplate,
   AnsibleTemplateRun,
   AnsibleInventoryHost,
@@ -102,6 +105,21 @@ export function parseJobDocument(text: string): unknown {
   return doc;
 }
 
+/**
+ * Parses a page of a job's events. A large integer in a task's result, such as an ID, becomes the text of its
+ * digits, because a number would round it: where a result is shown as JSON it stands in quotes. A browser
+ * that cannot tell how a number was written shows it rounded.
+ */
+export function parseJobEvents(text: string): unknown {
+  // A shorter integer is exact, and a reviver makes a large page slow to read.
+  if (!/\d{16}/.test(text)) return JSON.parse(text);
+  const exactIntegers: SourceReviver = (_, value, context) =>
+    typeof value === 'number' && context?.source && /^-?\d+$/.test(context.source) && String(value) !== context.source
+      ? context.source
+      : value;
+  return JSON.parse(text, exactIntegers);
+}
+
 export function getAnsibleJobFromJsonApi(resource: JsonApiResource): AnsibleJob {
   return {
     id: resource.id,
@@ -126,7 +144,7 @@ export function getAnsibleJobFromJsonApi(resource: JsonApiResource): AnsibleJob 
     tags: getAttribute<string>(resource, 'tags'),
     skip_tags: getAttribute<string>(resource, 'skip-tags'),
     verbosity: getAttribute<number>(resource, 'verbosity', 0) || 0,
-    forks: getAttribute<number>(resource, 'forks', 5) || 5,
+    forks: getAttribute<number>(resource, 'forks', 0) ?? 0,
     become: getAttribute<boolean>(resource, 'become-enabled', false) || false,
     become_user: getAttribute<string>(resource, 'become-user'),
     hosts_ok: getAttribute<number>(resource, 'hosts-ok', 0) || 0,
@@ -286,8 +304,27 @@ export function getAnsibleCredentialFromJsonApi(resource: JsonApiResource): Ansi
     has_become_password: getAttribute<boolean>(resource, 'has-become-password'),
     applies_connection_settings: getAttribute<boolean>(resource, 'applies-connection-settings'),
     vault_id: getAttribute<string>(resource, 'vault-id'),
+    credential_type_id: getRelationship(resource, 'credential-type')?.id,
+    credential_type_name: getAttribute<string>(resource, 'credential-type-name'),
+    inputs: getAttribute<Record<string, CredentialInputValue>>(resource, 'inputs'),
+    secret_inputs_set: getAttribute<string[]>(resource, 'secret-inputs-set'),
     created_at: getAttribute<string>(resource, 'created-at', '') || '',
     updated_at: getAttribute<string>(resource, 'updated-at', '') || '',
+  };
+}
+
+/**
+ * Transform JSON:API resource to flat AnsibleCredentialType object
+ */
+export function getAnsibleCredentialTypeFromJsonApi(resource: JsonApiResource): AnsibleCredentialType {
+  return {
+    id: resource.id,
+    name: getAttribute<string>(resource, 'name', '') || '',
+    description: getAttribute<string>(resource, 'description', '') || '',
+    inputs: getAttribute<CredentialTypeInputs>(resource, 'inputs') ?? {},
+    inputs_version: getAttribute<string>(resource, 'inputs-version'),
+    injectors: getAttribute<Record<string, unknown>>(resource, 'injectors') ?? {},
+    credential_count: getAttribute<number>(resource, 'credential-count', 0) ?? 0,
   };
 }
 
@@ -309,7 +346,7 @@ export function getAnsibleJobTemplateFromJsonApi(resource: JsonApiResource): Ans
     tags: getAttribute<string>(resource, 'tags'),
     skip_tags: getAttribute<string>(resource, 'skip-tags'),
     verbosity: getAttribute<number>(resource, 'verbosity', 0) || 0,
-    forks: getAttribute<number>(resource, 'forks', 5) || 5,
+    forks: getAttribute<number>(resource, 'forks', 0) ?? 0,
     become: getAttribute<boolean>(resource, 'become-enabled', false) || false,
     become_user: getAttribute<string>(resource, 'become-user'),
     enabled: getAttribute<boolean>(resource, 'enabled', true) ?? true,

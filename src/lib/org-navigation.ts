@@ -26,6 +26,7 @@ export const ORG_SECTIONS = [
   'settings/api-keys',
   'settings/authentication-token',
   'settings/change-requests',
+  'settings/credential-types',
   'settings/credentials',
   'settings/oidc',
   'settings/runners',

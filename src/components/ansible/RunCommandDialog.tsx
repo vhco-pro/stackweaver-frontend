@@ -19,6 +19,8 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Field, FieldHint } from '@/components/ui/field';
+import { ForksInputField } from '@/components/ansible/ForksInputField';
+import { parseForks } from '@/lib/ansibleForks';
 import {
   Select,
   SelectContent,
@@ -60,7 +62,7 @@ export function RunCommandDialog({ open, onOpenChange, inventoryId, orgName, pro
     credential_id: '',
     agent_pool_id: '',
     verbosity: 0,
-    forks: 5,
+    forks: '',
     become_enabled: false,
     ...MODES_OFF,
   });
@@ -135,6 +137,11 @@ export function RunCommandDialog({ open, onOpenChange, inventoryId, orgName, pro
       toast.error('Pick a module');
       return;
     }
+    const parsedForks = parseForks(form.forks);
+    if (parsedForks.error) {
+      toast.error(parsedForks.error);
+      return;
+    }
     setBusy(true);
     try {
       const res = await ansibleAdHocApi.runCommand(inventoryId, {
@@ -145,7 +152,7 @@ export function RunCommandDialog({ open, onOpenChange, inventoryId, orgName, pro
         credential_id: credentialId || undefined,
         agent_pool_id: form.agent_pool_id || undefined,
         verbosity: form.verbosity,
-        forks: form.forks,
+        forks: parsedForks.forks,
         become_enabled: form.become_enabled,
         ...Object.fromEntries(modeSwitches.filter((mode) => form[mode.key]).map((mode) => [mode.key, true])),
       });
@@ -268,16 +275,11 @@ export function RunCommandDialog({ open, onOpenChange, inventoryId, orgName, pro
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="adhoc-forks">Forks</Label>
-              <Input
-                id="adhoc-forks"
-                type="number"
-                min={1}
-                value={form.forks}
-                onChange={(e) => { setForm({ ...form, forks: Number(e.target.value) || 5 }); }}
-              />
-            </div>
+            <ForksInputField
+              id="adhoc-forks"
+              value={form.forks}
+              onChange={(value) => { setForm({ ...form, forks: value }); }}
+            />
           </div>
           <div className="flex items-center justify-between rounded-md border px-3 py-2">
             <Label variant="choice" htmlFor="adhoc-become">Privilege escalation (become)</Label>

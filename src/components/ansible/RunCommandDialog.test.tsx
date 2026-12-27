@@ -324,3 +324,39 @@ describe('RunCommandDialog check and diff mode', () => {
     expect(sent()).not.toHaveProperty('diff_mode');
   });
 });
+
+describe('RunCommandDialog forks (#1607)', () => {
+  it('refuses malformed forks text like an incomplete exponent without launching', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    const run = screen.getByRole('button', { name: 'Run' });
+    await waitFor(() => { expect(run).toBeEnabled(); });
+
+    const forksInput = screen.getByLabelText(/^Forks/);
+    await user.type(forksInput, '1e');
+    await user.click(run);
+
+    expect(forksInput).toHaveValue('1e');
+    expect(forksInput).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent(/whole number/i);
+    expect(ansibleAdHocApi.runCommand).not.toHaveBeenCalled();
+  });
+
+  it('sends forks 0 when left empty and refuses negative forks', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    const run = screen.getByRole('button', { name: 'Run' });
+    await waitFor(() => { expect(run).toBeEnabled(); });
+
+    const forksInput = screen.getByLabelText(/^Forks/);
+    await user.type(forksInput, '-2');
+    await user.click(run);
+    expect(screen.getByRole('alert')).toHaveTextContent(/negative/i);
+    expect(ansibleAdHocApi.runCommand).not.toHaveBeenCalled();
+
+    await user.clear(forksInput);
+    await user.click(run);
+    await waitFor(() => { expect(ansibleAdHocApi.runCommand).toHaveBeenCalledTimes(1); });
+    expect(vi.mocked(ansibleAdHocApi.runCommand).mock.calls[0][1]).toMatchObject({ forks: 0 });
+  });
+});

@@ -46,6 +46,8 @@ import { SearchField } from '@/components/ui/search-field';
 import { Badge } from '@/components/ui/badge';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { ForksInputField } from '@/components/ansible/ForksInputField';
+import { formatForks, parseForks } from '@/lib/ansibleForks';
 import {
   Select,
   SelectContent,
@@ -190,7 +192,8 @@ export default function JobTemplates() {
     credential_id: '',
     agent_pool_id: '',
     verbosity: 0,
-    forks: 5,
+    // '' means 0 (set by ansible.cfg, or Ansible's default of 5).
+    forks: '',
     become: false,
   });
   const [playbookSelection, setPlaybookSelection] = useState<PlaybookSelection>(null);
@@ -354,6 +357,11 @@ export default function JobTemplates() {
       toast.error('Inventory is required');
       return;
     }
+    const parsedForks = parseForks(createForm.forks);
+    if (parsedForks.error) {
+      toast.error(parsedForks.error);
+      return;
+    }
 
     setCreating(true);
     try {
@@ -381,7 +389,7 @@ export default function JobTemplates() {
         credential_ids: createForm.credential_id ? [createForm.credential_id] : undefined,
         agent_pool_id: createForm.agent_pool_id || undefined,
         verbosity: createForm.verbosity,
-        forks: createForm.forks,
+        forks: parsedForks.forks,
         become: createForm.become,
         ...(jobTypesSupported ? createRunMode : {}),
         ...(promptsSupported ? createPrompts : {}),
@@ -402,7 +410,7 @@ export default function JobTemplates() {
         credential_id: '',
         agent_pool_id: '',
         verbosity: 0,
-        forks: 5,
+        forks: '',
         become: false,
       });
       setPlaybookSelection(null);
@@ -711,7 +719,7 @@ export default function JobTemplates() {
 
                   {/* Forks */}
                   <Badge variant="secondary" className="gap-1">
-                    Forks: {template.forks || 5}
+                    Forks: {formatForks(template.forks)}
                   </Badge>
 
                   {/* Become */}
@@ -854,7 +862,9 @@ export default function JobTemplates() {
                 <SelectContent>
                   <SelectItem value="__none__">None</SelectItem>
                   {credentials.map((cred) => (
-                    <SelectItem key={cred.id} value={cred.id}>{cred.name}</SelectItem>
+                    <SelectItem key={cred.id} value={cred.id}>
+                      {cred.credential_type_name ? `${cred.name} (${cred.credential_type_name})` : cred.name}
+                    </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
@@ -899,16 +909,11 @@ export default function JobTemplates() {
                   </SelectContent>
                 </Select>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="forks">Forks</Label>
-                <Input
-                  id="forks"
-                  type="number"
-                  min="1"
-                  value={createForm.forks}
-                  onChange={(e) => setCreateForm({ ...createForm, forks: parseInt(e.target.value) || 5 })}
-                />
-              </div>
+              <ForksInputField
+                id="forks"
+                value={createForm.forks}
+                onChange={(value) => setCreateForm({ ...createForm, forks: value })}
+              />
             </div>
           </fieldset>
           <DialogFooter>

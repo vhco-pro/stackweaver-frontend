@@ -32,7 +32,7 @@ function errorMessageFrom(errorData: { errors?: { detail?: string; title?: strin
 
 // refusalsFrom is every error of a failed request with the request member it is about.
 function refusalsFrom(
-  errorData: { errors?: { detail?: string; title?: string; source?: { pointer?: string } }[] },
+  errorData: { errors?: { detail?: string; title?: string; code?: string; source?: { pointer?: string } }[] },
   fallback: string,
 ): Refusal[] {
   if (!Array.isArray(errorData.errors)) return [];
@@ -131,6 +131,8 @@ class ApiClient {
           );
           // The request member the error is about (source.pointer), read by refusedAttribute.
           (error as Error & { pointer?: string }).pointer = errorData.errors?.[0]?.source?.pointer;
+          // Tells answers of one status apart, where the API names a code.
+          (error as Error & { code?: string }).code = errorData.errors?.[0]?.code;
           // Every error of the document, read by refusalsAt: a request can be refused for several values.
           (error as Error & { refusals?: Refusal[] }).refusals = refusalsFrom(errorData, errorMessage);
           throw error;

@@ -76,6 +76,7 @@
   {"path": "/app/:orgName/settings/organization","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout"},{"name": "OrganizationSettings"}]},
   {"path": "/app/:orgName/ansible/inventories","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout","width": "wide"},{"name": "AnsibleInventories"}]},
   {"path": "/app/:orgName/ansible/inventories/:inventoryId","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout"},{"name": "AnsibleInventoryDetail"}]},
+  {"path": "/app/:orgName/settings/credential-types","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout"},{"name": "AnsibleCredentialTypes"}]},
   {"path": "/app/:orgName/settings/credentials","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout","width": "wide"},{"name": "AnsibleCredentials"}]},
   {"path": "/app/:orgName/ansible/jobs","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout"},{"name": "AnsibleJobs"}]},
   {"path": "/app/:orgName/ansible/jobs/:jobId","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout","width": "wide"},{"name": "AnsibleJobDetail"}]},

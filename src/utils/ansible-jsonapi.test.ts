@@ -77,9 +77,14 @@ describe('getAnsibleJobFromJsonApi', () => {
     expect(job.name).toBe('');
     expect(job.status).toBe('pending');
     expect(job.verbosity).toBe(0);
-    expect(job.forks).toBe(5);
+    expect(job.forks).toBe(0);
     expect(job.become).toBe(false);
     expect(job.inventory_sync_warnings).toEqual([]);
+  });
+
+  it('preserves forks 0 and 5', () => {
+    expect(getAnsibleJobFromJsonApi(makeResource('ansible-jobs', { forks: 0 })).forks).toBe(0);
+    expect(getAnsibleJobFromJsonApi(makeResource('ansible-jobs', { forks: 5 })).forks).toBe(5);
   });
 
   it('maps inventory sync warnings from kebab-case members', () => {
@@ -236,6 +241,12 @@ describe('getAnsibleJobTemplateFromJsonApi', () => {
     expect(tpl.project_id).toBe('proj-1');
     expect(tpl.playbook_id).toBe('pb-1');
     expect(tpl.inventory_id).toBe('inv-1');
+    expect(tpl.forks).toBe(5);
+  });
+
+  it('preserves forks 0 and defaults missing forks to 0', () => {
+    expect(getAnsibleJobTemplateFromJsonApi(makeResource('ansible-job-templates', { forks: 0 })).forks).toBe(0);
+    expect(getAnsibleJobTemplateFromJsonApi(makeResource('ansible-job-templates', {})).forks).toBe(0);
   });
 });
 

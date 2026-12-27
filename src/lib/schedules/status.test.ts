@@ -5,7 +5,8 @@
 
 import { describe, it, expect } from 'vitest';
 import type { AnsibleSchedule, ScheduleRunCounts } from '@/api/ansible';
-import { areRunsWithheld, isLastOccurrenceSkipped, isLaunchRefused, isRunInProgress, lastWorkflowRunOf, latestFailureOf, scheduleRefreshInterval } from './status';
+import { areRunsWithheld, isLastOccurrenceSkipped, isLaunchRefused, isRunInProgress, lastWorkflowRunOf, latestFailureOf, nextRunOf, scheduleRefreshInterval } from './status';
+import type { Upcoming } from './api';
 
 const counts = (o: Partial<ScheduleRunCounts> = {}): ScheduleRunCounts => ({ pending: 0, running: 0, successful: 0, failed: 0, canceled: 0, ...o });
 
@@ -85,5 +86,45 @@ describe("whether a schedule's most recent occurrence was skipped", () => {
     ['an API without the key', { last_run_at: '2027-03-27T08:00:00Z', last_skipped_at: at }, false],
   ])('%s', (_, dates, skipped) => {
     expect(isLastOccurrenceSkipped(workflowSchedule(dates))).toBe(skipped);
+  });
+});
+
+describe('nextRunOf', () => {
+  const now = Date.parse('2027-03-27T10:00:00Z');
+  const emptyUpcoming: Upcoming = { timezone: 'UTC', rule: 'wall-clock', runs: [], clockChanges: [], truncated: false };
+  const dueUpcoming: Upcoming = {
+    timezone: 'UTC', rule: 'wall-clock', clockChanges: [], truncated: false,
+    runs: [{ at: '2027-03-27T09:30:00Z', utcOffsetSeconds: 0, zoneAbbreviation: 'UTC', adjustment: null, due: true }],
+  };
+
+  it('honors an empty detail response instead of falling back to next_run_at', () => {
+    const expired = workflowSchedule({ next_run_at: '2027-03-27T08:00:00Z' });
+    expect(nextRunOf(expired, emptyUpcoming, now)).toBeNull();
+    const future = workflowSchedule({ next_run_at: '2027-03-30T02:00:00Z' });
+    expect(nextRunOf(future, emptyUpcoming, now)).toBeNull();
+  });
+
+  it('falls back to next_run_at on detail when S1 is absent', () => {
+    const future = workflowSchedule({ next_run_at: '2027-03-28T02:00:00Z' });
+    expect(nextRunOf(future, null, now)?.at).toBe('2027-03-28T02:00:00Z');
+    expect(nextRunOf(future, undefined, now)?.at).toBe('2027-03-28T02:00:00Z');
+  });
+
+  it('suppresses a past cursor fallback for an enabled schedule on a bounded list while keeping a valid future run', () => {
+    const expired = workflowSchedule({ status: 'enabled', next_run_at: '2027-03-27T08:00:00Z' });
+    const atNow = workflowSchedule({ status: 'enabled', next_run_at: '2027-03-27T10:00:00Z' });
+    const future = workflowSchedule({ status: 'enabled', next_run_at: '2027-03-30T02:00:00Z' });
+    const disabled = workflowSchedule({ status: 'disabled', next_run_at: '2027-03-27T08:00:00Z' });
+
+    expect(nextRunOf(expired, emptyUpcoming, now, { bounded: true })).toBeNull();
+    expect(nextRunOf(atNow, emptyUpcoming, now, { bounded: true })).toBeNull();
+    expect(nextRunOf(future, emptyUpcoming, now, { bounded: true })?.at).toBe('2027-03-30T02:00:00Z');
+    expect(nextRunOf(disabled, emptyUpcoming, now, { bounded: true })?.at).toBe('2027-03-27T08:00:00Z');
+  });
+
+  it('keeps an overdue due run when S1 explicitly returns it', () => {
+    const due = workflowSchedule({ status: 'enabled', next_run_at: '2027-03-27T09:30:00Z' });
+    expect(nextRunOf(due, dueUpcoming, now)?.at).toBe('2027-03-27T09:30:00Z');
+    expect(nextRunOf(due, dueUpcoming, now, { bounded: true })?.at).toBe('2027-03-27T09:30:00Z');
   });
 });

@@ -72,6 +72,7 @@ const AzureDevOpsCallback = deferredPage(() => import('./pages/VCS/AzureDevOpsCa
 const AnsibleInventories = deferredPage(() => import('./pages/Ansible/Inventories'), 'AnsibleInventories');
 const AnsibleInventoryDetail = deferredPage(() => import('./pages/Ansible/InventoryDetail'), 'AnsibleInventoryDetail');
 const AnsibleCredentials = deferredPage(() => import('./pages/Ansible/Credentials'), 'AnsibleCredentials');
+const AnsibleCredentialTypes = deferredPage(() => import('./pages/Ansible/CredentialTypes'), 'AnsibleCredentialTypes');
 const AnsibleJobs = deferredPage(() => import('./pages/Ansible/Jobs'), 'AnsibleJobs');
 const AnsibleJobDetail = deferredPage(() => import('./pages/Ansible/JobDetail'), 'AnsibleJobDetail');
 const AnsiblePlaybooks = deferredPage(() => import('./pages/Ansible/Playbooks'), 'AnsiblePlaybooks');
@@ -775,6 +776,18 @@ export const appRoutes = createRoutesFromElements(<>
                   <OrganizationGuard>
                     <Layout>
                       <AnsibleInventoryDetail />
+                    </Layout>
+                  </OrganizationGuard>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/app/:orgName/settings/credential-types"
+              element={
+                <ProtectedRoute>
+                  <OrganizationGuard>
+                    <Layout>
+                      <AnsibleCredentialTypes />
                     </Layout>
                   </OrganizationGuard>
                 </ProtectedRoute>
