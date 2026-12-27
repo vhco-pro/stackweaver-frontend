@@ -30,6 +30,10 @@ import { dangerOutline } from '@/lib/surfaces';
 
 export default function RunnerDetail() {
   const { orgName, runnerId } = useParams<{ orgName: string; runnerId: string }>();
+  return <RunnerPage key={`${orgName}/${runnerId}`} orgName={orgName} runnerId={runnerId} />;
+}
+
+function RunnerPage({ orgName, runnerId }: { orgName?: string; runnerId?: string }) {
   const navigate = useNavigate();
   const [editingRunnerId, setEditingRunnerId] = useState<string | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -352,7 +356,7 @@ export default function RunnerDetail() {
                 <span className="text-muted-foreground">Agent Pool</span>
                 <Link
                   to={`/app/${orgName}/settings/agent-pools`}
-                  className="text-primary hover:underline"
+                  className="touch-target text-primary hover:underline"
                 >
                   {runner.agent_pool_name}
                 </Link>

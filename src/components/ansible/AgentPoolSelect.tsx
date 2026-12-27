@@ -3,6 +3,7 @@
 import type { AgentPool } from '@/api/client';
 import type { AnsibleLaunchPools } from '@/api/ansible';
 import { namedLaunchPoolChoices, projectDefaultPoolLabel } from '@/utils/ansible-jsonapi';
+import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { FieldHint } from '@/components/ui/field';
@@ -14,11 +15,12 @@ interface AgentPoolSelectProps {
   id: string;
   agentPools: AgentPool[];
   /**
-   * The template project's launch-pools read (#1376). When given, the choices are its pools and
-   * the empty choice is the project default; without it the select offers Hosted capacity and
-   * `agentPools`, as against an API without the read.
+   * The template project's launch-pools read. Null means the endpoint answered 404.
    */
-  launchPools?: AnsibleLaunchPools | null;
+  launchPools: AnsibleLaunchPools | null | undefined;
+  launchPoolsError?: string;
+  retryLaunchPools?: () => void;
+  unavailablePoolName?: string;
   /** The chosen pool's ID; empty runs the job template on the project default, or Hosted capacity. */
   value: string;
   onChange: (agentPoolId: string) => void;
@@ -30,9 +32,27 @@ interface AgentPoolSelectProps {
  * Hosted capacity or one of the organization's agent pools. The job template create and edit
  * dialogs share it.
  */
-export function AgentPoolSelect({ id, agentPools, launchPools, value, onChange }: AgentPoolSelectProps) {
+export function AgentPoolSelect({
+  id, agentPools, launchPools, launchPoolsError, retryLaunchPools, unavailablePoolName, value, onChange,
+}: AgentPoolSelectProps) {
+  if (launchPools === undefined) {
+    return (
+      <div role="group" aria-labelledby={`${id}-label`} className="space-y-2">
+        <Label id={`${id}-label`}>Agent pool (optional)</Label>
+        {retryLaunchPools ? (
+          <div role="alert" className="flex items-center justify-between gap-4 text-sm text-destructive">
+            <span>{launchPoolsError || 'The launch pools could not be loaded.'}</span>
+            <Button variant="outline" size="sm" onClick={retryLaunchPools}>Try again</Button>
+          </div>
+        ) : (
+          <p role="status" className="text-sm text-muted-foreground">Loading launch pools</p>
+        )}
+      </div>
+    );
+  }
   if (launchPools) {
     const defaultLabel = projectDefaultPoolLabel(launchPools);
+    const unavailable = value && !launchPools.pools.some((pool) => pool.id === value);
     return (
       <div className="space-y-2">
         <Label htmlFor={id}>Agent pool (optional)</Label>
@@ -42,6 +62,9 @@ export function AgentPoolSelect({ id, agentPools, launchPools, value, onChange }
           </SelectTrigger>
           <SelectContent>
             <SelectItem value={PROJECT_DEFAULT}>{defaultLabel}</SelectItem>
+            {unavailable && (
+              <SelectItem value={value} disabled>{unavailablePoolName || 'Selected pool'} (unavailable)</SelectItem>
+            )}
             {namedLaunchPoolChoices(launchPools, value).map((pool) => (
               <SelectItem key={pool.id} value={pool.id}>{pool.name}</SelectItem>
             ))}

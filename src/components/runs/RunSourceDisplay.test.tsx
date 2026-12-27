@@ -1,11 +1,11 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 import { fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Run, Workspace } from '@/api/client';
+import type { Run } from '@/api/client';
 import { RunSourceDisplay } from './RunSourceDisplay';
 
 const run = (fields: Partial<Run>) => ({ id: 'run-1', ...fields }) as Run;
-const workspace = { vcs_provider: 'github', vcs_repository: 'acme/network' } as Workspace;
+const recorded = { 'source-repository': 'acme/original', 'source-vcs-provider': 'github' } as const;
 
 describe('RunSourceDisplay', () => {
   afterEach(() => { vi.restoreAllMocks(); });
@@ -35,8 +35,7 @@ describe('RunSourceDisplay', () => {
   it('keeps the commit of a VCS configuration on a run queued from the UI', () => {
     render(
       <RunSourceDisplay
-        run={run({ source: 'tfe-ui', 'configuration-version-source': 'tfe-vcs', 'commit-hash': '7f3c9a1e0b2d' })}
-        workspace={workspace}
+        run={run({ ...recorded, source: 'tfe-ui', 'configuration-version-source': 'tfe-vcs', 'commit-hash': '7f3c9a1e0b2d' })}
       />,
     );
     expect(screen.getByTitle('Triggered via UI').textContent).toBe('via UI');
@@ -52,13 +51,13 @@ describe('RunSourceDisplay', () => {
     render(
       <RunSourceDisplay
         run={run({
+          ...recorded,
           'configuration-version-source': 'tfe-vcs',
           'pr-number': 42,
           'source-branch': 'feat/network-tags',
           'commit-hash': '7f3c9a1e0b2d4c6f',
           committer: 'alex.devries',
         })}
-        workspace={workspace}
       />,
     );
     expect(screen.getByTitle('Triggered via VCS').textContent).toBe('via VCS');
@@ -77,21 +76,28 @@ describe('RunSourceDisplay', () => {
     expect(screen.queryByText(committer)).not.toBeInTheDocument();
   });
 
+  it('opens the recorded repository after the workspace has been relinked', () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    render(<RunSourceDisplay run={run({ ...recorded, 'configuration-version-source': 'tfe-vcs', 'pr-number': 42 })} />);
+    fireEvent.click(screen.getByTitle('Open pull request #42'));
+    expect(open).toHaveBeenCalledWith('https://github.com/acme/original/pull/42', '_blank', 'noopener,noreferrer');
+  });
+
   it('opens a linked chip in a new tab without following the surrounding card link', () => {
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     const onCardClick = vi.fn();
     render(
       <div onClick={onCardClick}>
-        <RunSourceDisplay run={run({ 'configuration-version-source': 'tfe-vcs', 'pr-number': 42 })} workspace={workspace} />
+        <RunSourceDisplay run={run({ ...recorded, 'configuration-version-source': 'tfe-vcs', 'pr-number': 42 })} />
       </div>,
     );
     fireEvent.click(screen.getByTitle('Open pull request #42'));
-    expect(open).toHaveBeenCalledWith('https://github.com/acme/network/pull/42', '_blank', 'noopener,noreferrer');
+    expect(open).toHaveBeenCalledWith('https://github.com/acme/original/pull/42', '_blank', 'noopener,noreferrer');
     expect(onCardClick).not.toHaveBeenCalled();
   });
 
-  it('keeps VCS facts static when the workspace has no repository to link to', () => {
-    render(<RunSourceDisplay run={run({ 'configuration-version-source': 'tfe-vcs', 'commit-hash': '7f3c9a1e0b2d' })} />);
+  it.each(['acme/original', undefined])('keeps VCS facts static without a recorded connection (%s)', (repository) => {
+    render(<RunSourceDisplay run={run({ 'source-repository': repository, 'configuration-version-source': 'tfe-vcs', 'commit-hash': '7f3c9a1e0b2d' })} />);
     const chip = screen.getByTitle('Commit 7f3c9a1');
     expect(chip.tagName).toBe('SPAN');
   });

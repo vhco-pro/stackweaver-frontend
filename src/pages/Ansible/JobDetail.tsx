@@ -1,5 +1,6 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
+import { ReadError } from '@/components/layout/ReadError';
 import { useState, useMemo, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate } from 'react-router-dom';
@@ -11,8 +12,6 @@ import {
   type AnsibleJobWait,
   type AnsibleJob,
   type AnsibleJobEvent,
-  type AnsiblePlaybook,
-  type AnsibleInventory,
 } from '@/api/ansible';
 import {
   getAnsibleJobFromJsonApi,
@@ -220,48 +219,23 @@ export default function JobDetail() {
 
   const isActive = (status?: string) => ['pending', 'running'].includes(status ?? '');
 
-  // Fetch job details (job + playbook + inventory).
-  // While the job is pending/running this refetches every 3s (React Query's
-  // refetchInterval, not a hand-rolled setInterval); the playbook and inventory
-  // are fetched once and carried forward, so a poll is a single request.
   const jobDetailQuery = useQuery({
     queryKey: ['jobDetail', jobId],
-    queryFn: async () => {
-      const cached = queryClient.getQueryData<{
-        job: AnsibleJob;
-        playbook: AnsiblePlaybook | null;
-        inventory: AnsibleInventory | null;
-      }>(['jobDetail', jobId]);
-
-      const response = await ansibleJobsApi.get(jobId!);
-      const jobData = getAnsibleJobFromJsonApi(response.data);
-
-      let playbookData: AnsiblePlaybook | null =
-        cached?.playbook && cached.playbook.id === jobData.playbook_id ? cached.playbook : null;
-      if (jobData.playbook_id && !playbookData) {
-        try {
-          const playbookResponse = await ansiblePlaybooksApi.get(jobData.playbook_id);
-          playbookData = getAnsiblePlaybookFromJsonApi(playbookResponse.data);
-        } catch (err) {
-          console.error('Failed to load playbook:', err);
-        }
-      }
-
-      let inventoryData: AnsibleInventory | null =
-        cached?.inventory && cached.inventory.id === jobData.inventory_id ? cached.inventory : null;
-      if (jobData.inventory_id && !inventoryData) {
-        try {
-          const inventoryResponse = await ansibleInventoriesApi.get(jobData.inventory_id);
-          inventoryData = getAnsibleInventoryFromJsonApi(inventoryResponse.data);
-        } catch (err) {
-          console.error('Failed to load inventory:', err);
-        }
-      }
-
-      return { job: jobData, playbook: playbookData, inventory: inventoryData };
-    },
+    queryFn: async () => ({ job: getAnsibleJobFromJsonApi((await ansibleJobsApi.get(jobId!)).data) }),
     enabled: !!jobId,
     refetchInterval: (query) => (isActive(query.state.data?.job.status) ? 3000 : false),
+  });
+  const playbookId = jobDetailQuery.data?.job.playbook_id;
+  const inventoryId = jobDetailQuery.data?.job.inventory_id;
+  const playbookQuery = useQuery({
+    queryKey: ['job-detail-playbook', playbookId],
+    queryFn: async () => getAnsiblePlaybookFromJsonApi((await ansiblePlaybooksApi.get(playbookId!)).data),
+    enabled: !!playbookId,
+  });
+  const inventoryQuery = useQuery({
+    queryKey: ['job-detail-inventory', inventoryId],
+    queryFn: async () => getAnsibleInventoryFromJsonApi((await ansibleInventoriesApi.get(inventoryId!)).data),
+    enabled: !!inventoryId,
   });
 
   // Fetch the full event history on initial load and derive the output from it.
@@ -366,8 +340,8 @@ export default function JobDetail() {
   // Derive server data from query results
   const loading = jobDetailQuery.isLoading;
   const job = jobDetailQuery.data?.job ?? null;
-  const playbook = jobDetailQuery.data?.playbook ?? null;
-  const inventory = jobDetailQuery.data?.inventory ?? null;
+  const playbook = playbookQuery.data ?? null;
+  const inventory = inventoryQuery.data ?? null;
   // Stable identity so the parsing below (and the run viewer's model) rebuild
   // only when events actually arrive.
   const events = useMemo(() => jobEventsQuery.data?.events ?? [], [jobEventsQuery.data]);
@@ -731,6 +705,10 @@ export default function JobDetail() {
     );
   }
 
+  if (!job && jobDetailQuery.isError && (jobDetailQuery.error as { status?: number })?.status !== 404) {
+    return <ReadError message="Could not load job" retry={() => { void jobDetailQuery.refetch(); }} fetching={jobDetailQuery.isFetching} />;
+  }
+
   if (!job) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[400px]">
@@ -796,7 +774,8 @@ export default function JobDetail() {
             <Button
               variant="outline"
               size="sm"
-              className={dangerOutline}
+              className={cn(dangerOutline, 'shrink-0 max-sm:min-w-11')}
+              aria-label="Cancel job"
               onClick={() => { void handleCancel(); }}
               disabled={canceling}
             >
@@ -852,6 +831,15 @@ export default function JobDetail() {
           </Button>
         </div>
       )}
+
+      {([
+        ['job', jobDetailQuery],
+        ['playbook', playbookQuery],
+        ['inventory', inventoryQuery],
+        ['sibling job slices', siblingSlicesQuery],
+      ] as const).map(([name, query]) => query.isError && (
+        <ReadError key={name} message={`Could not load ${name}`} retry={() => { void query.refetch(); }} fetching={query.isFetching} />
+      ))}
 
       {/* Ran on inventory a refresh before it did not update, or was stopped because of that */}
       <InventorySyncWarningsAlert warnings={job.inventory_sync_warnings ?? []} didNotRun={stoppedByInventory(job)} />

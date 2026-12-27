@@ -4,13 +4,12 @@ import { Terminal, Globe, Code, GitFork, GitBranch, GitPullRequest, GitCommitHor
 import type { LucideIcon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { getVcsCommitUrl, getVcsBranchUrl, getVcsPullRequestUrl } from '@/lib/vcs';
-import type { Run, Workspace } from '@/api/client';
+import type { Run } from '@/api/client';
 import { metaIconTone } from '@/lib/metaChip';
 import { MetaChip } from './MetaChip';
 
 interface RunSourceDisplayProps {
   run: Run;
-  workspace?: Workspace; // Optional workspace info for constructing commit links
   /** Pass `contents` to let the chips join a parent flex row. */
   className?: string;
 }
@@ -57,7 +56,7 @@ function runTrigger(runSource: string | undefined, cvSource: string | undefined)
  * How a run was triggered, as meta chips: "via CLI", "via UI", "via API", or "via VCS" followed by
  * the pull request, source branch, commit and committer when the run came from a VCS capture.
  */
-export function RunSourceDisplay({ run, workspace, className }: RunSourceDisplayProps) {
+export function RunSourceDisplay({ run, className }: RunSourceDisplayProps) {
   const displaySource = runTrigger(run.source, run['configuration-version-source']);
   if (!displaySource) {
     return null;
@@ -71,9 +70,9 @@ export function RunSourceDisplay({ run, workspace, className }: RunSourceDisplay
   const prNumber = isVcs ? run['pr-number'] : undefined;
   const sourceBranch = isVcs ? run['source-branch'] : undefined;
 
-  const repo = workspace?.vcs_repository;
-  const provider = workspace?.vcs_provider ?? '';
-  const account = workspace?.vcs_account_name;
+  const repo = run['source-repository'];
+  const provider = run['source-vcs-provider'] ?? '';
+  const account = run['source-vcs-account-name'];
   const prUrl = repo && prNumber ? getVcsPullRequestUrl(provider, repo, prNumber, account) : null;
   const branchUrl = repo && sourceBranch ? getVcsBranchUrl(provider, repo, sourceBranch, account) : null;
   const commitUrl = repo && commitHash ? getVcsCommitUrl(provider, repo, commitHash, account) : null;

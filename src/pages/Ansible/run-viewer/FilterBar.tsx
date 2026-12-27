@@ -19,7 +19,7 @@ import { Surface } from '@/components/ui/surface';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { cn } from '@/lib/utils';
 import { RUN_STATUSES, type RunModel, type RunStatus } from './model';
-import { DID_NOT_RUN_GLYPH, STATUS_META } from './status';
+import { DID_NOT_RUN_GLYPH, STATUS_META, countNoun } from './status';
 import { HostStatusIcon } from '@/components/ansible/HostStatus';
 import type { RunFilters } from './filters';
 
@@ -135,7 +135,7 @@ export function FilterBar({
       <Surface variant="frosted" className="flex flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2">
         <span className="flex items-baseline gap-1.5">
           <span className="text-lg font-semibold tabular-nums">{model.hosts.length}</span>
-          <span className="text-xs text-muted-foreground">hosts</span>
+          <span className="text-xs text-muted-foreground">{countNoun(model.hosts.length, 'host')}</span>
         </span>
         <span aria-hidden="true" className="h-5 w-px bg-border/60" />
         {RUN_STATUSES.map((status) => {

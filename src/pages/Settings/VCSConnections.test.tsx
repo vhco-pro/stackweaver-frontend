@@ -14,7 +14,7 @@ import VCSConnections from './VCSConnections';
 import { organizationsApi, permissionsApi, type EffectivePermissions, type Organization } from '@/api/client';
 
 vi.mock('@/api/client', () => ({
-  vcsConnectionsApi: { list: vi.fn().mockResolvedValue([]) },
+  vcsConnectionsApi: { list: vi.fn().mockResolvedValue([]), listWithSupport: vi.fn().mockResolvedValue({ connections: [], supportedProviders: [] }) },
   organizationsApi: { get: vi.fn(), update: vi.fn() },
   permissionsApi: { getEffective: vi.fn() },
 }));
@@ -67,7 +67,7 @@ describe('the Allow stored VCS credentials on agent pools switch', () => {
     await waitFor(() => { expect(toggle).toBeChecked(); });
     expect(screen.getByText(LABEL)).toBeInTheDocument();
     expect(screen.getByText(/stored credential/)).toHaveTextContent(
-      'A stored credential (from a GitHub token, GitLab, Bitbucket or Azure DevOps connection) then reaches the agent pools that run this organization\'s file syncs. GitHub App connections always give file syncs a read-only token for one repository.',
+      'A stored credential (from a GitHub token, GitLab, Bitbucket, Azure DevOps or Generic Git connection) then reaches the agent pools that run this organization\'s file syncs. GitHub App connections always give file syncs a read-only token for one repository.',
     );
   });
 

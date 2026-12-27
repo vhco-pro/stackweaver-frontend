@@ -15,6 +15,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { ToggleChips } from '@/components/ui/toggle-chips';
 import { PageDialogContent } from '@/components/layout/Page';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
+import { ReadError } from '@/components/layout/ReadError';
 import { dangerGhostIcon } from '@/lib/surfaces';
 import { Bell, Plus, Send, Trash2 } from 'lucide-react';
 import { toast } from '@/lib/toast';
@@ -74,7 +75,7 @@ export function TemplateNotificationsCard({ templateId, orgName, canManage, atta
   });
 
   const attachmentsKey = templateNotificationsKey(templateId);
-  const { data: attachments = [], isLoading } = useTemplateNotifications(templateId);
+  const { data: attachments = [], isLoading, isError, isFetching, refetch } = useTemplateNotifications(templateId);
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: attachmentsKey });
@@ -179,10 +180,13 @@ export function TemplateNotificationsCard({ templateId, orgName, canManage, atta
 
   return (
     <>
+      {isError && (
+        <ReadError message="Could not load attached notifications" retry={() => { void refetch(); }} fetching={isFetching} />
+      )}
       {isLoading ? (
         <Skeleton className="h-24 w-full rounded-2xl" />
       ) : attachments.length === 0 ? (
-        <PageEmptyState
+        !isError && <PageEmptyState
           icon={Bell}
           title="No notifications"
           description="Attach a webhook, email or Microsoft Teams channel to hear when this template's jobs start or finish."

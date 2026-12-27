@@ -6,8 +6,11 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
+import { ThemeToggle } from '@/components/ThemeToggle';
 import { RunDisplayPreferencesProvider } from '@/contexts/RunDisplayPreferencesContext';
+import { ThemeProvider } from '@/contexts/ThemeContext';
 import { ControlStyleProvider, useControlStyle } from '@/contexts/ControlStyleContext';
 import { ToastStyleProvider, useToastStyle } from '@/contexts/ToastStyleContext';
 import { CONTROL_STYLE_STORAGE_KEY } from '@/lib/controlStyles';
@@ -25,17 +28,20 @@ function StyleProbe() {
   );
 }
 
-function renderPage() {
+function renderPage(extra?: ReactNode) {
   return render(
     <MemoryRouter>
-      <ControlStyleProvider>
-        <ToastStyleProvider>
-          <RunDisplayPreferencesProvider>
-            <Preferences />
-            <StyleProbe />
-          </RunDisplayPreferencesProvider>
-        </ToastStyleProvider>
-      </ControlStyleProvider>
+      <ThemeProvider>
+        <ControlStyleProvider>
+          <ToastStyleProvider>
+            <RunDisplayPreferencesProvider>
+              <Preferences />
+              <StyleProbe />
+              {extra}
+            </RunDisplayPreferencesProvider>
+          </ToastStyleProvider>
+        </ControlStyleProvider>
+      </ThemeProvider>
     </MemoryRouter>
   );
 }
@@ -43,6 +49,47 @@ function renderPage() {
 describe('Preferences', () => {
   beforeEach(() => {
     localStorage.clear();
+  });
+
+  it('applies Light, Dark and System and remembers the selection on remount', async () => {
+    localStorage.setItem('theme', 'dark');
+    const user = userEvent.setup();
+    const page = renderPage();
+    const root = document.documentElement;
+    expect(root).toHaveClass('dark');
+
+    await user.click(screen.getByRole('button', { name: 'Light' }));
+    expect(root).toHaveClass('light');
+    expect(root).not.toHaveClass('dark');
+    page.unmount();
+    renderPage();
+    expect(root).toHaveClass('light');
+    expect(screen.getByRole('button', { name: 'Light', pressed: true })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Dark' }));
+    expect(root).toHaveClass('dark');
+    const systemTheme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+    await user.click(screen.getByRole('button', { name: 'System' }));
+    expect(root).toHaveClass(systemTheme);
+    expect(screen.getByRole('button', { name: 'System', pressed: true })).toBeInTheDocument();
+    expect(localStorage.getItem('theme')).toBe('system');
+    expect(localStorage.getItem('general-preferences')).toBeNull();
+  });
+
+  it('reflects the app toggle instead of an old theme field and preserves other preferences', async () => {
+    localStorage.setItem('theme', 'dark');
+    localStorage.setItem('general-preferences', JSON.stringify({ theme: 'system', timeFormat: '12h' }));
+    const user = userEvent.setup();
+    renderPage(<ThemeToggle />);
+
+    expect(screen.getByRole('button', { name: 'Dark', pressed: true })).toBeInTheDocument();
+    await user.click(screen.getByRole('switch', { name: 'Switch to light mode' }));
+    expect(screen.getByRole('button', { name: 'Light', pressed: true })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('switch', { name: 'Compact Mode' }));
+    const saved = JSON.parse(localStorage.getItem('general-preferences') ?? '{}') as object;
+    expect(saved).toMatchObject({ timeFormat: '12h', compactMode: true });
+    expect(saved).not.toHaveProperty('theme');
   });
 
   it('saves a deliberate UTC as the zone new schedules start in, and gives the browser zone back', async () => {

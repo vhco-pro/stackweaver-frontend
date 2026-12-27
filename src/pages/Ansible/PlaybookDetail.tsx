@@ -61,7 +61,9 @@ import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
 import { dangerGhostIcon } from '@/lib/surfaces';
-import { getVcsProviderIcon, getVcsConnectionLabel, getVcsCompareUrl, getVcsManageUrl } from '@/lib/vcs';
+import { getVcsProviderIcon, getVcsCompareUrl, getVcsManageUrl } from '@/lib/vcs';
+import { ManualVcsRepository } from '@/components/vcs/ManualVcsRepository';
+import { vcsCanBrowse } from '@/lib/vcs';
 import { VCSProviderSelector } from '@/components/vcs/VCSProviderSelector';
 import { VCSProjectSelect } from '@/components/vcs/VCSProjectSelect';
 import { SourceCard } from '@/components/ansible/playbook-detail/SourceCard';
@@ -83,7 +85,6 @@ import {
   Braces,
   CircleX,
   FileCode2,
-  CheckCircle2,
   FileText,
   Layers,
   Loader2,
@@ -96,6 +97,7 @@ import {
 import { toast } from '@/lib/toast';
 import { FieldHint } from '@/components/ui/field';
 import { useControlStyle } from '@/contexts/ControlStyleContext';
+import { VcsConnectionOption } from '@/components/vcs/VcsConnectionOption';
 
 type Section = 'used' | 'jobs' | 'source' | 'vars';
 
@@ -104,6 +106,10 @@ const RECENT_JOBS = 10;
 
 export default function PlaybookDetail() {
   const { orgName, playbookId } = useParams<{ orgName: string; playbookId: string }>();
+  return <PlaybookPage key={`${orgName}/${playbookId}`} orgName={orgName} playbookId={playbookId} />;
+}
+
+function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: string }) {
   const { currentOrg } = useOrganization();
   const selectedOrg = orgName || currentOrg?.name || '';
   const navigate = useNavigate();
@@ -324,6 +330,9 @@ export default function PlaybookDetail() {
     },
     enabled: editDialogOpen && !!selectedOrg,
   });
+  const selectedConnection = vcsConnections.find(conn => conn.id === editForm.vcs_connection_id);
+  const manualRepository = selectedConnection && !vcsCanBrowse(selectedConnection, 'repository-listing') ? selectedConnection : undefined;
+
 
   const { data: repositories = [], isLoading: loadingRepos } = useQuery({
     queryKey: ['pb-edit-repos', editForm.vcs_connection_id, selectedVcsProject],
@@ -336,7 +345,7 @@ export default function PlaybookDetail() {
         return [];
       }
     },
-    enabled: editDialogOpen && !!editForm.vcs_connection_id,
+    enabled: !manualRepository && editDialogOpen && !!editForm.vcs_connection_id,
   });
 
   const { data: branches = [], isLoading: loadingBranches } = useQuery({
@@ -350,7 +359,7 @@ export default function PlaybookDetail() {
         return [];
       }
     },
-    enabled: editDialogOpen && !!editForm.vcs_connection_id && !!pbOwner && !!pbRepo,
+    enabled: !manualRepository && editDialogOpen && !!editForm.vcs_connection_id && !!pbOwner && !!pbRepo,
   });
 
   const { data: playbookFiles = [], isLoading: loadingPlaybookFiles } = useQuery({
@@ -372,7 +381,7 @@ export default function PlaybookDetail() {
         return [];
       }
     },
-    enabled: editDialogOpen && !!editForm.vcs_connection_id && !!editForm.vcs_repository && !!editForm.vcs_branch && !!selectedOrg && !!pbOwner && !!pbRepo,
+    enabled: vcsCanBrowse(selectedConnection, 'file-browsing') && editDialogOpen && !!editForm.vcs_connection_id && !!editForm.vcs_repository && !!editForm.vcs_branch && !!selectedOrg && !!pbOwner && !!pbRepo,
   });
 
   // Keep the playbook's current path selectable even when the candidate filter
@@ -739,7 +748,7 @@ export default function PlaybookDetail() {
 
             {/* VCS Connection */}
             <div className="space-y-2">
-              <Label>VCS Connection *</Label>
+              <Label id="playbookdetail-vcs-connection">VCS Connection *</Label>
               {loadingVCS ? (
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -762,17 +771,13 @@ export default function PlaybookDetail() {
                   showConfigureOption={false}
                 />
               ) : (
-                <div className="space-y-2">
+                <div role="group" aria-labelledby="playbookdetail-vcs-connection" className="space-y-2">
                   {vcsConnections.map((conn) => (
-                    <div
+                    <VcsConnectionOption
                       key={conn.id}
-                      className={cn(
-                        'p-3 border-2 rounded-lg cursor-pointer transition-all',
-                        editForm.vcs_connection_id === conn.id
-                          ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/20'
-                          : 'border-gray-200 dark:border-white/10 hover:border-blue-300'
-                      )}
-                      onClick={() => {
+                      connection={conn}
+                      selected={editForm.vcs_connection_id === conn.id}
+                      onToggle={() => {
                         const newValue = editForm.vcs_connection_id === conn.id ? '' : conn.id;
                         setSelectedVcsProject('');
                         setEditForm({
@@ -783,22 +788,7 @@ export default function PlaybookDetail() {
                           playbook_path: '',
                         });
                       }}
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          {getVcsProviderIcon(conn.provider, 'h-4 w-4')}
-                          <span className="text-sm font-medium">
-                            {getVcsConnectionLabel(conn)}
-                          </span>
-                          <Badge variant="outline" className="text-xs">
-                            {conn.account_type}
-                          </Badge>
-                        </div>
-                        {editForm.vcs_connection_id === conn.id && (
-                          <CheckCircle2 className="h-4 w-4 text-blue-500" />
-                        )}
-                      </div>
-                    </div>
+                    />
                   ))}
                   <Button
                     type="button"
@@ -828,9 +818,14 @@ export default function PlaybookDetail() {
             )}
 
             {/* Repository Selector */}
-            {editForm.vcs_connection_id && (
+            {manualRepository && (
+              <ManualVcsRepository connection={manualRepository} repository={editForm.vcs_repository} branch={editForm.vcs_branch}
+                onRepositoryChange={value => setEditForm({ ...editForm, vcs_repository: value, vcs_branch: '', playbook_path: '' })}
+                onBranchChange={value => setEditForm({ ...editForm, vcs_branch: value, playbook_path: '' })} />
+            )}
+            {editForm.vcs_connection_id && !manualRepository && (
               <div className="space-y-2">
-                <Label>Repository *</Label>
+                <Label htmlFor="playbookdetail-repository">Repository *</Label>
                 {loadingRepos ? (
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -863,7 +858,7 @@ export default function PlaybookDetail() {
                     open={repositorySelectOpen}
                     onOpenChange={openRepositorySelect}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger id="playbookdetail-repository">
                       <SelectValue placeholder="Select a repository" />
                     </SelectTrigger>
                     <SelectContent className="max-h-[300px]">
@@ -916,9 +911,9 @@ export default function PlaybookDetail() {
             )}
 
             {/* Branch Selector */}
-            {editForm.vcs_repository && (
+            {editForm.vcs_repository && !manualRepository && (
               <div className="space-y-2">
-                <Label>Branch *</Label>
+                <Label htmlFor="playbookdetail-branch">Branch *</Label>
                 {loadingBranches ? (
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -929,7 +924,7 @@ export default function PlaybookDetail() {
                     value={editForm.vcs_branch}
                     onValueChange={(value) => setEditForm({ ...editForm, vcs_branch: value, playbook_path: '' })}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger id="playbookdetail-branch">
                       <SelectValue placeholder="Select a branch" />
                     </SelectTrigger>
                     <SelectContent>

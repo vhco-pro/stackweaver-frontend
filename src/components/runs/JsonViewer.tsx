@@ -26,6 +26,8 @@ interface JsonNodeProps {
   defaultExpanded?: boolean;
 }
 
+const nodeToggle = 'p-0.5 hover:bg-accent rounded-sm transition-colors max-sm:inline-flex max-sm:size-11 max-sm:shrink-0 max-sm:items-center max-sm:justify-center';
+
 const JsonNode = ({ keyName, value, level, path, searchTerm = '', defaultExpanded = false }: JsonNodeProps) => {
   // If defaultExpanded is true, expand all levels; otherwise only expand first 2 levels
   const [isExpanded, setIsExpanded] = useState(defaultExpanded ? true : level < 2);
@@ -98,7 +100,7 @@ const JsonNode = ({ keyName, value, level, path, searchTerm = '', defaultExpande
             {hasChildren && (
               <button
                 onClick={() => setIsExpanded(!isExpanded)}
-                className="p-0.5 hover:bg-accent rounded-sm transition-colors"
+                className={nodeToggle}
                 aria-label={isExpanded ? 'Collapse' : 'Expand'}
               >
                 {isExpanded ? (
@@ -148,7 +150,7 @@ const JsonNode = ({ keyName, value, level, path, searchTerm = '', defaultExpande
             {hasChildren && (
               <button
                 onClick={() => setIsExpanded(!isExpanded)}
-                className="p-0.5 hover:bg-accent rounded-sm transition-colors"
+                className={nodeToggle}
                 aria-label={isExpanded ? 'Collapse' : 'Expand'}
               >
                 {isExpanded ? (
@@ -211,7 +213,7 @@ const JsonNode = ({ keyName, value, level, path, searchTerm = '', defaultExpande
         </span>
         <button
           onClick={() => { void handleCopy(formatted); }}
-          className="opacity-0 group-hover:opacity-100 p-1 hover:bg-accent rounded-sm transition-all"
+          className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 inline-flex shrink-0 items-center justify-center p-1 max-sm:size-11 hover:bg-accent rounded-sm transition-[opacity,background-color]"
           title="Copy value"
           aria-label="Copy value"
         >
@@ -351,26 +353,26 @@ export function JsonViewer({
       className
     )}>
       {showControls && (
-        <div className="border-b bg-muted/30 px-4 py-3 flex items-center justify-between gap-4">
+        <div className="border-b bg-muted/30 px-4 py-3 flex items-center justify-between gap-4 max-sm:flex-wrap">
           <div className="flex items-center gap-3 flex-1">
             <h3 className="font-semibold text-sm">{title}</h3>
             <div className="flex items-center gap-2">
               <button
                 onClick={() => setViewMode(viewMode === 'tree' ? 'raw' : 'tree')}
-                className="px-2 py-1 text-xs rounded-md bg-background hover:bg-accent transition-colors"
+                className="px-2 py-1 text-xs rounded-md bg-background hover:bg-accent transition-colors max-sm:min-h-11 max-sm:min-w-11"
               >
                 {viewMode === 'tree' ? 'Raw' : 'Tree'}
               </button>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 max-sm:w-full max-sm:flex-wrap">
             <SearchField size="sm"
               placeholder="Search..."
               aria-label="Search"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               classicInset="pl-9"
-              className="w-48"
+              className="w-48 max-sm:w-full"
             />
             <Button
               variant="ghost"
@@ -394,7 +396,8 @@ export function JsonViewer({
               variant="ghost"
               size="sm"
               onClick={() => setIsFullscreen(!isFullscreen)}
-              className="h-8"
+              aria-label={isFullscreen ? 'Exit full screen' : 'Full screen'}
+              className="h-8 max-sm:size-11"
             >
               {isFullscreen ? (
                 <Minimize2 className="h-4 w-4" />
@@ -434,17 +437,17 @@ export function JsonViewer({
                       searchTerm={searchTerm}
                       defaultExpanded={defaultExpanded}
                     />
-                    <div className="flex items-center justify-center py-4 border-t">
+                    <div className="flex items-center justify-center py-4 border-t max-sm:flex-wrap max-sm:gap-2">
                       <button
                         onClick={() => setVisibleItems(prev => Math.min(prev + 100, parsedJsonl.jsonObjects.length))}
-                        className="px-4 py-2 text-sm bg-primary text-primary-foreground rounded-md hover:bg-primary/90 transition-colors"
+                        className="px-4 py-2 text-sm bg-primary text-primary-foreground rounded-md hover:bg-primary/90 transition-colors max-sm:min-h-11"
                       >
                         Load More ({parsedJsonl.jsonObjects.length - visibleItems} remaining)
                       </button>
                       {visibleItems < parsedJsonl.jsonObjects.length && (
                         <button
                           onClick={() => setVisibleItems(parsedJsonl.jsonObjects.length)}
-                          className="ml-2 px-4 py-2 text-sm bg-muted text-muted-foreground rounded-md hover:bg-muted/80 transition-colors"
+                          className="sm:ml-2 px-4 py-2 text-sm bg-muted text-muted-foreground rounded-md hover:bg-muted/80 transition-colors max-sm:min-h-11"
                         >
                           Show All
                         </button>

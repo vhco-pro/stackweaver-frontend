@@ -297,11 +297,17 @@ export interface EffectiveSetting<T> {
   level: SettingLevel | null;
 }
 
+export interface EffectiveTofuVersion extends EffectiveSetting<string | null> {
+  setting?: string | null;
+}
+
 /** The resolved multi-level settings of a workspace, job template, inventory source or VCS inventory. */
 export interface EffectiveSettings {
   execution_mode?: EffectiveSetting<string>;
   agent_pool_id?: EffectiveSetting<string | null>;
-  tofu_version?: EffectiveSetting<string>;
+  agent_pool_name?: string;
+  tofu_version?: EffectiveTofuVersion;
+  provider_lock_mode?: EffectiveSetting<string>;
   run_timeout?: EffectiveSetting<number>;
   run_image_id?: EffectiveSetting<string | null>;
   identity_binding_id?: EffectiveSetting<string | null>;
@@ -318,10 +324,17 @@ function setting<T>(raw: unknown, read: (v: unknown) => T): EffectiveSetting<T> 
 
 export function effectiveSettingsFromJsonApi(item: JsonApiResource): EffectiveSettings {
   const a = item.attributes ?? {};
+  const rawVersion: unknown = a['tofu-version'];
+  const tofuVersion: EffectiveTofuVersion | undefined = setting(rawVersion, optionalId);
+  if (tofuVersion && rawVersion && typeof rawVersion === 'object' && 'setting' in rawVersion) {
+    tofuVersion.setting = optionalId(rawVersion.setting);
+  }
   return {
     execution_mode: setting(a['execution-mode'], str),
     agent_pool_id: setting(a['agent-pool-id'], optionalId),
-    tofu_version: setting(a['tofu-version'], str),
+    agent_pool_name: str(a['agent-pool-name']) || undefined,
+    tofu_version: tofuVersion,
+    provider_lock_mode: setting(a['provider-lock-mode'], str),
     run_timeout: setting(a['run-timeout'], v => (typeof v === 'number' ? v : 0)),
     run_image_id: setting(a['run-image-id'], optionalId),
     identity_binding_id: setting(a['identity-binding-id'], optionalId),

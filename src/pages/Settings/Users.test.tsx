@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { organizationMembershipsApi, permissionsApi, teamsApi, type EffectivePermissions, type Team } from '@/api/client';
+import { toast } from '@/lib/toast';
 import UsersPage from './Users';
 
 vi.mock('@/api/client', () => ({
@@ -239,4 +240,35 @@ describe('creating a team', () => {
     await waitFor(() => { expect(teamsApi.create).toHaveBeenCalledTimes(1); });
     expect(vi.mocked(teamsApi.create).mock.calls[0][1].visibility).toBe('organization');
   });
+});
+
+it('invites by email and lets an administrator withdraw the pending invitation', async () => {
+  const email = 'invited@example.com';
+  const invitation = {
+    id: 'membership-1', organization_id: 'acme', user_id: 'placeholder-1', role: 'member',
+    status: 'invited' as const, created_at: '', updated_at: '',
+    user: { id: 'placeholder-1', email, name: '' }, teams: undefined,
+  };
+  vi.mocked(organizationMembershipsApi.list).mockResolvedValueOnce({ data: [], meta: undefined })
+    .mockResolvedValue({ data: [invitation], meta: undefined });
+  vi.mocked(organizationMembershipsApi.create).mockResolvedValue(invitation);
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/app/acme/settings/users']}>
+        <Routes>
+          <Route path="/app/:orgName/settings/users" element={<UsersPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await user.click(await screen.findByRole('button', { name: 'Invite User' }));
+  const dialog = within(screen.getByRole('dialog'));
+  await user.type(dialog.getByPlaceholderText('user@example.com'), email);
+  await user.click(dialog.getByRole('button', { name: 'Invite User' }));
+  expect(organizationMembershipsApi.create).toHaveBeenCalledWith('acme', { email });
+  expect(toast.success).toHaveBeenCalledWith(expect.stringMatching(/sign in with this address and accept/i));
+  await user.click(await screen.findByRole('button', { name: `Withdraw invitation for ${email}` }));
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Withdraw invitation' }));
+  expect(organizationMembershipsApi.delete).toHaveBeenCalledWith(invitation.id);
 });

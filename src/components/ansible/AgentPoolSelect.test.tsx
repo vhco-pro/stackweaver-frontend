@@ -17,7 +17,7 @@ const retired = /built-in runner|server-side|platform runner|platform managed|ru
 describe('AgentPoolSelect', () => {
   it('names the unset choice Hosted capacity and each pool by name', async () => {
     const onChange = vi.fn();
-    render(<AgentPoolSelect id="pool" agentPools={[pool]} value="" onChange={onChange} />);
+    render(<AgentPoolSelect id="pool" agentPools={[pool]} launchPools={null} value="" onChange={onChange} />);
 
     const trigger = screen.getByRole('combobox', { name: 'Agent pool (optional)' });
     expect(trigger).toHaveTextContent('Hosted capacity');
@@ -33,7 +33,7 @@ describe('AgentPoolSelect', () => {
 
   it('reports Hosted capacity as an empty pool', async () => {
     const onChange = vi.fn();
-    render(<AgentPoolSelect id="pool" agentPools={[pool]} value="pool-1" onChange={onChange} />);
+    render(<AgentPoolSelect id="pool" agentPools={[pool]} launchPools={null} value="pool-1" onChange={onChange} />);
     await userEvent.setup().click(screen.getByRole('combobox', { name: 'Agent pool (optional)' }));
     await userEvent.setup().click(await screen.findByRole('option', { name: 'Hosted capacity' }));
     expect(onChange).toHaveBeenCalledWith('');

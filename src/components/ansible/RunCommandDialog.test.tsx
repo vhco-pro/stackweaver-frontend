@@ -48,8 +48,7 @@ function launchPoolsDoc(pools: { id: string; name: string; kind: 'hosted' | 'cus
   };
 }
 
-function renderDialog() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderDialog(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -178,6 +177,43 @@ describe('RunCommandDialog credentials', () => {
 });
 
 describe('RunCommandDialog placement against an API with launch pools', () => {
+  it.each([
+    ['403', Object.assign(new Error("You don't have permission to launch Ansible jobs in this project"), { status: 403 })],
+    ['422', Object.assign(new Error('project-id is required: this inventory is org-scoped and the organization has no default project'), { status: 422 })],
+    ['500', Object.assign(new Error('Internal Server Error'), { status: 500 })],
+    ['a network error', new TypeError('Network request failed')],
+  ])('offers a retry instead of legacy pool choices after %s', async (_label, error) => {
+    launchPools.forInventory.mockRejectedValueOnce(error).mockResolvedValue(launchPoolsDoc([
+      { id: 'pool-prod', name: 'production-agents', kind: 'customer', default: true },
+    ], 'project'));
+    renderDialog();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(error.message);
+    expect(screen.queryByRole('combobox', { name: 'Runs on' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Run' })).toBeDisabled();
+    expect(agentPoolsApi.list).not.toHaveBeenCalled();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('combobox', { name: 'Runs on' })).toHaveTextContent('Project default (production-agents)');
+    expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled();
+  });
+
+  it('keeps the pool picker and Run available after a failed refresh', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    launchPools.forInventory.mockResolvedValueOnce(launchPoolsDoc([
+      { id: 'pool-prod', name: 'production-agents', kind: 'customer', default: true },
+    ], 'project')).mockRejectedValue(new Error('Connection lost'));
+    renderDialog(client);
+
+    expect(await screen.findByRole('combobox', { name: 'Runs on' })).toHaveTextContent('Project default (production-agents)');
+    const refresh = client.refetchQueries({ queryKey: ['ansibleLaunchPools', 'inventory', 'inv-1'] }, { throwOnError: true });
+    await waitFor(() => expect(refresh).rejects.toThrow('Connection lost'));
+
+    expect(screen.getByRole('combobox', { name: 'Runs on' })).toHaveTextContent('Project default (production-agents)');
+    expect(screen.getByRole('button', { name: 'Run' })).toBeEnabled();
+    expect(agentPoolsApi.list).not.toHaveBeenCalled();
+  });
+
   it('names the project default pool and lists only the pools the project may use', async () => {
     const user = userEvent.setup();
     launchPools.forInventory.mockResolvedValue(launchPoolsDoc([

@@ -84,9 +84,7 @@ export default function Projects() {
     }
   };
 
-  const handleDeleteClick = (e: React.MouseEvent, project: Project) => {
-    e.preventDefault();
-    e.stopPropagation();
+  const handleDeleteClick = (project: Project) => {
     setProjectToDelete(project);
     setDeleteDialogOpen(true);
   };
@@ -266,11 +264,12 @@ export default function Projects() {
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 gap-6">
           {projects.map((project) => (
-            <Surface key={project.id} variant="glass" glow="purple" interactive="lift-border" className="group relative flex flex-col overflow-hidden p-6" asChild>
+            <Surface key={project.id} variant="glass" glow="purple" interactive="lift-border" className="group relative flex flex-col overflow-hidden p-6">
               <Link
+                className="flex flex-1 flex-col rounded-xl after:absolute after:inset-0 focus-visible:outline-hidden focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
                 to={`/app/${orgName}/projects/${project.name}`}
               >
-                <div className="flex items-start justify-between mb-4">
+                <div className="flex items-start justify-between mb-4 pr-12">
                   <div className="flex items-center space-x-3 flex-1 min-w-0">
                     <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-purple-500/20 to-pink-500/20 group-hover:from-purple-500/30 group-hover:to-pink-500/30 transition-all duration-300 shrink-0">
                       <FolderKanban className="h-5 w-5 text-purple-600 dark:text-purple-400" />
@@ -280,18 +279,6 @@ export default function Projects() {
                         {project.name}
                       </h3>
                     </div>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Delete project ${project.name}`}
-                      className={cn(
-                        dangerGhostIcon,
-                        "h-8 w-8 p-0 opacity-0 group-hover:opacity-100 transition-opacity"
-                      )}
-                      onClick={(e) => handleDeleteClick(e, project)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
                   </div>
                 </div>
 
@@ -303,11 +290,23 @@ export default function Projects() {
 
                 <div className="mt-auto flex items-center justify-between text-xs text-muted-foreground">
                   <span>View Details</span>
-                  <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+                  <span className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity duration-200">
                     →
                   </span>
                 </div>
               </Link>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`Delete project ${project.name}`}
+                className={cn(
+                  dangerGhostIcon,
+                  "absolute right-6 top-6 z-10 h-8 w-8 p-0 opacity-0 max-sm:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity"
+                )}
+                onClick={() => handleDeleteClick(project)}
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
             </Surface>
           ))}
         </div>

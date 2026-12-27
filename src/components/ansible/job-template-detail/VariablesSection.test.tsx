@@ -182,7 +182,7 @@ describe('a preview that fails', () => {
     expect(await screen.findByText(/could not load the variables a launch passes/i)).toBeInTheDocument();
     expect(screen.queryByTestId('variables-fallback')).not.toBeInTheDocument();
     vi.mocked(ansibleJobTemplatesApi.effectiveVariables).mockResolvedValue({ meta: { 'effective-variables': preview } });
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('button', { name: /^All/ })).toBeInTheDocument();
   });
 });

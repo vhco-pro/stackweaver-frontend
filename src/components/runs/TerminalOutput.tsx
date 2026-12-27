@@ -1,6 +1,6 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-import { useRef, useEffect, useState, useMemo } from 'react';
+import { useRef, useCallback, useState, useMemo } from 'react';
 import { Copy, Check, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -26,6 +26,7 @@ export function TerminalOutput({ content, isStreaming, className }: TerminalOutp
   const containerRef = useRef<HTMLDivElement>(null);
   const [shouldAutoScroll, setShouldAutoScroll] = useState(true);
   const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
 
   // Strip ANSI escape codes from content
   // ANSI escape codes are used for terminal formatting (colors, bold, etc.)
@@ -75,10 +76,10 @@ export function TerminalOutput({ content, isStreaming, className }: TerminalOutp
     return lines;
   }, [cleanedContent]);
 
-  // Auto-scroll to bottom when content changes
-  useEffect(() => {
-    if (shouldAutoScroll && containerRef.current) {
-      containerRef.current.scrollTop = containerRef.current.scrollHeight;
+  const attachLog = useCallback((element: HTMLDivElement | null) => {
+    containerRef.current = element;
+    if (element && shouldAutoScroll && plainTextLines.length > 0) {
+      element.scrollTop = element.scrollHeight;
     }
   }, [plainTextLines, shouldAutoScroll]);
 
@@ -100,13 +101,15 @@ export function TerminalOutput({ content, isStreaming, className }: TerminalOutp
 
   // Copy to clipboard
   const handleCopy = async () => {
+    setCopyFailed(false);
+    setCopied(false);
     try {
       const textToCopy = plainTextLines.join('\n');
       await navigator.clipboard.writeText(textToCopy);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
-    } catch (err) {
-      console.error('Failed to copy to clipboard:', err);
+    } catch {
+      setCopyFailed(true);
     }
   };
 
@@ -123,7 +126,7 @@ export function TerminalOutput({ content, isStreaming, className }: TerminalOutp
       {/* AUD-127: the streaming run/job log is the product's core output; expose it as a live
           region so screen readers announce appended lines while a run is in progress. */}
       <div
-        ref={containerRef}
+        ref={attachLog}
         onScroll={handleScroll}
         role="log"
         aria-live={isStreaming ? 'polite' : 'off'}
@@ -153,6 +156,7 @@ export function TerminalOutput({ content, isStreaming, className }: TerminalOutp
         </pre>
       </div>
 
+      {copyFailed && <p role="alert" className="p-3 text-sm text-destructive">Copying run output failed</p>}
       {/* Action buttons - positioned absolutely in top-right */}
       <div className="absolute top-2 right-2 flex gap-2">
         <Button

@@ -1,7 +1,8 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-import { useState, useCallback, useRef } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ReadError } from '@/components/layout/ReadError';
+import { useState, useRef } from 'react';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { Cpu, Plus, Trash2, Loader2, Settings2, ChevronDown, ChevronUp, Server, Circle, Copy, Check } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -18,7 +19,6 @@ import {
   projectsApi,
   runnersApi,
   type AgentPool,
-  type Runner,
 } from '@/api/client';
 import { OrgDefaultExecution } from '@/components/settings/OrgDefaultExecution';
 import { HostedCapacity } from '@/components/settings/HostedCapacity';
@@ -38,7 +38,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Badge } from '@/components/ui/badge';
+import { Badge, badgeVariants } from '@/components/ui/badge';
 import { AgentPoolTokens } from '@/components/settings/AgentPoolTokens';
 import { AgentPoolIdentityBindings } from '@/components/settings/AgentPoolIdentityBindings';
 import { AgentPoolPullSecrets } from '@/components/settings/AgentPoolPullSecrets';
@@ -50,24 +50,30 @@ import { dangerGhostIcon } from '@/lib/surfaces';
 import { Surface } from '@/components/ui/surface';
 import { Field } from '@/components/ui/field';
 
+function focusAfterRemovingChip(button: HTMLButtonElement, picker: HTMLButtonElement | null) {
+  const next = button.nextElementSibling;
+  (next instanceof HTMLButtonElement ? next : picker)?.focus();
+}
+
 export default function AgentPools() {
   const { orgName } = useParams<{ orgName: string }>();
   const queryClient = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
+  const editOpener = useRef<HTMLButtonElement>(null);
+  const allowedWorkspacePicker = useRef<HTMLButtonElement>(null);
+  const allowedProjectPicker = useRef<HTMLButtonElement>(null);
+  const excludedWorkspacePicker = useRef<HTMLButtonElement>(null);
   const [editPool, setEditPool] = useState<AgentPool | null>(null);
   const [deletePool, setDeletePool] = useState<AgentPool | null>(null);
   const [creating, setCreating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  // Runners per pool (keyed by pool ID)
-  const [poolRunners, setPoolRunners] = useState<Record<string, Runner[]>>({});
   // ?pool=<id> opens that pool on arrival (the Add a launcher dialog links its Agent tokens section).
   const [searchParams] = useSearchParams();
   const focusPool = searchParams.get('pool');
   const [expandedPools, setExpandedPools] = useState<Set<string>>(() => new Set(focusPool ? [focusPool] : []));
   const focusedOnce = useRef(false);
-  const [loadingRunners, setLoadingRunners] = useState<Set<string>>(new Set());
   const [copiedPoolId, setCopiedPoolId] = useState<string | null>(null);
 
   const [createForm, setCreateForm] = useState({ name: '', organization_scoped: true });
@@ -80,7 +86,7 @@ export default function AgentPools() {
     keep_failed_minutes: '', cpu_limit: '', memory_limit: '', limits_required: false, local_readthrough: true,
   });
 
-  const { data: pools = [], isLoading: loading, isError: loadFailed, refetch: refetchPools } = useQuery({
+  const { data: pools = [], isLoading: loading, isError: loadFailed, isFetching: fetchingPools, refetch: refetchPools } = useQuery({
     queryKey: ['agentPools', orgName],
     queryFn: async () => {
       const res = await agentPoolsApi.list(orgName!);
@@ -90,7 +96,7 @@ export default function AgentPools() {
     refetchOnWindowFocus: true,
   });
 
-  const { data: scopeData } = useQuery({
+  const scopeQuery = useQuery({
     queryKey: ['agentPoolsScope', orgName],
     queryFn: async () => {
       const [projectsRes, workspacesRes] = await Promise.all([
@@ -105,47 +111,34 @@ export default function AgentPools() {
     enabled: !!orgName,
   });
 
-  const projects = scopeData?.projects ?? [];
-  const workspaces = scopeData?.workspaces ?? [];
+  const projects = scopeQuery.data?.projects ?? [];
+  const workspaces = scopeQuery.data?.workspaces ?? [];
 
-  // Fetch runners for a specific pool
-  const fetchPoolRunners = useCallback(async (poolId: string) => {
-    if (!orgName) return;
-    setLoadingRunners(prev => new Set(prev).add(poolId));
+  const poolRunners = useQueries({
+    queries: pools.map((pool) => ({
+      queryKey: ['pool-launchers', orgName, pool.id],
+      queryFn: async () => (await runnersApi.list(orgName!, { agentPoolId: pool.id })).data,
+      enabled: !!orgName && expandedPools.has(pool.id),
+    })),
+  });
+
+  const copyPoolId = async (poolId: string) => {
+    setCopiedPoolId(null);
     try {
-      const res = await runnersApi.list(orgName, { agentPoolId: poolId });
-      setPoolRunners(prev => ({ ...prev, [poolId]: res.data }));
-    } catch (err) {
-      console.error('Failed to load runners for pool:', err);
-    } finally {
-      setLoadingRunners(prev => {
-        const next = new Set(prev);
-        next.delete(poolId);
-        return next;
-      });
+      await navigator.clipboard.writeText(poolId);
+      setCopiedPoolId(poolId);
+      toast.success('Pool ID copied to clipboard');
+      setTimeout(() => setCopiedPoolId(null), 2000);
+    } catch {
+      toast.error('Copying pool ID failed');
     }
-  }, [orgName]);
-
-  const copyPoolId = (poolId: string) => {
-    void navigator.clipboard.writeText(poolId);
-    setCopiedPoolId(poolId);
-    toast.success('Pool ID copied to clipboard');
-    setTimeout(() => setCopiedPoolId(null), 2000);
   };
 
-  // Toggle pool expansion and fetch runners if needed
   const togglePoolExpansion = (poolId: string) => {
     setExpandedPools(prev => {
       const next = new Set(prev);
-      if (next.has(poolId)) {
-        next.delete(poolId);
-      } else {
-        next.add(poolId);
-        // Fetch runners if not already loaded
-        if (!poolRunners[poolId]) {
-          void fetchPoolRunners(poolId);
-        }
-      }
+      if (next.has(poolId)) next.delete(poolId);
+      else next.add(poolId);
       return next;
     });
   };
@@ -173,7 +166,8 @@ export default function AgentPools() {
     }
   };
 
-  const openEdit = (pool: AgentPool) => {
+  const openEdit = (pool: AgentPool, opener: HTMLButtonElement) => {
+    editOpener.current = opener;
     setEditPool(pool);
     const opened: PoolEditForm = {
       name: pool.name,
@@ -337,24 +331,27 @@ export default function AgentPools() {
       {/* tfe_organization_default_settings: which pool workspaces default to, beside the pools. */}
       {orgName && <OrgDefaultExecution orgName={orgName} pools={pools} />}
 
+      {loadFailed && (
+        <ReadError message="Could not load agent pools" retry={() => { void refetchPools(); }} fetching={fetchingPools} />
+      )}
       {loading ? (
         <div className="flex items-center justify-center py-12">
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
         </div>
       ) : (
         <div className="space-y-4">
-          {pools.length === 0 ? (
+          {!loadFailed && pools.length === 0 ? (
             <PageEmptyState
               icon={Cpu}
               title="No agent pools yet"
               description="Create one to register your own launchers."
-              action={loadFailed ? undefined : addPoolAction}
+              action={addPoolAction}
             />
           ) : (
-            pools.map((pool) => {
+            pools.map((pool, index) => {
               const isExpanded = expandedPools.has(pool.id);
-              const runners = poolRunners[pool.id] || [];
-              const isLoadingRunners = loadingRunners.has(pool.id);
+              const launcherQuery = poolRunners[index];
+              const runners = launcherQuery.data ?? [];
 
               return (
                 <Surface
@@ -370,7 +367,7 @@ export default function AgentPools() {
                           onClick={() => togglePoolExpansion(pool.id)}
                           aria-label={isExpanded ? `Collapse ${pool.name}` : `Expand ${pool.name}`}
                           aria-expanded={isExpanded}
-                          className="flex items-center gap-2 hover:text-primary transition-colors text-left"
+                          className="flex min-h-11 items-center gap-2 hover:text-primary transition-colors text-left sm:min-h-0"
                         >
                           {isExpanded ? (
                             <ChevronUp className="h-5 w-5 text-muted-foreground" />
@@ -384,8 +381,9 @@ export default function AgentPools() {
                             ID: {pool.id}
                           </span>
                           <button
-                            onClick={() => { copyPoolId(pool.id); }}
-                            className="text-muted-foreground hover:text-foreground transition-colors"
+                            type="button"
+                            onClick={() => { void copyPoolId(pool.id); }}
+                            className="touch-target text-muted-foreground hover:text-foreground transition-colors"
                             title="Copy Pool ID"
                             aria-label="Copy agent pool ID"
                           >
@@ -423,7 +421,7 @@ export default function AgentPools() {
                         <p className="text-sm text-muted-foreground mt-1 ml-7">Created {formatDate(pool.created_at)}</p>
                       </div>
                       <div className="flex gap-2">
-                        <Button variant="outline" size="sm" onClick={() => openEdit(pool)}>
+                        <Button variant="outline" size="sm" onClick={(event) => openEdit(pool, event.currentTarget)}>
                           <Settings2 className="h-4 w-4 mr-1" />
                           Edit
                         </Button>
@@ -445,16 +443,19 @@ export default function AgentPools() {
                     <div className="border-t border-gray-300/70 dark:border-white/5">
                       {/* The pool's settings and the deployment's, read-only here (#933, D15). */}
                       <PoolSettingsSummary pool={pool} />
-                      {isLoadingRunners ? (
+                      {launcherQuery.isError && (
+                        <ReadError message="Could not load launchers in this pool" retry={() => { void launcherQuery.refetch(); }} fetching={launcherQuery.isFetching} />
+                      )}
+                      {launcherQuery.isLoading ? (
                         <div className="flex items-center justify-center py-8">
                           <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
                         </div>
-                      ) : runners.length === 0 ? (
+                      ) : !launcherQuery.isError && runners.length === 0 ? (
                         <div className="flex flex-col items-center justify-center py-8 text-center">
                           <Server className="h-8 w-8 text-muted-foreground/50 mb-2" />
                           <p className="text-sm text-muted-foreground">No launchers in this pool</p>
                         </div>
-                      ) : (
+                      ) : runners.length > 0 && (
                         <div className="overflow-x-auto">
                           <table className="w-full text-sm">
                             <thead>
@@ -486,7 +487,7 @@ export default function AgentPools() {
                                       <div>
                                         <Link
                                           to={`/app/${orgName}/settings/runners/${runner.id}`}
-                                          className="font-medium hover:underline"
+                                          className="font-medium hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"
                                         >
                                           {runner.name}
                                         </Link>
@@ -531,10 +532,9 @@ export default function AgentPools() {
                         className="border-t border-gray-300/70 dark:border-white/5 scroll-mt-24"
                         id={pool.id === focusPool ? 'agent-tokens' : undefined}
                         ref={pool.id === focusPool ? (el) => {
-                          // The linked pool arrives open: load its launchers and bring its tokens into view, once.
+                          // The linked pool arrives open. Bring its tokens into view once.
                           if (!el || focusedOnce.current) return;
                           focusedOnce.current = true;
-                          if (!poolRunners[pool.id]) void fetchPoolRunners(pool.id);
                           el.scrollIntoView({ block: 'start' });
                         } : undefined}
                       >
@@ -601,11 +601,21 @@ export default function AgentPools() {
 
       {/* Edit dialog */}
       <Dialog open={!!editPool} onOpenChange={(open) => { if (!open) setEditPool(null); }}>
-        <PageDialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+        <PageDialogContent
+          className="max-w-lg max-h-[90vh] overflow-y-auto"
+          onCloseAutoFocus={(event) => {
+            if (!editOpener.current?.isConnected) return;
+            event.preventDefault();
+            editOpener.current.focus();
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Edit agent pool</DialogTitle>
             <DialogDescription>Update name, scoping, and allowed/excluded workspaces and projects.</DialogDescription>
           </DialogHeader>
+          {scopeQuery.isError && (
+            <ReadError message="Could not load assignment projects and workspaces" retry={() => { void scopeQuery.refetch(); }} fetching={scopeQuery.isFetching} />
+          )}
           {editPool && (
             <form onSubmit={(e) => { void handleUpdate(e); }} className="space-y-4">
               <div className="space-y-2">
@@ -626,9 +636,9 @@ export default function AgentPools() {
                 <Label htmlFor="edit-org-scoped">Organization-scoped</Label>
               </div>
               <div className="space-y-2">
-                <Label>Allowed workspaces {editForm.organization_scoped && <span className="text-xs text-muted-foreground">(selecting disables org-scoped)</span>}</Label>
+                <Label htmlFor="agentpools-allowed-workspaces">Allowed workspaces {editForm.organization_scoped && <span className="text-xs text-muted-foreground">(selecting disables org-scoped)</span>}</Label>
                 <Select value="" onValueChange={(v) => v && toggleAllowedWorkspace(v)}>
-                  <SelectTrigger><SelectValue placeholder="Add workspace…" /></SelectTrigger>
+                  <SelectTrigger ref={allowedWorkspacePicker} id="agentpools-allowed-workspaces"><SelectValue placeholder="Add workspace…" /></SelectTrigger>
                   <SelectContent emptyMessage="No workspaces available">
                     {availableForAllowed.map((w) => (
                       <SelectItem key={w.id} value={w.id}>
@@ -641,22 +651,26 @@ export default function AgentPools() {
                   {editForm.allowed_workspace_ids.map((id) => {
                     const w = workspaces.find((x) => x.id === id);
                     return (
-                      <Badge
+                      <button
+                        type="button"
                         key={id}
-                        variant="outline"
-                        className="cursor-pointer bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/20 hover:bg-red-500/20 hover:border-red-500/30 hover:text-red-600 dark:hover:text-red-400 transition-colors"
-                        onClick={() => toggleAllowedWorkspace(id)}
+                        aria-label={`Remove allowed workspace ${w?.name ?? id}`}
+                        className={cn(badgeVariants({ variant: 'outline' }), 'max-sm:min-h-11 max-sm:min-w-11 justify-center cursor-pointer bg-green-500/10 text-foreground border-green-500/20 hover:bg-red-500/20 hover:border-red-500/30 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background')}
+                        onClick={(event) => {
+                          focusAfterRemovingChip(event.currentTarget, allowedWorkspacePicker.current);
+                          toggleAllowedWorkspace(id);
+                        }}
                       >
-                        {w?.name ?? id} ×
-                      </Badge>
+                        {w?.name ?? id} <span aria-hidden="true">×</span>
+                      </button>
                     );
                   })}
                 </div>
               </div>
               <div className="space-y-2">
-                <Label>Allowed projects {editForm.organization_scoped && <span className="text-xs text-muted-foreground">(selecting disables org-scoped)</span>}</Label>
+                <Label htmlFor="agentpools-allowed-projects">Allowed projects {editForm.organization_scoped && <span className="text-xs text-muted-foreground">(selecting disables org-scoped)</span>}</Label>
                 <Select value="" onValueChange={(v) => v && toggleAllowedProject(v)}>
-                  <SelectTrigger><SelectValue placeholder="Add project…" /></SelectTrigger>
+                  <SelectTrigger ref={allowedProjectPicker} id="agentpools-allowed-projects"><SelectValue placeholder="Add project…" /></SelectTrigger>
                   <SelectContent emptyMessage="No projects available">
                     {availableProjects.map((p) => (
                       <SelectItem key={p.id} value={p.id}>
@@ -669,22 +683,26 @@ export default function AgentPools() {
                   {editForm.allowed_project_ids.map((id) => {
                     const p = projects.find((x) => x.id === id);
                     return (
-                      <Badge
+                      <button
+                        type="button"
                         key={id}
-                        variant="outline"
-                        className="cursor-pointer bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/20 hover:bg-red-500/20 hover:border-red-500/30 hover:text-red-600 dark:hover:text-red-400 transition-colors"
-                        onClick={() => toggleAllowedProject(id)}
+                        aria-label={`Remove allowed project ${p?.name ?? id}`}
+                        className={cn(badgeVariants({ variant: 'outline' }), 'max-sm:min-h-11 max-sm:min-w-11 justify-center cursor-pointer bg-green-500/10 text-foreground border-green-500/20 hover:bg-red-500/20 hover:border-red-500/30 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background')}
+                        onClick={(event) => {
+                          focusAfterRemovingChip(event.currentTarget, allowedProjectPicker.current);
+                          toggleAllowedProject(id);
+                        }}
                       >
-                        {p?.name ?? id} ×
-                      </Badge>
+                        {p?.name ?? id} <span aria-hidden="true">×</span>
+                      </button>
                     );
                   })}
                 </div>
               </div>
               <div className="space-y-2">
-                <Label>Excluded workspaces <span className="text-xs text-muted-foreground">(only applies when org-scoped)</span></Label>
+                <Label htmlFor="agentpools-excluded-workspaces-only-applies-when-org-scoped">Excluded workspaces <span className="text-xs text-muted-foreground">(only applies when org-scoped)</span></Label>
                 <Select value="" onValueChange={(v) => v && toggleExcludedWorkspace(v)}>
-                  <SelectTrigger><SelectValue placeholder="Add workspace…" /></SelectTrigger>
+                  <SelectTrigger ref={excludedWorkspacePicker} id="agentpools-excluded-workspaces-only-applies-when-org-scoped"><SelectValue placeholder="Add workspace…" /></SelectTrigger>
                   <SelectContent emptyMessage="No workspaces available">
                     {availableForExcluded.map((w) => (
                       <SelectItem key={w.id} value={w.id}>
@@ -697,14 +715,18 @@ export default function AgentPools() {
                   {editForm.excluded_workspace_ids.map((id) => {
                     const w = workspaces.find((x) => x.id === id);
                     return (
-                      <Badge
+                      <button
+                        type="button"
                         key={id}
-                        variant="outline"
-                        className="cursor-pointer bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20 hover:bg-red-500/30 hover:border-red-500/40 transition-colors"
-                        onClick={() => toggleExcludedWorkspace(id)}
+                        aria-label={`Remove excluded workspace ${w?.name ?? id}`}
+                        className={cn(badgeVariants({ variant: 'outline' }), 'max-sm:min-h-11 max-sm:min-w-11 justify-center cursor-pointer bg-red-500/10 text-foreground border-red-500/20 hover:bg-red-500/30 hover:border-red-500/40 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background')}
+                        onClick={(event) => {
+                          focusAfterRemovingChip(event.currentTarget, excludedWorkspacePicker.current);
+                          toggleExcludedWorkspace(id);
+                        }}
                       >
-                        {w?.name ?? id} ×
-                      </Badge>
+                        {w?.name ?? id} <span aria-hidden="true">×</span>
+                      </button>
                     );
                   })}
                 </div>

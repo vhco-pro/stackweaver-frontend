@@ -11,6 +11,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { runnersApi, agentPoolsApi, type Runner } from '@/api/client';
+import { toast } from '@/lib/toast';
 import Runners from './Runners';
 
 vi.mock('@/api/client', () => ({
@@ -158,6 +159,21 @@ describe('Runners bulk operations', () => {
     expect(await screen.findByText('No launchers registered yet')).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /Add a launcher/ }).length).toBeGreaterThan(0);
     expect(document.body.textContent).not.toMatch(/\brunners?\b/i);
+  });
+
+  it('reports a refused launcher command copy without claiming success', async () => {
+    vi.mocked(agentPoolsApi.list).mockResolvedValue({ data: [{ id: 'pool-1', name: 'edge-pool' }] } as never);
+    const user = userEvent.setup();
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError'));
+    renderPage();
+    await screen.findByText('alpha');
+    await user.click(screen.getByRole('button', { name: /Add a launcher/ }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Add a launcher' }));
+    await user.click(dialog.getByRole('combobox', { name: 'Agent pool' }));
+    await user.click(await screen.findByRole('option', { name: 'edge-pool' }));
+    await user.click(dialog.getByRole('button', { name: 'Copy container launcher command' }));
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith('Copying launcher command failed');
   });
 
   it('adds a launcher with the pool agent token, a container command and in-process commands per engine', async () => {

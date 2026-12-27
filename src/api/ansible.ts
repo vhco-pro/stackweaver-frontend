@@ -1528,7 +1528,7 @@ export interface AnsibleLaunchPools {
 /**
  * The pools an Ansible launch may use (#1376), readable by anyone who may launch, run ad hoc
  * commands or manage job templates in the project, without pool management. An API without the
- * read answers 404; `launchPoolsOrAbsent` in `@/utils/ansible-jsonapi` turns that into null.
+ * read answers 404; `readLaunchPools` in `@/utils/ansible-jsonapi` turns that into null.
  */
 export const ansibleLaunchPoolsApi = {
   /** The pools for a launch in the project. */
@@ -2229,7 +2229,7 @@ export interface CreateWorkflowNodeInput {
   /** The source an inventory_sync node syncs; required for that node type, refused for others. */
   inventory_source_id?: string;
   node_type: WorkflowNodeType;
-  identifier?: string;
+  identifier: string;
   position_x: number;
   position_y: number;
   extra_vars?: string;
@@ -2451,7 +2451,7 @@ export const ansibleWorkflowsApi = {
           type: 'ansible-workflow-nodes',
           attributes: {
             'node-type': data.node_type,
-            identifier: data.identifier || '',
+            identifier: data.identifier,
             'position-x': data.position_x,
             'position-y': data.position_y,
             'extra-vars': data.extra_vars || '',

@@ -1,7 +1,8 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
+import { ReadError } from '@/components/layout/ReadError';
 import { useState } from 'react';
-import { useMountEffect } from '@/hooks/useMountEffect';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Lock, Smartphone, Monitor, Trash2, Eye, EyeOff, Loader2, CheckCircle2, X, Key, Mail, MessageSquare, Shield } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
@@ -15,7 +16,7 @@ import { Switch } from '@/components/ui/switch';
 import { cn } from '@/lib/utils';
 import { Surface } from '@/components/ui/surface';
 import { dangerOutline } from '@/lib/surfaces';
-import { twoFactorApi, settingsApi, type MFADevice, type Session } from '@/api/client';
+import { twoFactorApi, settingsApi } from '@/api/client';
 import QRCode from 'qrcode';
 import { useAuth } from '@/contexts/AuthContext';
 
@@ -30,8 +31,6 @@ export default function SecuritySettings() {
   });
 
   // 2FA state
-  const [twoFAEnabled, setTwoFAEnabled] = useState(false);
-  const [loading2FA, setLoading2FA] = useState(true);
   const [settingUp2FA, setSettingUp2FA] = useState(false);
   const [totpSecret, setTotpSecret] = useState<string | null>(null);
   const [totpUrl, setTotpUrl] = useState<string | null>(null);
@@ -42,14 +41,14 @@ export default function SecuritySettings() {
   const [success, setSuccess] = useState<string | null>(null);
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [passwordSuccess, setPasswordSuccess] = useState<string | null>(null);
-  const [mfaDevices, setMfaDevices] = useState<MFADevice[]>([]);
-  const [loadingMfaDevices, setLoadingMfaDevices] = useState(false);
   const [changingPassword, setChangingPassword] = useState(false);
-  useAuth(); // Suppress unused currentSession warning
-
-  // Sessions state
-  const [sessions, setSessions] = useState<Session[]>([]);
-  const [loadingSessions, setLoadingSessions] = useState(true);
+  const { session } = useAuth();
+  const queryClient = useQueryClient();
+  const statusKey = ['two-factor-status', session?.user.id];
+  const status = useQuery({ queryKey: statusKey, queryFn: twoFactorApi.getStatus });
+  const devices = useQuery({ queryKey: ['mfa-devices', session?.user.id], queryFn: twoFactorApi.listDevices });
+  const sessionsQuery = useQuery({ queryKey: ['security-sessions', session?.user.id], queryFn: settingsApi.listSessions });
+  const twoFAEnabled = status.data?.enabled;
   const [revoking, setRevoking] = useState<string | null>(null);
   const [sessionsError, setSessionsError] = useState<string | null>(null);
 
@@ -59,18 +58,6 @@ export default function SecuritySettings() {
 
   const handlePasswordChange = (field: string, value: string) => {
     setPasswordData(prev => ({ ...prev, [field]: value }));
-  };
-
-  const loadMFADevices = async () => {
-    try {
-      setLoadingMfaDevices(true);
-      setMfaDevices(await twoFactorApi.listDevices());
-    } catch (err) {
-      console.error('Failed to load MFA devices:', err);
-      // Don't show error, just leave devices empty
-    } finally {
-      setLoadingMfaDevices(false);
-    }
   };
 
   const handlePasswordSubmit = async (e: React.FormEvent) => {
@@ -100,19 +87,6 @@ export default function SecuritySettings() {
     }
   };
 
-  const loadSessions = async () => {
-    try {
-      setLoadingSessions(true);
-      setSessionsError(null);
-      setSessions(await settingsApi.listSessions());
-    } catch (err) {
-      console.error('Failed to load sessions:', err);
-      setSessionsError(err instanceof Error ? err.message : 'Failed to load sessions');
-    } finally {
-      setLoadingSessions(false);
-    }
-  };
-
   const formatDate = (dateString: string) => {
     if (!dateString) return 'Never';
     const date = new Date(dateString);
@@ -128,29 +102,6 @@ export default function SecuritySettings() {
     if (diffDays < 7) return `${diffDays} day${diffDays !== 1 ? 's' : ''} ago`;
     return date.toLocaleDateString();
   };
-
-  // Use is_current field from backend instead of client-side detection
-
-  const load2FAStatus = async () => {
-    try {
-      setLoading2FA(true);
-      const response = await twoFactorApi.getStatus();
-      setTwoFAEnabled(response.enabled);
-    } catch (err) {
-      console.error('Failed to load 2FA status:', err);
-      // If endpoint doesn't exist, assume 2FA is not available
-      setTwoFAEnabled(false);
-    } finally {
-      setLoading2FA(false);
-    }
-  };
-
-  // Load 2FA status, MFA devices, and sessions on mount
-  useMountEffect(() => {
-    void load2FAStatus();
-    void loadMFADevices();
-    void loadSessions();
-  });
 
   const start2FASetup = async () => {
     try {
@@ -190,14 +141,15 @@ export default function SecuritySettings() {
       setError(null);
       await twoFactorApi.verify(verificationCode);
       setSuccess('2FA enabled successfully!');
-      setTwoFAEnabled(true);
+      await queryClient.cancelQueries({ queryKey: statusKey });
+      queryClient.setQueryData(statusKey, { enabled: true });
       setSettingUp2FA(false);
       setTotpSecret(null);
       setTotpUrl(null);
       setQrCodeDataUrl(null);
       setVerificationCode('');
       // Reload MFA devices to show the newly enabled TOTP
-      void loadMFADevices();
+      void devices.refetch();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid verification code');
     } finally {
@@ -210,9 +162,10 @@ export default function SecuritySettings() {
       setError(null);
       await twoFactorApi.remove();
       setSuccess('2FA disabled successfully');
-      setTwoFAEnabled(false);
+      await queryClient.cancelQueries({ queryKey: statusKey });
+      queryClient.setQueryData(statusKey, { enabled: false });
       // Reload MFA devices to reflect the change
-      void loadMFADevices();
+      void devices.refetch();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to disable 2FA');
     }
@@ -234,7 +187,7 @@ export default function SecuritySettings() {
       setSessionsError(null);
       await settingsApi.revokeSession(sessionId);
       // Reload sessions to update the list
-      await loadSessions();
+      await sessionsQuery.refetch();
       // If we revoked the current session, we'll be logged out automatically
     } catch (err) {
       setSessionsError(err instanceof Error ? err.message : 'Failed to revoke session');
@@ -377,9 +330,10 @@ export default function SecuritySettings() {
                 Add an extra layer of security to your account
               </p>
             </div>
-            {!loading2FA && (
+            {twoFAEnabled !== undefined && (
               <Switch classicLook="blue-cyan"
                 checked={twoFAEnabled}
+                disabled={status.isError}
                 onCheckedChange={() => {
                   if (twoFAEnabled) {
                     setConfirmingDisable2FA(true);
@@ -390,11 +344,14 @@ export default function SecuritySettings() {
                 aria-label="Two-Factor Authentication"
               />
             )}
-            {loading2FA && (
+            {status.isLoading && (
               <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
             )}
           </div>
 
+          {status.isError && (
+            <ReadError message="Could not load two-factor status" retry={() => { void status.refetch(); }} fetching={status.isFetching} />
+          )}
           {/* Success/Error Messages */}
           {success && (
             <div className="mb-4 p-3 rounded-lg bg-green-500/10 border border-green-500/20 flex items-center gap-2 text-sm text-green-600 dark:text-green-400">
@@ -482,7 +439,7 @@ export default function SecuritySettings() {
           )}
 
           {/* 2FA Actions */}
-          {!settingUp2FA && (
+          {!settingUp2FA && twoFAEnabled !== undefined && !status.isError && (
             <div className="flex gap-3">
               {twoFAEnabled ? (
                 <Button
@@ -496,7 +453,6 @@ export default function SecuritySettings() {
                 <Button
                   variant="outline"
                   onClick={() => { void start2FASetup(); }}
-                  disabled={loading2FA || settingUp2FA}
                 >
                   {settingUp2FA ? (
                     <>
@@ -519,11 +475,14 @@ export default function SecuritySettings() {
             Active MFA Devices
           </h3>
           
-          {loadingMfaDevices ? (
+          {devices.isError && (
+            <ReadError message="Could not load MFA devices" retry={() => { void devices.refetch(); }} fetching={devices.isFetching} />
+          )}
+          {devices.isLoading ? (
             <div className="flex items-center justify-center py-8">
               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
             </div>
-          ) : mfaDevices.length === 0 ? (
+          ) : devices.data?.length === 0 && !devices.isError ? (
             <div className="text-center py-8">
               <p className="text-muted-foreground">No MFA devices configured</p>
               <p className="text-sm text-muted-foreground mt-2">
@@ -532,7 +491,7 @@ export default function SecuritySettings() {
             </div>
           ) : (
             <div className="space-y-3">
-              {mfaDevices.map((device, index) => {
+              {devices.data?.map((device, index) => {
                 const getDeviceIcon = () => {
                   switch (device.type) {
                     case 'TOTP':
@@ -617,17 +576,20 @@ export default function SecuritySettings() {
             </div>
           )}
           
-          {loadingSessions ? (
+          {sessionsQuery.isError && (
+            <ReadError message="Could not load sessions" retry={() => { void sessionsQuery.refetch(); }} fetching={sessionsQuery.isFetching} />
+          )}
+          {sessionsQuery.isLoading ? (
             <div className="flex items-center justify-center py-8">
               <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
             </div>
-          ) : sessions.length === 0 ? (
+          ) : sessionsQuery.data?.length === 0 && !sessionsQuery.isError ? (
             <div className="text-center py-8">
               <p className="text-muted-foreground">No active sessions found</p>
             </div>
           ) : (
             <div className="space-y-3">
-              {sessions.map((session) => {
+              {sessionsQuery.data?.map((session) => {
                 const isCurrent = session.is_current || false;
                 return (
                   <div

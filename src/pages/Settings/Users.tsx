@@ -112,12 +112,12 @@ export default function UsersSettings() {
       await organizationMembershipsApi.create(orgName, {
         email: newEmail.trim(),
       });
-      toast.success('User added successfully. Add them to teams to grant permissions.');
+      toast.success('Invitation created. The person must sign in with this address and accept.');
       setShowAddDialog(false);
       setNewEmail('');
       await refetchMemberships();
     } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to add user';
+      const errorMessage = err instanceof Error ? err.message : 'Could not invite user';
       toast.error(errorMessage);
     } finally {
       setSaving(false);
@@ -131,7 +131,7 @@ export default function UsersSettings() {
     try {
       setDeleting(true);
       await organizationMembershipsApi.delete(selectedMembership.id);
-      toast.success('User removed successfully');
+      toast.success(selectedMembership.status === 'invited' ? 'Invitation withdrawn' : 'User removed successfully');
       setShowDeleteDialog(false);
       setSelectedMembership(null);
       await refetchMemberships();
@@ -147,6 +147,8 @@ export default function UsersSettings() {
     setSelectedMembership(membership);
     setShowDeleteDialog(true);
   };
+
+  const withdrawingInvitation = selectedMembership?.status === 'invited';
 
   if (!orgName) {
     return (
@@ -176,7 +178,7 @@ export default function UsersSettings() {
       className="w-auto px-4 py-2"
     >
       <Plus className="h-4 w-4 mr-2" />
-      {activeTab === 'users' ? 'Add User' : 'Create Team'}
+      {activeTab === 'users' ? 'Invite User' : 'Create Team'}
     </GradientButton>
   );
   const usersListState: PageListState = loading ? 'loading' : error ? 'error' : memberships.length === 0 ? 'empty' : 'ready';
@@ -308,7 +310,10 @@ export default function UsersSettings() {
                           <Button
                             variant="ghost"
                             size="icon"
-                            aria-label={`Remove ${membership.user?.email || 'user'}`}
+                            aria-label={membership.status === 'invited'
+                              ? `Withdraw invitation for ${membership.user?.email || 'user'}`
+                              : `Remove ${membership.user?.email || 'user'}`}
+                            title={membership.status === 'invited' ? 'Withdraw invitation' : undefined}
                             onClick={() => openDeleteDialog(membership)}
                             className={dangerGhostIcon}
                           >
@@ -323,17 +328,17 @@ export default function UsersSettings() {
             </div>
           )}
 
-          {/* Add User Dialog */}
+          {/* Invite User Dialog */}
           <Dialog open={showAddDialog} onOpenChange={setShowAddDialog}>
         <PageDialogContent>
           <DialogHeader>
-            <DialogTitle>Add User</DialogTitle>
+            <DialogTitle>Invite User</DialogTitle>
             <DialogDescription>
-              Add a new user to the organization by email address
+              Invite someone to join the organization using their email address.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
-            <Field label="Email" hint="Users are added without permissions. Add them to teams via the Teams tab to grant access.">
+            <Field label="Email" hint="Use the email address the person signs in with.">
               <Input
                 id="email"
                 type="email"
@@ -356,10 +361,10 @@ export default function UsersSettings() {
               {saving ? (
                 <>
                   <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  Adding...
+                  Inviting...
                 </>
               ) : (
-                'Add User'
+                'Invite User'
               )}
             </GradientButton>
           </DialogFooter>
@@ -370,10 +375,11 @@ export default function UsersSettings() {
           <Dialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <PageDialogContent>
           <DialogHeader>
-            <DialogTitle>Remove User</DialogTitle>
+            <DialogTitle>{withdrawingInvitation ? 'Withdraw invitation' : 'Remove User'}</DialogTitle>
             <DialogDescription>
-              Are you sure you want to remove {selectedMembership?.user?.email || 'this user'} from the organization?
-              This action cannot be undone.
+              {withdrawingInvitation
+                ? `Withdraw the invitation for ${selectedMembership?.user?.email || 'this address'}?`
+                : `Remove ${selectedMembership?.user?.email || 'this user'} from the organization? This action cannot be undone.`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -388,10 +394,10 @@ export default function UsersSettings() {
               {deleting ? (
                 <>
                   <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  Removing...
+                  {withdrawingInvitation ? 'Withdrawing...' : 'Removing...'}
                 </>
               ) : (
-                'Remove User'
+                withdrawingInvitation ? 'Withdraw invitation' : 'Remove User'
               )}
             </Button>
           </DialogFooter>

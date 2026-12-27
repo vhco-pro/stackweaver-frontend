@@ -61,11 +61,11 @@ import {
   GitBranch,
   RefreshCw,
   Eye,
-  CheckCircle2,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
-import { cn } from '@/lib/utils';
-import { getVcsProviderIcon, getVcsConnectionLabel, getVcsProviderLabel, getVcsRepoUrl, getVcsBranchUrl, getVcsFileUrl, getVcsManageUrl } from '@/lib/vcs';
+import { getVcsProviderIcon, getVcsProviderLabel, getVcsRepoUrl, getVcsBranchUrl, getVcsFileUrl, getVcsManageUrl } from '@/lib/vcs';
+import { ManualVcsRepository } from '@/components/vcs/ManualVcsRepository';
+import { vcsCanBrowse } from '@/lib/vcs';
 import { VCSProviderSelector } from '@/components/vcs/VCSProviderSelector';
 import { VCSProjectSelect } from '@/components/vcs/VCSProjectSelect';
 import { PlaybookImportWizard } from '@/components/ansible/PlaybookImportWizard';
@@ -73,6 +73,7 @@ import { ListSortControl, ListFilterSelect, type ListControlOption } from '@/com
 import { SyncStatusIndicator } from '@/components/ansible/SyncStatusIndicator';
 import { normalizeSyncState, syncStateRank, type SyncState } from './syncStatus';
 import { FieldHint } from '@/components/ui/field';
+import { VcsConnectionOption } from '@/components/vcs/VcsConnectionOption';
 
 // Simple relative time formatter
 function formatRelativeTime(dateString: string): string {
@@ -210,6 +211,9 @@ export default function Playbooks() {
     },
     enabled: createDialogOpen && !!selectedOrg,
   });
+  const selectedConnection = vcsConnections.find(conn => conn.id === createForm.vcs_connection_id);
+  const manualRepository = selectedConnection && !vcsCanBrowse(selectedConnection, 'repository-listing') ? selectedConnection : undefined;
+
 
   const { data: repositories = [], isLoading: loadingRepos } = useQuery({
     queryKey: ['pb-create-repos', createForm.vcs_connection_id, selectedVcsProject],
@@ -222,7 +226,7 @@ export default function Playbooks() {
         return [];
       }
     },
-    enabled: createDialogOpen && !!createForm.vcs_connection_id,
+    enabled: !manualRepository && createDialogOpen && !!createForm.vcs_connection_id,
   });
 
   const { data: branches = [], isLoading: loadingBranches } = useQuery({
@@ -236,7 +240,7 @@ export default function Playbooks() {
         return [];
       }
     },
-    enabled: createDialogOpen && !!createForm.vcs_connection_id && !!pbOwner && !!pbRepo,
+    enabled: !manualRepository && createDialogOpen && !!createForm.vcs_connection_id && !!pbOwner && !!pbRepo,
   });
 
   const { data: playbookFiles = [], isLoading: loadingPlaybookFiles } = useQuery({
@@ -257,7 +261,7 @@ export default function Playbooks() {
         return [];
       }
     },
-    enabled: createDialogOpen && !!createForm.vcs_connection_id && !!createForm.vcs_repository && !!createForm.vcs_branch && !!selectedOrg && !!pbOwner && !!pbRepo,
+    enabled: vcsCanBrowse(selectedConnection, 'file-browsing') && createDialogOpen && !!createForm.vcs_connection_id && !!createForm.vcs_repository && !!createForm.vcs_branch && !!selectedOrg && !!pbOwner && !!pbRepo,
   });
 
   // Auto-select the sole VCS connection once it loads (during render, once per load).
@@ -619,7 +623,7 @@ export default function Playbooks() {
                     <div className="min-w-0 flex-1">
                       <Link
                         to={`/app/${selectedOrg}/ansible/playbooks/${playbook.id}`}
-                        className="hover:underline"
+                        className="touch-target block hover:underline"
                       >
                         <CardTitle className="text-lg truncate">
                           {playbook.name}
@@ -693,7 +697,7 @@ export default function Playbooks() {
                     const repoUrl = getVcsRepoUrl(playbook.vcs_provider ?? '', playbook.vcs_repository ?? '', playbook.vcs_account_name);
                     return repoUrl ? (
                       <a href={repoUrl} target="_blank" rel="noopener noreferrer"
-                        className="text-muted-foreground hover:text-foreground hover:underline truncate max-w-[16rem]"
+                        className="text-muted-foreground hover:text-foreground hover:underline truncate max-w-[16rem] max-sm:leading-11"
                         onClick={(e) => e.stopPropagation()}>
                         {playbook.vcs_repository}
                       </a>
@@ -707,7 +711,7 @@ export default function Playbooks() {
                     const fileUrl = getVcsFileUrl(playbook.vcs_provider ?? '', playbook.vcs_repository ?? '', playbook.vcs_branch || 'main', playbook.playbook_path || 'site.yml', playbook.vcs_account_name);
                     return fileUrl ? (
                       <a href={fileUrl} target="_blank" rel="noopener noreferrer"
-                        className="text-muted-foreground flex items-center gap-1 hover:text-foreground hover:underline"
+                        className="text-muted-foreground flex items-center gap-1 hover:text-foreground hover:underline max-sm:min-h-11"
                         onClick={(e) => e.stopPropagation()}>
                         <FileText className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" />
                         {playbook.playbook_path || 'site.yml'}
@@ -730,7 +734,7 @@ export default function Playbooks() {
                     const branchUrl = getVcsBranchUrl(playbook.vcs_provider ?? '', playbook.vcs_repository ?? '', playbook.vcs_branch, playbook.vcs_account_name);
                     return branchUrl ? (
                       <a href={branchUrl} target="_blank" rel="noopener noreferrer"
-                        className="text-muted-foreground flex items-center gap-1 hover:text-foreground hover:underline"
+                        className="text-muted-foreground flex items-center gap-1 hover:text-foreground hover:underline max-sm:min-h-11"
                         onClick={(e) => e.stopPropagation()}>
                         <GitBranch className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" />
                         {playbook.vcs_branch}
@@ -819,7 +823,7 @@ export default function Playbooks() {
 
             {/* VCS Connection */}
             <div className="space-y-2">
-              <Label>VCS Connection *</Label>
+              <Label id="playbooks-vcs-connection">VCS Connection *</Label>
               {loadingVCS ? (
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" />
@@ -841,17 +845,13 @@ export default function Playbooks() {
                   showConfigureOption={false}
                 />
               ) : (
-                <div className="space-y-2">
+                <div role="group" aria-labelledby="playbooks-vcs-connection" className="space-y-2">
                   {vcsConnections.map((conn) => (
-                    <div
+                    <VcsConnectionOption
                       key={conn.id}
-                      className={cn(
-                        'p-3 border-2 rounded-lg cursor-pointer transition-all',
-                        createForm.vcs_connection_id === conn.id
-                          ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/20'
-                          : 'border-gray-200 dark:border-white/10 hover:border-blue-300'
-                      )}
-                      onClick={() => {
+                      connection={conn}
+                      selected={createForm.vcs_connection_id === conn.id}
+                      onToggle={() => {
                         const newValue = createForm.vcs_connection_id === conn.id ? '' : conn.id;
                         setSelectedVcsProject('');
                         setCreateForm({
@@ -861,22 +861,7 @@ export default function Playbooks() {
                           vcs_branch: '',
                         });
                       }}
-                    >
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          {getVcsProviderIcon(conn.provider, 'h-4 w-4')}
-                          <span className="text-sm font-medium">
-                            {getVcsConnectionLabel(conn)}
-                          </span>
-                          <Badge variant="outline" className="text-xs">
-                            {conn.account_type}
-                          </Badge>
-                        </div>
-                        {createForm.vcs_connection_id === conn.id && (
-                          <CheckCircle2 className="h-4 w-4 text-blue-500" />
-                        )}
-                      </div>
-                    </div>
+                    />
                   ))}
                   <Button
                     type="button"
@@ -906,9 +891,14 @@ export default function Playbooks() {
             )}
 
             {/* Repository Selector */}
-            {createForm.vcs_connection_id && (
+            {manualRepository && (
+              <ManualVcsRepository connection={manualRepository} repository={createForm.vcs_repository} branch={createForm.vcs_branch}
+                onRepositoryChange={value => setCreateForm({ ...createForm, vcs_repository: value, vcs_branch: '', playbook_path: '' })}
+                onBranchChange={value => setCreateForm({ ...createForm, vcs_branch: value, playbook_path: '' })} />
+            )}
+            {createForm.vcs_connection_id && !manualRepository && (
               <div className="space-y-2">
-                <Label>Repository *</Label>
+                <Label htmlFor="playbooks-repository">Repository *</Label>
                 {loadingRepos ? (
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -941,7 +931,7 @@ export default function Playbooks() {
                     open={repositorySelectOpen}
                     onOpenChange={setRepositorySelectOpen}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger id="playbooks-repository">
                       <SelectValue placeholder="Select a repository" />
                     </SelectTrigger>
                     <SelectContent className="max-h-[300px]">
@@ -994,9 +984,9 @@ export default function Playbooks() {
             )}
 
             {/* Branch Selector */}
-            {createForm.vcs_repository && (
+            {createForm.vcs_repository && !manualRepository && (
               <div className="space-y-2">
-                <Label>Branch *</Label>
+                <Label htmlFor="playbooks-branch">Branch *</Label>
                 {loadingBranches ? (
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -1007,7 +997,7 @@ export default function Playbooks() {
                     value={createForm.vcs_branch}
                     onValueChange={(value) => setCreateForm({ ...createForm, vcs_branch: value })}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger id="playbooks-branch">
                       <SelectValue placeholder="Select a branch" />
                     </SelectTrigger>
                     <SelectContent>

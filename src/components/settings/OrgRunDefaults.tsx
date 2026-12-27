@@ -4,8 +4,8 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Box, Loader2, Save } from 'lucide-react';
 import { toast } from '@/lib/toast';
-import { organizationsApi, platformSettingsApi, type Organization } from '@/api/client';
-import { IdentityBindingSelect, RunImageSelect } from '@/components/settings/RunPlacementFields';
+import { organizationsApi, platformSettingsApi, type Organization, type ProviderLockMode } from '@/api/client';
+import { ProviderLockSelect, IdentityBindingSelect, RunImageSelect } from '@/components/settings/RunPlacementFields';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Input } from '@/components/ui/input';
@@ -18,6 +18,7 @@ import { FieldHint, FieldError } from '@/components/ui/field';
 const GIB = 1024 ** 3;
 
 interface Form {
+  providerLock: ProviderLockMode;
   timeoutMinutes: string;
   tofuImage: string;
   ansibleImage: string;
@@ -27,6 +28,7 @@ interface Form {
 
 function formFrom(org: Organization): Form {
   return {
+    providerLock: org.provider_lock_mode ?? 'inherit',
     timeoutMinutes: minutesText(org.run_timeout),
     tofuImage: org.tofu_run_image_id ?? '',
     ansibleImage: org.ansible_run_image_id ?? '',
@@ -67,6 +69,9 @@ export function OrgRunDefaults({ orgName, org }: { orgName: string; org: Organiz
           attributes: {
             // Only a changed timeout is sent: one stored above a maximum that was lowered since would be
             // refused, and with it whatever else is saved.
+            ...(platform?.deployment?.provider_lock_mode_default && form.providerLock !== formFrom(org).providerLock && {
+              'provider-lock-mode': form.providerLock,
+            }),
             ...(timeoutChanged && { 'run-timeout': timeout.seconds ?? 0 }),
             'tofu-run-image-id': form.tofuImage,
             'ansible-run-image-id': form.ansibleImage,
@@ -78,6 +83,7 @@ export function OrgRunDefaults({ orgName, org }: { orgName: string; org: Organiz
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['orgSettings', orgName] });
       void queryClient.invalidateQueries({ queryKey: ['organization', orgName] });
+      void queryClient.invalidateQueries({ queryKey: ['effectiveSettings'] });
       toast.success('Run defaults saved');
     },
     onError: (e: unknown) => {
@@ -141,6 +147,15 @@ export function OrgRunDefaults({ orgName, org }: { orgName: string; org: Organiz
             </FieldHint>
             {cache.error && <FieldError size="sm" data-testid="org-cache-size-limit-error">{cache.error}</FieldError>}
           </div>
+          {deployment?.provider_lock_mode_default && (
+            <ProviderLockSelect
+              level="organization"
+              value={form.providerLock}
+              onChange={providerLock => { set({ providerLock }); }}
+              effective={{ value: formFrom(org).providerLock === 'inherit' ? deployment.provider_lock_mode_default : formFrom(org).providerLock,
+                level: formFrom(org).providerLock === 'inherit' ? 'deployment' : 'organization' }}
+            />
+          )}
           <RunImageSelect
             id="org-tofu-run-image"
             label="OpenTofu run image"

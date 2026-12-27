@@ -1,5 +1,6 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
+import { DialogTrigger } from '@/components/ui/dialog';
 import { defaultLogo } from '@/lib/brandAssets';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button } from '@/components/ui/button';
@@ -10,11 +11,7 @@ import { OrganizationSelector } from '@/components/OrganizationSelector';
 import { UserAvatar } from '@/components/UserAvatar';
 import { Link } from 'react-router-dom';
 
-interface NavbarProps {
-  onMenuClick?: () => void;
-}
-
-export function Navbar({ onMenuClick }: NavbarProps) {
+export function Navbar() {
   const { session, logout } = useAuth();
 
   return (
@@ -22,14 +19,16 @@ export function Navbar({ onMenuClick }: NavbarProps) {
       <div className="flex h-full items-center justify-between px-6">
         {/* Mobile Logo and Hamburger - only visible on mobile */}
         <div className="md:hidden flex items-center gap-3">
-          <button
-            onClick={onMenuClick}
-            className="p-2 rounded-lg hover:bg-white/10 dark:hover:bg-black/10 transition-colors"
-            aria-label="Toggle menu"
-          >
-            <Menu className="h-5 w-5" />
-          </button>
-          <Link to="/dashboard" className="flex items-center gap-3 hover:opacity-80 transition-opacity">
+          <DialogTrigger asChild>
+            <button
+              type="button"
+              className="inline-flex h-11 w-11 items-center justify-center rounded-lg hover:bg-white/10 dark:hover:bg-black/10 transition-colors"
+              aria-label="Toggle menu"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+          </DialogTrigger>
+          <Link to="/dashboard" className="flex min-h-11 items-center gap-3 hover:opacity-80 transition-opacity">
             <img
               src={defaultLogo}
               alt="Stackweaver"

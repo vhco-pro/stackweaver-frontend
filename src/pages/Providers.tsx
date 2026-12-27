@@ -127,7 +127,7 @@ export default function Providers() {
               <Button
                 variant="ghost"
                 size="sm"
-                className="opacity-0 group-hover:opacity-100 transition-opacity duration-200"
+                className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity duration-200"
               >
                 {provider.status === 'connected' ? 'Manage' : 'Connect'}
               </Button>

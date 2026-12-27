@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ansiblePlaybooksApi } from '@/api/ansible';
 import { vcsConnectionsApi, type VCSConnection } from '@/api/client';
+import { vcsCanBrowse } from '@/lib/vcs';
 import { getPlaybookFileFromJsonApi } from '@/utils/ansible-jsonapi';
 
 /**
@@ -44,7 +45,7 @@ export function useVcsRepoBrowser(
   const { data: repositories = [], isLoading: loadingRepos } = useQuery({
     queryKey: ['vcsRepoBrowserRepos', connectionId, vcsProject],
     queryFn: () => vcsConnectionsApi.listAllRepositories(connectionId, vcsProject || undefined),
-    enabled: enabled && !!connectionId,
+    enabled: enabled && !!connectionId && vcsCanBrowse(connection, 'repository-listing'),
   });
 
   const { data: branches = [], isLoading: loadingBranches } = useQuery({
@@ -54,7 +55,7 @@ export function useVcsRepoBrowser(
       const res = await vcsConnectionsApi.listBranches(connectionId, owner, repo);
       return res || [];
     },
-    enabled: enabled && !!connectionId && repository.includes('/'),
+    enabled: enabled && !!connectionId && vcsCanBrowse(connection, 'repository-listing') && repository.includes('/'),
   });
 
   const { data: files = [], isLoading: loadingFiles } = useQuery({
@@ -67,7 +68,7 @@ export function useVcsRepoBrowser(
       });
       return (res.data || []).map(getPlaybookFileFromJsonApi);
     },
-    enabled: enabled && !!connectionId && repository.includes('/') && !!branch,
+    enabled: enabled && !!connectionId && vcsCanBrowse(connection, 'file-browsing') && repository.includes('/') && !!branch,
   });
 
   const selectConnection = (id: string) => {

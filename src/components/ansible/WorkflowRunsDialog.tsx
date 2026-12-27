@@ -382,7 +382,7 @@ export function WorkflowRunsDialog({ open, onOpenChange, workflowId, workflowNam
                   </div>
                   <div className="flex items-center gap-2">
                     {node.job_id && (
-                      <Link to={`/app/${orgName}/ansible/jobs/${node.job_id}`} className="text-xs underline text-muted-foreground">
+                      <Link to={`/app/${orgName}/ansible/jobs/${node.job_id}`} className="text-xs underline text-muted-foreground max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">
                         job output
                       </Link>
                     )}

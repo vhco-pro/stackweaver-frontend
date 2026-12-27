@@ -29,6 +29,7 @@ import { useRunDisplayPreferences } from '@/contexts/RunDisplayPreferencesContex
 interface ApplyOutputViewerProps {
   logs: string;
   showJsonViewer?: boolean;
+  resourceReadFailed?: boolean;
   planOutput?: Record<string, unknown>; // Plan output to show staged resources
   isApplying?: boolean; // Whether apply is currently running (to show all resources as applying initially)
   isCancelled?: boolean; // Whether apply was cancelled (marks applying resources as cancelled)
@@ -169,6 +170,7 @@ function AppliedResourceCard({ resource }: { resource: AppliedResource }) {
         resource.status === 'cancelled' && "border-gray-400 bg-gray-400/5",
         (resource.details || resource.errorMessage) && "cursor-pointer"
       )}
+      // a11y: pointer shortcut for expand-resource
       onClick={() => (resource.details || resource.errorMessage) && setExpanded(!expanded)}
     >
       <div className={cn(
@@ -214,10 +216,16 @@ function AppliedResourceCard({ resource }: { resource: AppliedResource }) {
             <button
               onClick={(e) => {
                 e.stopPropagation();
-                void navigator.clipboard.writeText(resource.address);
-                toast.success(`Copied resource address: ${resource.address}`);
+                void (async () => {
+                  try {
+                    await navigator.clipboard.writeText(resource.address);
+                    toast.success(`Copied resource address: ${resource.address}`);
+                  } catch {
+                    toast.error('Copying resource address failed');
+                  }
+                })();
               }}
-              className="p-1 hover:bg-muted rounded-sm transition-colors"
+              className="p-1 hover:bg-muted rounded-sm transition-colors max-sm:inline-flex max-sm:size-11 max-sm:items-center max-sm:justify-center"
               title={`Copy resource address: ${resource.address}`}
               aria-label={`Copy address ${resource.address}`}
             >
@@ -227,13 +235,14 @@ function AppliedResourceCard({ resource }: { resource: AppliedResource }) {
             {statusIndicator}
             {(resource.details || resource.errorMessage) && (
               <button
+                data-a11y-control="expand-resource"
                 onClick={(e) => {
                   e.stopPropagation();
                   setExpanded(!expanded);
                 }}
                 aria-label={`${expanded ? 'Collapse' : 'Expand'} details for ${resource.address}`}
                 aria-expanded={expanded}
-                className="text-sm text-primary hover:underline flex items-center gap-1"
+                className="text-sm text-primary hover:underline flex items-center gap-1 max-sm:size-11 max-sm:justify-center"
               >
                 {expanded ? <ChevronDown className="h-4 w-4 rotate-180 transition-transform" /> : <ChevronDown className="h-4 w-4 transition-transform" />}
               </button>
@@ -368,7 +377,7 @@ function overlayErrorStatuses(
   return changed ? overlaid : statuses;
 }
 
-export function ApplyOutputViewer({ logs, showJsonViewer = true, planOutput, isApplying = false, isCancelled = false, isFailed = false, applyState = null, runId, runOutputs, isDestroyRun = false }: ApplyOutputViewerProps) {
+export function ApplyOutputViewer({ logs, showJsonViewer = true, resourceReadFailed = false, planOutput, isApplying = false, isCancelled = false, isFailed = false, applyState = null, runId, runOutputs, isDestroyRun = false }: ApplyOutputViewerProps) {
   // Load UI state from localStorage on mount (per-run basis)
   // Default to 'terminal' view for apply phase (faster loading than JSON)
   const getStoredUIState = (): { jsonExpanded: boolean; rawOutputView: 'json' | 'terminal' } => {
@@ -1178,7 +1187,7 @@ export function ApplyOutputViewer({ logs, showJsonViewer = true, planOutput, isA
 
       {/* Summary - Compact horizontal layout */}
       <div className="flex flex-wrap items-center gap-3 pt-4">
-        {preferences.showTotalChangesBadge && (
+        {preferences.showTotalChangesBadge && (totalResources > 0 || !resourceReadFailed) && (
           <div className="flex items-center gap-2 px-3 py-2 border rounded-md bg-background">
             <span className="text-xl font-bold text-foreground">{totalResources}</span>
             <span className="text-sm text-muted-foreground">Total Resources</span>
@@ -1340,7 +1349,7 @@ export function ApplyOutputViewer({ logs, showJsonViewer = true, planOutput, isA
             })}
           </div>
         </div>
-      ) : (
+      ) : !resourceReadFailed && (
         <div className="border rounded-lg p-8 text-center text-muted-foreground">
           <CheckCircle2 className="h-12 w-12 mx-auto mb-3 opacity-50" />
           {stateOnlyChanges.moved + stateOnlyChanges.imported > 0 ? (
@@ -1521,7 +1530,7 @@ export function ApplyOutputViewer({ logs, showJsonViewer = true, planOutput, isA
                 <button
                   onClick={() => setRawOutputView('terminal')}
                   className={cn(
-                    "px-3 py-1.5 text-sm rounded-md transition-colors",
+                    "px-3 py-1.5 text-sm rounded-md transition-colors max-sm:min-h-11 max-sm:min-w-11",
                     rawOutputView === 'terminal'
                       ? "bg-primary text-primary-foreground"
                       : "bg-muted hover:bg-muted/80 text-muted-foreground"
@@ -1532,7 +1541,7 @@ export function ApplyOutputViewer({ logs, showJsonViewer = true, planOutput, isA
                 <button
                   onClick={() => setRawOutputView('json')}
                   className={cn(
-                    "px-3 py-1.5 text-sm rounded-md transition-colors",
+                    "px-3 py-1.5 text-sm rounded-md transition-colors max-sm:min-h-11 max-sm:min-w-11",
                     rawOutputView === 'json'
                       ? "bg-primary text-primary-foreground"
                       : "bg-muted hover:bg-muted/80 text-muted-foreground"

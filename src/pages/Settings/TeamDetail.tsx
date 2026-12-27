@@ -20,6 +20,10 @@ import { Loader2, Users } from 'lucide-react';
  */
 export default function TeamDetail() {
   const { orgName, teamId } = useParams<{ orgName: string; teamId: string }>();
+  return <TeamPage key={`${orgName}/${teamId}`} orgName={orgName} teamId={teamId} />;
+}
+
+function TeamPage({ orgName, teamId }: { orgName?: string; teamId?: string }) {
 
   const { data: team, isLoading, error } = useQuery({
     queryKey: ['team', teamId],

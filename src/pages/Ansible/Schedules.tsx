@@ -67,6 +67,9 @@ const tdCls = cn(labTd, 'px-2 max-xl:p-0 max-xl:first:pl-0 max-xl:last:pr-0', te
 const rowCls = cn(
   'max-xl:grid max-xl:grid-cols-[minmax(0,1fr)_auto_auto] max-xl:gap-x-1 max-xl:gap-y-1 max-xl:px-3.5 max-xl:py-2.5',
   "max-xl:[grid-template-areas:'name_sw_act'_'rec_rec_rec'_'next_last_last'_'lane_lane_lane']",
+  // On a phone the name has the card's full width, and the next run and last status half of it each.
+  'max-sm:grid-cols-[calc(50%-0.25rem)_minmax(0,1fr)_auto_auto] max-sm:gap-y-2',
+  "max-sm:[grid-template-areas:'name_name_name_name'_'rec_rec_sw_act'_'next_last_last_last'_'lane_lane_lane_lane']",
 );
 
 export default function Schedules() {
@@ -457,8 +460,8 @@ export default function Schedules() {
                         <TableCell className={cn(tdCls, 'min-w-0 max-xl:[grid-area:name]')}>
                           {/* A bounded column: long names truncate, and the full text stays in the title and the link's name. */}
                           <div className="max-w-[12rem] 2xl:max-w-[15rem] max-xl:max-w-none">
-                            <Link to={`/app/${selectedOrg}/ansible/schedules/${s.id}`} title={s.name} className={cn('block truncate font-semibold hover:underline underline-offset-2', textScale.control)}>
-                              {s.name}
+                            <Link to={`/app/${selectedOrg}/ansible/schedules/${s.id}`} title={s.name} className={cn('block truncate font-semibold hover:underline underline-offset-2 max-sm:flex max-sm:min-h-11 max-sm:items-center', textScale.control)}>
+                              <span className="max-sm:truncate">{s.name}</span>
                             </Link>
                             <TargetLine type={s.type} target={target} className="flex max-w-full" />
                           </div>
@@ -481,7 +484,7 @@ export default function Schedules() {
                         <TableCell className={cn(tdCls, 'max-xl:[grid-area:next]')}><NextRun schedule={s} target={target} upcoming={upcomingQuery} now={now} /></TableCell>
                         <TableCell className={cn(tdCls, 'max-xl:[grid-area:last]')}><LastStatus schedule={s} now={now} /></TableCell>
                         <TableCell className={cn(tdCls, 'max-xl:[grid-area:sw]')}>
-                          <label className="inline-flex items-center gap-2">
+                          <label className="inline-flex items-center gap-2 max-sm:min-h-11 max-sm:min-w-11 max-sm:justify-center">
                             <Switch
                               checked={s.status === 'enabled'}
                               disabled={!canManageSchedules || busyId === s.id}

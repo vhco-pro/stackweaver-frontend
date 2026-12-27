@@ -1,0 +1,148 @@
+// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+
+import { beforeEach, expect, it, vi } from 'vitest';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { runsApi, type LogChunk } from '@/api/client';
+import RunDetail from './RunDetail';
+
+vi.mock('@/api/client', () => ({
+  runsApi: { get: vi.fn(), getPlanDocument: vi.fn(), getPlanLogs: vi.fn(), getPlacement: vi.fn(), getApply: vi.fn(), getApplyLogs: vi.fn(), getOutputs: vi.fn() },
+}));
+vi.mock('@/contexts/RunDisplayPreferencesContext', () => ({
+  useRunDisplayPreferences: () => ({ preferences: { showTerminalDuringPlanning: false } }),
+}));
+vi.mock('@/components/runs/RunTaskStages', () => ({ RunTaskStages: () => null }));
+vi.mock('@/components/runs/ProviderLockPanel', () => ({ ProviderLockPanel: () => null }));
+vi.mock('@/components/runs/OutputViewer', () => ({ OutputViewer: () => <div>Plan loaded</div> }));
+
+beforeEach(() => { vi.resetAllMocks(); });
+
+it('offers a retry when the initial run request returns 503', async () => {
+  vi.mocked(runsApi.get)
+    .mockRejectedValueOnce(Object.assign(new Error('Service unavailable'), { status: 503 }))
+    .mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+      status: 'planning', operation: 'plan-only',
+    } } });
+  vi.mocked(runsApi.getPlanLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+  vi.mocked(runsApi.getPlacement).mockResolvedValue(null as never);
+  renderRun();
+
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Could not load run');
+  expect(screen.queryByText('Run not found')).not.toBeInTheDocument();
+  await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByRole('heading', { name: 'Plan Only' })).toBeVisible();
+});
+
+it('keeps the run header mounted while a newly finished plan loads', async () => {
+  vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+    status: 'planning', operation: 'plan-and-apply',
+  } } });
+  vi.mocked(runsApi.getPlanLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+  vi.mocked(runsApi.getPlacement).mockResolvedValue(null as never);
+  let resolvePlan!: (value: Awaited<ReturnType<typeof runsApi.getPlanDocument>>) => void;
+  vi.mocked(runsApi.getPlanDocument).mockReturnValueOnce(new Promise(resolve => { resolvePlan = resolve; }));
+  const client = renderRun();
+  const header = await screen.findByRole('heading', { name: 'Plan and Apply' });
+
+  vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+    status: 'planned', operation: 'plan-and-apply',
+    'status-timestamps': { 'planned-at': '2026-12-27T09:00:00Z' },
+  } } });
+  await act(async () => { await client.refetchQueries({ queryKey: ['polled-run', 'run-1'] }); });
+  await waitFor(() => { expect(runsApi.getPlanDocument).toHaveBeenCalledTimes(1); });
+  expect(header).toBeInTheDocument();
+  expect(screen.getByText('Loading plan output...')).toBeVisible();
+  expect(screen.queryByText('No changes detected')).not.toBeInTheDocument();
+
+  resolvePlan({ output: { terraform_version: '1.9.0' }, protectedPlan: false, canReadValues: false });
+  expect(await screen.findByText('Plan loaded')).toBeVisible();
+  expect(screen.getByRole('heading', { name: 'Plan and Apply' })).toBe(header);
+});
+
+it('keeps the run header and cancel button mounted during a plan log retry', async () => {
+  vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+    status: 'planning', operation: 'plan-and-apply', actions: { 'is-cancelable': true },
+  } } });
+  vi.mocked(runsApi.getPlacement).mockResolvedValue(null as never);
+  let resolveLog!: (value: LogChunk) => void;
+  vi.mocked(runsApi.getPlanLogs)
+    .mockRejectedValueOnce(new Error('Service unavailable'))
+    .mockReturnValueOnce(new Promise(resolve => { resolveLog = resolve; }));
+  renderRun();
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Could not load plan log');
+  const header = screen.getByRole('heading', { name: 'Plan and Apply' });
+  const cancel = screen.getByRole('button', { name: 'Cancel run' });
+
+  await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+  await waitFor(() => { expect(alert).not.toBeInTheDocument(); });
+  expect(runsApi.getPlanLogs).toHaveBeenCalledTimes(2);
+  expect(header).toBeInTheDocument();
+  expect(cancel).toBeInTheDocument();
+  expect(cancel).toBeEnabled();
+
+  resolveLog({ bytes: 0, text: '', done: true });
+});
+
+it('offers a retry when the plan of a finished run cannot be read', async () => {
+  vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+    status: 'planned_and_finished', operation: 'plan-only',
+    'status-timestamps': { 'planned-at': '2026-12-27T09:00:00Z' },
+  } } });
+  vi.mocked(runsApi.getPlanDocument)
+    .mockRejectedValueOnce(new Error('Unavailable'))
+    .mockResolvedValueOnce({ output: { terraform_version: '1.9.0' }, protectedPlan: false, canReadValues: false });
+  vi.mocked(runsApi.getPlanLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+  vi.mocked(runsApi.getPlacement).mockResolvedValue(null as never);
+  renderRun();
+  const alert = (await screen.findByText('Could not load plan output')).closest<HTMLElement>('[role="alert"]')!;
+  expect(screen.queryByText('No changes detected')).not.toBeInTheDocument();
+  await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('Plan loaded')).toBeVisible();
+});
+
+function renderRun() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}>
+    <MemoryRouter initialEntries={['/runs/run-1']}>
+      <Routes><Route path="/runs/:runId" element={<RunDetail />} /></Routes>
+    </MemoryRouter>
+  </QueryClientProvider>);
+  return client;
+}
+
+it('retries both apply reads without saying a finished apply changed nothing', async () => {
+  vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+    status: 'applied', operation: 'plan-and-apply',
+    'status-timestamps': {
+      'planned-at': '2026-12-27T09:00:00Z',
+      'applying-at': '2026-12-27T09:05:00Z',
+      'applied-at': '2026-12-27T09:06:00Z',
+    },
+  } } });
+  vi.mocked(runsApi.getPlanDocument).mockResolvedValue({ output: { terraform_version: '1.9.0' }, protectedPlan: false, canReadValues: false });
+  vi.mocked(runsApi.getPlanLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+  vi.mocked(runsApi.getOutputs).mockResolvedValue([]);
+  vi.mocked(runsApi.getApply)
+    .mockRejectedValueOnce(new Error('Unavailable'))
+    .mockResolvedValueOnce({ 'apply-resources': [] });
+  vi.mocked(runsApi.getApplyLogs)
+    .mockRejectedValueOnce(new Error('Unavailable'))
+    .mockResolvedValueOnce({ bytes: 10, text: 'apply tail', done: true });
+  vi.mocked(runsApi.getPlacement).mockResolvedValue(null as never);
+  const user = userEvent.setup();
+  renderRun();
+
+  const stateError = (await screen.findByText('Could not load apply state')).closest<HTMLElement>('[role="alert"]')!;
+  const logError = (await screen.findByText('Could not load apply log')).closest<HTMLElement>('[role="alert"]')!;
+  expect(screen.queryByText('No resources were modified')).not.toBeInTheDocument();
+  expect(screen.queryByText('View Raw Output')).not.toBeInTheDocument();
+  await user.click(within(stateError).getByRole('button', { name: 'Try again' }));
+  await user.click(within(logError).getByRole('button', { name: 'Try again' }));
+  await user.click(await screen.findByText('View Raw Output'));
+  expect(await screen.findByText('apply tail')).toBeVisible();
+});

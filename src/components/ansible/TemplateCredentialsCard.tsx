@@ -22,6 +22,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { FieldError } from '@/components/ui/field';
+import { ReadError } from '@/components/layout/ReadError';
 import { fetchAllPages } from '@/lib/pagination';
 import { getAnsibleCredentialFromJsonApi } from '@/utils/ansible-jsonapi';
 import { Key, Loader2, Plus, X } from 'lucide-react';
@@ -47,7 +48,7 @@ export function TemplateCredentialsCard({ templateId, canManage, orgName, projec
   const [refusal, setRefusal] = useState<string>();
 
   const queryKey = templateCredentialsKey(templateId);
-  const { data: attached = [], isLoading } = useTemplateCredentials(templateId);
+  const { data: attached = [], isLoading, isError, isFetching, refetch } = useTemplateCredentials(templateId);
 
   const { data: usable = [], isLoading: optionsLoading, isError: optionsFailed, refetch: refetchOptions } = useQuery({
     queryKey: ['templateCredentialOptions', orgName, projectId],
@@ -109,13 +110,16 @@ export function TemplateCredentialsCard({ templateId, canManage, orgName, projec
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
+        {isError && (
+          <ReadError message="Could not load attached credentials" retry={() => { void refetch(); }} fetching={isFetching} />
+        )}
         {isLoading ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" />
             Loading credentials...
           </div>
         ) : attached.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No credentials attached.</p>
+          !isError && <p className="text-sm text-muted-foreground">No credentials attached.</p>
         ) : (
           <div className="space-y-2">
             {attached.map((cred) => (
@@ -148,12 +152,12 @@ export function TemplateCredentialsCard({ templateId, canManage, orgName, projec
             <Button variant="outline" size="sm" onClick={() => { void refetchOptions(); }}>Retry</Button>
           </div>
         )}
-        {canManage && !optionsFailed && (
+        {canManage && !isError && !optionsFailed && (
           <div className="flex items-center gap-2">
             <Select
               value={selectedCredential}
               onValueChange={(id) => { setChosen(id); setRefusal(undefined); }}
-              disabled={optionsLoading}
+              disabled={isLoading || optionsLoading}
             >
               <SelectTrigger
                 className="min-w-0 flex-1"

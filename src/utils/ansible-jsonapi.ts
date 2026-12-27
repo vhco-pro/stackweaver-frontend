@@ -595,18 +595,16 @@ export function getAnsibleLaunchPoolsFromJsonApi(doc: JsonApiListResponse<JsonAp
 }
 
 /**
- * Runs a launch-pools read and maps its answer, or answers null when the read fails (#1376). The
- * pages read null as an API without launch pools and render the dialogs they had before it: an
- * older API answers 404, and a caller the read refuses gets those dialogs too, whose launch the
- * API then judges as it always has.
+ * Maps the launch-pools response. A 404 signals an API without the read.
  */
 export async function readLaunchPools(
   read: () => Promise<JsonApiListResponse<JsonApiResource>>,
 ): Promise<AnsibleLaunchPools | null> {
   try {
     return getAnsibleLaunchPoolsFromJsonApi(await read());
-  } catch {
-    return null;
+  } catch (error: unknown) {
+    if (error instanceof Error && 'status' in error && error.status === 404) return null;
+    throw error;
   }
 }
 

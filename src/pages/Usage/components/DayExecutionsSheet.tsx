@@ -1,6 +1,6 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, ChevronDown, CircleDashed, ExternalLink, XCircle } from 'lucide-react';
@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils';
 import { ToggleChips } from '@/components/ui/toggle-chips';
 import { formatDay, formatDuration, useChartPalette, type ChartPalette } from '../chartTheme';
 
-/** Which bar the reader clicked: one day, optionally narrowed to one outcome and one platform. */
+/** One day from the chart, optionally narrowed to one outcome and one platform. */
 export interface DaySelection {
   date: string;
   outcome?: AnalyticsOutcomeFilter;
@@ -38,7 +38,7 @@ const OUTCOME_LABELS: { value: AnalyticsOutcomeFilter; label: string }[] = [
 ];
 
 /**
- * The drill-down behind a bar of the daily chart.
+ * The drill-down for a day in the outcomes chart.
  *
  * A count answers "how much ran"; the next question is always "which ones", and that is the one a
  * bar chart cannot answer on its own. Clicking a segment opens this panel on that segment, but the
@@ -57,9 +57,21 @@ export function DayExecutionsSheet({
   window: { since: Date; until: Date };
   onOpenChange: (open: boolean) => void;
 }) {
+  const opener = useRef<HTMLElement | null>(null);
   return (
     <Sheet open={Boolean(selection)} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="flex w-full flex-col gap-0 sm:max-w-[560px]">
+      <SheetContent
+        side="right"
+        className="flex w-full flex-col gap-0 sm:max-w-[560px]"
+        onOpenAutoFocus={() => {
+          opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        }}
+        onCloseAutoFocus={(event) => {
+          if (!opener.current?.isConnected) return;
+          event.preventDefault();
+          opener.current.focus();
+        }}
+      >
         {selection && (
           // Keyed by the selection so the outcome filter and any collapsed sections reset when a
           // different bar is opened, without an effect watching the selection.
@@ -238,7 +250,7 @@ function ExecutionGroups({
               }}
               aria-expanded={!isCollapsed}
               aria-controls={`executions-${group.id}`}
-              className="flex w-full items-center gap-2 rounded-lg px-1 py-1.5 text-left transition-colors hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500"
+              className="flex w-full items-center gap-2 rounded-lg px-1 py-1.5 text-left transition-colors hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple-500 max-sm:min-h-11"
             >
               <ChevronDown
                 className={cn(

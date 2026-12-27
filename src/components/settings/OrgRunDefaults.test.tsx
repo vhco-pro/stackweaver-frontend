@@ -34,6 +34,22 @@ function renderCard(shown = org) {
 describe('OrgRunDefaults run timeout', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
+  it('shows provider lock choices only when the platform reports its default', async () => {
+    vi.mocked(platformSettingsApi.get).mockResolvedValueOnce({ deployment: { provider_lock_mode_default: 'readonly', cache_size_limit: 1024, run_timeout_default: 7200 } } as PlatformSettings);
+    renderCard();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('combobox', { name: 'Provider lock file' }));
+    await user.click(await screen.findByRole('option', { name: 'Allow changes' }));
+    await user.click(screen.getByRole('button', { name: 'Save run defaults' }));
+    expect(organizationsApi.update).toHaveBeenCalledWith('acme', expect.objectContaining({ data: expect.objectContaining({ attributes: expect.objectContaining({ 'provider-lock-mode': 'update' }) }) }));
+  });
+
+  it('hides the provider lock file on an older API', async () => {
+    renderCard();
+    await waitFor(() => { expect(platformSettingsApi.get).toHaveBeenCalled(); });
+    expect(screen.queryByRole('combobox', { name: 'Provider lock file' })).toBeNull();
+  });
+
   it('saves a timeout above 24 hours and shows the API\'s refusal at the field', async () => {
     const user = userEvent.setup();
     const refusal = 'the largest value is 86400 (24 hours)';

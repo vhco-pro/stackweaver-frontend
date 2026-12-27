@@ -77,7 +77,7 @@ function DeploymentSettingsPanel() {
             href={publicDocsUrl('user-guides/administration/platform-administration')}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1 text-pink-700 underline underline-offset-2 hover:text-pink-800 dark:text-pink-300 dark:hover:text-pink-200"
+            className="inline-flex min-h-11 items-center gap-1 text-pink-700 sm:min-h-0 underline underline-offset-2 hover:text-pink-800 dark:text-pink-300 dark:hover:text-pink-200"
           >
             <BookOpen className="h-3.5 w-3.5" />
             Platform administration guide

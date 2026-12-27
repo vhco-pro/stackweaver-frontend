@@ -3,6 +3,15 @@
 // The webhook deliveries table on the Webhooks settings page, as data: the `webhook-events`
 // resource the API returns and the row the table renders.
 
+interface ComparisonCounts {
+  started: number;
+  existing: number;
+  'no-match': number;
+  ineligible: number;
+  failed: number;
+  cancelled: number;
+}
+
 /** One element of `data` from GET /organizations/:name/webhook-events. */
 export interface WebhookEventResource {
   id: string;
@@ -18,6 +27,11 @@ export interface WebhookEventResource {
     message?: string;
     'delivered-at': string;
     'processed-at'?: string | null;
+    /** webhook or poll; absent from an API without polling. */
+    source?: string;
+    'comparison-result'?: string;
+    'comparison-reason'?: string;
+    'comparison-counts'?: ComparisonCounts;
   };
 }
 
@@ -33,6 +47,11 @@ export interface WebhookDelivery {
   delivered_at: string;
   response_code?: number;
   message?: string;
+  /** The change was found by a poll, without a webhook. */
+  polled: boolean;
+  comparisonResult?: string;
+  comparisonReason?: string;
+  comparisonCounts?: ComparisonCounts;
 }
 
 /**
@@ -55,5 +74,9 @@ export function webhookDeliveryFromJsonApi(resource: WebhookEventResource): Webh
     response_code: attrs['response-code'],
     message: attrs.message,
     delivered_at: attrs['delivered-at'],
+    polled: attrs.source === 'poll',
+    comparisonResult: attrs['comparison-result'],
+    comparisonReason: attrs['comparison-reason'],
+    comparisonCounts: attrs['comparison-counts'],
   };
 }

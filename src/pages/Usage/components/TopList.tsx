@@ -18,7 +18,7 @@ export function TopWorkspaces({ rows, orgName }: { rows: AnalyticsTopWorkspace[]
         name: (
           <Link
             to={`/app/${orgName}/workspaces/${row.workspace_name}`}
-            className="font-medium text-foreground hover:text-purple-500 hover:underline"
+            className="font-medium text-foreground hover:text-purple-500 hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"
           >
             {row.workspace_name}
           </Link>

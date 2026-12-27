@@ -299,13 +299,13 @@ export default function PersonalAccessTokens() {
             return (
               <Surface key={token.id} variant="panel" glow="purple" dimmed={Boolean(isExpired)} className="p-6">
                 <div className="flex items-start justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-purple-500 to-fuchsia-500">
+                  <div className="flex items-center gap-3 max-sm:min-w-0">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-purple-500 to-fuchsia-500 max-sm:shrink-0">
                       <Terminal className="h-5 w-5 text-white" />
                     </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className="font-semibold">{token.description}</h3>
+                    <div className="max-sm:min-w-0">
+                      <div className="flex items-center gap-2 max-sm:flex-wrap">
+                        <h3 className="font-semibold max-sm:min-w-0 max-sm:break-words">{token.description}</h3>
                         {token.platform_admin && (
                           <span className="text-xs px-2 py-0.5 rounded-full bg-pink-500/10 text-pink-700 dark:text-pink-300 border border-pink-500/30">
                             Platform admin
@@ -317,7 +317,7 @@ export default function PersonalAccessTokens() {
                           </span>
                         )}
                       </div>
-                      <div className="flex items-center gap-4 mt-1 text-sm text-muted-foreground">
+                      <div className="flex items-center gap-4 mt-1 text-sm text-muted-foreground max-sm:flex-wrap max-sm:gap-x-4 max-sm:gap-y-1">
                         <span className="flex items-center gap-1">
                           <Calendar className="h-3 w-3" />
                           Created {formatDate(token.created_at)}
@@ -337,7 +337,7 @@ export default function PersonalAccessTokens() {
                     aria-label={`Revoke token ${token.description}`}
                     onClick={() => { setPendingRevokeTokenId(token.id); }}
                     disabled={deletingToken === token.id}
-                    className={cn(dangerGhostIcon, 'h-9 w-9')}
+                    className={cn(dangerGhostIcon, 'h-9 w-9 shrink-0')}
                   >
                     {deletingToken === token.id ? (
                       <Loader2 className="h-4 w-4 animate-spin" />

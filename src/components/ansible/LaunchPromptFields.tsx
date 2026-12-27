@@ -22,7 +22,7 @@ interface LaunchPromptCheckboxProps {
 /** One "Prompt on launch" checkbox of a job template dialog. */
 export function LaunchPromptCheckbox({ id, field, label = 'Prompt on launch', checked, onChange, idPrefix, hintId = launchPromptHintId(idPrefix) }: LaunchPromptCheckboxProps) {
   return (
-    <div className="flex items-center gap-2">
+    <div className="flex items-center gap-2 max-sm:min-h-11">
       <Checkbox
         id={id}
         aria-label={`Prompt for ${field} on launch`}
@@ -65,7 +65,7 @@ const NAMES: Record<keyof TemplateLaunchPrompts, { field: string; label: string 
 export function LaunchPromptGroup({ idPrefix, value, onChange, fields }: LaunchPromptGroupProps) {
   return (
     <div role="group" aria-labelledby={`${idPrefix}_launch_prompts`} className="space-y-2 rounded-md border p-3">
-      <Label asChild><span id={`${idPrefix}_launch_prompts`}>Prompt on launch for</span></Label>
+      <Label id={`${idPrefix}_launch_prompts`}>Prompt on launch for</Label>
       <div className="flex flex-wrap gap-x-6 gap-y-2">
         {fields.map((name) => (
           <LaunchPromptCheckbox

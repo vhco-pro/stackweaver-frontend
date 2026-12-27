@@ -16,7 +16,7 @@ import { JsonSyntaxHighlighter } from '@/components/code/JsonSyntaxHighlighter';
 import { cn } from '@/lib/utils';
 import { Surface } from '@/components/ui/surface';
 import type { StreamLine } from './model';
-import { STATUS_META, formatOffset } from './status';
+import { STATUS_META, countNoun, formatOffset } from './status';
 import { HostStatusIcon } from '@/components/ansible/HostStatus';
 
 interface StreamViewProps {
@@ -113,7 +113,7 @@ export function StreamView({ lines, startMs, query, emptyNote, rawAvailable = tr
     <div className="space-y-2">
       <div className="flex items-center justify-end gap-2">
         <span className="text-xs text-muted-foreground">
-          {showRaw ? 'Raw Ansible output, one line per event' : `${lines.length} lines · click one for its raw event`}
+          {showRaw ? 'Raw Ansible output, one line per event' : `${lines.length} ${countNoun(lines.length, 'line')} · click one for its raw event`}
         </span>
         <button
           type="button"

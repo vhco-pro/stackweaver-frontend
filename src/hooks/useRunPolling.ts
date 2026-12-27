@@ -1,7 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { runsApi, type Run } from '@/api/client';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { runsApi, type LogChunk, type Run } from '@/api/client';
 import { getRunFromJsonApi } from '@/utils/jsonapi';
 import { isCanceledRunStatus, isFinalRunStatus } from '@/utils/runStatus';
 
@@ -10,398 +10,154 @@ interface UseRunPollingOptions {
   enabled?: boolean;
   pollInterval?: number;
   onStatusChange?: (run: Run) => void;
-  onPlanOutputChange?: (planOutput: Record<string, unknown>) => void;
-  onLogsChange?: (logs: string) => void;
-  onPlanLogsChange?: (logs: string) => void;
 }
 
-/**
- * useRunPolling hook provides real-time polling for run status and outputs
- * Similar to Terraform Enterprise's real-time run experience
- * 
- * Features:
- * - Polls run status while run is pending/running
- * - Fetches plan output when plan completes
- * - Fetches logs incrementally for apply/destroy runs
- * - Stops polling when run completes/fails/cancels
- */
+interface RunLog {
+  text: string;
+  offset: number;
+  done: boolean;
+  settled: boolean;
+}
+
+/** Keep the assembled text and raw byte cursor together, so a failed read can retry the same tail. */
+function useRunLog(
+  queryKey: readonly unknown[],
+  read: (offset: number) => Promise<LogChunk>,
+  enabled: boolean,
+  pollInterval: number,
+  finalAt: number | undefined,
+) {
+  const client = useQueryClient();
+  return useQuery({
+    queryKey,
+    queryFn: async (): Promise<RunLog> => {
+      const previous = client.getQueryData<RunLog>(queryKey);
+      if (previous?.done) return previous;
+      const offset = previous?.offset ?? 0;
+      const chunk = await read(offset);
+      return {
+        text: (previous?.text ?? '') + chunk.text,
+        offset: offset + chunk.bytes,
+        done: chunk.done,
+        settled: finalAt !== undefined,
+      };
+    },
+    enabled,
+    refetchInterval: (query) => {
+      if (query.state.data?.done || query.state.data?.settled) return false;
+      // Take one last tail after the status flips. If that read fails, the page offers a retry.
+      if (finalAt !== undefined && query.state.errorUpdatedAt >= finalAt) return false;
+      return pollInterval;
+    },
+    refetchOnWindowFocus: false,
+  });
+}
+
+function isMissing(error: unknown) {
+  return (error as { status?: number } | null)?.status === 404;
+}
+
 export function useRunPolling({
   runId,
   enabled = true,
-  pollInterval = 2000, // Poll every 2 seconds (TFE-like)
+  pollInterval = 2000,
   onStatusChange,
-  onPlanOutputChange,
-  onLogsChange,
-  onPlanLogsChange,
 }: UseRunPollingOptions) {
-  const [run, setRun] = useState<Run | null>(null);
-  const [planDocument, setPlanDocument] = useState<{
-    runId: string; output: Record<string, unknown>; protectedPlan: boolean; canReadValues: boolean;
-  } | null>(null);
-  const currentPlan = planDocument?.runId === runId ? planDocument : null;
-  const [logs, setLogs] = useState<string | null>(null);
-  const [planLogs, setPlanLogs] = useState<string | null>(null);
-  const [applyState, setApplyState] = useState<{
-    resources?: Array<{
-      address: string;
-      status: string;
-      resource_id?: string;
-      created_at?: string;
-      action: string;
-      error_message?: string;
-      details?: string;
-    }>;
-    summary?: {
-      additions: number;
-      changes: number;
-      destructions: number;
-      failed: number;
-    };
-  } | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<Error | null>(null);
+  const client = useQueryClient();
+  const runKey = ['polled-run', runId];
+  const active = !!runId && enabled;
+  const runQuery = useQuery({
+    queryKey: runKey,
+    queryFn: async ({ signal }) => {
+      const previous = client.getQueryData<Run>(runKey);
+      const run = getRunFromJsonApi((await runsApi.get(runId!)).data);
+      if (!signal.aborted && previous && previous.status !== run.status) onStatusChange?.(run);
+      return run;
+    },
+    enabled: active,
+    refetchInterval: (query) => isFinalRunStatus(query.state.data?.status) ? false : pollInterval,
+    refetchOnWindowFocus: false,
+  });
+  const run = runQuery.data;
+  const finalAt = isFinalRunStatus(run?.status) ? runQuery.dataUpdatedAt : undefined;
+  const planned = run?.['status-timestamps']?.['planned-at'] !== undefined;
+  const twoPhases = run?.operation === 'plan-and-apply' || run?.operation === 'destroy';
+  const applying = run?.['status-timestamps']?.['applying-at'] !== undefined;
+  const canceledDuringApply = applying && isCanceledRunStatus(run?.status);
+  const planOperation = twoPhases || run?.operation === 'plan-only' || run?.operation === 'plan';
 
-  const pollIntervalRef = useRef<NodeJS.Timeout | null>(null);
-  const planFetchedRef = useRef(false);
-  const applyStateFetchedRef = useRef(false);
-  // Per-phase incremental log cursors. Each phase (plan, apply) is its own log stream and
-  // is fetched with ?offset=<bytesReceived> + append, so a poll transfers only the new tail
-  // instead of re-downloading the whole (growing) log. Offsets are RAW byte counts (markers
-  // included) to match the server's byte-based slicing; the text mirrors hold the assembled
-  // log so we can append without reading possibly-stale state; the done flags latch on ETX.
-  const planLogOffsetRef = useRef(0);
-  const planLogsRef = useRef('');
-  const planLogDoneRef = useRef(false);
-  const applyLogOffsetRef = useRef(0);
-  const applyLogsRef = useRef('');
-  const applyLogDoneRef = useRef(false);
-  const currentStatusRef = useRef<string | null>(null); // Use ref to track status across closures
-  const currentOperationRef = useRef<string | null>(null); // Track operation for terminal check
-  const previousStatusRef = useRef<string | null>(null); // Track previous status for change detection
-  const consecutiveErrorsRef = useRef(0); // Track consecutive network errors
-  const isMountedRef = useRef(true);
-
-  // AUD-030: the callback props are routinely passed as inline arrows (RunDetail does), so
-  // their identity changes on every render. Listing them as effect deps tore down the interval
-  // and fired an immediate fetch on every render, and since each fetch sets state and
-  // re-renders the consumer, polling degraded into a back-to-back request loop. Effect events
-  // always see the latest callbacks without being dependencies, so the polling effect below
-  // restarts only when runId, enabled or pollInterval change.
-  const emitStatusChange = useEffectEvent((updated: Run) => { onStatusChange?.(updated); });
-  const emitPlanOutputChange = useEffectEvent((output: Record<string, unknown>) => { onPlanOutputChange?.(output); });
-  const emitLogsChange = useEffectEvent((next: string) => { onLogsChange?.(next); });
-  const emitPlanLogsChange = useEffectEvent((next: string) => { onPlanLogsChange?.(next); });
-
-  // Reset refs when runId changes to allow fetching plan output for new runs
-  useEffect(() => {
-    if (runId) {
-      planFetchedRef.current = false;
-      applyStateFetchedRef.current = false;
-      planLogOffsetRef.current = 0;
-      planLogsRef.current = '';
-      planLogDoneRef.current = false;
-      applyLogOffsetRef.current = 0;
-      applyLogsRef.current = '';
-      applyLogDoneRef.current = false;
-      currentStatusRef.current = null;
-      currentOperationRef.current = null;
-      previousStatusRef.current = null;
-      consecutiveErrorsRef.current = 0;
-    }
-  }, [runId]);
-
-  // When there's nothing to poll, clear the loading flag during render rather than
-  // in the effect below (avoids set-state-in-effect). Loading otherwise only flips
-  // false once a fetch settles (see the fetch's finally).
-  if ((!runId || !enabled) && loading) {
-    setLoading(false);
-  }
-
-  useEffect(() => {
-    if (!runId || !enabled) {
-      return;
-    }
-
-    isMountedRef.current = true;
-
-    // Helper to check if current run is in a terminal state
-    const isInTerminalState = () => {
-      const status = currentStatusRef.current;
-      const operation = currentOperationRef.current;
-      void operation; // a final status is final whatever the operation
-      return isFinalRunStatus(status);
-    };
-
-    const fetchRun = async () => {
-      // Don't fetch if component is unmounted
-      if (!isMountedRef.current) return;
-
-      // Don't fetch if run is already in terminal state
-      if (isInTerminalState()) {
-        if (pollIntervalRef.current) {
-          clearInterval(pollIntervalRef.current);
-          pollIntervalRef.current = null;
-        }
-        return;
-      }
-
+  const plan = useQuery({
+    queryKey: ['run-plan-document', runId],
+    queryFn: async () => {
       try {
-        const response = await runsApi.get(runId);
-        const runData = getRunFromJsonApi(response.data);
-
-        if (!isMountedRef.current) return;
-
-        const previousStatus = currentStatusRef.current;
-        currentStatusRef.current = runData.status;
-        currentOperationRef.current = runData.operation;
-        previousStatusRef.current = previousStatus;
-        consecutiveErrorsRef.current = 0; // Reset error count on success
-        setRun(runData);
-        setError(null);
-
-        // On the plan→apply transition the apply phase begins its own fresh log stream;
-        // start its cursor at 0 (plan cursor stays independent and keeps its assembled text).
-        if ((runData.operation === 'plan-and-apply' || runData.operation === 'destroy') &&
-          previousStatus && previousStatus !== 'applying' &&
-          runData.status === 'applying') {
-          applyLogOffsetRef.current = 0;
-          applyLogsRef.current = '';
-          applyLogDoneRef.current = false;
-        }
-
-        // Notify status change
-        if (previousStatus && previousStatus !== runData.status) {
-          emitStatusChange(runData);
-        }
-
-        // Fetch plan output when plan phase completes
-        // Plan-and-apply, plan-only, and destroy runs all have a plan phase - fetch plan for all of them
-        // planned-at is set the moment the plan finishes; a final run has whatever plan it made.
-        const shouldFetchPlan = (
-          (runData['status-timestamps']?.['planned-at'] !== undefined || isFinalRunStatus(runData.status)) &&
-          !planFetchedRef.current
-        );
-
-        if (shouldFetchPlan) {
-          planFetchedRef.current = true;
-          try {
-            const planDocument = await runsApi.getPlanDocument(runId);
-            const planResponse = planDocument.output;
-            // Check if planResponse is valid (not null/undefined and has content)
-            const hasContent = planResponse && (
-              (typeof planResponse === 'object' && !Array.isArray(planResponse) && Object.keys(planResponse).length > 0) ||
-              (Array.isArray(planResponse) && planResponse.length > 0)
-            );
-            if (hasContent && isMountedRef.current && typeof planResponse === 'object' && !Array.isArray(planResponse)) {
-              setPlanDocument({ runId, ...planDocument });
-              emitPlanOutputChange(planResponse);
-            }
-          } catch (err) {
-            console.error('Failed to fetch plan output:', err);
-            // Don't retry on 404 (plan doesn't exist yet or was deleted)
-            if (err instanceof Error && !err.message.includes('404')) {
-              planFetchedRef.current = false; // Allow retry for non-404 errors
-            }
-          }
-        }
-
-        // Stream plan-phase logs incrementally for any plan-having operation, from the start
-        // of the plan phase through completion (and on reload of a finished run, where a single
-        // offset-0 fetch returns the whole framed log). The explicit plan endpoint never
-        // returns apply logs, so there's no phase confusion. Poll with the byte offset, append
-        // the new tail, and latch done on ETX so we stop re-requesting once the stream ends.
-        const isPlanOperation = runData.operation === 'plan-only' || runData.operation === 'plan' || runData.operation === 'plan-and-apply' || runData.operation === 'destroy';
-        if (isPlanOperation && !planLogDoneRef.current) {
-          try {
-            const chunk = await runsApi.getPlanLogs(runId, { offset: planLogOffsetRef.current });
-            if (isMountedRef.current) {
-              if (chunk.bytes > 0) {
-                planLogOffsetRef.current += chunk.bytes;
-                if (chunk.text) {
-                  const next = planLogsRef.current + chunk.text;
-                  planLogsRef.current = next;
-                  setPlanLogs(next);
-                  emitPlanLogsChange(next);
-                }
-              }
-              if (chunk.done) planLogDoneRef.current = true;
-            }
-          } catch (err) {
-            console.error('Failed to fetch plan logs:', err);
-          }
-        }
-
-        // Fetch apply state from applies endpoint when apply phase has started or completed
-        // This provides stored state for reloads (from database, not re-parsing logs)
-        // Check if apply phase has started (applying-at exists) or completed (applied/failed/cancelled status)
-        // TFE-compatible: both plan-and-apply and destroy runs follow the same two-phase flow
-        const isTwoPhaseRun = runData.operation === 'plan-and-apply' || runData.operation === 'destroy';
-        const hasApplyStarted = isTwoPhaseRun && 
-          runData['status-timestamps']?.['applying-at'] !== undefined;
-        const hasApplyCompleted = isTwoPhaseRun &&
-          (runData.status === 'applied' || runData.status === 'errored' || runData.status === 'applying' || runData.status === 'canceled' || runData.status === 'force_canceled');
-        // Also check if run was cancelled but apply phase had started (cancelled during apply/destroy)
-        const wasCancelledDuringApply = isTwoPhaseRun &&
-          (runData.status === 'canceled' || runData.status === 'force_canceled') &&
-          runData['status-timestamps']?.['applying-at'] !== undefined;
-        const shouldFetchApplyState = (hasApplyStarted || hasApplyCompleted || wasCancelledDuringApply) && !applyStateFetchedRef.current;
-
-        if (shouldFetchApplyState) {
-          applyStateFetchedRef.current = true;
-          try {
-            const applyResponse = await runsApi.getApply(runId);
-            if (isMountedRef.current && applyResponse) {
-              const applyResources = applyResponse['apply-resources'] as Array<{
-                address: string;
-                status: string;
-                resource_id?: string;
-                created_at?: string;
-                action: string;
-                error_message?: string;
-                details?: string;
-              }> | undefined;
-              const summary = (applyResponse['apply-summary'] as { additions?: number; changes?: number; destructions?: number; failed?: number } | undefined) || {
-                additions: (applyResponse['resource-additions'] as number | undefined) || 0,
-                changes: (applyResponse['resource-changes'] as number | undefined) || 0,
-                destructions: (applyResponse['resource-destructions'] as number | undefined) || 0,
-                failed: 0,
-              };
-              
-              if (applyResources) {
-                setApplyState({
-                  resources: applyResources,
-                  summary: summary as { additions: number; changes: number; destructions: number; failed: number },
-                });
-              }
-            }
-          } catch (err) {
-            console.error('Failed to fetch apply state:', err);
-            // Don't retry on 404 (apply doesn't exist yet)
-            if (err instanceof Error && !err.message.includes('404')) {
-              applyStateFetchedRef.current = false; // Allow retry for non-404 errors
-            }
-          }
-        }
-
-        // Stream apply/destroy-phase logs incrementally. The apply phase is a separate log
-        // stream from plan; getApplyLogs returns apply-phase output only (never plan logs), so
-        // a cancelled/failed run with no apply output shows empty rather than leaking the plan
-        // log into the apply terminal. Poll with the byte offset, append the new tail, and
-        // latch done on ETX. plan-only/apply runs without a distinct apply phase fall back to
-        // the generic endpoint.
-        const isTwoPhaseOp = runData.operation === 'plan-and-apply' || runData.operation === 'destroy';
-        const shouldStreamApply = (
-          (isTwoPhaseOp &&
-            (runData.status === 'applying' || runData.status === 'applied' || wasCancelledDuringApply)) ||
-          runData.status === 'errored' // surface error output when a run errors
-        );
-
-        if (shouldStreamApply && !applyLogDoneRef.current) {
-          try {
-            const chunk = isTwoPhaseOp
-              ? await runsApi.getApplyLogs(runId, { offset: applyLogOffsetRef.current })
-              : await runsApi.getLogs(runId, { offset: applyLogOffsetRef.current });
-            if (isMountedRef.current) {
-              if (chunk.bytes > 0) {
-                applyLogOffsetRef.current += chunk.bytes;
-                if (chunk.text) {
-                  const next = applyLogsRef.current + chunk.text;
-                  applyLogsRef.current = next;
-                  setLogs(next);
-                  emitLogsChange(next);
-                }
-              } else if ((isCanceledRunStatus(runData.status) || runData.status === 'errored') &&
-                applyLogOffsetRef.current === 0) {
-                // Cancelled/failed before any apply output was produced - show empty rather
-                // than leaving stale content; never fall back to the plan log.
-                applyLogsRef.current = '';
-                setLogs('');
-                emitLogsChange('');
-              }
-              if (chunk.done) applyLogDoneRef.current = true;
-            }
-          } catch (err) {
-            console.error('Failed to fetch logs:', err);
-          }
-        }
-
-        // Stop polling once the run's status is final.
-        const isTerminal = isFinalRunStatus(runData.status);
-        if (isTerminal && pollIntervalRef.current) {
-          clearInterval(pollIntervalRef.current);
-          pollIntervalRef.current = null;
-        }
-      } catch (err) {
-        if (!isMountedRef.current) return;
-        consecutiveErrorsRef.current += 1;
-        setError(err instanceof Error ? err : new Error('Failed to fetch run'));
-        console.error('Failed to fetch run:', err);
-        // Stop polling after 3 consecutive network errors
-        if (consecutiveErrorsRef.current >= 3 && pollIntervalRef.current) {
-          console.warn('Stopping run polling after 3 consecutive errors');
-          clearInterval(pollIntervalRef.current);
-          pollIntervalRef.current = null;
-        }
-      } finally {
-        if (isMountedRef.current) {
-          setLoading(false);
-        }
-      }
-    };
-
-    // Initial fetch
-    void fetchRun();
-
-    // Set up polling for non-terminal states
-    if (!isInTerminalState()) {
-      pollIntervalRef.current = setInterval(() => {
-        if (isInTerminalState()) {
-          if (pollIntervalRef.current) {
-            clearInterval(pollIntervalRef.current);
-            pollIntervalRef.current = null;
-          }
-          return;
-        }
-        void fetchRun();
-      }, pollInterval);
-    }
-
-    return () => {
-      isMountedRef.current = false;
-      if (pollIntervalRef.current) {
-        clearInterval(pollIntervalRef.current);
-        pollIntervalRef.current = null;
-      }
-    };
-    // The emit* effect events are deliberately not dependencies (see AUD-030 above).
-  }, [runId, enabled, pollInterval]);
-
-  return {
-    run,
-    planOutput: currentPlan?.output ?? null,
-    protectedPlan: currentPlan?.protectedPlan === true,
-    canReadPlanValues: currentPlan?.canReadValues === true,
-    logs,
-    planLogs,
-    applyState,
-    loading,
-    error,
-    refetch: () => {
-      if (runId && isMountedRef.current) {
-        void runsApi.get(runId)
-          .then((response) => {
-            if (isMountedRef.current) {
-              const runData = getRunFromJsonApi(response.data);
-              setRun(runData);
-              currentStatusRef.current = runData.status;
-            }
-          })
-          .catch((err) => {
-            if (isMountedRef.current) {
-              setError(err instanceof Error ? err : new Error('Failed to refetch run'));
-            }
-          });
+        return await runsApi.getPlanDocument(runId!);
+      } catch (error) {
+        if (isMissing(error) && !planned) return null;
+        throw error;
       }
     },
+    enabled: active && (planned || finalAt !== undefined),
+    refetchInterval: (query) => finalAt === undefined && query.state.status === 'error' ? pollInterval : false,
+    refetchOnWindowFocus: false,
+  });
+  const planLog = useRunLog(
+    ['run-plan-log', runId],
+    (offset) => runsApi.getPlanLogs(runId!, { offset }),
+    active && planOperation, pollInterval, finalAt,
+  );
+  const apply = useQuery({
+    queryKey: ['run-apply-state', runId],
+    queryFn: async () => {
+      try {
+        const response = await runsApi.getApply(runId!);
+        const resources = response['apply-resources'] as Array<{
+          address: string;
+          status: string;
+          resource_id?: string;
+          created_at?: string;
+          action: string;
+          error_message?: string;
+          details?: string;
+        }> | undefined;
+        if (!resources) return null;
+        const summary = response['apply-summary'] as { additions: number; changes: number; destructions: number; failed: number } | undefined;
+        return { resources, summary: summary ?? {
+          additions: (response['resource-additions'] as number | undefined) ?? 0,
+          changes: (response['resource-changes'] as number | undefined) ?? 0,
+          destructions: (response['resource-destructions'] as number | undefined) ?? 0,
+          failed: 0,
+        } };
+      } catch (error) {
+        if (isMissing(error) && !applying && run?.status !== 'applied') return null;
+        throw error;
+      }
+    },
+    enabled: active && twoPhases && (applying || run.status === 'applying' || run.status === 'applied' || run.status === 'errored' || isCanceledRunStatus(run.status)),
+    refetchInterval: (query) => finalAt === undefined && query.state.status === 'error' ? pollInterval : false,
+    refetchOnWindowFocus: false,
+  });
+  const applyLog = useRunLog(
+    ['run-apply-log', runId, run?.['status-timestamps']?.['applying-at']],
+    (offset) => twoPhases ? runsApi.getApplyLogs(runId!, { offset }) : runsApi.getLogs(runId!, { offset }),
+    active && ((twoPhases && (run.status === 'applying' || run.status === 'applied' || canceledDuringApply)) || run?.status === 'errored'),
+    pollInterval, finalAt,
+  );
+
+  const output = plan.data?.output;
+  return {
+    run: run ?? null,
+    planOutput: output && !Array.isArray(output) && Object.keys(output).length > 0 ? output : null,
+    protectedPlan: plan.data?.protectedPlan === true,
+    canReadPlanValues: plan.data?.canReadValues === true,
+    logs: applyLog.data?.text ?? null,
+    planLogs: planLog.data?.text ?? null,
+    applyState: apply.data ?? null,
+    runQuery,
+    plan,
+    planLog,
+    apply,
+    applyLog,
+    loading: runQuery.isLoading,
+    refetch: () => { void runQuery.refetch(); },
   };
 }

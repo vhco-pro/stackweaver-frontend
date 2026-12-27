@@ -25,6 +25,7 @@ import {
   type VCSConnection,
 } from '@/api/client';
 import { CreateWorkspaceDialog } from './CreateWorkspaceDialog';
+import { toast } from '@/lib/toast';
 
 vi.mock('@/api/client', () => ({
   workspacesApi: { create: vi.fn() },
@@ -124,6 +125,7 @@ interface OpenOptions {
   projectId?: string;
   /** Shared between two renders to reach the dialog with its reference data already cached. */
   client?: QueryClient;
+  versionCatalogue?: Awaited<ReturnType<typeof terraformVersionsApi.listEnabled>>;
 }
 
 // The application keeps query results fresh for 30 seconds (see the QueryClient in App.tsx), so
@@ -132,8 +134,11 @@ const cachingClient = () =>
   new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
 
 /** Opens the dialog and waits for its reference data, without touching any control. */
-async function openDialog({ connections, projects, repositories, projectId, client }: OpenOptions = {}) {
+async function openDialog({ connections, projects, repositories, projectId, client, versionCatalogue }: OpenOptions = {}) {
   mockApi(connections, projects, repositories);
+  if (versionCatalogue) {
+    vi.mocked(terraformVersionsApi.listEnabled).mockResolvedValue(versionCatalogue);
+  }
   const queryClient = client ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
     <QueryClientProvider client={queryClient}>
@@ -206,10 +211,51 @@ describe('CreateWorkspaceDialog: OpenTofu version', () => {
     await user.click(versionSelect);
     const options = (await screen.findAllByRole('option')).map((o) => o.textContent);
     expect(options[0]).toBe('Inherit');
+    expect(options).not.toContain('Latest');
+    expect(options).not.toContain('Constraint');
     await user.click(screen.getByRole('option', { name: 'Inherit' }));
 
     const [, data] = await submit(user);
     expect(data.terraform_version).toBeUndefined();
+  });
+
+  const versionCatalogue = {
+    meta: { 'workspace-version-constraints': true },
+    data: [{
+      id: 'tv-1', type: 'terraform-versions',
+      attributes: {
+        version: '1.9.4', url: '', sha: '', deprecated: false, 'deprecated-reason': null,
+        official: true, enabled: true, beta: false, usage: 0, 'created-at': '2026-01-01T00:00:00Z',
+      },
+    }],
+  };
+
+  it.each([
+    { choice: '1.9.4', version: '1.9.4' },
+    { choice: 'Latest', version: 'latest' },
+    { choice: 'Constraint', version: '~> 1.9.0' },
+  ])('creates with $choice', async ({ choice, version }) => {
+    const { user } = await openDialog({ versionCatalogue });
+    await user.click(dialog().getByRole('combobox', { name: 'OpenTofu Version' }));
+    await user.click(await screen.findByRole('option', { name: choice }));
+    if (choice === 'Constraint') {
+      await user.click(dialog().getByRole('textbox', { name: 'Version constraint' }));
+      await user.paste(version);
+    }
+    const [, data] = await submit(user);
+    expect(data.terraform_version).toBe(version);
+  });
+
+  it('shows the reason when the API refuses a constraint', async () => {
+    const { user } = await openDialog({ versionCatalogue });
+    const reason = 'No enabled version satisfies "~> 2.0".';
+    vi.mocked(workspacesApi.create).mockRejectedValueOnce({ response: { data: { errors: [{ detail: reason }] } } });
+    await user.click(dialog().getByRole('combobox', { name: 'OpenTofu Version' }));
+    await user.click(await screen.findByRole('option', { name: 'Constraint' }));
+    await user.click(dialog().getByRole('textbox', { name: 'Version constraint' }));
+    await user.paste('~> 2.0');
+    await submit(user);
+    expect(toast.error).toHaveBeenCalledWith(reason);
   });
 });
 
@@ -305,7 +351,7 @@ describe('CreateWorkspaceDialog: the rows beside it are the same checkbox (AC11)
     await user.click(await screen.findByRole('option', { name: /acme-org\/network/ }));
     // The repository's default branch is selected once the branch list loads.
     await waitFor(() => {
-      expect(dialog().getByRole('combobox', { name: /^Branch/ })).toHaveTextContent('main');
+      expect(dialog().getByRole('combobox', { name: /^Branch/ })).toHaveTextContent('Default branch (main)');
     });
 
     await user.click(autoQueueRuns());
@@ -323,7 +369,7 @@ describe('CreateWorkspaceDialog: the rows beside it are the same checkbox (AC11)
       name: 'network',
       vcs_connection_id: 'conn-1',
       vcs_repository: 'acme-org/network',
-      vcs_branch: 'main',
+      vcs_branch: '',
       auto_queue_runs: true,
       ingress_submodules: true,
       auto_apply: false,
@@ -435,15 +481,15 @@ describe('CreateWorkspaceDialog: repositories and branches follow the selection'
     await user.click(dialog().getByText('GitHub - acme-org (App)'));
 
     await pickRepository(user, 'acme-org/network');
-    await waitFor(() => { expect(branchSelect()).toHaveTextContent('main'); });
+    await waitFor(() => { expect(branchSelect()).toHaveTextContent('Default branch (main)'); });
     await pickRepository(user, 'acme-org/legacy');
-    await waitFor(() => { expect(branchSelect()).toHaveTextContent('trunk'); });
+    await waitFor(() => { expect(branchSelect()).toHaveTextContent('Default branch (trunk)'); });
     await pickRepository(user, 'acme-org/network');
-    await waitFor(() => { expect(branchSelect()).toHaveTextContent('main'); });
+    await waitFor(() => { expect(branchSelect()).toHaveTextContent('Default branch (main)'); });
 
     expect(await createAndReadRequest(user)).toMatchObject({
       vcs_repository: 'acme-org/network',
-      vcs_branch: 'main',
+      vcs_branch: '',
     });
   });
 
@@ -456,17 +502,17 @@ describe('CreateWorkspaceDialog: repositories and branches follow the selection'
     await user.click(dialog().getByText('GitHub - acme-org (App)'));
 
     await pickRepository(user, 'acme-org/network');
-    await waitFor(() => { expect(branchSelect()).toHaveTextContent('main'); });
+    await waitFor(() => { expect(branchSelect()).toHaveTextContent('Default branch (main)'); });
     await pickRepository(user, 'acme-org/legacy');
-    await waitFor(() => { expect(branchSelect()).toHaveTextContent('trunk'); });
+    await waitFor(() => { expect(branchSelect()).toHaveTextContent('Default branch (trunk)'); });
     await pickRepository(user, 'acme-org/network');
-    await waitFor(() => { expect(branchSelect()).toHaveTextContent('main'); });
+    await waitFor(() => { expect(branchSelect()).toHaveTextContent('Default branch (main)'); });
 
     // One request per repository: the third selection did not ask again.
     expect(vcsConnectionsApi.listBranches).toHaveBeenCalledTimes(2);
     expect(await createAndReadRequest(user)).toMatchObject({
       vcs_repository: 'acme-org/network',
-      vcs_branch: 'main',
+      vcs_branch: '',
     });
   });
 
@@ -479,13 +525,30 @@ describe('CreateWorkspaceDialog: repositories and branches follow the selection'
     ]);
     await user.click(dialog().getByText('GitHub - acme-org (App)'));
     await pickRepository(user, 'acme-org/network');
-    await waitFor(() => { expect(branchSelect()).toHaveTextContent('main'); });
+    await waitFor(() => { expect(branchSelect()).toHaveTextContent('Default branch (main)'); });
 
     await user.click(branchSelect());
     await user.click(await screen.findByRole('option', { name: /feature/ }));
 
     expect(branchSelect()).toHaveTextContent('feature');
     expect(await createAndReadRequest(user)).toMatchObject({ vcs_branch: 'feature' });
+  });
+
+  it('asks for a typed branch on Generic Git instead of offering the default branch', async () => {
+    const git = { ...githubConnection, id: 'conn-git', provider: 'git', account_name: 'Internal Git', url: 'https://git.example.com', capabilities: ['branch-listing'] } as VCSConnection;
+    const { user } = await openDialog({ connections: [git] });
+    await user.type(dialog().getByLabelText(/^Name/), 'network');
+    await user.click(dialog().getByText(/Internal Git/));
+    await user.type(dialog().getByRole('textbox', { name: /^Repository/ }), 'team/network.git');
+
+    expect(dialog().queryByText(/^Default branch/)).toBeNull();
+    const branch = dialog().getByRole('combobox', { name: /^Branch/ });
+    expect(branch).toBeRequired();
+    await user.click(dialog().getByRole('button', { name: 'Create Workspace' }));
+    expect(workspacesApi.create).not.toHaveBeenCalled();
+    await user.type(branch, 'trunk');
+    const [, data] = await submit(user);
+    expect(data).toMatchObject({ vcs_repository: 'team/network.git', vcs_branch: 'trunk', ingress_submodules: false });
   });
 
   it('lists the repositories of the connection the user returns to', async () => {

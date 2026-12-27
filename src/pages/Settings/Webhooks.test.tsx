@@ -1,7 +1,7 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Webhooks from './Webhooks';
@@ -22,6 +22,15 @@ function renderPage() {
   );
 }
 
+const event = (repository: string, source?: string) => ({
+  id: repository,
+  type: 'webhook-events',
+  attributes: {
+    'event-type': 'push', provider: 'github', repository, branch: 'main', status: 'success',
+    message: '', 'delivered-at': '2026-12-22T10:00:00Z', ...(source === undefined ? {} : { source }),
+  },
+});
+
 describe('Webhooks deliveries', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
@@ -39,4 +48,29 @@ describe('Webhooks deliveries', () => {
     renderPage();
     expect(await screen.findByText('No recent webhook deliveries')).toBeInTheDocument();
   });
+
+  // #1382, AC-13. A webhook delivery, and an event from an API that does not say, carry no mark.
+  it('marks only the events a poll found', async () => {
+    get.mockResolvedValue({ data: [event('acme/polled', 'poll'), event('acme/delivered', 'webhook'), event('acme/unsaid')] });
+    renderPage();
+    const row = async (repository: string) => within((await screen.findByText(repository)).closest('tr')!);
+    expect((await row('acme/polled')).getByText('Polled')).toBeInTheDocument();
+    expect((await row('acme/delivered')).queryByText('Polled')).not.toBeInTheDocument();
+    expect((await row('acme/unsaid')).queryByText('Polled')).not.toBeInTheDocument();
+  });
+  it('explains unreadable files only on unknown comparisons', async () => {
+    const failed = event('acme/failed-comparison', 'poll');
+    const unfiltered = event('acme/no-filter', 'poll');
+    get.mockResolvedValue({ data: [
+      { ...failed, attributes: { ...failed.attributes, provider: 'git', 'comparison-result': 'unknown', 'comparison-reason': 'timeout' } },
+      { ...unfiltered, attributes: { ...unfiltered.attributes, provider: 'git', 'comparison-result': 'not_needed' } },
+      event('acme/old-api'),
+    ] });
+    renderPage();
+    const row = async (repository: string) => within((await screen.findByText(repository)).closest('tr')!);
+    expect((await row('acme/failed-comparison')).getByText('The changed files could not be read (the comparison timed out), so path filters were not applied.')).toBeVisible();
+    expect((await row('acme/no-filter')).queryByText(/path filters were not applied/)).toBeNull();
+    expect((await row('acme/old-api')).queryByText(/path filters were not applied/)).toBeNull();
+  });
+
 });

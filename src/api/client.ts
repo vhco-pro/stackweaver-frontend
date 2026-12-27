@@ -232,6 +232,12 @@ class ApiClient {
 export const apiClient = new ApiClient(API_BASE_URL);
 
 // Types
+export type ProviderLockMode = 'inherit' | 'readonly' | 'update';
+
+function providerLockMode(value: unknown): ProviderLockMode | undefined {
+  return value === 'inherit' || value === 'readonly' || value === 'update' ? value : undefined;
+}
+
 export interface Organization {
   /** TFE semantics: the org's id IS its name. The internal UUID is external_id. */
   id: string;
@@ -257,6 +263,7 @@ export interface Organization {
   /** Only set when default_execution_mode is 'agent'. Carried as a JSON:API relationship, not an attribute. */
   default_agent_pool_id?: string | null;
   /** The organization's level of the level rule (#933, D0): 0 or null inherits the deployment. */
+  provider_lock_mode?: ProviderLockMode;
   run_timeout?: number;
   tofu_run_image_id?: string | null;
   ansible_run_image_id?: string | null;
@@ -298,6 +305,7 @@ export interface TerraformVersionResource {
  * which a workspace runs when its workspace, project and organization set none. */
 export interface TerraformVersionsMeta {
   'installation-default-version'?: string;
+  'workspace-version-constraints'?: boolean;
 }
 
 // Public: list enabled terraform versions (any authenticated user)
@@ -341,6 +349,7 @@ export interface Project {
   default_agent_pool_id?: string | null;
   settings_overwritten?: boolean;
   tofu_version?: string;
+  provider_lock_mode?: ProviderLockMode;
   run_timeout?: number;
   tofu_run_image_id?: string | null;
   ansible_run_image_id?: string | null;
@@ -361,6 +370,7 @@ export interface ProjectSettingsInput {
   default_agent_pool_id?: string;
   settings_overwritten?: boolean;
   tofu_version?: string;
+  provider_lock_mode?: ProviderLockMode;
   run_timeout?: number;
   tofu_run_image_id?: string;
   ansible_run_image_id?: string;
@@ -380,6 +390,7 @@ function projectFromJsonApi(item: JsonApiResource): Project {
     default_agent_pool_id: getRelationship(item, 'default-agent-pool')?.id ?? null,
     settings_overwritten: overwrites['default-execution-mode'] === true || overwrites['default-agent-pool'] === true,
     tofu_version: typeof a['tofu-version'] === 'string' ? a['tofu-version'] : '',
+    provider_lock_mode: providerLockMode(a['provider-lock-mode']),
     run_timeout: Number(a['run-timeout']) || 0,
     tofu_run_image_id: (a['tofu-run-image-id'] as string | null | undefined) ?? null,
     ansible_run_image_id: (a['ansible-run-image-id'] as string | null | undefined) ?? null,
@@ -424,6 +435,7 @@ export interface Workspace {
   locked_at?: string;
   locked_reason?: string;
   force_delete?: boolean; // TFE: allows deletion even with active infrastructure
+  provider_lock_mode?: ProviderLockMode;
   run_timeout?: number; // Custom extension: timeout in seconds; 0 inherits (project, organization, deployment)
   /** The workspace's run image and identity binding (#933, D6, D8); null inherits. */
   run_image_id?: string | null;
@@ -450,13 +462,90 @@ export interface Workspace {
 export interface VCSConnection {
   id: string;
   organization_id: string;
-  provider: 'github' | 'gitlab' | 'bitbucket' | 'azure_devops';
+  provider: 'github' | 'gitlab' | 'bitbucket' | 'azure_devops' | 'git';
   account_name: string;
-  account_type: 'organization' | 'user';
+  account_type: 'organization' | 'user' | 'server';
   installation_id?: string;
   token_expires_at?: string;
   created_at: string;
   updated_at: string;
+  /** How the connection's provider calls go; absent from an API without connection health. */
+  'health-status'?: string;
+  capabilities?: string[];
+  url?: string;
+  'auth-method'?: GitAuthMethod;
+  username?: string;
+  'public-key'?: string;
+  'pending-public-key'?: string;
+  'known-hosts'?: string;
+  'ca-certificate'?: string;
+  'verified-at'?: string | null;
+}
+
+export type GitAuthMethod = 'token' | 'none' | 'ssh_key';
+
+export interface GitCredentialSettings {
+  username?: string;
+  token?: string;
+  'private-key'?: string;
+  passphrase?: string;
+  'generate-key'?: boolean;
+  'known-hosts'?: string;
+  'ca-certificate'?: string | null;
+  'test-repository'?: string;
+}
+
+export interface GitConnectionTest {
+  status: 'ok' | 'failed';
+  'error-class': string;
+  'default-branch': string;
+  'branch-count': number;
+}
+
+export interface GitHostKeys {
+  'known-hosts': string;
+  keys: { type: string; fingerprint: string }[];
+}
+
+/** The attributes of a `vcs-connection-health` resource. A member is null while it is not known. */
+export interface VCSConnectionHealth {
+  /** healthy, degraded, exhausted, failing or unknown. */
+  status: string;
+  'rate-limit': number | null;
+  'rate-remaining': number | null;
+  'rate-reset-at': string | null;
+  'rate-observed-at': string | null;
+  'last-success-at': string | null;
+  /** auth, rate_limited, server or network. */
+  'last-error-class': string | null;
+  'last-error-status': number | null;
+  'last-error-at': string | null;
+  'last-webhook-at': string | null;
+  'last-poll-at': string | null;
+  'polling-enabled': boolean;
+  'poll-target-count': number;
+}
+
+/** A `vcs-poll-states` resource: the last commit handled on a branch, and its repository's polls. */
+export interface VCSPollState {
+  id: string;
+  repository: string;
+  branch: string;
+  commit: string | null;
+  'observed-at': string | null;
+  /** webhook or poll. */
+  'advanced-by': string | null;
+  'next-poll-at': string;
+  'last-error-class': string | null;
+  'consecutive-failures': number;
+  'comparison-status'?: string;
+  'comparison-result'?: string;
+  'comparison-reason'?: string;
+  'comparison-base'?: string;
+  'comparison-head'?: string;
+  'comparison-finished-at'?: string | null;
+  'comparison-owed'?: number;
+  'comparison-finish-error'?: string;
 }
 
 export interface Run {
@@ -474,6 +563,7 @@ export interface Run {
   // TFE-compatible operations: plan-only, plan-and-apply, destroy
   // Legacy: plan, apply (for backward compatibility)
   operation: 'plan-only' | 'plan-and-apply' | 'destroy' | 'plan' | 'apply';
+  engine_version?: string | null;
   plan_output?: Record<string, unknown>;
   error_message?: string;
   started_at?: string;
@@ -488,6 +578,9 @@ export interface Run {
   committer?: string; // Committer email/name (for VCS-triggered runs)
   'pr-number'?: number; // Pull request number (for PR-triggered speculative runs)
   'source-branch'?: string; // Source/head branch of the PR (for PR-triggered speculative runs)
+  'source-repository'?: string;
+  'source-vcs-provider'?: string;
+  'source-vcs-account-name'?: string;
   // What the run's status accepts (TFE run actions); the action buttons follow these.
   actions?: {
     'is-cancelable'?: boolean;
@@ -573,6 +666,7 @@ function organizationFromJsonApi(item: JsonApiResource): Organization {
     default_execution_mode: (item.attributes?.['default-execution-mode'] ?? 'remote') as Organization['default_execution_mode'],
     // The default agent pool is a relationship (matching go-tfe), absent when unset.
     default_agent_pool_id: (getRelationship(item, 'default-agent-pool')?.id ?? null),
+    provider_lock_mode: providerLockMode(item.attributes?.['provider-lock-mode']),
     run_timeout: Number(item.attributes?.['run-timeout']) || 0,
     tofu_run_image_id: (item.attributes?.['tofu-run-image-id'] as string | null | undefined) ?? null,
     ansible_run_image_id: (item.attributes?.['ansible-run-image-id'] as string | null | undefined) ?? null,
@@ -750,6 +844,7 @@ export const projectsApi = {
             'setting-overwrites': { 'default-execution-mode': data.settings_overwritten, 'default-agent-pool': data.settings_overwritten },
           }),
           ...(data.tofu_version !== undefined && { 'tofu-version': data.tofu_version }),
+          ...(data.provider_lock_mode !== undefined && { 'provider-lock-mode': data.provider_lock_mode }),
           ...(data.run_timeout !== undefined && { 'run-timeout': data.run_timeout }),
           ...(data.tofu_run_image_id !== undefined && { 'tofu-run-image-id': data.tofu_run_image_id }),
           ...(data.ansible_run_image_id !== undefined && { 'ansible-run-image-id': data.ansible_run_image_id }),
@@ -827,6 +922,7 @@ function workspaceFromJsonApi(item: JsonApiResource, included?: JsonApiResource[
     locked_at: attrs['locked-at'] ? String(attrs['locked-at']) : undefined,
     locked_reason: attrs['locked-reason'] ? String(attrs['locked-reason']) : undefined,
     force_delete: attrs['force-delete'] as boolean | undefined,
+    provider_lock_mode: providerLockMode(attrs['provider-lock-mode']),
     run_timeout: attrs['run-timeout'] as number | undefined,
     run_image_id: (attrs['run-image-id'] as string | null | undefined) ?? null,
     identity_binding_id: (attrs['identity-binding-id'] as string | null | undefined) ?? null,
@@ -867,6 +963,13 @@ function workspaceFromJsonApi(item: JsonApiResource, included?: JsonApiResource[
   }
 
   return workspace;
+}
+
+// Other safe-delete conflicts, such as a lock, should show the server's reason.
+export function isWorkspaceUnsafeDeleteConflict(error: unknown): boolean {
+  return error instanceof Error && 'status' in error && error.status === 409 &&
+    (error.message.startsWith('Cannot delete workspace with active infrastructure.') ||
+      error.message.startsWith('Workspace is not safe to delete because '));
 }
 
 export const workspacesApi = {
@@ -931,7 +1034,7 @@ export const workspacesApi = {
     vcs_connection_id?: string | null;
     vcs_repository?: string;
     vcs_branch?: string;
-    ingress_submodules?: boolean;
+    vcs_repo?: { identifier: string; 'ingress-submodules': boolean };
     working_directory?: string;
     /** A version pins it; null clears the workspace's own version so it inherits again (#1069).
      * Undefined leaves it as it is. */
@@ -944,6 +1047,7 @@ export const workspacesApi = {
     /** False inherits the execution mode and agent pool from the project and organization. */
     execution_overwritten?: boolean;
     force_delete?: boolean;
+    'provider-lock-mode'?: ProviderLockMode;
     'run-timeout'?: number;
     /** An empty string clears the run image or binding back to the inherited one. */
     run_image_id?: string;
@@ -958,7 +1062,7 @@ export const workspacesApi = {
           ...(data.vcs_connection_id !== undefined && { 'vcs-connection-id': data.vcs_connection_id }),
           ...(data.vcs_repository !== undefined && { 'vcs-repository': data.vcs_repository }),
           ...(data.vcs_branch !== undefined && { 'vcs-branch': data.vcs_branch }),
-          ...(data.ingress_submodules !== undefined && { 'vcs-repo': { 'ingress-submodules': data.ingress_submodules } }),
+          ...(data.vcs_repo !== undefined && { 'vcs-repo': data.vcs_repo }),
           ...(data.terraform_version !== undefined && { 'terraform-version': data.terraform_version }),
           ...(data.working_directory !== undefined && { 'working-directory': data.working_directory }),
           ...(data.auto_queue_runs !== undefined && { 'auto-queue-runs': data.auto_queue_runs }),
@@ -968,14 +1072,17 @@ export const workspacesApi = {
           ...(data.agent_pool_id !== undefined && { 'agent-pool-id': data.agent_pool_id }),
           ...settingOverwritesAttr(data.execution_overwritten),
           ...(data.force_delete !== undefined && { 'force-delete': data.force_delete }),
+          ...(data['provider-lock-mode'] !== undefined && { 'provider-lock-mode': data['provider-lock-mode'] }),
           ...(data['run-timeout'] !== undefined && { 'run-timeout': data['run-timeout'] }),
           ...(data.run_image_id !== undefined && { 'run-image-id': data.run_image_id }),
           ...(data.identity_binding_id !== undefined && { 'identity-binding-id': data.identity_binding_id }),
         },
       },
     }).then(res => workspaceFromJsonApi(res.data)),
-  delete: (organizationName: string, workspaceName: string, force?: boolean) =>
-    apiClient.delete(`/organizations/${encodeURIComponent(organizationName)}/workspaces/${encodeURIComponent(workspaceName)}${force ? '?force=true' : ''}`),
+  safeDeleteById: (workspaceId: string) =>
+    apiClient.post<void>(`/workspaces/${encodeURIComponent(workspaceId)}/actions/safe-delete`),
+  forceDeleteById: (workspaceId: string) =>
+    apiClient.delete<void>(`/workspaces/${encodeURIComponent(workspaceId)}`),
   // Internal API (using UUIDs)
   getById: (id: string) =>
     apiClient.get<{ data: JsonApiResource }>(`/terraform/workspaces/${id}`).then(res => workspaceFromJsonApi(res.data)),
@@ -2087,20 +2194,49 @@ export const oidcConfigApi = {
       .then(res => (res.data || []).map(oidcConfigFromJsonApi)),
 };
 
+type VCSConnectionResource = { id: string; type: string; attributes: Omit<VCSConnection, 'id'>; relationships?: Record<string, JsonApiRelationship> };
+
+function vcsConnectionFromResource(item: VCSConnectionResource): VCSConnection {
+  return { ...item.attributes, id: item.id, organization_id: getRelationship(item, 'organization')?.id || '' };
+}
+
+function gitConnectionTest(id: string, action: 'test' | 'activate-key', repository: string) {
+  return apiClient.post<{ data: { attributes: GitConnectionTest } }>(
+    `/vcs-connections/${encodeURIComponent(id)}/actions/${action}`,
+    { data: { type: 'vcs-connection-tests', attributes: { repository } } },
+  ).then(res => res.data.attributes);
+}
+
 export const vcsConnectionsApi = {
   list: (organizationName: string) =>
-    apiClient.get<{ data: Array<{ id: string; type: string; attributes: Omit<VCSConnection, 'id'>; relationships?: Record<string, JsonApiRelationship> }> }>(`/organizations/${encodeURIComponent(organizationName)}/vcs-connections`).then(res => {
-      // Transform JSON:API format to flat structure and return all connections (no deduplication)
-      return (res.data || []).map((item: { id: string; type: string; attributes: Omit<VCSConnection, 'id'>; relationships?: Record<string, JsonApiRelationship> }) => {
-        const { ...attributes } = item.attributes;
-        return {
-          id: item.id,
-          // usage of organization_id from attributes will be overwritten if present
-          ...attributes, 
-          organization_id: getRelationship(item, 'organization')?.id || '',
-        };
-      });
-    }),
+    vcsConnectionsApi.listWithSupport(organizationName).then(res => res.connections),
+  listWithSupport: (organizationName: string) =>
+    apiClient.get<{ data: VCSConnectionResource[]; meta?: { 'supported-providers'?: string[] } }>(
+      `/organizations/${encodeURIComponent(organizationName)}/vcs-connections`,
+    ).then(res => ({
+      connections: (res.data ?? []).map(vcsConnectionFromResource),
+      supportedProviders: res.meta?.['supported-providers'] ?? [],
+    })),
+  createGit: (organizationName: string, attributes: GitCredentialSettings & { account_name: string; url: string; 'auth-method': GitAuthMethod }) =>
+    apiClient.post<{ data: VCSConnectionResource }>(
+      `/organizations/${encodeURIComponent(organizationName)}/vcs-connections`,
+      { data: { type: 'vcs-connections', attributes: { ...attributes, provider: 'git' } } },
+    ).then(res => vcsConnectionFromResource(res.data)),
+  updateGit: (id: string, attributes: GitCredentialSettings) =>
+    apiClient.patch<{ data: VCSConnectionResource }>(
+      `/vcs-connections/${encodeURIComponent(id)}`,
+      { data: { type: 'vcs-connections', id, attributes } },
+    ).then(res => vcsConnectionFromResource(res.data)),
+  scanGitHostKeys: (organizationName: string, url: string) =>
+    apiClient.post<{ data: { attributes: GitHostKeys } }>(
+      `/organizations/${encodeURIComponent(organizationName)}/vcs-connections/actions/scan-host-keys`,
+      { data: { type: 'vcs-host-keys', attributes: { url } } },
+    ).then(res => res.data.attributes),
+  testGit: (id: string, repository: string) => gitConnectionTest(id, 'test', repository),
+  activateGitKey: (id: string, repository: string) => gitConnectionTest(id, 'activate-key', repository),
+  listGitBranches: (id: string, repository: string) =>
+    apiClient.get<JsonApiListResponse>(`/vcs-connections/${encodeURIComponent(id)}/branches?${new URLSearchParams({ repository })}`)
+      .then(res => (res.data ?? []).map(branchFromResource)),
   // The install and authorize steps answer a meta-only document: the URL is computed per request
   // and has no identity of its own. Each call resolves to the URL the browser should go to.
   initiateInstallation: (organizationName: string) =>
@@ -2141,6 +2277,15 @@ export const vcsConnectionsApi = {
     ).then(res => res.data),
   delete: (id: string) =>
     apiClient.delete(`/vcs-connections/${id}`),
+  getHealth: (id: string): Promise<VCSConnectionHealth> =>
+    apiClient.get<{ data: { attributes: VCSConnectionHealth } }>(`/vcs-connections/${id}/health`).then(res => res.data.attributes),
+  listPollStates: (id: string, page: number): Promise<{ states: VCSPollState[]; totalPages: number }> =>
+    apiClient.get<{ data: Array<{ id: string; attributes: Omit<VCSPollState, 'id'> }>; meta: { pagination: { 'total-pages': number } } }>(
+      `/vcs-connections/${id}/poll-states?page%5Bnumber%5D=${page}&page%5Bsize%5D=10`
+    ).then(res => ({
+      states: res.data.map(({ id: stateId, attributes }) => ({ ...attributes, id: stateId })),
+      totalPages: res.meta.pagination['total-pages'],
+    })),
   listRepositories: (id: string, page?: number, perPage?: number, project?: string) =>
     vcsConnectionsApi.listRepositoryPage(id, page, perPage, project).then(res => (res.data ?? []).map(repositoryFromResource)),
   // One page of `vcs-repositories` as the server answers it. The provider reports no total, so
@@ -2301,7 +2446,35 @@ export const configurationVersionsApi = {
       .then((res) => res.data),
 };
 
+export interface ProviderLockPhase {
+  covered: boolean | null;
+  providers: {
+    'source-address': string;
+    version: string;
+    hashes: string[] | null;
+    installed: boolean;
+    'configured-source': string;
+    'in-committed-lock': boolean;
+  }[];
+}
+
+export interface ProviderLockRecord {
+  mode: ProviderLockMode;
+  level: string;
+  plan: ProviderLockPhase | null;
+  apply: ProviderLockPhase | null;
+}
+
 export const runsApi = {
+  getProviderLock: async (id: string): Promise<ProviderLockRecord | null> => {
+    try {
+      const result = await apiClient.get<{ data: { attributes: ProviderLockRecord } }>(`/runs/${encodeURIComponent(id)}/provider-lock`);
+      return result.data.attributes;
+    } catch (err) {
+      if (err instanceof Error && 'status' in err && err.status === 404) return null;
+      throw err;
+    }
+  },
   // TFE-compatible: List runs by workspace ID
   // Returns JSON:API format directly - pages should use helper functions
   list: (workspaceId: string) =>
@@ -2550,6 +2723,11 @@ function stateVersionFromResource(res: StateVersionDocument): StateVersion {
   };
 }
 
+function emptyStateIfMissing(error: unknown): [] {
+  if (error instanceof Error && 'status' in error && error.status === 404) return [];
+  throw error;
+}
+
 export const stateVersionsApi = {
   list: (workspaceId: string) =>
     apiClient.get<{ data: StateVersionDocument[] }>(`/workspaces/${workspaceId}/state-versions`)
@@ -2571,18 +2749,18 @@ export const stateVersionsApi = {
   // Current (latest) state version outputs, from the materialized table.
   currentOutputs: (workspaceId: string) =>
     apiClient.get<{ data: Array<{ id: string; attributes: { name: string; value: unknown; type?: string; sensitive?: boolean } }> }>(`/workspaces/${workspaceId}/current-state-version-outputs`).then(res =>
-      (res.data || []).map<StateVersionOutput>(item => ({
+      res.data.map<StateVersionOutput>(item => ({
         name: item.attributes.name,
         value: item.attributes.value,
         type: item.attributes.type,
         sensitive: item.attributes.sensitive ?? false,
-      }))),
+      }))).catch(emptyStateIfMissing),
   // Current (latest) state version resources, from the materialized table. mode filters managed|data.
   currentResources: (workspaceId: string, mode?: 'managed' | 'data') =>
     apiClient.get<{ data: Array<{ id: string; attributes: { address: string; mode: string; type: string; name: string; provider?: string; module?: string; 'instance-count'?: number } }> }>(
       `/workspaces/${workspaceId}/current-state-version-resources${mode ? `?mode=${mode}` : ''}`,
     ).then(res =>
-      (res.data || []).map<StateVersionResource>(item => ({
+      res.data.map<StateVersionResource>(item => ({
         address: item.attributes.address,
         mode: item.attributes.mode === 'data' ? 'data' : 'managed',
         type: item.attributes.type,
@@ -2590,7 +2768,7 @@ export const stateVersionsApi = {
         provider: item.attributes.provider,
         module: item.attributes.module,
         instanceCount: item.attributes['instance-count'] ?? 1,
-      }))),
+      }))).catch(emptyStateIfMissing),
 };
 
 export interface VariableSet {
@@ -3457,6 +3635,7 @@ export interface DeploymentMirror {
 export interface DeploymentSettings {
   images_allowed_registries: string[];
   hosted_default_max_concurrent_jobs: number;
+  provider_lock_mode_default?: ProviderLockMode;
   run_timeout_default: number;
   /** The largest run timeout any level may set; undefined when the API does not report it. */
   run_timeout_max?: number;
@@ -3508,6 +3687,7 @@ export function deploymentSettingsFrom(v: unknown): DeploymentSettings {
   return {
     images_allowed_registries: Array.isArray(d['images-allowed-registries']) ? (d['images-allowed-registries'] as unknown[]).map(String) : [],
     hosted_default_max_concurrent_jobs: Number(d['hosted-default-max-concurrent-jobs']) || 0,
+    ...(d['provider-lock-mode-default'] !== undefined && { provider_lock_mode_default: providerLockMode(d['provider-lock-mode-default']) }),
     run_timeout_default: Number(d['run-timeout-default']) || 0,
     run_timeout_max: Number(d['run-timeout-max']) || undefined,
     sync_timeout: Number(d['sync-timeout']) || 0,
@@ -4281,6 +4461,31 @@ export const registryApi = {
       return await response.json();
     },
   },
+};
+
+const organizationInvitationsPath = '/account/organization-invitations';
+
+export const organizationInvitationsApi = {
+  async list() {
+    try {
+      const { items } = await fetchAllPages((page, size) =>
+        apiClient.get<JsonApiListResponse<JsonApiResource>>(
+          `${organizationInvitationsPath}?page[number]=${page}&page[size]=${size}`,
+        ),
+      );
+      return items.map(({ id, attributes }) => ({
+        id,
+        organizationName: String(attributes?.['organization-name'] ?? ''),
+        createdAt: String(attributes?.['created-at'] ?? ''),
+      }));
+    } catch (error: unknown) {
+      // Older API deployments have no invitation routes.
+      if (error instanceof Error && 'status' in error && error.status === 404) return [];
+      throw error;
+    }
+  },
+  accept: (id: string) => apiClient.post(`${organizationInvitationsPath}/${encodeURIComponent(id)}/actions/accept`),
+  decline: (id: string) => apiClient.post(`${organizationInvitationsPath}/${encodeURIComponent(id)}/actions/decline`),
 };
 
 // Organization Memberships API (TFE-compatible)

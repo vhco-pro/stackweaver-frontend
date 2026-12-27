@@ -1,0 +1,75 @@
+// Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import type { AnsibleJobEvent } from '@/api/ansible';
+import { RunView } from './RunView';
+
+function events(jobId: string, hosts: string[], taskCount: number): AnsibleJobEvent[] {
+  return Array.from({ length: taskCount }, (_, index) => ({
+    id: `${jobId}-${index}`,
+    job_id: jobId,
+    counter: index + 1,
+    event_type: 'runner_on_ok',
+    created_at: '2026-08-15T09:41:12.000Z',
+    event_data: {
+      _event: 'v2_runner_on_ok',
+      task: { id: `task-${index}`, name: `Ping ${index}` },
+      hosts: Object.fromEntries(hosts.map((host) => [host, { ping: 'pong' }])),
+    },
+  }));
+}
+
+const job = { jobId: 'job-1', jobStatus: 'successful', isLoading: false, isError: false, onRetry: vi.fn() };
+
+describe('run viewer count labels', () => {
+  it.each([
+    { hosts: ['web01'], taskCount: 1, taskLabel: '1 task', hostLabel: '1 host' },
+    { hosts: ['web01', 'web02'], taskCount: 2, taskLabel: '2 tasks', hostLabel: '2 hosts' },
+    { hosts: ['web01', 'web02'], taskCount: 1, taskLabel: '1 task', hostLabel: '2 hosts' },
+  ])('shows $taskLabel across $hostLabel', async ({ hosts, taskCount, taskLabel, hostLabel }) => {
+    render(<RunView {...job} events={events(job.jobId, hosts, taskCount)} />);
+
+    expect.soft(screen.getByText(/^\d+ tasks?$/)).toHaveTextContent(new RegExp(`^${taskLabel}$`));
+    const hostCount = screen.getByText(/^hosts?$/).parentElement;
+    expect.soft(hostCount?.textContent).toBe(hostLabel.replace(' ', ''));
+    expect.soft(screen.getByRole('table')).toHaveAccessibleName(`Results of ${taskLabel} across ${hostLabel}`);
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Timeline' }));
+    expect(screen.getByRole('button', { name: /^Ping 0,/ })).toHaveAccessibleName(
+      `Ping 0, 0.0s, ${hostLabel}. Open details.`,
+    );
+  });
+
+  it('uses filtered host and line counts in the matrix and stream', async () => {
+    render(<RunView {...job} events={events(job.jobId, ['web01', 'web02'], 2)} />);
+    const search = screen.getByRole('textbox', { name: /Search hosts/ });
+    await userEvent.type(search, 'web01');
+
+    expect(await screen.findByRole('status')).toHaveTextContent(/^2 results on 1 host$/);
+    expect(screen.getByText('hosts').parentElement).toHaveTextContent(/^2hosts$/);
+    expect(screen.getByRole('table')).toHaveAccessibleName('Results of 2 tasks across 1 host');
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Stream' }));
+    expect(screen.getByText('2 lines · click one for its raw event')).toBeVisible();
+    await userEvent.clear(search);
+    await userEvent.type(search, 'Ping 0');
+    expect(screen.getByText(/^\d+ lines? · click one for its raw event$/)).toHaveTextContent(
+      /^1 line · click one for its raw event$/,
+    );
+  });
+
+  it('uses the host count of each slice in its title', () => {
+    render(
+      <RunView
+        {...job}
+        events={events(job.jobId, ['web01'], 1)}
+        thisSliceNumber={1}
+        siblingSlices={[{ sliceNumber: 2, jobId: 'job-2', events: events('job-2', ['web02', 'web03'], 1) }]}
+      />,
+    );
+    expect(screen.getByTitle(/^Slice 1:/)).toHaveAttribute('title', expect.stringMatching(/^Slice 1: 1 host,/));
+    expect(screen.getByTitle(/^Slice 2: 2 hosts,/)).toBeVisible();
+  });
+});

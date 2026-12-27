@@ -13,7 +13,7 @@ interface LoginLayoutProps {
 }
 
 export default function LoginLayout({ children, title, subtitle }: LoginLayoutProps) {
-  const { theme } = useTheme();
+  const { resolvedTheme } = useTheme();
 
   // Branding fetch via React Query so we get caching, retries, and
   // never block first paint. The auth proxy's settingsCache already
@@ -42,10 +42,10 @@ export default function LoginLayout({ children, title, subtitle }: LoginLayoutPr
     gcTime: 0,
   });
 
-  const { logoUrl } = selectBrandingOutputs(branding, theme === 'dark' ? 'dark' : 'light');
+  const { logoUrl } = selectBrandingOutputs(branding, resolvedTheme);
 
   return (
-    <div className={`min-h-screen flex items-center justify-center bg-background ${theme === 'dark' ? 'dark' : ''}`}>
+    <div className={`min-h-screen flex items-center justify-center bg-background ${resolvedTheme === 'dark' ? 'dark' : ''}`}>
       <div className="w-full max-w-md mx-auto p-8">
         <div className="text-center mb-8">
           <div className="flex justify-center mb-4">

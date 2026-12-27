@@ -25,6 +25,7 @@ import {
   Calendar,
   Blocks,
   Workflow,
+  X,
 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
 import { useOrganization } from '@/contexts/OrganizationContext';
@@ -63,7 +64,8 @@ function SidebarItemLink({ item, active, collapsed, onClick }: { item: NavItem; 
     aria-current={active ? 'page' : undefined}
     aria-label={collapsed ? item.label : undefined}
     className={cn(
-      'group relative flex items-center rounded-xl text-sm font-medium transition-all duration-300',
+      // 44px rows on a phone, where the sidebar is a drawer for a finger.
+      'group relative flex items-center rounded-xl text-sm font-medium transition-[color,background-color,box-shadow] duration-300 max-sm:min-h-11',
       collapsed ? 'justify-center px-2 py-2.5' : 'space-x-3 px-3 py-2.5',
       // The active item is a gradient bar on the leading edge and a tint, with no
       // border, ring or shadow: a boxed item reads as a button (decision N1, see
@@ -79,7 +81,7 @@ function SidebarItemLink({ item, active, collapsed, onClick }: { item: NavItem; 
         : cn(
             'text-muted-foreground hover:text-foreground',
             'hover:bg-gradient-to-r hover:from-blue-500/10 hover:via-blue-600/10 hover:to-purple-500/10',
-            'hover:shadow-md hover:shadow-blue-500/10 hover:scale-[1.02]'
+            'hover:shadow-md hover:shadow-blue-500/10'
           )
     )}
   >
@@ -111,9 +113,7 @@ export function Sidebar({ isOpen = false, onClose, collapsed = false, onToggleCo
 
   // Close sidebar when a link is clicked on mobile
   const handleLinkClick = () => {
-    if (onClose && window.innerWidth < 768) {
-      onClose();
-    }
+    onClose?.();
   };
 
 
@@ -224,19 +224,19 @@ export function Sidebar({ isOpen = false, onClose, collapsed = false, onToggleCo
 
   return (
     <aside
-      className={`fixed left-0 top-0 z-40 h-screen border-r border-border/40 bg-gradient-to-br from-background/95 via-background to-background/90 backdrop-blur-xl transition-all duration-300 ${
-        isOpen ? 'translate-x-0' : '-translate-x-full'
-      }       md:translate-x-0 md:static ${
-        collapsed ? 'w-20' : 'w-64'
-      }`}
+      className={cn(
+        'h-full border-r border-border/40 bg-gradient-to-br from-background/95 via-background to-background/90 backdrop-blur-xl',
+        isOpen ? 'w-full' : 'hidden shrink-0 transition-[width] duration-300 md:block',
+        !isOpen && (collapsed ? 'w-20' : 'w-64')
+      )}
     >
       <div className="flex h-full flex-col">
         {/* Logo/Header */}
-        <div className={cn("h-16 border-b border-border/40 transition-all duration-300 flex items-center", collapsed ? "px-4" : "px-6")}>
+        <div className={cn("h-16 border-b border-border/40 transition-all duration-300 flex items-center", collapsed ? "px-4" : "px-6", isOpen && "justify-between pl-4 pr-2")}>
           <Link
             to="/dashboard"
             onClick={handleLinkClick}
-            className={cn("group flex items-center transition-all duration-300 hover:opacity-80", collapsed ? "justify-center" : "gap-3")}
+            className={cn("group flex items-center transition-opacity duration-150 hover:opacity-80 max-sm:min-h-11", collapsed ? "justify-center" : "gap-3")}
           >
             <img
               src={defaultLogo}
@@ -250,6 +250,11 @@ export function Sidebar({ isOpen = false, onClose, collapsed = false, onToggleCo
               </span>
             )}
           </Link>
+          {isOpen && (
+            <Button type="button" variant="ghost" size="icon" aria-label="Close menu" onClick={onClose}>
+              <X className="h-5 w-5" />
+            </Button>
+          )}
         </div>
 
         {/* Navigation */}
@@ -258,8 +263,10 @@ export function Sidebar({ isOpen = false, onClose, collapsed = false, onToggleCo
             <div key={section.id} className="space-y-1">
               {!collapsed && (
                 <button
+                  type="button"
+                  aria-expanded={expandedSections.has(section.id)}
                   onClick={() => toggleSection(section.id)}
-                  className="w-full flex items-center justify-between px-3 py-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground rounded-lg transition-colors"
+                  className="w-full flex items-center justify-between px-3 py-2 max-sm:min-h-11 text-xs font-semibold uppercase tracking-wider text-muted-foreground hover:text-foreground rounded-lg transition-colors"
                 >
                   <span>{section.label}</span>
                   {expandedSections.has(section.id) ? (
@@ -270,6 +277,8 @@ export function Sidebar({ isOpen = false, onClose, collapsed = false, onToggleCo
                 </button>
               )}
               <div
+                inert={!collapsed && !expandedSections.has(section.id)}
+                aria-hidden={(!collapsed && !expandedSections.has(section.id)) || undefined}
                 className={cn(
                   'overflow-hidden transition-[max-height,opacity] duration-300',
                   (collapsed || expandedSections.has(section.id)) ? 'max-h-[640px] opacity-100' : 'max-h-0 opacity-0'

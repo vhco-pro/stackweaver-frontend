@@ -53,8 +53,9 @@ export function TargetLine({ type, target, className }: { type: ScheduleType; ta
       <TypeIcon type={type} />
       <span className="sr-only">{SCHEDULE_TYPE_LABEL[type]}: </span>
       {target.href && !target.missing ? (
-        <Link to={target.href} title={label} className="truncate text-slate-700 underline-offset-2 hover:underline dark:text-slate-300">
-          {label}
+        // On a phone the link is 44px tall; the text truncates inside it, so its hit area is not clipped.
+        <Link to={target.href} title={label} className="truncate text-slate-700 underline-offset-2 hover:underline max-sm:flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center dark:text-slate-300">
+          <span className="max-sm:truncate">{label}</span>
         </Link>
       ) : (
         <span className="truncate" title={label}>{label}</span>

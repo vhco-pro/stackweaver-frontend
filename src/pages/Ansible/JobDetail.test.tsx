@@ -71,6 +71,18 @@ describe('JobDetail inventory sync warnings', () => {
     vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
   });
 
+  it('reports an unreadable inventory and retries it while showing the job', async () => {
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: jobResource([]) });
+    vi.mocked(ansibleInventoriesApi.get).mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce({
+      data: { id: 'inv-1', type: 'ansible-inventories', attributes: { name: 'production' } },
+    });
+    renderPage();
+    expect(await screen.findByRole('heading', { name: 'deploy web' })).toBeVisible();
+    const alert = (await screen.findByText('Could not load inventory')).closest('[role="alert"]')!;
+    await userEvent.click(within(alert as HTMLElement).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByTitle('Inventory: production')).toBeVisible();
+  });
+
   it('names every source whose sync did not refresh the inventory', async () => {
     vi.mocked(ansibleJobsApi.get).mockResolvedValue({
       data: jobResource([
@@ -149,7 +161,7 @@ it.each([
 
   expect(await screen.findByTitle('Duration')).toHaveTextContent('1m 30s');
   expect(screen.getByTitle('Launcher: launcher-1 (production-pool)')).toHaveTextContent('launcher-1 (production-pool)');
-  await userEvent.setup().click(screen.getByTitle(title));
+  await userEvent.setup().click(await screen.findByTitle(title));
   expect(await screen.findByRole('heading', { name: destination })).toBeVisible();
 });
 

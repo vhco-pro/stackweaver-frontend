@@ -101,8 +101,8 @@ export function SourceAddressAndGroups({ form, onChange, idPrefix = '' }: Source
           )}
         </div>
       )}
-      <div className="space-y-3">
-        <Label>Grouping Options</Label>
+      <div role="group" aria-labelledby={`${idPrefix}source-grouping-label`} className="space-y-3">
+        <Label id={`${idPrefix}source-grouping-label`}>Grouping Options</Label>
         {groupings.map(({ key, id, label }) => (
           <div key={key} className="flex items-center space-x-2">
             <Checkbox

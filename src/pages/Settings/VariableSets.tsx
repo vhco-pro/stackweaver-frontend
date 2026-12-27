@@ -1,7 +1,8 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
+import { ReadError } from '@/components/layout/ReadError';
 import { useRef, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { Layers, Package, Plus, Trash2, Settings, Users, ChevronDown, FileUp } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -57,6 +58,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuCheckboxItem,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { PickerBox } from '@/components/ui/select';
@@ -74,7 +77,8 @@ export default function VariableSets() {
 }
 
 function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) {
-  const { data: variableSets = [], isLoading: loading, isError: loadFailed, refetch: refetchVariableSets } = useQuery({
+  const queryClient = useQueryClient();
+  const { data: variableSets = [], isLoading: loading, isError: loadFailed, isFetching: fetchingSets, refetch: refetchVariableSets } = useQuery({
     queryKey: ['variable-sets', orgName],
     queryFn: async () => {
       const sets = await variableSetsApi.list(orgName!);
@@ -83,7 +87,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
     enabled: !!orgName,
   });
 
-  const { data: scopeData } = useQuery({
+  const scopeQuery = useQuery({
     queryKey: ['variable-sets-scope', orgName],
     queryFn: async () => {
       const [projectsRes, workspacesRes] = await Promise.all([
@@ -98,8 +102,8 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
     enabled: !!orgName,
   });
 
-  const projects = scopeData?.projects ?? [];
-  const workspaces = scopeData?.workspaces ?? [];
+  const projects = scopeQuery.data?.projects ?? [];
+  const workspaces = scopeQuery.data?.workspaces ?? [];
 
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [manageDialogOpen, setManageDialogOpen] = useState(false);
@@ -157,11 +161,13 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
   // never swaps the set under a dialog that was opened for another.
   const dialogNumber = useRef(0);
   const selectedId = useRef<string | null>(null);
+  const [selectedDialog, setSelectedDialog] = useState(0);
 
   /** The set that the manage and delete dialogs write to. Every choice of a set goes through here. */
   const selectSet = (set: VariableSet | null) => {
     dialogNumber.current++;
     selectedId.current = set?.id ?? null;
+    setSelectedDialog(dialogNumber.current);
     setSelectedVariableSet(set);
   };
 
@@ -173,7 +179,10 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
     if (selectedId.current !== setId) return;
     const dialog = dialogNumber.current;
     const fresh = await variableSetsApi.get(orgName!, setId);
-    if (dialog === dialogNumber.current) setSelectedVariableSet(fresh);
+    if (dialog === dialogNumber.current) {
+      setSelectedVariableSet(fresh);
+      void queryClient.resetQueries({ queryKey: ['variable-set-import', orgName, setId, dialog], exact: true });
+    }
   };
 
   const closeManage = () => {
@@ -488,14 +497,18 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
     });
   };
 
+  const importedVariablesQuery = useQuery({
+    queryKey: ['variable-set-import', orgName, selectedVariableSet?.id, selectedDialog],
+    queryFn: () => variableSetsApi.get(orgName!, selectedVariableSet!.id),
+    enabled: false,
+  });
+
   const handleImportedVariables = async () => {
-    if (!orgName || !selectedVariableSet) return;
-    try {
-      await refreshSet(selectedVariableSet.id);
-      void refetchVariableSets();
-    } catch (err) {
-      console.error('Failed to reload variable set after import:', err);
-    }
+    if (!orgName || !selectedVariableSet || selectedId.current !== selectedVariableSet.id) return;
+    const dialog = dialogNumber.current;
+    const result = await importedVariablesQuery.refetch();
+    if (result.isSuccess && dialog === dialogNumber.current) setSelectedVariableSet(result.data);
+    void refetchVariableSets();
   };
 
   const handleDeleteVariable = async (variableId: string) => {
@@ -552,17 +565,20 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
         listState={listState}
       />
 
+      {loadFailed && (
+        <ReadError message="Could not load variable sets" retry={() => { void refetchVariableSets(); }} fetching={fetchingSets} />
+      )}
       {/* Variable Sets List */}
       {loading ? (
         <div className="flex min-h-[400px] items-center justify-center">
           <Loader2 className="h-8 w-8 animate-spin text-primary" />
         </div>
-      ) : variableSets.length === 0 ? (
+      ) : !loadFailed && variableSets.length === 0 ? (
         <PageEmptyState
           icon={Package}
           title="No variable sets found"
           description="Create your first variable set to share variables across workspaces"
-          action={loadFailed ? undefined : newVariableSetAction}
+          action={newVariableSetAction}
         />
       ) : (
         <div className="border rounded-lg overflow-hidden">
@@ -665,6 +681,9 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                 Create a new variable set to share variables across workspaces.
               </DialogDescription>
             </DialogHeader>
+            {scopeQuery.isError && (
+              <ReadError message="Could not load assignment projects and workspaces" retry={() => { void scopeQuery.refetch(); }} fetching={scopeQuery.isFetching} />
+            )}
             <div className="space-y-6 py-4">
               <div className="space-y-4">
                 <div>
@@ -750,16 +769,16 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                 {!variableSetForm.global && (
                   <div className="space-y-4 mt-4">
                     <div>
-                      <Label>Apply to projects</Label>
+                      <Label id="variable-set-create-projects-label" htmlFor="variable-set-create-projects">Apply to projects</Label>
                       <FieldHint className="mt-1 mb-2">
                         All current and future workspaces in the selected projects will access this variable set.
                       </FieldHint>
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <PickerBox>
+                          <PickerBox id="variable-set-create-projects" aria-labelledby="variable-set-create-projects-label variable-set-create-projects-value">
                             <ChevronDown className="mr-2 h-4 w-4 shrink-0" />
                             {variableSetForm.selectedProjects.length > 0 ? (
-                              <span className="flex flex-wrap gap-1.5 flex-1">
+                              <span id="variable-set-create-projects-value" className="flex flex-wrap gap-1.5 flex-1">
                                 {variableSetForm.selectedProjects.map((projectId) => {
                                   const project = projects.find(p => p.id === projectId);
                                   return project ? (
@@ -770,12 +789,12 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                                 })}
                               </span>
                             ) : (
-                              <span className="flex-1">Select projects</span>
+                              <span id="variable-set-create-projects-value" className="flex-1">Select projects</span>
                             )}
                           </PickerBox>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent emptyMessage="No projects available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
-                          {(showSelectedProjects 
+                        <DropdownMenuContent aria-labelledby="variable-set-create-projects-label" emptyMessage="No projects available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
+                          {(showSelectedProjects && variableSetForm.selectedProjects.length > 0
                             ? projects.filter(p => variableSetForm.selectedProjects.includes(p.id))
                             : projects
                           ).map((project) => (
@@ -792,10 +811,12 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                                     selectedProjects: [...variableSetForm.selectedProjects, project.id],
                                   });
                                 } else {
+                                  const selectedProjects = variableSetForm.selectedProjects.filter(id => id !== project.id);
                                   setVariableSetForm({
                                     ...variableSetForm,
-                                    selectedProjects: variableSetForm.selectedProjects.filter(id => id !== project.id),
+                                    selectedProjects,
                                   });
+                                  if (selectedProjects.length === 0) setShowSelectedProjects(false);
                                 }
                               }}
                             >
@@ -804,39 +825,24 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                           ))}
                           {variableSetForm.selectedProjects.length > 0 && (
                             <>
-                              <div className="border-t my-1" />
-                              <div className="px-2 py-1.5 flex items-center justify-between gap-2">
-                                <span className="text-xs text-muted-foreground">
-                                  {variableSetForm.selectedProjects.length} selected
-                                </span>
-                                <div className="flex gap-1">
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    className="h-6 text-xs"
-                                    onClick={() => {
-                                      setShowSelectedProjects(!showSelectedProjects);
-                                    }}
-                                  >
-                                    {showSelectedProjects ? 'Show all' : 'Show selected'}
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    className="h-6 text-xs"
-                                    onClick={() => {
-                                      setVariableSetForm({
-                                        ...variableSetForm,
-                                        selectedProjects: [],
-                                      });
-                                    }}
-                                  >
-                                    Clear selected
-                                  </Button>
-                                </div>
-                              </div>
+                              <DropdownMenuSeparator />
+                              <div className="px-2 py-1 text-xs text-muted-foreground">{variableSetForm.selectedProjects.length} selected</div>
+                              <DropdownMenuCheckboxItem
+                                checked={showSelectedProjects}
+                                onSelect={(event) => event.preventDefault()}
+                                onCheckedChange={setShowSelectedProjects}
+                              >
+                                Show selected
+                              </DropdownMenuCheckboxItem>
+                              <DropdownMenuItem
+                                className="max-sm:min-h-11"
+                                onSelect={() => {
+                                  setVariableSetForm({ ...variableSetForm, selectedProjects: [] });
+                                  setShowSelectedProjects(false);
+                                }}
+                              >
+                                Clear selected
+                              </DropdownMenuItem>
                             </>
                           )}
                         </DropdownMenuContent>
@@ -846,16 +852,16 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                       <p className="text-xs text-muted-foreground mt-1">{projects.length} total</p>
                     )}
                     <div>
-                      <Label>Apply to workspaces</Label>
+                      <Label id="variable-set-create-workspaces-label" htmlFor="variable-set-create-workspaces">Apply to workspaces</Label>
                       <FieldHint className="mt-1 mb-2">
                         Only the selected workspaces will access this variable set.
                       </FieldHint>
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <PickerBox>
+                          <PickerBox id="variable-set-create-workspaces" aria-labelledby="variable-set-create-workspaces-label variable-set-create-workspaces-value">
                             <ChevronDown className="mr-2 h-4 w-4 shrink-0" />
                             {variableSetForm.selectedWorkspaces.length > 0 ? (
-                              <span className="flex flex-wrap gap-1.5 flex-1">
+                              <span id="variable-set-create-workspaces-value" className="flex flex-wrap gap-1.5 flex-1">
                                 {variableSetForm.selectedWorkspaces.map((workspaceId) => {
                                   const workspace = workspaces.find(w => w.id === workspaceId);
                                   return workspace ? (
@@ -866,12 +872,12 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                                 })}
                               </span>
                             ) : (
-                              <span className="flex-1">Select workspaces</span>
+                              <span id="variable-set-create-workspaces-value" className="flex-1">Select workspaces</span>
                             )}
                           </PickerBox>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent emptyMessage="No workspaces available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
-                          {(showSelectedWorkspaces 
+                        <DropdownMenuContent aria-labelledby="variable-set-create-workspaces-label" emptyMessage="No workspaces available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
+                          {(showSelectedWorkspaces && variableSetForm.selectedWorkspaces.length > 0
                             ? workspaces.filter(w => variableSetForm.selectedWorkspaces.includes(w.id))
                             : workspaces
                           ).map((workspace) => (
@@ -900,39 +906,24 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                           ))}
                           {variableSetForm.selectedWorkspaces.length > 0 && (
                             <>
-                              <div className="border-t my-1" />
-                              <div className="px-2 py-1.5 flex items-center justify-between gap-2">
-                                <span className="text-xs text-muted-foreground">
-                                  {variableSetForm.selectedWorkspaces.length} selected
-                                </span>
-                                <div className="flex gap-1">
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    className="h-6 text-xs"
-                                    onClick={() => {
-                                      setShowSelectedWorkspaces(!showSelectedWorkspaces);
-                                    }}
-                                  >
-                                    {showSelectedWorkspaces ? 'Show all' : 'Show selected'}
-                                  </Button>
-                                  <Button
-                                    type="button"
-                                    variant="ghost"
-                                    size="sm"
-                                    className="h-6 text-xs"
-                                    onClick={() => {
-                                      setVariableSetForm({
-                                        ...variableSetForm,
-                                        selectedWorkspaces: [],
-                                      });
-                                    }}
-                                  >
-                                    Clear selected
-                                  </Button>
-                                </div>
-                              </div>
+                              <DropdownMenuSeparator />
+                              <div className="px-2 py-1 text-xs text-muted-foreground">{variableSetForm.selectedWorkspaces.length} selected</div>
+                              <DropdownMenuCheckboxItem
+                                checked={showSelectedWorkspaces}
+                                onSelect={(event) => event.preventDefault()}
+                                onCheckedChange={setShowSelectedWorkspaces}
+                              >
+                                Show selected
+                              </DropdownMenuCheckboxItem>
+                              <DropdownMenuItem
+                                className="max-sm:min-h-11"
+                                onSelect={() => {
+                                  setVariableSetForm({ ...variableSetForm, selectedWorkspaces: [] });
+                                  setShowSelectedWorkspaces(false);
+                                }}
+                              >
+                                Clear selected
+                              </DropdownMenuItem>
                             </>
                           )}
                         </DropdownMenuContent>
@@ -1130,6 +1121,9 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
               Edit details, manage variables, and configure assignments.
             </DialogDescription>
           </DialogHeader>
+          {scopeQuery.isError && (
+            <ReadError message="Could not load assignment projects and workspaces" retry={() => { void scopeQuery.refetch(); }} fetching={scopeQuery.isFetching} />
+          )}
           
           <Tabs value={manageDialogTab} onValueChange={(v) => setManageDialogTab(v as 'general' | 'variables' | 'assignment')} className="w-full">
             <TabsList className="grid w-full grid-cols-3">
@@ -1182,7 +1176,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                 <div className="text-sm text-muted-foreground p-2 bg-muted rounded-sm">
                   <p>
                     <strong>Ownership:</strong> This variable set is{' '}
-                    {selectedVariableSet.projects && selectedVariableSet.projects.length > 0 
+                    {selectedVariableSet.projects && selectedVariableSet.projects.length > 0
                       ? 'project-owned' 
                       : 'organization-owned'}.
                     Ownership cannot be changed after creation.
@@ -1196,7 +1190,9 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                 <div>
                   <h3 className="font-semibold">Variables</h3>
                   <p className="text-sm text-muted-foreground">
-                    {selectedVariableSet?.variables?.length || 0} variable{(selectedVariableSet?.variables?.length || 0) !== 1 ? 's' : ''} in this set
+                    {importedVariablesQuery.isError || importedVariablesQuery.isFetching
+                      ? 'Showing variables from before the refresh'
+                      : `${selectedVariableSet?.variables?.length ?? 0} variable${selectedVariableSet?.variables?.length === 1 ? '' : 's'} in this set`}
                   </p>
                 </div>
                 <Button
@@ -1211,6 +1207,9 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                 </Button>
               </div>
 
+              {importedVariablesQuery.isError && (
+                <ReadError message="Could not refresh variables after import" retry={() => { void handleImportedVariables(); }} fetching={importedVariablesQuery.isFetching} />
+              )}
               {selectedVariableSet?.variables && selectedVariableSet.variables.length > 0 ? (
                 <div className="border rounded-lg overflow-hidden">
                   <Table>
@@ -1255,7 +1254,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                     </TableBody>
                   </Table>
                 </div>
-              ) : (
+              ) : !importedVariablesQuery.isError && !importedVariablesQuery.isFetching && (
                 <div className="text-center py-8 text-muted-foreground border rounded-lg">
                   <p>No variables in this set.</p>
                   <p className="text-sm mt-2">Add variables to share them across workspaces.</p>
@@ -1409,16 +1408,16 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
               {!variableSetForm.global && (
                 <div className="space-y-4 mt-4">
                   <div>
-                    <Label>Apply to projects</Label>
+                    <Label id="variable-set-edit-projects-label" htmlFor="variable-set-edit-projects">Apply to projects</Label>
                     <FieldHint className="mt-1 mb-2">
                       All current and future workspaces in the selected projects will access this variable set.
                     </FieldHint>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild disabled={saving}>
-                        <PickerBox>
+                        <PickerBox id="variable-set-edit-projects" aria-labelledby="variable-set-edit-projects-label variable-set-edit-projects-value">
                           <ChevronDown className="mr-2 h-4 w-4 shrink-0" />
                           {assignedProjects.length > 0 ? (
-                            <span className="flex flex-wrap gap-1.5 flex-1">
+                            <span id="variable-set-edit-projects-value" className="flex flex-wrap gap-1.5 flex-1">
                               {assignedProjects.map((projectId) => {
                                 const project = projects.find(p => p.id === projectId);
                                 return project ? (
@@ -1429,12 +1428,12 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                               })}
                             </span>
                           ) : (
-                            <span className="flex-1">Select projects</span>
+                            <span id="variable-set-edit-projects-value" className="flex-1">Select projects</span>
                           )}
                         </PickerBox>
                       </DropdownMenuTrigger>
-                      <DropdownMenuContent emptyMessage="No projects available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
-                        {(showSelectedProjects 
+                      <DropdownMenuContent aria-labelledby="variable-set-edit-projects-label" emptyMessage="No projects available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
+                        {(showSelectedProjects && assignedProjects.length > 0
                           ? projects.filter(p => assignedProjects.includes(p.id))
                           : projects
                         ).map((project) => (
@@ -1448,7 +1447,9 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                               if (checked) {
                                 setAssignedProjects([...assignedProjects, project.id]);
                               } else {
-                                setAssignedProjects(assignedProjects.filter(id => id !== project.id));
+                                const selectedProjects = assignedProjects.filter(id => id !== project.id);
+                                setAssignedProjects(selectedProjects);
+                                if (selectedProjects.length === 0) setShowSelectedProjects(false);
                               }
                             }}
                           >
@@ -1457,36 +1458,24 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                         ))}
                         {assignedProjects.length > 0 && (
                           <>
-                            <div className="border-t my-1" />
-                            <div className="px-2 py-1.5 flex items-center justify-between gap-2">
-                              <span className="text-xs text-muted-foreground">
-                                {assignedProjects.length} selected
-                              </span>
-                              <div className="flex gap-1">
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  className="h-6 text-xs"
-                                  onClick={() => {
-                                    setShowSelectedProjects(!showSelectedProjects);
-                                  }}
-                                >
-                                  {showSelectedProjects ? 'Show all' : 'Show selected'}
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  className="h-6 text-xs"
-                                  onClick={() => {
-                                    setAssignedProjects([]);
-                                  }}
-                                >
-                                  Clear selected
-                                </Button>
-                              </div>
-                            </div>
+                            <DropdownMenuSeparator />
+                            <div className="px-2 py-1 text-xs text-muted-foreground">{assignedProjects.length} selected</div>
+                            <DropdownMenuCheckboxItem
+                              checked={showSelectedProjects}
+                              onSelect={(event) => event.preventDefault()}
+                              onCheckedChange={setShowSelectedProjects}
+                            >
+                              Show selected
+                            </DropdownMenuCheckboxItem>
+                            <DropdownMenuItem
+                              className="max-sm:min-h-11"
+                              onSelect={() => {
+                                setAssignedProjects([]);
+                                setShowSelectedProjects(false);
+                              }}
+                            >
+                              Clear selected
+                            </DropdownMenuItem>
                           </>
                         )}
                       </DropdownMenuContent>
@@ -1496,16 +1485,16 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                     <p className="text-xs text-muted-foreground mt-1">{projects.length} total</p>
                   )}
                   <div>
-                    <Label>Apply to workspaces</Label>
+                    <Label id="variable-set-edit-workspaces-label" htmlFor="variable-set-edit-workspaces">Apply to workspaces</Label>
                     <FieldHint className="mt-1 mb-2">
                       Only the selected workspaces will access this variable set.
                     </FieldHint>
                     <DropdownMenu>
                       <DropdownMenuTrigger asChild disabled={saving}>
-                        <PickerBox>
+                        <PickerBox id="variable-set-edit-workspaces" aria-labelledby="variable-set-edit-workspaces-label variable-set-edit-workspaces-value">
                           <ChevronDown className="mr-2 h-4 w-4 shrink-0" />
                           {assignedWorkspaces.length > 0 ? (
-                            <span className="flex flex-wrap gap-1.5 flex-1">
+                            <span id="variable-set-edit-workspaces-value" className="flex flex-wrap gap-1.5 flex-1">
                               {assignedWorkspaces.map((workspaceId) => {
                                 const workspace = workspaces.find(w => w.id === workspaceId);
                                 return workspace ? (
@@ -1516,12 +1505,12 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                               })}
                             </span>
                           ) : (
-                            <span className="flex-1">Select workspaces</span>
+                            <span id="variable-set-edit-workspaces-value" className="flex-1">Select workspaces</span>
                           )}
                         </PickerBox>
                       </DropdownMenuTrigger>
-                      <DropdownMenuContent emptyMessage="No workspaces available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
-                        {(showSelectedWorkspaces 
+                      <DropdownMenuContent aria-labelledby="variable-set-edit-workspaces-label" emptyMessage="No workspaces available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
+                        {(showSelectedWorkspaces && assignedWorkspaces.length > 0
                           ? workspaces.filter(w => assignedWorkspaces.includes(w.id))
                           : workspaces
                         ).map((workspace) => (
@@ -1544,36 +1533,24 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                         ))}
                         {assignedWorkspaces.length > 0 && (
                           <>
-                            <div className="border-t my-1" />
-                            <div className="px-2 py-1.5 flex items-center justify-between gap-2">
-                              <span className="text-xs text-muted-foreground">
-                                {assignedWorkspaces.length} selected
-                              </span>
-                              <div className="flex gap-1">
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  className="h-6 text-xs"
-                                  onClick={() => {
-                                    setShowSelectedWorkspaces(!showSelectedWorkspaces);
-                                  }}
-                                >
-                                  {showSelectedWorkspaces ? 'Show all' : 'Show selected'}
-                                </Button>
-                                <Button
-                                  type="button"
-                                  variant="ghost"
-                                  size="sm"
-                                  className="h-6 text-xs"
-                                  onClick={() => {
-                                    setAssignedWorkspaces([]);
-                                  }}
-                                >
-                                  Clear selected
-                                </Button>
-                              </div>
-                            </div>
+                            <DropdownMenuSeparator />
+                            <div className="px-2 py-1 text-xs text-muted-foreground">{assignedWorkspaces.length} selected</div>
+                            <DropdownMenuCheckboxItem
+                              checked={showSelectedWorkspaces}
+                              onSelect={(event) => event.preventDefault()}
+                              onCheckedChange={setShowSelectedWorkspaces}
+                            >
+                              Show selected
+                            </DropdownMenuCheckboxItem>
+                            <DropdownMenuItem
+                              className="max-sm:min-h-11"
+                              onSelect={() => {
+                                setAssignedWorkspaces([]);
+                                setShowSelectedWorkspaces(false);
+                              }}
+                            >
+                              Clear selected
+                            </DropdownMenuItem>
                           </>
                         )}
                       </DropdownMenuContent>

@@ -11,9 +11,13 @@
 
 import { Component, Profiler, type ComponentProps, type ReactNode } from 'react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { RunDisplayPreferencesProvider } from '@/contexts/RunDisplayPreferencesContext';
+import { toast } from '@/lib/toast';
 import { ApplyOutputViewer } from './ApplyOutputViewer';
+
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 type ViewerProps = ComponentProps<typeof ApplyOutputViewer>;
 
@@ -132,6 +136,15 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it('reports a refused resource address copy without claiming success', async () => {
+  userEvent.setup();
+  vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError'));
+  setup({});
+  fireEvent.click(screen.getByRole('button', { name: 'Copy address terraform_data.first' }));
+  expect(toast.success).not.toHaveBeenCalled();
+  await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('Copying resource address failed'); });
+});
+
 describe('ApplyOutputViewer: an apply that failed without naming a resource', () => {
   it('settles when the stored apply state already has every resource failed', () => {
     const view = setup({
@@ -193,6 +206,23 @@ describe('ApplyOutputViewer: the statuses the other outcomes keep', () => {
     expect(statuses()).toEqual({ 'terraform_data.first': 'completed', 'terraform_data.second': 'completed' });
     expect(failedBadge()).toBeNull();
     expect(screen.getByText('Added').parentElement).toHaveTextContent('2');
+  });
+});
+
+describe('ApplyOutputViewer phone controls', () => {
+  it.each(['Copy address terraform_data.first', 'Expand details for terraform_data.first'])(
+    'gives %s a 44px square on phones', (name) => {
+      setup({ logs: successfulApply });
+
+      expect(screen.getByRole('button', { name })).toHaveClass('max-sm:size-11');
+    },
+  );
+
+  it.each(['Terminal', 'JSON'])('gives the %s tab a 44px minimum size on phones', (name) => {
+    setup({ logs: successfulApply, showJsonViewer: true });
+    fireEvent.click(screen.getByRole('button', { name: 'View Raw Output' }));
+
+    expect(screen.getByRole('button', { name })).toHaveClass('max-sm:min-h-11', 'max-sm:min-w-11');
   });
 });
 

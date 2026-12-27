@@ -105,7 +105,7 @@ export default function ChangeRequests() {
                   <FolderOpen className="h-4 w-4 text-muted-foreground" />
                   <Link
                     to={`/app/${orgName}/workspaces/${name}?tab=change-requests`}
-                    className="font-medium hover:text-primary transition-colors"
+                    className="touch-target font-medium hover:text-primary transition-colors"
                   >
                     {name}
                   </Link>

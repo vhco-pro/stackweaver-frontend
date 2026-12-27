@@ -44,7 +44,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Badge } from '@/components/ui/badge';
+import { Badge, badgeVariants } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { config } from '@/config';
 import { containerLauncherCommand, inProcessLauncherCommand, launcherServer } from '@/lib/runnerCommand';
@@ -242,12 +242,17 @@ export default function Runners() {
       ? containerLauncherCommand({ poolId: selectedPool, server })
       : inProcessLauncherCommand({ engine: kind, poolId: selectedPool, server });
 
-  const copyCommand = (kind: LauncherCommandKind) => {
-    void navigator.clipboard.writeText(commandFor(kind));
-    setCopiedCmd(kind);
-    const label = COMMAND_LABELS[kind];
-    toast.success(`${label.charAt(0).toUpperCase()}${label.slice(1)} copied`);
-    setTimeout(() => setCopiedCmd(null), 2000);
+  const copyCommand = async (kind: LauncherCommandKind) => {
+    setCopiedCmd(null);
+    try {
+      await navigator.clipboard.writeText(commandFor(kind));
+      setCopiedCmd(kind);
+      const label = COMMAND_LABELS[kind];
+      toast.success(`${label.charAt(0).toUpperCase()}${label.slice(1)} copied`);
+      setTimeout(() => setCopiedCmd(null), 2000);
+    } catch {
+      toast.error('Copying launcher command failed');
+    }
   };
 
   const commandBlock = (kind: LauncherCommandKind, title: string) => (
@@ -259,7 +264,7 @@ export default function Runners() {
           size="icon"
           className="h-9 w-9"
           aria-label={`Copy ${COMMAND_LABELS[kind]}`}
-          onClick={() => copyCommand(kind)}
+          onClick={() => { void copyCommand(kind); }}
           disabled={!selectedPool}
         >
           {copiedCmd === kind ? <Check className="h-4 w-4 text-green-500" /> : <Copy className="h-4 w-4" />}
@@ -435,7 +440,7 @@ export default function Runners() {
                       <div className={cn('w-3 h-3 rounded-full', getStatusColor(runner.status))} />
                       <Link 
                         to={`/app/${orgName}/settings/runners/${runner.id}`}
-                        className="text-lg font-semibold hover:text-primary hover:underline transition-colors"
+                        className="text-lg font-semibold hover:text-primary hover:underline transition-colors max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"
                       >
                         {runner.name}
                       </Link>
@@ -538,8 +543,8 @@ export default function Runners() {
               )}
             </div>
 
-            <div className="space-y-2">
-              <Label>2. Create a registration credential</Label>
+            <div role="group" aria-labelledby="runner-step-credential-label" className="space-y-2">
+              <Label id="runner-step-credential-label">2. Create a registration credential</Label>
               <p className="text-sm text-muted-foreground">
                 <span className="font-medium text-foreground">Recommended:</span> create an{' '}
                 <Link
@@ -557,8 +562,8 @@ export default function Runners() {
               </p>
             </div>
 
-            <div className="space-y-4">
-              <Label>3. Start the launcher</Label>
+            <div role="group" aria-labelledby="runner-step-launcher-label" className="space-y-4">
+              <Label id="runner-step-launcher-label">3. Start the launcher</Label>
               <div className="space-y-2">
                 <p className="text-sm text-muted-foreground">
                   The launcher image serves both engines. It places each OpenTofu run and Ansible job in a fresh, hardened
@@ -606,9 +611,9 @@ export default function Runners() {
                 />
               </div>
               <div className="space-y-2">
-                <Label>Labels</Label>
+                <Label htmlFor="runners-labels">Labels</Label>
                 <div className="flex gap-2">
-                  <Input
+                  <Input id="runners-labels"
                     value={newLabel}
                     onChange={(e) => setNewLabel(e.target.value)}
                     placeholder="Add label..."
@@ -626,14 +631,15 @@ export default function Runners() {
                 </div>
                 <div className="flex flex-wrap gap-1 mt-2">
                   {editForm.labels.map((label) => (
-                    <Badge
+                    <button
+                      type="button"
                       key={label}
-                      variant="outline"
-                      className="cursor-pointer bg-gray-500/10 text-gray-600 dark:text-gray-400 border-gray-500/20 hover:bg-red-500/20 hover:border-red-500/30 hover:text-red-600 dark:hover:text-red-400 transition-colors"
+                      aria-label={`Remove label ${label}`}
+                      className={cn(badgeVariants({ variant: 'outline' }), 'max-sm:min-h-11 max-sm:min-w-11 justify-center cursor-pointer bg-gray-500/10 text-gray-600 dark:text-gray-400 border-gray-500/20 hover:bg-red-500/20 hover:border-red-500/30 hover:text-red-600 dark:hover:text-red-400 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring')}
                       onClick={() => removeLabel(label)}
                     >
-                      {label} ×
-                    </Badge>
+                      {label} <span aria-hidden="true">×</span>
+                    </button>
                   ))}
                 </div>
               </div>

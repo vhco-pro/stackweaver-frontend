@@ -7,6 +7,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { vcsConnectionsApi, type VCSConnection } from '@/api/client';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import InventoryDetail from './InventoryDetail';
@@ -38,6 +39,10 @@ vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 const TRUST = 'The plugin file in the repository decides what runs with this credential. Anyone who can push to the branch can use and read it. Use a credential with read-only access to what the inventory lists.';
 const NOT_BOTH = 'A VCS inventory uses a credential or an identity binding, not both.';
 const NO_RIGHT = 'You need the right to use credentials to change this.';
+const CONNECTION: VCSConnection = {
+  id: 'conn-1', organization_id: 'org-1', provider: 'github', account_name: 'acme',
+  account_type: 'organization', created_at: '2026-12-27T00:00:00Z', updated_at: '2026-12-27T00:00:00Z',
+};
 
 const linkage = (id: string | null, type: string) => ({ data: id ? { id, type } : null });
 
@@ -136,7 +141,22 @@ async function saved(user: User, dialog: HTMLElement) {
 }
 
 describe('InventoryDetail credential', () => {
-  beforeEach(() => { vi.clearAllMocks(); });
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(vcsConnectionsApi.list).mockResolvedValue([CONNECTION]);
+  });
+
+  it('explains why Generic Git needs an identity binding or native connection', async () => {
+    vi.mocked(vcsConnectionsApi.list).mockResolvedValue([{ ...CONNECTION, provider: 'git', account_type: 'server' }]);
+    mockApi({ credential: null });
+    const { user, dialog } = await openEditForm();
+    expect(within(dialog).getByText("A Generic Git connection can't approve a repository for a credential. Use an identity binding or connect through the GitHub or Azure DevOps integration.")).toBeInTheDocument();
+    expect(within(dialog).queryByRole('combobox', { name: 'Credential' })).not.toBeInTheDocument();
+    await choose(user, binding(dialog), /reader/);
+    const sent = await saved(user, dialog);
+    expect(sent.relationships).toBeUndefined();
+    expect(sent.attributes['identity-binding-id']).toBe('binding-1');
+  });
 
   it.each([
     ['a project', 'project-1', ['None', 'aws-org (aws)', 'azure-project (azure)', 'gcp-org (gcp)', 'vmware-project (vmware)']],

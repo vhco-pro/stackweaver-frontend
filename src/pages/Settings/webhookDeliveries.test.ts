@@ -34,6 +34,7 @@ describe('webhookDeliveryFromJsonApi', () => {
       response_code: 200,
       message: '2 workspace(s) triggered: network, compute',
       delivered_at: '2026-10-11T09:30:00Z',
+      polled: false,
     });
   });
 

@@ -118,7 +118,8 @@ export function PageHeader({
         {(actions || showAction || showSkeleton) && (
           <div
             data-page-header-actions
-            className={cn('flex shrink-0 flex-wrap items-center gap-2', actionPlacement === 'start' && 'max-sm:w-full')}
+            // On a phone the row may shrink to the screen, so its buttons wrap instead of running off it.
+            className={cn('flex shrink-0 flex-wrap items-center gap-2 max-sm:min-w-0 max-sm:shrink', actionPlacement === 'start' && 'max-sm:w-full')}
           >
             {actionPlacement === 'end' && actions}
             {showAction &&

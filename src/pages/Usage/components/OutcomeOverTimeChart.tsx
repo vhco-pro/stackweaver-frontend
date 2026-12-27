@@ -1,5 +1,9 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
+import { useId, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from 'recharts';
 import type { AnalyticsDailyPoint, AnalyticsOutcomeFilter } from '@/api/client';
 import {
@@ -70,20 +74,24 @@ export function OutcomeOverTimeChart({
   const palette = useChartPalette();
   const series = seriesFor(source, palette);
   const interactive = Boolean(onSelectDay);
+  const dayPickerId = useId();
+  const [pickedDate, setPickedDate] = useState('');
 
   // Recharts hands the clicked rectangle, which carries the chart row on `payload`. The series key
   // is captured per bar so the click knows which segment of the stack was hit, not just which day.
   // The row's own counts travel with the selection, so the panel's filter can offer exactly the
   // outcomes this bar was drawn from.
-  const handleSegmentClick = (key: Series['key']) => (item: unknown) => {
-    const row = (item as { payload?: ChartRow } | undefined)?.payload;
-    if (!onSelectDay || !row?.date) return;
-    onSelectDay({
+  const selectDay = (row: ChartRow, outcome?: AnalyticsOutcomeFilter) => {
+    onSelectDay?.({
       date: row.date,
-      outcome: key,
+      outcome,
       platform: source === 'combined' ? undefined : source,
       counts: { succeeded: row.succeeded, failed: row.failed, other: row.other },
     });
+  };
+  const handleSegmentClick = (key: Series['key']) => (item: unknown) => {
+    const row = (item as { payload?: ChartRow } | undefined)?.payload;
+    if (row?.date) selectDay(row, key);
   };
 
   const rows: ChartRow[] = data.map(point => ({
@@ -92,9 +100,10 @@ export function OutcomeOverTimeChart({
     failed: series[1].value(point),
     other: series[2].value(point),
   }));
-  const total = rows.reduce((sum, row) => sum + row.succeeded + row.failed + row.other, 0);
+  const activeDays = rows.filter(row => row.succeeded + row.failed + row.other > 0);
+  const pickedDay = activeDays.find(row => row.date === pickedDate) ?? activeDays[0];
 
-  if (total === 0) {
+  if (!pickedDay) {
     return <EmptyState message="No activity in this period." />;
   }
 
@@ -133,6 +142,7 @@ export function OutcomeOverTimeChart({
               radius={index === series.length - 1 ? [3, 3, 0, 0] : 2}
               maxBarSize={38}
               cursor={interactive ? 'pointer' : undefined}
+              // a11y: pointer shortcut for view-day
               onClick={interactive ? handleSegmentClick(entry.key) : undefined}
             />
           ))}
@@ -140,9 +150,28 @@ export function OutcomeOverTimeChart({
       </ChartContainer>
       <ChartLegend items={series.map(s => ({ label: s.label, color: s.color }))} />
       {interactive && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          Select a bar to list that day&apos;s executions.
-        </p>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <Label htmlFor={dayPickerId}>Execution day</Label>
+          <Select value={pickedDay.date} onValueChange={setPickedDate}>
+            <SelectTrigger id={dayPickerId} className="w-auto">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {activeDays.map(row => (
+                <SelectItem key={row.date} value={row.date}>{formatDay(row.date, true)}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            data-a11y-control="view-day"
+            onClick={() => selectDay(pickedDay)}
+          >
+            View executions
+          </Button>
+        </div>
       )}
     </>
   );

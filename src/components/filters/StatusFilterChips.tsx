@@ -90,7 +90,7 @@ export function StatusFilterChip({
       aria-label={`${label}: ${count}`}
       title={label}
       className={cn(
-        'flex min-h-9 items-center whitespace-nowrap rounded-md py-1.5 text-sm font-medium transition-colors',
+        'flex min-h-9 max-sm:min-h-11 items-center whitespace-nowrap rounded-md py-1.5 text-sm font-medium transition-colors',
         'focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring',
         compact ? 'gap-1.5 px-2' : 'gap-2 px-3',
         active ? TONES[tone].active : TONES[tone].idle

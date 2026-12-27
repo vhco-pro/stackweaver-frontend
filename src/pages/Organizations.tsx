@@ -1,10 +1,13 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { useState } from 'react';
+import { useMutation } from '@tanstack/react-query';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { Link, useNavigate } from 'react-router-dom';
-import { organizationsApi, type Organization } from '@/api/client';
+import { organizationInvitationsApi, organizationsApi, type Organization } from '@/api/client';
 import { useOrganization } from '@/contexts/OrganizationContext';
+import { useOrganizationInvitations } from '@/hooks/useOrganizationInvitations';
+import { formatDate, readDateFormat } from '@/lib/timeFormat';
 import { usePlatformAdmin } from '@/hooks/usePlatformAdmin';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
@@ -61,6 +64,21 @@ export default function Organizations() {
     fetchOrganizations();
   });
 
+  const invitations = useOrganizationInvitations();
+  const pendingInvitations = invitations.data ?? [];
+  const resolveInvitation = useMutation({
+    mutationFn: ({ id, action }: { id: string; action: 'accept' | 'decline' }) =>
+      organizationInvitationsApi[action](id),
+    onSuccess: async (_result, { action }) => {
+      if (action === 'accept') {
+        await refreshOrganizations();
+        fetchOrganizations();
+      }
+    },
+    onError: (error) => { toast.error(error.message); },
+    onSettled: async () => { await invitations.refetch(); },
+  });
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     
@@ -105,9 +123,7 @@ export default function Organizations() {
     }
   };
 
-  const handleDeleteClick = (e: React.MouseEvent, org: Organization) => {
-    e.preventDefault();
-    e.stopPropagation();
+  const handleDeleteClick = (org: Organization) => {
     setOrganizationToDelete(org);
     setConfirmName('');
     setDeleteDialogOpen(true);
@@ -185,15 +201,52 @@ export default function Organizations() {
     <Page className="space-y-8">
       {header}
 
+      {invitations.isError && (
+        <div className="flex items-center gap-3" role="alert">
+          <span>Could not load invitations.</span>
+          <Button variant="outline" size="sm" onClick={() => { void invitations.refetch(); }}>Try again</Button>
+        </div>
+      )}
+      {pendingInvitations.length > 0 && (
+        <section aria-labelledby="organization-invitations" className="space-y-3">
+          <h2 id="organization-invitations" className="text-lg font-semibold">Invitations</h2>
+          <ul className="space-y-2">
+            {pendingInvitations.map(({ id, organizationName, createdAt }) => (
+              <Surface asChild key={id} variant="panel" className="flex flex-wrap items-center justify-between gap-3 p-4">
+                <li>
+                  <div>
+                    <h3 className="font-medium">{organizationName}</h3>
+                    <time dateTime={createdAt} className="text-sm text-muted-foreground">
+                      {formatDate(createdAt.slice(0, 10), readDateFormat())}
+                    </time>
+                  </div>
+                  <div className="flex gap-2">
+                    <Button variant="outline" className="h-10 max-sm:h-11" disabled={resolveInvitation.isPending}
+                      onClick={() => resolveInvitation.mutate({ id, action: 'decline' })}>
+                      Decline
+                    </Button>
+                    <GradientButton ramp="app" emphasis="secondary" className="w-auto" disabled={resolveInvitation.isPending}
+                      onClick={() => resolveInvitation.mutate({ id, action: 'accept' })}>
+                      Accept
+                    </GradientButton>
+                  </div>
+                </li>
+              </Surface>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {/* Organizations Grid */}
       {organizations.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 gap-6">
           {organizations.map((org) => (
-            <Surface key={org.id} variant="panel" glow="blue" interactive="lift-border" className="group relative overflow-hidden p-6" asChild>
+            <Surface key={org.id} variant="panel" glow="blue" interactive="lift-border" className="group relative overflow-hidden p-6">
               <Link
+                className="flex flex-1 flex-col rounded-xl after:absolute after:inset-0 focus-visible:outline-hidden focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
                 to={`/app/${org.name}/workspaces`}
               >
-                <div className="flex items-start justify-between mb-4">
+                <div className="flex items-start justify-between mb-4 pr-12">
                   <div className="flex items-center space-x-3 flex-1 min-w-0">
                     <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500/20 to-indigo-500/20 group-hover:from-blue-500/30 group-hover:to-indigo-500/30 transition-all duration-300 shrink-0">
                       <Building2 className="h-5 w-5 text-blue-600 dark:text-blue-400" />
@@ -203,18 +256,6 @@ export default function Organizations() {
                         {org.name}
                       </h3>
                     </div>
-                    <Button
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Delete organization ${org.name}`}
-                      className={cn(
-                        dangerGhostIcon,
-                        "h-8 w-8 p-0 opacity-0 group-hover:opacity-100 transition-opacity"
-                      )}
-                      onClick={(e) => handleDeleteClick(e, org)}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </Button>
                   </div>
                 </div>
 
@@ -226,11 +267,23 @@ export default function Organizations() {
 
                 <div className="flex items-center justify-between text-xs text-muted-foreground">
                   <span>View Details</span>
-                  <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+                  <span className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity duration-200">
                     →
                   </span>
                 </div>
               </Link>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={`Delete organization ${org.name}`}
+                className={cn(
+                  dangerGhostIcon,
+                  "absolute right-6 top-6 z-10 h-8 w-8 p-0 opacity-0 max-sm:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity"
+                )}
+                onClick={() => handleDeleteClick(org)}
+              >
+                <Trash2 className="h-4 w-4" />
+              </Button>
             </Surface>
           ))}
         </div>
@@ -241,7 +294,7 @@ export default function Organizations() {
           description={
             canCreateOrganizations
               ? 'Get started by creating your first organization.'
-              : 'Organizations on this installation are created by a platform administrator. Ask yours to create one and add you to it.'
+              : pendingInvitations.length === 0 && 'Organizations on this installation are created by a platform administrator. Ask yours to create one and add you to it.'
           }
           action={canCreateOrganizations ? createOrganizationAction : undefined}
         />

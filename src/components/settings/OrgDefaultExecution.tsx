@@ -81,7 +81,7 @@ export function OrgDefaultExecution({ orgName, pools }: { orgName: string; pools
         <>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
-              <Label>Execution mode</Label>
+              <Label htmlFor="orgdefaultexecution-execution-mode">Execution mode</Label>
               <Select
                 value={current.mode}
                 onValueChange={(v) => {
@@ -90,7 +90,7 @@ export function OrgDefaultExecution({ orgName, pools }: { orgName: string; pools
                   setDirty({ mode, poolId: mode === 'agent' ? current.poolId : null });
                 }}
               >
-                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectTrigger id="orgdefaultexecution-execution-mode"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {MODES.map(m => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
                 </SelectContent>
@@ -100,12 +100,12 @@ export function OrgDefaultExecution({ orgName, pools }: { orgName: string; pools
 
             {current.mode === 'agent' && (
               <div className="space-y-2">
-                <Label>Default agent pool</Label>
+                <Label htmlFor="orgdefaultexecution-default-agent-pool">Default agent pool</Label>
                 <Select
                   value={current.poolId ?? ''}
                   onValueChange={(v) => { setDirty({ mode: current.mode, poolId: v }); }}
                 >
-                  <SelectTrigger><SelectValue placeholder="Select an agent pool" /></SelectTrigger>
+                  <SelectTrigger id="orgdefaultexecution-default-agent-pool"><SelectValue placeholder="Select an agent pool" /></SelectTrigger>
                   <SelectContent>
                     {pools.map(p => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
                   </SelectContent>

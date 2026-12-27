@@ -1,9 +1,9 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
+import { ReadError } from '@/components/layout/ReadError';
 import { useState } from 'react';
-import { useMountEffect } from '@/hooks/useMountEffect';
-import { useParams } from 'react-router-dom';
-import { ansibleCollectionsApi, type AnsibleCollection } from '@/api/ansible';
+import { useQuery } from '@tanstack/react-query';
+import { ansibleCollectionsApi } from '@/api/ansible';
 import type { JsonApiResource } from '@/utils/jsonapi';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Surface } from '@/components/ui/surface';
@@ -17,35 +17,23 @@ import { cn } from '@/lib/utils';
 import { YamlViewer } from '@/components/code/YamlViewer';
 
 export default function Collections() {
-  useParams<{ orgName: string }>();
-  const [collections, setCollections] = useState<AnsibleCollection[]>([]);
-  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
-
-  useMountEffect(() => {
-    const fetchCollections = async () => {
-      try {
-        const response = await ansibleCollectionsApi.listPreInstalled();
-        const data = (response.data || []).map((item: JsonApiResource) => {
-          const attrs = (item.attributes || {}) as Record<string, unknown>;
-          return {
-            id: item.id,
-            name: (attrs.name as string) || item.id,
-            namespace: (attrs.namespace as string) || '',
-            version: (attrs.version as string) || 'latest',
-            description: (attrs.description as string) || '',
-            source: ((attrs.source as string) || 'pre-installed') as 'manual' | 'pre-installed' | 'requirements.yml',
-          };
-        });
-        setCollections(data);
-      } catch (err) {
-        console.error('Failed to load collections:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    void fetchCollections();
+  const { data: collections = [], isLoading: loading, isError, isFetching, refetch } = useQuery({
+    queryKey: ['pre-installed-collections'],
+    queryFn: async () => {
+      const response = await ansibleCollectionsApi.listPreInstalled();
+      return (response.data || []).map((item: JsonApiResource) => {
+        const attrs = (item.attributes || {}) as Record<string, unknown>;
+        return {
+          id: item.id,
+          name: (attrs.name as string) || item.id,
+          namespace: (attrs.namespace as string) || '',
+          version: (attrs.version as string) || 'latest',
+          description: (attrs.description as string) || '',
+          source: (attrs.source as string) || 'pre-installed',
+        };
+      });
+    },
   });
 
   const filteredCollections = collections.filter(col => 
@@ -58,7 +46,7 @@ export default function Collections() {
       icon={Blocks}
       title="Galaxy Collections"
       subtitle="Ansible Galaxy collections available to your jobs"
-      listState={loading ? 'loading' : collections.length === 0 && search === '' ? 'empty' : 'ready'}
+      listState={loading ? 'loading' : isError ? 'error' : collections.length === 0 && search === '' ? 'empty' : 'ready'}
     />
   );
 
@@ -93,6 +81,9 @@ export default function Collections() {
         </CardContent>
       </Surface>
 
+      {isError && (
+        <ReadError message="Could not load collections" retry={() => { void refetch(); }} fetching={isFetching} />
+      )}
       {/* Search */}
       <div className="flex items-center gap-4">
         <SearchField
@@ -107,7 +98,7 @@ export default function Collections() {
           href="https://galaxy.ansible.com"
           target="_blank"
           rel="noopener noreferrer"
-          className="text-sm text-primary hover:underline flex items-center gap-1"
+          className="text-sm text-primary hover:underline flex min-h-11 items-center gap-1 sm:min-h-0"
         >
           Browse Galaxy Hub
           <ExternalLink className="h-3 w-3" />
@@ -146,7 +137,7 @@ export default function Collections() {
                 href={`https://galaxy.ansible.com/ui/repo/published/${collection.namespace}/${collection.name.split('.')[1]}/`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="text-xs text-primary hover:underline mt-2 inline-flex items-center gap-1"
+                className="text-xs text-primary hover:underline mt-2 inline-flex min-h-11 items-center gap-1 sm:min-h-0"
               >
                 View on Galaxy
                 <ExternalLink className="h-3 w-3" />
@@ -156,7 +147,7 @@ export default function Collections() {
         ))}
       </div>
 
-      {filteredCollections.length === 0 && (
+      {!isError && filteredCollections.length === 0 && (
         <PageEmptyState
           icon={Blocks}
           title={search ? `No collections found matching "${search}"` : 'No collections found'}

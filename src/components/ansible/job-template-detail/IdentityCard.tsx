@@ -47,13 +47,13 @@ function Cell({ label, icon, value, sub, testId }: { label: string; icon: ReactN
 export interface IdentityCardProps {
   orgName: string;
   template: AnsibleJobTemplate;
-  playbook: { id: string; name: string } | null;
+  playbook?: { id: string; name: string } | null;
   /** The synced commit a launch runs, or null when a launch captures the branch. */
   runsCommit: string | null;
-  inventory: { id: string; name: string } | null;
+  inventory?: { id: string; name: string } | null;
   /** Undefined while the host count loads or when it cannot be read. */
   hostCount?: number;
-  credentials: { id: string; name: string; type: string }[];
+  credentials?: { id: string; name: string; type: string }[];
   /** The effective pool's name, or null for hosted capacity; undefined while it loads. */
   poolName?: string | null;
   poolInherited: string | null;
@@ -89,7 +89,7 @@ export function IdentityCard({
         <Cell
           label="Playbook"
           icon={<FileCode2 aria-hidden="true" className={icon} />}
-          value={playbook ? <Link to={`/app/${orgName}/ansible/playbooks/${playbook.id}`} className={link}>{playbook.name}</Link> : <span className="text-muted-foreground">None</span>}
+          value={playbook ? <Link to={`/app/${orgName}/ansible/playbooks/${playbook.id}`} className={link}>{playbook.name}</Link> : playbook === null && <span className="text-muted-foreground">None</span>}
           sub={
             runsCommit ? (
               <>jobs run <span className="font-mono">{shortSha(runsCommit)}</span></>
@@ -101,16 +101,18 @@ export function IdentityCard({
         <Cell
           label="Inventory"
           icon={<Database aria-hidden="true" className={icon} />}
-          value={inventory ? <Link to={`/app/${orgName}/ansible/inventories/${inventory.id}`} className={link}>{inventory.name}</Link> : <span className="text-muted-foreground">None</span>}
+          value={inventory ? <Link to={`/app/${orgName}/ansible/inventories/${inventory.id}`} className={link}>{inventory.name}</Link> : inventory === null && <span className="text-muted-foreground">None</span>}
           sub={hostCount === undefined ? undefined : `${hostCount} host${hostCount === 1 ? '' : 's'}`}
         />
         <Cell
           label="Credentials"
           icon={<KeyRound aria-hidden="true" className={icon} />}
           value={
-            credentials.length ? credentials.map((c) => <span key={c.id} className={cn(tag, 'font-normal')}>{c.name}</span>) : <span className="font-normal text-muted-foreground">None</span>
+            credentials?.length
+              ? credentials.map((c) => <span key={c.id} className={cn(tag, 'font-normal')}>{c.name}</span>)
+              : credentials && <span className="font-normal text-muted-foreground">None</span>
           }
-          sub={credentials.length ? [...new Set(credentials.map((c) => c.type))].join(', ') : undefined}
+          sub={credentials?.length ? [...new Set(credentials.map((c) => c.type))].join(', ') : undefined}
         />
         <Cell
           label="Runs on"

@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { Package, Plus, Upload } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
@@ -115,9 +115,9 @@ export default function ProviderList() {
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <span>{orgName}</span>
           <span>/</span>
-          <span className="hover:text-foreground cursor-pointer" onClick={() => { void Promise.resolve(navigate(`/app/${orgName}/registry`)); }}>
+          <Link to={`/app/${orgName}/registry`} className="touch-target hover:text-foreground">
             Registry
-          </span>
+          </Link>
           <span>/</span>
           <span className="text-foreground font-medium">Providers</span>
         </div>

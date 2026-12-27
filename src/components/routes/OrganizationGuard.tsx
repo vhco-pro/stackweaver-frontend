@@ -1,7 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 // eslint-disable-next-line no-restricted-imports -- legitimate dependency-based effect
-import { useEffect, type ReactNode, useState } from 'react';
+import { Fragment, useEffect, type ReactNode, useState } from 'react';
 import { useParams, Navigate, useNavigate } from 'react-router-dom';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useAuth } from '@/contexts/AuthContext';
@@ -167,6 +167,6 @@ export function OrganizationGuard({ children }: OrganizationGuardProps) {
     );
   }
 
-  return <>{children}</>;
+  return <Fragment key={orgName}>{children}</Fragment>;
 }
 

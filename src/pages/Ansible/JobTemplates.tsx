@@ -288,23 +288,22 @@ export default function JobTemplates() {
   // Registering a file in the default project needs that project as it is now, not a cached one.
   const defaultProjectUnsettled = playbookSelection?.kind === 'file' && (defaultProjectFailed || defaultProjectFetching);
   const credentials = credentialsForProject(formData?.credentials ?? [], templateProject);
-  // The organization's agent pools are the pool choices only against an API without the
-  // launch-pools read, which the template reads show by carrying no job type. Listing them needs
-  // pool management, so an API with the read is never asked; a caller without it still gets the
-  // dialog, whose pool select reads the project's launch pools.
-  const { data: agentPools = NO_AGENT_POOLS } = useQuery<AgentPool[]>({
-    queryKey: ['agentPools', selectedOrg],
-    queryFn: async () => (await agentPoolsApi.list(selectedOrg).catch(() => ({ data: [] as AgentPool[] }))).data || [],
-    enabled: createDialogOpen && !!selectedOrg && !templates.some((tpl) => tpl.job_type !== undefined),
-  });
-
   // That project's launch-pools read names the project default and the pools it may use (#1376);
   // null is an API without the read, which keeps the earlier pool choices.
-  const { data: launchPools } = useQuery({
+  const {
+    data: launchPools, error: launchPoolsError, isError: launchPoolsFailed,
+    isFetching: launchPoolsFetching, refetch: refetchLaunchPools,
+  } = useQuery({
     queryKey: ['ansibleLaunchPools', 'project', templateProject],
     queryFn: () => readLaunchPools(() => ansibleLaunchPoolsApi.forProject(templateProject ?? '')),
     enabled: createDialogOpen && !!templateProject,
   });
+  const { data: agentPools = NO_AGENT_POOLS } = useQuery<AgentPool[]>({
+    queryKey: ['agentPools', selectedOrg],
+    queryFn: async () => (await agentPoolsApi.list(selectedOrg).catch(() => ({ data: [] as AgentPool[] }))).data || [],
+    enabled: createDialogOpen && !!selectedOrg && launchPools === null,
+  });
+  const launchPoolsUnsettled = !!templateProject && launchPools === undefined;
   // The API has template job types when a template read carries one, or its launch-pools read
   // answered; against an older API the dialog sends none of them.
   const jobTypesSupported = templates.some((tpl) => tpl.job_type !== undefined) || !!launchPools;
@@ -345,6 +344,7 @@ export default function JobTemplates() {
   };
 
   const handleCreate = async () => {
+    if (launchPoolsUnsettled) return;
     if (!createForm.name.trim()) {
       toast.error('Name is required');
       return;
@@ -577,24 +577,29 @@ export default function JobTemplates() {
         />
       ) : (
         <>
-        <div className="grid gap-4">
+        <div className="grid gap-4 max-sm:grid-cols-1">
           {paginatedTemplates.map((template) => (
             <Surface
               variant="card"
               interactive="border"
               key={template.id}
-              className="cursor-pointer"
-              onClick={() => window.location.href = `/app/${selectedOrg}/ansible/job-templates/${template.id}`}
+              className="relative cursor-pointer"
             >
               <CardHeader className="pb-3">
-                <div className="flex items-start justify-between">
-                  <div className="flex items-start gap-3 min-w-0 flex-1">
+                {/* On a phone the name has its own row, above Launch and the actions menu. */}
+                <div className="flex items-start justify-between max-sm:flex-wrap max-sm:justify-end max-sm:gap-2">
+                  <div className="flex items-start gap-3 min-w-0 flex-1 max-sm:basis-full">
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-purple-500/10">
                       <Layers className="h-5 w-5 text-purple-500" />
                     </div>
                     <div className="min-w-0 flex-1">
                       <CardTitle className="text-lg truncate flex items-center gap-2">
-                        {template.name}
+                        <Link
+                          to={`/app/${selectedOrg}/ansible/job-templates/${template.id}`}
+                          className="truncate after:absolute after:inset-0 hover:underline focus-visible:outline-hidden focus-visible:after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
+                        >
+                          {template.name}
+                        </Link>
                         {!template.enabled && (
                           <Badge variant="outline" className="text-muted-foreground border-dashed shrink-0">Disabled</Badge>
                         )}
@@ -606,7 +611,7 @@ export default function JobTemplates() {
                       )}
                     </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0" onClick={(e) => e.stopPropagation()}>
+                  <div className="relative z-10 flex items-center gap-2 shrink-0">
                     {canExecuteJobs && (
                       <GradientButton
                         ramp="app"
@@ -748,8 +753,7 @@ export default function JobTemplates() {
                     {lastJobByTemplate.get(template.id) ? (
                       <Link 
                         to={`/app/${selectedOrg}/ansible/jobs/${lastJobByTemplate.get(template.id)!.id}`}
-                        className="flex items-center gap-1.5 text-sm hover:underline"
-                        onClick={(e) => e.stopPropagation()}
+                        className="touch-target relative z-10 flex items-center gap-1.5 text-sm hover:underline"
                       >
                         {(() => {
                           const job = lastJobByTemplate.get(template.id)!;
@@ -869,13 +873,17 @@ export default function JobTemplates() {
                 </SelectContent>
               </Select>
             </div>
-            <AgentPoolSelect
-              id="agent_pool_id"
-              agentPools={agentPools}
-              launchPools={launchPools}
-              value={createForm.agent_pool_id}
-              onChange={(agentPoolId) => { setCreateForm({ ...createForm, agent_pool_id: agentPoolId }); }}
-            />
+            {templateProject && (
+              <AgentPoolSelect
+                id="agent_pool_id"
+                agentPools={agentPools}
+                launchPools={launchPools}
+                launchPoolsError={launchPoolsError?.message}
+                retryLaunchPools={launchPoolsFailed && !launchPoolsFetching ? () => { void refetchLaunchPools(); } : undefined}
+                value={createForm.agent_pool_id}
+                onChange={(agentPoolId) => { setCreateForm({ ...createForm, agent_pool_id: agentPoolId }); }}
+              />
+            )}
             {jobTypesSupported && (
               <TemplateRunModeFields idPrefix="create" value={createRunMode} onChange={setCreateRunMode} />
             )}
@@ -920,7 +928,7 @@ export default function JobTemplates() {
             <Button variant="outline" onClick={() => setCreateDialogOpen(false)}>
               Cancel
             </Button>
-            <GradientButton ramp="app" onClick={() => { void handleCreate(); }} disabled={creating || !formData || defaultProjectUnsettled} className="w-auto px-4 py-2">
+            <GradientButton ramp="app" onClick={() => { void handleCreate(); }} disabled={creating || !formData || defaultProjectUnsettled || launchPoolsUnsettled} className="w-auto px-4 py-2">
               {creating && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
               Create Template
             </GradientButton>

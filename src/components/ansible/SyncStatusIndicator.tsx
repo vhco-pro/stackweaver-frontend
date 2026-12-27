@@ -136,7 +136,7 @@ export function SyncStatusIndicator({
             {stopped && truncated && detailHref && (
               <a
                 href={detailHref}
-                className="text-xs text-blue-600 hover:underline dark:text-blue-400"
+                className="text-xs text-blue-600 hover:underline dark:text-blue-400 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center"
                 onClick={(e) => e.stopPropagation()}
               >
                 View details

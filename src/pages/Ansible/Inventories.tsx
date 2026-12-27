@@ -62,12 +62,12 @@ import {
   GitBranch,
   Info,
   FolderTree,
-  CheckCircle2,
   Layers,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
-import { cn } from '@/lib/utils';
-import { getVcsProviderIcon, getVcsConnectionLabel } from '@/lib/vcs';
+import { getVcsProviderIcon } from '@/lib/vcs';
+import { ManualVcsRepository } from '@/components/vcs/ManualVcsRepository';
+import { vcsCanBrowse } from '@/lib/vcs';
 import { VCSProviderSelector } from '@/components/vcs/VCSProviderSelector';
 import { VCSProjectSelect } from '@/components/vcs/VCSProjectSelect';
 import { detectDynamicInventoryPlugin } from '@/utils/dynamic-inventory';
@@ -75,6 +75,7 @@ import { ListSortControl, ListFilterSelect, type ListControlOption } from '@/com
 import { SyncStatusIndicator } from '@/components/ansible/SyncStatusIndicator';
 import { normalizeSyncState, syncStateRank, type SyncState } from './syncStatus';
 import { Field, FieldHint } from '@/components/ui/field';
+import { VcsConnectionOption } from '@/components/vcs/VcsConnectionOption';
 
 type InvSortKey = 'name' | 'created_at' | 'type' | 'last_sync_at' | 'last_sync_status' | 'last_sync_hosts_discovered';
 type StatusFilter = 'all' | 'failed' | 'syncing' | 'synced';
@@ -298,6 +299,9 @@ export default function Inventories() {
     },
     enabled: createDialogOpen && !!selectedOrg,
   });
+  const selectedConnection = vcsConnections.find(conn => conn.id === formData.vcs_connection_id);
+  const manualRepository = selectedConnection && !vcsCanBrowse(selectedConnection, 'repository-listing') ? selectedConnection : undefined;
+
 
   const { data: repositories = [], isLoading: loadingRepos } = useQuery({
     queryKey: ['inv-create-repos', formData.vcs_connection_id, selectedVcsProject],
@@ -310,7 +314,7 @@ export default function Inventories() {
         return [];
       }
     },
-    enabled: createDialogOpen && isVcsType && !!formData.vcs_connection_id,
+    enabled: !manualRepository && createDialogOpen && isVcsType && !!formData.vcs_connection_id,
   });
 
   const { data: branches = [], isLoading: loadingBranches } = useQuery({
@@ -324,7 +328,7 @@ export default function Inventories() {
         return [];
       }
     },
-    enabled: createDialogOpen && isVcsType && !!formData.vcs_connection_id && !!invOwner && !!invRepo,
+    enabled: !manualRepository && createDialogOpen && isVcsType && !!formData.vcs_connection_id && !!invOwner && !!invRepo,
   });
 
   const { data: inventoryFiles = [], isLoading: loadingInventoryFiles } = useQuery({
@@ -337,7 +341,7 @@ export default function Inventories() {
         return [];
       }
     },
-    enabled: createDialogOpen && isVcsType && !!formData.vcs_connection_id && !!formData.vcs_repository && !!formData.vcs_branch && !!invOwner && !!invRepo,
+    enabled: vcsCanBrowse(selectedConnection, 'file-browsing') && createDialogOpen && isVcsType && !!formData.vcs_connection_id && !!formData.vcs_repository && !!formData.vcs_branch && !!invOwner && !!invRepo,
   });
 
   // Auto-select the sole VCS connection once it loads (during render, once per load).
@@ -647,7 +651,7 @@ export default function Inventories() {
                   });
                 }}
               >
-                <SelectTrigger>
+                <SelectTrigger id="type">
                   <SelectValue placeholder="Select type" />
                 </SelectTrigger>
                 <SelectContent>
@@ -715,8 +719,8 @@ export default function Inventories() {
             {formData.type === 'constructed' && (
               <>
                 <div className="space-y-2 border-t pt-4">
-                  <Label>Input inventories * (in order)</Label>
-                  <div className="max-h-44 overflow-y-auto rounded-md border divide-y">
+                  <Label id="inventory-inputs-label">Input inventories * (in order)</Label>
+                  <div role="group" aria-labelledby="inventory-inputs-label" className="max-h-44 overflow-y-auto rounded-md border divide-y">
                     {inventories.filter((inv) => inv.type !== 'constructed').map((inv) => {
                       const idx = formData.input_inventory_ids.indexOf(inv.id);
                       return (
@@ -780,7 +784,7 @@ export default function Inventories() {
             {formData.type === 'vcs' && (
               <>
                 <div className="space-y-2 border-t pt-4">
-                  <Label>VCS Connection *</Label>
+                  <Label id="inventories-vcs-connection">VCS Connection *</Label>
                   {loadingVCS ? (
                     <div className="flex items-center gap-2 text-sm text-muted-foreground">
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -803,17 +807,13 @@ export default function Inventories() {
                       showConfigureOption={false}
                     />
                   ) : (
-                    <div className="space-y-2">
+                    <div role="group" aria-labelledby="inventories-vcs-connection" className="space-y-2">
                       {vcsConnections.map((conn) => (
-                        <div
+                        <VcsConnectionOption
                           key={conn.id}
-                          className={cn(
-                            'p-3 border-2 rounded-lg cursor-pointer transition-all',
-                            formData.vcs_connection_id === conn.id
-                              ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/20'
-                              : 'border-gray-200 dark:border-white/10 hover:border-blue-300'
-                          )}
-                          onClick={() => {
+                          connection={conn}
+                          selected={formData.vcs_connection_id === conn.id}
+                          onToggle={() => {
                             const newValue = formData.vcs_connection_id === conn.id ? '' : conn.id;
                             setSelectedVcsProject('');
                             setFormData({
@@ -824,22 +824,7 @@ export default function Inventories() {
                               inventory_path: '',
                             });
                           }}
-                        >
-                          <div className="flex items-center justify-between">
-                            <div className="flex items-center gap-2">
-                              {getVcsProviderIcon(conn.provider, 'h-4 w-4')}
-                              <span className="text-sm font-medium">
-                                {getVcsConnectionLabel(conn)}
-                              </span>
-                              <Badge variant="outline" className="text-xs">
-                                {conn.account_type}
-                              </Badge>
-                            </div>
-                            {formData.vcs_connection_id === conn.id && (
-                              <CheckCircle2 className="h-4 w-4 text-blue-500" />
-                            )}
-                          </div>
-                        </div>
+                        />
                       ))}
                       <Button
                         type="button"
@@ -869,9 +854,14 @@ export default function Inventories() {
                 )}
 
                 {/* Repository Selector */}
-                {formData.vcs_connection_id && (
+                {manualRepository && (
+                  <ManualVcsRepository connection={manualRepository} repository={formData.vcs_repository} branch={formData.vcs_branch}
+                    onRepositoryChange={value => setFormData({ ...formData, vcs_repository: value, vcs_branch: '', inventory_path: '' })}
+                    onBranchChange={value => setFormData({ ...formData, vcs_branch: value, inventory_path: '' })} />
+                )}
+                {formData.vcs_connection_id && !manualRepository && (
                   <div className="space-y-2">
-                    <Label>Repository *</Label>
+                    <Label htmlFor="inventories-repository">Repository *</Label>
                     {loadingRepos ? (
                       <div className="flex items-center gap-2 text-sm text-muted-foreground">
                         <Loader2 className="h-4 w-4 animate-spin" />
@@ -890,7 +880,7 @@ export default function Inventories() {
                         open={repositorySelectOpen}
                         onOpenChange={setRepositorySelectOpen}
                       >
-                        <SelectTrigger>
+                        <SelectTrigger id="inventories-repository">
                           <SelectValue placeholder="Select a repository" />
                         </SelectTrigger>
                         <SelectContent className="max-h-[300px]">
@@ -943,9 +933,9 @@ export default function Inventories() {
                 )}
 
                 {/* Branch Selector */}
-                {formData.vcs_repository && (
+                {formData.vcs_repository && !manualRepository && (
                   <div className="space-y-2">
-                    <Label>Branch *</Label>
+                    <Label htmlFor="inventories-branch">Branch *</Label>
                     {loadingBranches ? (
                       <div className="flex items-center gap-2 text-sm text-muted-foreground">
                         <Loader2 className="h-4 w-4 animate-spin" />
@@ -956,7 +946,7 @@ export default function Inventories() {
                         value={formData.vcs_branch}
                         onValueChange={(value) => setFormData({ ...formData, vcs_branch: value, inventory_path: '' })}
                       >
-                        <SelectTrigger>
+                        <SelectTrigger id="inventories-branch">
                           <SelectValue placeholder="Select a branch" />
                         </SelectTrigger>
                         <SelectContent>
@@ -1122,7 +1112,7 @@ export default function Inventories() {
                 <div className="space-y-1 flex-1">
                   <Link
                     to={`/app/${selectedOrg}/ansible/inventories/${inventory.id}`}
-                    className="hover:underline"
+                    className="touch-target block hover:underline"
                   >
                     <CardTitle className="text-lg font-semibold">
                       {inventory.name}
@@ -1140,7 +1130,7 @@ export default function Inventories() {
                       variant="ghost"
                       size="icon"
                       aria-label="Inventory actions"
-                      className="opacity-0 group-hover:opacity-100 transition-opacity"
+                      className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity"
                     >
                       <MoreVertical className="h-4 w-4" />
                     </Button>

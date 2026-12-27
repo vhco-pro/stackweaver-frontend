@@ -46,21 +46,19 @@ const securityHeaders: Record<string, string> = {
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => ({
   base: './',
-  build: { manifest: true },
+  // A production build drops every `console.*` call, so nothing a handler logs reaches the browser
+  // console or what captures it. A development build keeps them. The minifier does it: Vite 8 ignores
+  // the `esbuild.drop` option that did it before (dev/productionConsole.test.ts).
+  build: {
+    manifest: true,
+    rolldownOptions: { output: { minify: mode === 'production' ? { compress: { dropConsole: true, dropDebugger: true }, mangle: true, codegen: true } : undefined } },
+  },
   plugins: [react(), tailwindcss(), internalDocPrototypes(path.resolve(__dirname, '../docs/internal')), excludeInternalDocs()],
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),
     },
   },
-  // Round 25 Wave 7 (item 7 / R24-5): strip `console.*` from production
-  // builds so any auth-flow logging that slipped past the safe-summary
-  // helpers doesn't reach the browser console / extension capture /
-  // future Sentry-style telemetry. Dev keeps console for local
-  // debugging. Cast through `unknown` because Vite's ESBuildOptions
-  // type narrows the esbuild surface and doesn't expose `drop`, even
-  // though esbuild itself honours it at build time.
-  esbuild: (mode === 'production' ? { drop: ['console', 'debugger'] } : undefined) as never,
   server: {
     host: '0.0.0.0',
     port: 5173,

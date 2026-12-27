@@ -8,7 +8,7 @@ import { GitBranch } from 'lucide-react';
 // ─── Public icon / label helpers ─────────────────────────────────────────────
 
 // (string & {}) allows arbitrary provider strings without making the known literals redundant.
-export type VcsProvider = 'github' | 'gitlab' | 'bitbucket' | 'azure_devops' | (string & {});
+export type VcsProvider = 'git' | 'github' | 'gitlab' | 'bitbucket' | 'azure_devops' | (string & {});
 
 /** Returns a branded provider icon sized via className (default h-4 w-4). */
 export function getVcsProviderIcon(provider: VcsProvider, className = 'h-4 w-4') {
@@ -47,12 +47,14 @@ export function getVcsProviderIcon(provider: VcsProvider, className = 'h-4 w-4')
  * and a token connection for the same account (#938), so the label says which one it is.
  */
 export function getVcsConnectionLabel(conn: { provider: VcsProvider; account_name: string; installation_id?: string }): string {
+  if (conn.provider === 'git') return `Generic Git - ${conn.account_name}`;
   return `${getVcsProviderLabel(conn.provider)} - ${conn.account_name} (${conn.installation_id ? 'App' : 'token'})`;
 }
 
 /** Returns a human-readable provider label. */
 export function getVcsProviderLabel(provider: VcsProvider): string {
   switch (provider) {
+    case 'git':         return 'Generic Git';
     case 'github':      return 'GitHub';
     case 'azure_devops': return 'Azure DevOps';
     case 'gitlab':      return 'GitLab';
@@ -302,4 +304,53 @@ export function getVcsManageUrl(provider: VcsProvider, installationId: string, a
   return accountType === 'organization' && accountName
     ? `https://github.com/organizations/${accountName}/settings/installations/${installationId}`
     : `https://github.com/settings/installations/${installationId}`;
+}
+
+// A clone address pasted into the connect form supplies the server and its relative repository.
+export function splitGitCloneAddress(value: string) {
+  const match = /^(https:\/\/[^/@\s]+|ssh:\/\/[^/:@\s]+@[^/@\s]+)\/([A-Za-z0-9._~/-]+)$/.exec(value)
+    ?? /^([A-Za-z0-9._-]+@[A-Za-z0-9.-]+:)([A-Za-z0-9._~/-]+)$/.exec(value);
+  return match?.[1] && match[2] ? { address: match[1], repository: match[2] } : null;
+}
+
+export function gitCloneAddress(address: string | undefined, repository: string): string {
+  if (!address || !repository.trim()) return '';
+  const base = address.replace(/\/$/, '');
+  return `${base}${base.endsWith(':') ? '' : '/'}${repository.trim()}`;
+}
+
+// An older API omits capabilities. Its existing pickers keep their original behavior.
+export function vcsCanBrowse(connection: { capabilities?: string[] } | undefined, capability: 'repository-listing' | 'file-browsing'): boolean {
+  return connection?.capabilities?.includes(capability) ?? true;
+}
+
+export const gitTrustErrors = {
+  host_key: 'the server did not present a trusted SSH host key',
+  certificate: 'the server certificate could not be verified',
+  address_refused: 'the server address was refused',
+};
+
+const comparisonReasons: Partial<Record<string, string>> = {
+  head_not_found: 'the observed commit could not be fetched',
+  base_not_reachable: 'the previous commit was outside the fetched history',
+  submodule_changed: 'a submodule changed',
+  unrepresentable_path: 'a file name is not valid UTF-8',
+  too_many_files: 'the list of changed files exceeded its limit',
+  too_large: 'the comparison exceeded its disk limit',
+  timeout: 'the comparison timed out',
+  auth: 'the server refused the credential',
+  network: 'the server could not be reached',
+  rate_limited: 'the server is rate limiting requests',
+  ...gitTrustErrors,
+  not_found: 'the repository or branch was not found',
+  server: 'the server response could not be used',
+  busy: 'the organization had four comparisons in progress',
+  branch_deleted: 'the branch was deleted',
+  branch_recreated: 'the branch was recreated',
+  failed: 'the comparison job ended without a finding',
+  invalid_report: 'the comparison report was invalid',
+};
+
+export function vcsComparisonReason(reason?: string): string {
+  return (reason && comparisonReasons[reason]) || 'the comparison could not be completed';
 }

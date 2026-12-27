@@ -5,10 +5,8 @@
 // calls this pure decision. Pins the "fill only when empty" + name-extraction rules.
 
 import { describe, it, expect } from 'vitest';
-import { autoFillWorkspaceName, resolveBranch, resolveProjectId } from './CreateWorkspaceDialog.helpers';
+import { autoFillWorkspaceName, resolveProjectId } from './CreateWorkspaceDialog.helpers';
 
-// The dialog derives its project and its branch during render instead of storing a default from
-// the query function. These pin the order of precedence.
 describe('resolveProjectId', () => {
   const projects = [
     { id: 'p-platform', name: 'platform' },
@@ -45,30 +43,6 @@ describe('resolveProjectId', () => {
 
   it('drops a picked project that is not in the list, such as one from another organization', () => {
     expect(resolveProjectId('p-elsewhere', undefined, projects)).toBe('p-default');
-  });
-});
-
-describe('resolveBranch', () => {
-  const branches = [{ name: 'develop' }, { name: 'trunk' }];
-
-  it('prefers the branch the user picked', () => {
-    expect(resolveBranch('develop', { default_branch: 'trunk' }, branches)).toBe('develop');
-  });
-
-  it('falls back to the default branch of the repository', () => {
-    expect(resolveBranch('', { default_branch: 'trunk' }, branches)).toBe('trunk');
-  });
-
-  it('chooses the first branch when the default branch is not in the list', () => {
-    expect(resolveBranch('', { default_branch: 'main' }, branches)).toBe('develop');
-  });
-
-  it('chooses the first branch when the repository is unknown', () => {
-    expect(resolveBranch('', undefined, branches)).toBe('develop');
-  });
-
-  it('is empty while there are no branches', () => {
-    expect(resolveBranch('', { default_branch: 'main' }, [])).toBe('');
   });
 });
 

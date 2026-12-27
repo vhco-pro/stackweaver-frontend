@@ -18,7 +18,7 @@ import {
   ChevronDown,
   ChevronRight
 } from 'lucide-react';
-import { getVcsProviderIcon } from '@/lib/vcs';
+import { getVcsProviderIcon, vcsComparisonReason } from '@/lib/vcs';
 import { Button } from '@/components/ui/button';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -416,7 +416,7 @@ export default function Webhooks() {
               <div>
                 <CardTitle>Recent Deliveries</CardTitle>
                 <CardDescription>
-                  View recent webhook events received from GitHub
+                  View the changes your VCS providers sent and the ones Stackweaver found itself
                 </CardDescription>
               </div>
             </div>
@@ -461,9 +461,16 @@ export default function Webhooks() {
                 {recentDeliveries.map((delivery) => (
                   <TableRow key={delivery.id}>
                     <TableCell>
-                      <Badge variant="outline" className="bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20">
-                        {delivery.event_type}
-                      </Badge>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge variant="outline" className="bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20">
+                          {delivery.event_type}
+                        </Badge>
+                        {delivery.polled && (
+                          <Badge variant="outline" className="text-muted-foreground" title="Stackweaver found this change by polling the repository">
+                            Polled
+                          </Badge>
+                        )}
+                      </div>
                     </TableCell>
                     <TableCell className="font-mono text-sm">
                       {delivery.repository || '-'}
@@ -492,6 +499,11 @@ export default function Webhooks() {
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground">
                       <WebhookMessageCell message={delivery.message} />
+                      {delivery.comparisonResult === 'unknown' && (
+                        <p className="mt-1 max-w-xs text-xs text-muted-foreground">
+                          The changed files could not be read ({vcsComparisonReason(delivery.comparisonReason)}), so path filters were not applied.
+                        </p>
+                      )}
                     </TableCell>
                     <TableCell className="text-sm text-muted-foreground whitespace-nowrap">
                       {formatDate(delivery.delivered_at)}

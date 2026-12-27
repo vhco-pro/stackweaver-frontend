@@ -4,11 +4,12 @@
 // while the dialog was open survives an unrelated save (#1261, D3, AC-01).
 
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { agentPoolsApi, projectsApi, workspacesApi, runnersApi, type AgentPool } from '@/api/client';
+import { toast } from '@/lib/toast';
 import AgentPools from './AgentPools';
 
 vi.mock('@/api/client', () => ({
@@ -51,9 +52,10 @@ function renderPage() {
 async function openEditDialog() {
   const user = userEvent.setup();
   renderPage();
-  await user.click(await screen.findByRole('button', { name: /^Edit$/ }));
+  const edit = await screen.findByRole('button', { name: /^Edit$/ });
+  await user.click(edit);
   const dialog = await screen.findByRole('dialog');
-  return { user, dialog };
+  return { user, dialog, edit };
 }
 
 beforeAll(() => {
@@ -73,6 +75,28 @@ describe('Agent pools edit dialog (#1261, D3)', () => {
     vi.mocked(runnersApi.list).mockResolvedValue({ data: [] } as unknown as Awaited<ReturnType<typeof runnersApi.list>>);
   });
 
+  it('reports a refused pool ID copy without claiming success', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new DOMException('Denied', 'NotAllowedError'));
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Copy agent pool ID' }));
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith('Copying pool ID failed');
+  });
+
+  it('reports a refused launcher read and retries it in the expanded pool', async () => {
+    vi.mocked(runnersApi.list).mockRejectedValueOnce(new Error('Unavailable'));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Expand build-pool' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Could not load launchers in this pool');
+    expect(screen.queryByText('No launchers in this pool')).not.toBeInTheDocument();
+
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('No launchers in this pool')).toBeInTheDocument();
+  });
+
   it('sends only the name for a rename, leaving every policy set out', async () => {
     const { user, dialog } = await openEditDialog();
     const name = within(dialog).getByDisplayValue('build-pool');
@@ -83,9 +107,31 @@ describe('Agent pools edit dialog (#1261, D3)', () => {
     expect(agentPoolsApi.update).toHaveBeenCalledWith('apool-1', { name: 'renamed-pool' });
   });
 
+  it.each(['Cancel', 'Escape'])('returns focus to Edit after %s', async (dismissal) => {
+    const { user, dialog, edit } = await openEditDialog();
+    if (dismissal === 'Escape') await user.keyboard('{Escape}');
+    else await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => { expect(edit).toHaveFocus(); });
+  });
+
+  it('focuses the next remove button, then the picker after the last removal', async () => {
+    vi.mocked(agentPoolsApi.list).mockResolvedValue({
+      data: [{ ...pool, allowed_project_ids: ['prj-1', 'prj-2'] }],
+    } as Awaited<ReturnType<typeof agentPoolsApi.list>>);
+    vi.mocked(projectsApi.list).mockResolvedValue({
+      data: [{ id: 'prj-1', name: 'payments' }, { id: 'prj-2', name: 'web' }],
+    } as Awaited<ReturnType<typeof projectsApi.list>>);
+    const { user, dialog } = await openEditDialog();
+    const next = within(dialog).getByRole('button', { name: 'Remove allowed project web' });
+    await user.click(within(dialog).getByRole('button', { name: 'Remove allowed project payments' }));
+    expect(next).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(within(dialog).getByRole('combobox', { name: /^Allowed projects/ })).toHaveFocus();
+  });
+
   it('sends an emptied set as an empty array', async () => {
     const { user, dialog } = await openEditDialog();
-    await user.click(within(dialog).getByText('payments ×'));
+    await user.click(within(dialog).getByRole('button', { name: 'Remove allowed project payments' }));
     await user.click(within(dialog).getByRole('button', { name: /Save/ }));
     expect(agentPoolsApi.update).toHaveBeenCalledWith('apool-1', { allowed_project_ids: [] });
   });

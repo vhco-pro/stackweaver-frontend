@@ -1309,8 +1309,21 @@ describe('workspacesApi: ingress-submodules', () => {
     expect(attributesOf(sent().body)['vcs-repo']).toEqual({ 'ingress-submodules': value });
 
     sent = captureRequest(workspaceResponse());
-    await workspacesApi.update('acme', 'network', { ingress_submodules: value });
-    expect(attributesOf(sent().body)).toEqual({ 'vcs-repo': { 'ingress-submodules': value } });
+    await workspacesApi.update('acme', 'network', {
+      vcs_connection_id: 'conn-1', vcs_repo: { identifier: 'acme/network', 'ingress-submodules': value },
+    });
+    expect(attributesOf(sent().body)).toEqual({
+      'vcs-connection-id': 'conn-1', 'vcs-repo': { identifier: 'acme/network', 'ingress-submodules': value },
+    });
+  });
+
+  it.each([
+    [{ vcs_branch: '' }, { 'vcs-branch': '' }],
+    [{ vcs_connection_id: null }, { 'vcs-connection-id': null }],
+  ])('serializes an explicit repository update %o', async (data, expected) => {
+    const sent = captureRequest(workspaceResponse());
+    await workspacesApi.update('acme', 'network', data);
+    expect(attributesOf(sent().body)).toEqual(expected);
   });
 
   it('leaves vcs-repo out when it is not given, so the setting is left alone', async () => {

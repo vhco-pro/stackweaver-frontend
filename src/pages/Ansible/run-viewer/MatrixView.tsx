@@ -18,7 +18,7 @@ import { cn } from '@/lib/utils';
 import { Surface } from '@/components/ui/surface';
 import { hostWorstStatus, resultFor, taskAggregate, type RunModel, type TaskMeta } from './model';
 import { cellMatches, isFiltering, NO_FILTERS, type RunFilters } from './filters';
-import { DID_NOT_RUN_GLYPH, STATUS_META, formatDuration, shortPath } from './status';
+import { DID_NOT_RUN_GLYPH, STATUS_META, countNoun, formatDuration, shortPath } from './status';
 import { HostStatusIcon } from '@/components/ansible/HostStatus';
 
 /** Below this many hosts, plain rows are cheaper than virtualizing them. */
@@ -263,7 +263,8 @@ export function MatrixView({
     >
       <table className="w-max border-separate border-spacing-0 text-sm">
         <caption className="sr-only">
-          Results of {model.tasks.length} tasks across {hosts.length} hosts
+          Results of {model.tasks.length} {countNoun(model.tasks.length, 'task')} across
+          {' '}{hosts.length} {countNoun(hosts.length, 'host')}
         </caption>
         <thead>
           <tr>

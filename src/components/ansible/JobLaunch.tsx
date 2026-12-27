@@ -38,7 +38,7 @@ export function JobLaunch({ job, orgName }: { job: Pick<AnsibleJob, 'launch_type
       <dd className="mt-0.5">
         {LAUNCH_WORDS.get(job.launch_type) ?? 'Unknown'}
         {runId && workflowId && (
-          <Link to={workflowRunHref(orgName, workflowId, runId)} className="block text-primary hover:underline">
+          <Link to={workflowRunHref(orgName, workflowId, runId)} className="block text-primary hover:underline max-sm:flex max-sm:min-h-11 max-sm:items-center">
             {typeof name === 'string' && name ? name : 'Workflow run'}
           </Link>
         )}

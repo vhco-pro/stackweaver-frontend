@@ -18,7 +18,7 @@ export function RecentActivityCard() {
       action={
         <Link
           to="/activities"
-          className="whitespace-nowrap text-sm font-medium text-purple-600 hover:text-purple-700 dark:text-purple-400 dark:hover:text-purple-300"
+          className="inline-flex min-h-11 items-center whitespace-nowrap text-sm font-medium text-purple-600 sm:min-h-0 hover:text-purple-700 dark:text-purple-400 dark:hover:text-purple-300"
         >
           View all →
         </Link>

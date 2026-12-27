@@ -251,7 +251,7 @@ function SettingsCardGrid({ sections }: { sections: SettingsSection[] }) {
               <p className="text-sm text-muted-foreground">
                 {section.description}
               </p>
-              <div className="mt-4 flex items-center text-xs text-muted-foreground opacity-0 group-hover:opacity-100 transition-opacity duration-200">
+              <div className="mt-4 flex items-center text-xs text-muted-foreground opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity duration-200">
                 <span>Configure</span>
                 <ArrowRight className="ml-2 h-3 w-3" />
               </div>
