@@ -123,6 +123,8 @@ import { toast } from '@/lib/toast';
 import { effectiveSettingsApi } from '@/api/runPlacement';
 import { IdentityBindingSelect, InheritedBindingHint, InheritedHint, RunImageSelect } from '@/components/settings/RunPlacementFields';
 import { useIdentityBindingOptions, useRunImages } from '@/hooks/useRunPlacement';
+import { useDefaultExecutionPool } from '@/hooks/useDefaultExecutionPool';
+import { ReadError } from '@/components/layout/ReadError';
 import { bindingLabel, formatSeconds, runImageLabel } from '@/lib/runPlacement';
 import { dangerOutline, type NoticeTone } from '@/lib/surfaces';
 import { detectDynamicInventoryPlugin, type CloudProvider, type DynamicInventoryPlugin } from '@/utils/dynamic-inventory';
@@ -450,7 +452,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
           (page, pageSize) => ansibleInventorySourcesApi.list(inventoryId!, { page, pageSize }),
           (meta) => { sourceSupports = meta?.supports ?? []; },
         ),
-        vcsConnectionsApi.list(orgName ?? '').catch(() => [] as VCSConnection[]),
+        vcsConnectionsApi.list(orgName ?? '', inv.project_id || 'none').catch(() => [] as VCSConnection[]),
         listAzureOIDCConfigsIfReadable(),
         ansibleCredentialsApi.list(orgName!).catch((err: unknown) => {
           console.warn('Failed to load credentials:', err);
@@ -498,6 +500,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
 
   // Derive server data from query result
   const inventory = queryData?.inventory ?? null;
+  const sourcePool = useDefaultExecutionPool(orgName || '', inventory?.project_id ?? null, editSourceDialogOpen && !!inventory);
   const vcsConnections = queryData?.vcsConnections ?? [];
   // Wrap in useMemo so the array identity is stable across renders - these feed the filter/
   // membership useMemos below, which would otherwise recompute every render.
@@ -3478,6 +3481,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
               <IdentityBindingSelect
                 id="edit-source-identity-binding"
                 orgName={orgName || ''}
+                pool={{ id: sourcePool.data }}
                 value={editSourceForm.identity_binding_id ?? ''}
                 onChange={v => setEditSourceForm({ ...editSourceForm, identity_binding_id: v })}
                 hint={!editSourceForm.identity_binding_id && (
@@ -3489,6 +3493,9 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                   />
                 )}
               />
+              {sourcePool.isError && (
+                <ReadError message="Could not load the source's execution pool" retry={() => { void sourcePool.refetch(); }} fetching={sourcePool.isFetching} />
+              )}
             </div>
             <div className="flex items-center space-x-2">
               <Checkbox classicLook="native"

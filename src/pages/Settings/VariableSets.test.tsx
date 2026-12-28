@@ -19,7 +19,7 @@ vi.mock('@/api/client', () => ({
     assignProject: vi.fn(), unassignProject: vi.fn(), assignWorkspace: vi.fn(), unassignWorkspace: vi.fn(),
   },
   projectsApi: { list: vi.fn() },
-  workspacesApi: { list: vi.fn() },
+  workspacesApi: { list: vi.fn(), search: vi.fn(), getById: vi.fn() },
 }));
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
@@ -69,7 +69,11 @@ describe('Variable Sets', () => {
     vi.mocked(variableSetsApi.list).mockResolvedValue([set]);
     vi.mocked(variableSetsApi.get).mockResolvedValue(set);
     vi.mocked(projectsApi.list).mockResolvedValue({ data: [{ id: 'prj-a', name: 'Alpha' }, { id: 'prj-b', name: 'Beta' }] } as never);
-    vi.mocked(workspacesApi.list).mockResolvedValue({ data: [] } as never);
+    vi.mocked(workspacesApi.search).mockResolvedValue({
+      data: [], projects: [],
+      meta: { pagination: { 'current-page': 1, 'page-size': 100, 'prev-page': null, 'next-page': null, 'total-pages': 0, 'total-count': 0 } },
+    });
+    vi.mocked(workspacesApi.list).mockResolvedValue({ data: [], meta: { pagination: {} } } as never);
     vi.mocked(variableSetsApi.update).mockImplementation(() => { calls.push('update'); return Promise.resolve(set); });
     vi.mocked(variableSetsApi.unassignProject).mockImplementation((_org, _set, id) => { calls.push(`leave ${id}`); return Promise.resolve({} as never); });
   });
@@ -390,5 +394,41 @@ describe('Variable Sets', () => {
     await user.click(dialog.getByRole('button', { name: 'Delete Variable Set' }));
     await waitFor(() => { expect(variableSetsApi.delete).toHaveBeenCalledTimes(1); });
     expect(variableSetsApi.delete).toHaveBeenCalledWith('acme', 'b');
+  });
+
+  it('assigns a workspace from fleet search and resolves it when reopening the variable set', async () => {
+    const match = { id: 'ws-120', name: 'network-120', project_id: 'prj-a', created_at: '', updated_at: '' };
+    vi.mocked(variableSetsApi.list).mockResolvedValue([set]);
+    vi.mocked(variableSetsApi.get).mockResolvedValue(set);
+    vi.mocked(variableSetsApi.update).mockResolvedValue(set);
+    vi.mocked(variableSetsApi.assignWorkspace).mockImplementation(() => {
+      vi.mocked(variableSetsApi.get).mockResolvedValue({ ...set, workspaces: [match] });
+      return Promise.resolve({});
+    });
+    vi.mocked(workspacesApi.search).mockImplementation((_org, options) => Promise.resolve({
+      data: options?.q === 'network' ? [match] : [], projects: [],
+      meta: {
+        'fleet-search': true,
+        pagination: { 'current-page': 1, 'page-size': 100, 'prev-page': null, 'next-page': null, 'total-pages': 1, 'total-count': 1 },
+      },
+    }));
+    vi.mocked(workspacesApi.getById).mockResolvedValue(match);
+
+    const user = show();
+    await user.click(await screen.findByRole('button', { name: /manage/i }));
+    await user.click(await screen.findByRole('tab', { name: /assignment/i }));
+    await user.click(await screen.findByRole('button', { name: 'Apply to workspaces' }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Search workspaces' }), { target: { value: 'network' } });
+    await user.click(await screen.findByRole('menuitemcheckbox', { name: 'network-120' }));
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => { expect(variableSetsApi.assignWorkspace).toHaveBeenCalledWith('acme', set.id, match.id); });
+    await screen.findByRole('button', { name: /manage/i });
+
+    await user.click(screen.getByRole('button', { name: /manage/i }));
+    await user.click(await screen.findByRole('tab', { name: /assignment/i }));
+    expect(await screen.findByRole('button', { name: 'Remove network-120' })).toBeVisible();
+    expect(vi.mocked(workspacesApi.getById).mock.calls).toContainEqual([match.id]);
+    expect(vi.mocked(workspacesApi.list).mock.calls).toHaveLength(0);
   });
 });

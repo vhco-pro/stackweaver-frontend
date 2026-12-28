@@ -1,6 +1,6 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-import type { Workspace } from '@/api/client';
+import type { Workspace, WorkspaceStatusGroup } from '@/api/client';
 import { getAttribute, getRunOperation, getRunStatus, type JsonApiResource } from '@/utils/jsonapi';
 
 // Run statuses that mean a workspace is still doing work, so the list should keep
@@ -31,8 +31,23 @@ export function hasActiveWorkspaceRun(workspaces: { latestRun?: JsonApiResource 
  * The status buckets the Workspaces list filters and counts by. `all` is the filter's
  * no-op option and is never a category a workspace lands in.
  */
-export type WorkspaceStatusFilter = 'all' | 'needs_attention' | 'errored' | 'running' | 'on_hold' | 'success';
-export type WorkspaceStatusCategory = Exclude<WorkspaceStatusFilter, 'all'>;
+export type WorkspaceStatusFilter = 'all' | WorkspaceStatusGroup;
+export type WorkspaceStatusCategory = WorkspaceStatusGroup;
+
+const statusGroups: WorkspaceStatusGroup[] = ['needs_attention', 'errored', 'running', 'on_hold', 'success'];
+
+export function readWorkspaceFilters(params: URLSearchParams) {
+  const status: WorkspaceStatusFilter = statusGroups.find(group => group === params.get('status')) ?? 'all';
+  const page = Number(params.get('page'));
+  const key = params.get('tag-key') ?? '';
+  const value = params.get('tag-value');
+  return {
+    q: params.get('q') ?? '',
+    status,
+    page: Number.isSafeInteger(page) && page >= 1 ? page : 1,
+    tag: key && value !== null ? { key, value } : undefined,
+  };
+}
 
 export interface WorkspaceStatusCounts {
   needsAttention: number;

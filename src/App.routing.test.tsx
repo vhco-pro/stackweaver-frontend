@@ -122,7 +122,7 @@ describe('route contract and provider placement', () => {
     auth.session = null;
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={client}><MemoryRouter basename="/prefix" initialEntries={['/prefix/app/acme/workspaces/example?tab=runs#output']}><View /></MemoryRouter></QueryClientProvider>);
-    expect(sessionStorage.getItem('oauth_return_url')).toBe('/app/acme/workspaces/example?tab=runs#output');
+    expect(sessionStorage.getItem('oauth_return_url')).toBe('/prefix/app/acme/workspaces/example?tab=runs#output');
     expect(screen.getByText('Auth')).toBeInTheDocument();
     client.clear();
   });

@@ -12,8 +12,9 @@
  * with nothing left drop out of the grid entirely.
  */
 
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useVirtualizer } from '@tanstack/react-virtual';
+import { usePhoneWidth } from '@/hooks/usePhoneWidth';
 import { cn } from '@/lib/utils';
 import { Surface } from '@/components/ui/surface';
 import { hostWorstStatus, resultFor, taskAggregate, type RunModel, type TaskMeta } from './model';
@@ -24,10 +25,14 @@ import { HostStatusIcon } from '@/components/ansible/HostStatus';
 /** Below this many hosts, plain rows are cheaper than virtualizing them. */
 const VIRTUALIZE_ABOVE_HOSTS = 60;
 const ROW_HEIGHT = 30;
+/** On a phone: a 44px touch target and the row's border. */
+const PHONE_ROW_HEIGHT = 45;
 
 /** Column widths in px: default, and the range a drag may take them to. */
 const TASK_COLUMN_WIDTH = 100;
 const HOST_COLUMN_WIDTH = 140;
+/** The host column's own padding and border, on top of its width. */
+const HOST_COLUMN_PADDING = 25;
 const MIN_COLUMN_WIDTH = 56;
 const MAX_COLUMN_WIDTH = 520;
 /** How far one arrow-key press moves a column edge. */
@@ -174,7 +179,7 @@ function TaskHeader({
             onClick={() => { onSelect(task); }}
             title={title}
             aria-label={`${task.name}. Open task details.`}
-            className="w-full cursor-pointer rounded-md px-1 py-0.5 text-left transition-colors duration-200 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="w-full cursor-pointer rounded-md px-1 py-0.5 text-left max-sm:min-h-11 transition-colors duration-200 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             {content}
           </button>
@@ -201,6 +206,7 @@ export function MatrixView({
 }: MatrixViewProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const filtering = isFiltering(filters);
+  const rowHeight = usePhoneWidth() ? PHONE_ROW_HEIGHT : ROW_HEIGHT;
   // Per-column overrides; anything not dragged keeps the default width.
   const [taskWidths, setTaskWidths] = useState<Readonly<Record<string, number>>>({});
   const [hostWidth, setHostWidth] = useState(HOST_COLUMN_WIDTH);
@@ -232,7 +238,9 @@ export function MatrixView({
   const rowVirtualizer = useVirtualizer({
     count: hosts.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => ROW_HEIGHT,
+    estimateSize: () => rowHeight,
+    // A new key makes the virtualizer measure the rows again when the phone is turned.
+    getItemKey: useCallback((index: number) => `${rowHeight}-${index}`, [rowHeight]),
     overscan: 12,
   });
   const virtualRows = rowVirtualizer.getVirtualItems();
@@ -256,6 +264,8 @@ export function MatrixView({
     <Surface variant="frosted" asChild>
     <div
       ref={scrollRef}
+      // A result scrolled into view, by the keyboard too, stops beside the pinned host column.
+      style={{ scrollPaddingLeft: hostWidth + HOST_COLUMN_PADDING }}
       className={cn(
         'max-h-[calc(100vh-380px)] min-h-[320px] overflow-auto',
         className,
@@ -305,7 +315,7 @@ export function MatrixView({
           {visibleHosts.map((host) => {
             const worst = hostWorstStatus(model, host);
             return (
-              <tr key={host} style={{ height: ROW_HEIGHT }} className="group">
+              <tr key={host} style={{ height: rowHeight }} className="group">
                 <th
                   scope="row"
                   className="sticky left-0 z-10 border-b border-r border-border/60 bg-card/95 px-3 text-left font-normal backdrop-blur-sm group-hover:bg-muted/60"
@@ -317,7 +327,7 @@ export function MatrixView({
                       title={`Everything that ran on ${host}`}
                       aria-label={`${host}${worst ? `, worst result: ${STATUS_META[worst].label}` : ''}. Open host details.`}
                       style={{ width: hostWidth }}
-                      className="flex cursor-pointer items-center gap-2 rounded-sm font-mono text-xs transition-colors duration-200 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      className="flex cursor-pointer items-center gap-2 rounded-sm font-mono text-xs max-sm:min-h-11 transition-colors duration-200 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <span
                         aria-hidden="true"
@@ -372,7 +382,7 @@ export function MatrixView({
                           aria-label={`${label}. Open details.`}
                           className={cn(
                             cellClass,
-                            'cursor-pointer transition-transform duration-200 hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transform-none motion-reduce:transition-none',
+                            'touch-target cursor-pointer transition-transform duration-200 hover:scale-110 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transform-none motion-reduce:transition-none',
                           )}
                         >
                           <HostStatusIcon status={result.status} className="h-3.5 w-3.5" labelled={false} />

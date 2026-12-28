@@ -112,7 +112,8 @@ function EditProjectForm({ orgName, project, onOpenChange, onUpdated }: Omit<Edi
       });
     },
     onSuccess: (updated: Project) => {
-      void queryClient.invalidateQueries({ queryKey: ['effectiveSettings', 'workspace'] });
+      void queryClient.invalidateQueries({ queryKey: ['effectiveSettings'] });
+      void queryClient.invalidateQueries({ queryKey: ['ansibleLaunchPools'] });
       toast.success('Project updated');
       onUpdated(updated);
       onOpenChange(false);

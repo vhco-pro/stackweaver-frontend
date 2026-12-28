@@ -4,13 +4,14 @@
 import { useEffect, useState, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMountEffect } from '@/hooks/useMountEffect';
-import { Link, useParams } from 'react-router-dom';
+import { useHref, Link, useParams } from 'react-router-dom';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { usePermissions } from '@/hooks/usePermissions';
 import { ansiblePlaybooksApi, type AnsiblePlaybook } from '@/api/ansible';
 import { getAnsiblePlaybookFromJsonApi } from '@/utils/ansible-jsonapi';
 import { fetchAllPages } from '@/lib/pagination';
 import { Pager } from '@/components/ui/pager';
+import { defaultProjectId } from '@/components/ansible/playbook-selection';
 import { vcsConnectionsApi } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
@@ -64,6 +65,7 @@ import {
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { getVcsProviderIcon, getVcsProviderLabel, getVcsRepoUrl, getVcsBranchUrl, getVcsFileUrl, getVcsManageUrl } from '@/lib/vcs';
+import { VcsConnectionLoadError } from '@/components/vcs/VcsConnectionLoadError';
 import { ManualVcsRepository } from '@/components/vcs/ManualVcsRepository';
 import { vcsCanBrowse } from '@/lib/vcs';
 import { VCSProviderSelector } from '@/components/vcs/VCSProviderSelector';
@@ -120,6 +122,7 @@ export default function Playbooks() {
   const { orgName } = useParams<{ orgName: string }>();
   const { currentOrg } = useOrganization();
   const selectedOrg = orgName || currentOrg?.name || '';
+  const vcsConnectionsHref = useHref(`/app/${selectedOrg}/settings/vcs-connections`);
   const queryClient = useQueryClient();
   const { canManagePlaybooks } = usePermissions(selectedOrg);
 
@@ -196,22 +199,19 @@ export default function Playbooks() {
   // automatically - no reset-in-effect needed.
   const [pbOwner, pbRepo] = (createForm.vcs_repository || '').split('/');
 
-  const { data: vcsConnections = [], isLoading: loadingVCS } = useQuery({
-    queryKey: ['pb-create-vcs', selectedOrg],
-    queryFn: async () => {
-      try {
-        const vcsRes = await vcsConnectionsApi.list(selectedOrg);
-        // Every connection by id: an App connection and a token connection may share an account (#938).
-        return Array.isArray(vcsRes) ? vcsRes : [];
-      } catch (err) {
-        console.error('Failed to load VCS connections:', err);
-        toast.error('Failed to load VCS connections');
-        return [];
-      }
-    },
-    enabled: createDialogOpen && !!selectedOrg,
+  const defaultProject = useQuery({
+    queryKey: ['defaultProject', selectedOrg],
+    queryFn: () => defaultProjectId(selectedOrg),
+    enabled: !!selectedOrg && (createDialogOpen || importDialogOpen),
+  });
+  const projectFilter = defaultProject.data ?? 'none';
+  const { data: vcsConnections = [], isLoading: loadingVCS, isError: vcsError, refetch: refetchVCS } = useQuery({
+    queryKey: ['vcsConnections', selectedOrg, projectFilter],
+    queryFn: () => vcsConnectionsApi.list(selectedOrg, projectFilter),
+    enabled: !!selectedOrg && createDialogOpen && defaultProject.isSuccess,
   });
   const selectedConnection = vcsConnections.find(conn => conn.id === createForm.vcs_connection_id);
+  const connectionAvailable = defaultProject.isSuccess && !vcsError && !!selectedConnection;
   const manualRepository = selectedConnection && !vcsCanBrowse(selectedConnection, 'repository-listing') ? selectedConnection : undefined;
 
 
@@ -226,7 +226,7 @@ export default function Playbooks() {
         return [];
       }
     },
-    enabled: !manualRepository && createDialogOpen && !!createForm.vcs_connection_id,
+    enabled: createDialogOpen && connectionAvailable && !manualRepository,
   });
 
   const { data: branches = [], isLoading: loadingBranches } = useQuery({
@@ -240,11 +240,11 @@ export default function Playbooks() {
         return [];
       }
     },
-    enabled: !manualRepository && createDialogOpen && !!createForm.vcs_connection_id && !!pbOwner && !!pbRepo,
+    enabled: createDialogOpen && connectionAvailable && !manualRepository && !!pbOwner && !!pbRepo,
   });
 
   const { data: playbookFiles = [], isLoading: loadingPlaybookFiles } = useQuery({
-    queryKey: ['pb-create-playbook-files', selectedOrg, createForm.vcs_connection_id, createForm.vcs_repository, createForm.vcs_branch],
+    queryKey: ['pb-create-playbook-files', selectedOrg, projectFilter, createForm.vcs_connection_id, createForm.vcs_repository, createForm.vcs_branch],
     queryFn: async () => {
       try {
         // Playbook candidates only: the discovery endpoint drops roles, vars,
@@ -253,6 +253,7 @@ export default function Playbooks() {
           vcs_connection_id: createForm.vcs_connection_id,
           repository: createForm.vcs_repository,
           branch: createForm.vcs_branch,
+          project_id: projectFilter === 'none' ? undefined : projectFilter,
         });
         // Each file resource's id is its path.
         return (res.data || []).map((file) => file.id);
@@ -261,7 +262,7 @@ export default function Playbooks() {
         return [];
       }
     },
-    enabled: vcsCanBrowse(selectedConnection, 'file-browsing') && createDialogOpen && !!createForm.vcs_connection_id && !!createForm.vcs_repository && !!createForm.vcs_branch && !!selectedOrg && !!pbOwner && !!pbRepo,
+    enabled: vcsCanBrowse(selectedConnection, 'file-browsing') && createDialogOpen && connectionAvailable && !!createForm.vcs_repository && !!createForm.vcs_branch && !!selectedOrg && !!pbOwner && !!pbRepo,
   });
 
   // Auto-select the sole VCS connection once it loads (during render, once per load).
@@ -824,14 +825,19 @@ export default function Playbooks() {
             {/* VCS Connection */}
             <div className="space-y-2">
               <Label id="playbooks-vcs-connection">VCS Connection *</Label>
-              {loadingVCS ? (
+              {loadingVCS || defaultProject.isLoading ? (
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" />
                   Loading VCS connections...
                 </div>
+              ) : defaultProject.isError ? (
+                <VcsConnectionLoadError message="Could not load the default project." retry={() => { void defaultProject.refetch(); }} />
+              ) : vcsError ? (
+                <VcsConnectionLoadError retry={() => { void refetchVCS(); }} />
               ) : vcsConnections.length === 0 ? (
                 <VCSProviderSelector
                   orgName={selectedOrg}
+                  projectFilter={projectFilter}
                   selectedConnectionId={undefined}
                   onConnectionSelect={(id) => {
                     setSelectedVcsProject('');
@@ -867,7 +873,7 @@ export default function Playbooks() {
                     type="button"
                     variant="ghost"
                     size="sm"
-                    onClick={() => { window.open(`/app/${selectedOrg}/settings/vcs-connections`, '_blank'); }}
+                    onClick={() => { window.open(vcsConnectionsHref, '_blank'); }}
                     className="w-full text-xs"
                   >
                     <Plus className="h-3 w-3 mr-2" />
@@ -1113,7 +1119,7 @@ export default function Playbooks() {
             <GradientButton
               ramp="app"
               onClick={() => { void handleCreate(); }}
-              disabled={creating || !createForm.name || !createForm.vcs_connection_id || !createForm.vcs_repository || !createForm.vcs_branch}
+              disabled={creating || !createForm.name || !connectionAvailable || !createForm.vcs_repository || !createForm.vcs_branch}
               className="w-auto px-4 py-2"
             >
               {creating && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
@@ -1179,6 +1185,7 @@ export default function Playbooks() {
         open={importDialogOpen}
         onOpenChange={setImportDialogOpen}
         organizationName={selectedOrg}
+        defaultProject={defaultProject}
         playbooks={playbooks}
         onImported={() => { void queryClient.invalidateQueries({ queryKey: playbooksQueryKey }); }}
       />

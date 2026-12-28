@@ -96,11 +96,21 @@ export function parseGiB(text: string): { bytes: number; error?: undefined } | {
   return { bytes: Math.round(n * 1024 ** 3) };
 }
 
+export function parseRegistryStorageLimit(text: string): ReturnType<typeof parseGiB> {
+  const parsed = parseGiB(text);
+  if (parsed.error !== undefined) return parsed;
+  if (parsed.bytes === 0 && text.trim() !== '') {
+    return { error: 'Enter at least one byte. Leave the field empty to use the deployment default.' };
+  }
+  if (!Number.isSafeInteger(parsed.bytes)) return { error: 'Enter a smaller size.' };
+  return parsed;
+}
+
 /**
- * The bindings an object may select: those of the pool it runs on when that pool is chosen on the
- * object itself, since a pool only offers its own bindings (the API refuses any other); every
- * binding while the pool is inherited.
+ * An effective pool offers its own bindings, and a null pool offers the hosted binding.
+ * An unrestricted picker (such as a default) passes undefined.
  */
-export function bindingsForPool<T extends { binding: { agent_pool_id: string } }>(options: T[], poolId: string | undefined): T[] {
-  return poolId ? options.filter(o => o.binding.agent_pool_id === poolId) : options;
+export function bindingsForPool<T extends { binding: { agent_pool_id: string; hosted?: boolean } }>(options: T[], poolId: string | null | undefined): T[] {
+  if (poolId === undefined) return options;
+  return options.filter(o => poolId === null ? o.binding.hosted === true : o.binding.agent_pool_id === poolId);
 }

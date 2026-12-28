@@ -40,11 +40,3 @@ export function gitCredentialScopes(
   if (cred.global) scopes.push('global');
   return scopes;
 }
-
-/** The ids to add and to remove to go from `current` to `next`. */
-export function grantChanges(current: string[], next: string[]): { add: string[]; remove: string[] } {
-  return {
-    add: next.filter(id => !current.includes(id)),
-    remove: current.filter(id => !next.includes(id)),
-  };
-}

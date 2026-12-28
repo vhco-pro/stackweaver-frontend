@@ -84,6 +84,18 @@ export function DeploymentSettingsPanel() {
             <Row label="Sync timeout" value={formatSeconds(d.sync_timeout)} />
             <Row label="Job log cap" value={formatBytes(d.job_log_max_bytes)} />
             <Row label="Cache size limit" value={formatBytes(d.cache_size_limit)} />
+            {d.registry_storage_limit !== undefined && (
+              <Row label="Default registry storage limit" value={formatBytes(d.registry_storage_limit)} />
+            )}
+            {d.registry_max_concurrent_publishes !== undefined && (
+              <Row label="Concurrent registry publishes per replica" value={String(d.registry_max_concurrent_publishes)} />
+            )}
+            {d.registry_max_concurrent_publishes_per_organization !== undefined && (
+              <Row
+                label="Concurrent registry publishes per organization per replica"
+                value={String(d.registry_max_concurrent_publishes_per_organization)}
+              />
+            )}
             <Row label="Hosted default cap" value={d.hosted_default_max_concurrent_jobs ? String(d.hosted_default_max_concurrent_jobs) : 'Unlimited'} />
             <Row label="Launcher request limit" value={`${d.runner_rate_limit.rps} per second, bursts of ${d.runner_rate_limit.burst}`} />
             <Row label="Job request limit" value={`${d.job_rate_limit.rps} per second, bursts of ${d.job_rate_limit.burst}`} />

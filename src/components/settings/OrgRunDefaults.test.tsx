@@ -17,7 +17,7 @@ vi.mock('@/api/client', () => ({
 }));
 vi.mock('@/api/runPlacement', () => ({
   runImagesApi: { list: vi.fn().mockResolvedValue([]) },
-  identityBindingsApi: { list: vi.fn().mockResolvedValue([]) },
+  identityBindingsApi: { listOrganization: vi.fn().mockResolvedValue([]) },
 }));
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 

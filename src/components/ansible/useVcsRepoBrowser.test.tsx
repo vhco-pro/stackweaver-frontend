@@ -26,7 +26,7 @@ const repository: Repository = {
   id: 1, name: 'playbooks', full_name: 'fixture/playbooks', description: '',
   private: true, default_branch: 'main', url: '', clone_url: '', ssh_url: '',
 };
-const connectionsKey = ['vcsRepoBrowserConnections', 'fixture'];
+const connectionsKey = ['vcsConnections', 'fixture', 'none'];
 const clients: QueryClient[] = [];
 
 function clientWith(connections?: VCSConnection[]) {
@@ -96,7 +96,7 @@ describe('useVcsRepoBrowser connection selection', () => {
   it('preserves an explicit initial connection and its repository/branch tuple', async () => {
     const { result } = renderHook(() => useVcsRepoBrowser('fixture', true, {
       connectionId: second.id, repository: repository.full_name, branch: 'release',
-    }), { wrapper: wrapperFor(clientWith([first])) });
+    }), { wrapper: wrapperFor(clientWith([first, second])) });
     expect(result.current).toMatchObject({ connectionId: second.id, repository: repository.full_name, branch: 'release' });
     await waitFor(() => { expect(vcsConnectionsApi.listBranches).toHaveBeenCalledWith(second.id, 'fixture', 'playbooks'); });
     await waitFor(() => { expect(ansiblePlaybooksApi.listVcsFiles).toHaveBeenCalledWith('fixture', {
@@ -108,10 +108,23 @@ describe('useVcsRepoBrowser connection selection', () => {
     const client = clientWith([first, second]);
     const { result } = renderHook(() => useVcsRepoBrowser('fixture', true), { wrapper: wrapperFor(client) });
     act(() => { result.current.selectConnection(second.id); });
+    await waitFor(() => { expect(vcsConnectionsApi.listAllRepositories).toHaveBeenCalledWith(second.id, undefined); });
+    vi.mocked(vcsConnectionsApi.listAllRepositories).mockClear();
     act(() => { client.setQueryData(connectionsKey, [first]); });
     await waitFor(() => { expect(result.current.connections).toEqual([first]); });
     expect(result.current.connectionId).toBe(second.id);
-    await waitFor(() => { expect(vcsConnectionsApi.listAllRepositories).toHaveBeenCalledWith(second.id, undefined); });
+    expect(result.current.connectionUnavailable).toBe(true);
+    expect(vcsConnectionsApi.listAllRepositories).not.toHaveBeenCalled();
+  });
+
+  it('does not report a saved connection as unavailable when its list fails to load', async () => {
+    vi.mocked(vcsConnectionsApi.list).mockRejectedValueOnce(new Error('offline'));
+    const client = clientWith();
+    const { result } = renderHook(() => useVcsRepoBrowser('fixture', true, { connectionId: first.id }), {
+      wrapper: wrapperFor(client),
+    });
+    await waitFor(() => { expect(client.getQueryState(connectionsKey)?.status).toBe('error'); });
+    expect(result.current.connectionUnavailable).toBe(false);
   });
 
   it('keeps a deliberate empty choice after a connections refetch', async () => {

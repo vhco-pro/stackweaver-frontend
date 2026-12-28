@@ -50,6 +50,8 @@ export function OrgDefaultExecution({ orgName, pools }: { orgName: string; pools
     mutationFn: () => organizationsApi.updateDefaultSettings(orgName, current.mode, current.poolId),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['organization', orgName] });
+      void queryClient.invalidateQueries({ queryKey: ['effectiveSettings'] });
+      void queryClient.invalidateQueries({ queryKey: ['ansibleLaunchPools'] });
       setDirty(null);
       toast.success('Default execution settings saved');
     },

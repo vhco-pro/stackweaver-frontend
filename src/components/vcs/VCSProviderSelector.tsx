@@ -19,10 +19,11 @@ import { cn } from '@/lib/utils';
 import { vcsConnectionsApi } from '@/api/client';
 import { toast } from '@/lib/toast';
 import { Loader2 } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 
 interface VCSProviderSelectorProps {
   orgName: string;
+  projectFilter?: string;
   selectedConnectionId?: string;
   onConnectionSelect: (connectionId: string | null) => void;
   showConfigureOption?: boolean;
@@ -30,19 +31,22 @@ interface VCSProviderSelectorProps {
 
 export function VCSProviderSelector({
   orgName,
+  projectFilter,
   selectedConnectionId,
   onConnectionSelect,
   showConfigureOption = true,
 }: VCSProviderSelectorProps) {
   const navigate = useNavigate();
+  const { pathname, search, hash } = useLocation();
+  const returnPath = pathname + search + hash;
   const [adoOrg, setAdoOrg] = useState('');
   const [adoConnecting, setAdoConnecting] = useState(false);
   const [showAdoInput, setShowAdoInput] = useState(false);
 
   const { data: connections = [], isLoading: loading } = useQuery({
-    queryKey: ['vcs-connections', orgName],
+    queryKey: ['vcsConnections', orgName, projectFilter],
     queryFn: async () => {
-      const conns = await vcsConnectionsApi.list(orgName);
+      const conns = await vcsConnectionsApi.list(orgName, projectFilter);
       return conns || [];
     },
   });
@@ -50,7 +54,7 @@ export function VCSProviderSelector({
   const handleConnectGitHub = async () => {
     try {
       const redirectUrl = window.location.href;
-      const installUrl = await vcsConnectionsApi.initiateInstallationWithRedirect(orgName, redirectUrl);
+      const installUrl = await vcsConnectionsApi.initiateInstallationWithRedirect(orgName, redirectUrl, returnPath);
 
       if (installUrl) {
         window.location.href = installUrl;
@@ -73,7 +77,6 @@ export function VCSProviderSelector({
     }
     setAdoConnecting(true);
     try {
-      const returnPath = window.location.pathname + window.location.search;
       const authUrl = await vcsConnectionsApi.initiateAzureDevOpsInstallation(orgName, adoOrg.trim(), returnPath);
       if (authUrl) {
         window.location.href = authUrl;

@@ -16,7 +16,6 @@ vi.mock('@/contexts/RunDisplayPreferencesContext', () => ({
 }));
 vi.mock('@/components/runs/RunTaskStages', () => ({ RunTaskStages: () => null }));
 vi.mock('@/components/runs/ProviderLockPanel', () => ({ ProviderLockPanel: () => null }));
-vi.mock('@/components/runs/OutputViewer', () => ({ OutputViewer: () => <div>Plan loaded</div> }));
 
 beforeEach(() => { vi.resetAllMocks(); });
 
@@ -59,7 +58,7 @@ it('keeps the run header mounted while a newly finished plan loads', async () =>
   expect(screen.queryByText('No changes detected')).not.toBeInTheDocument();
 
   resolvePlan({ output: { terraform_version: '1.9.0' }, protectedPlan: false, canReadValues: false });
-  expect(await screen.findByText('Plan loaded')).toBeVisible();
+  expect(await screen.findByText('No changes detected')).toBeVisible();
   expect(screen.getByRole('heading', { name: 'Plan and Apply' })).toBe(header);
 });
 
@@ -102,7 +101,32 @@ it('offers a retry when the plan of a finished run cannot be read', async () => 
   const alert = (await screen.findByText('Could not load plan output')).closest<HTMLElement>('[role="alert"]')!;
   expect(screen.queryByText('No changes detected')).not.toBeInTheDocument();
   await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
-  expect(await screen.findByText('Plan loaded')).toBeVisible();
+  expect(await screen.findByText('No changes detected')).toBeVisible();
+});
+
+it.each([
+  { operation: 'plan-only', status: 'planned_and_finished', protectedPlan: false },
+  { operation: 'plan-and-apply', status: 'discarded', protectedPlan: true },
+])('reports drift for a refresh-only run in $status', async ({ operation, status, protectedPlan }) => {
+  vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+    status, operation, 'refresh-only': true, actions: { 'is-confirmable': false },
+    'status-timestamps': { 'planned-at': '2026-12-27T09:00:00Z' },
+  } } });
+  vi.mocked(runsApi.getPlanDocument).mockResolvedValue({
+    output: { resource_drift_count: 2, resource_changes: [] },
+    protectedPlan,
+    canReadValues: false,
+  });
+  vi.mocked(runsApi.getPlanLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+  vi.mocked(runsApi.getPlacement).mockResolvedValue(null as never);
+  renderRun();
+
+  expect(await screen.findByText('2 resources drifted.')).toBeVisible();
+  if (status === 'discarded') {
+    await userEvent.click(screen.getByRole('button', { name: /Plan Finished/ }));
+    expect(await screen.findByRole('region', { name: 'OpenTofu plan' })).toBeVisible();
+  }
+  expect(screen.queryByText(/Applying updates the state/)).not.toBeInTheDocument();
 });
 
 function renderRun() {
@@ -114,6 +138,37 @@ function renderRun() {
   </QueryClientProvider>);
   return client;
 }
+
+it.each(['applying', 'errored', 'canceled', 'post_apply_running'])(
+  'omits the refresh-only apply result in %s',
+  async status => {
+    vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+      status, operation: 'plan-and-apply', 'refresh-only': true,
+      'status-timestamps': {
+        'planned-at': '2026-12-27T09:00:00Z',
+        'applying-at': '2026-12-27T09:05:00Z',
+      },
+    } } });
+    vi.mocked(runsApi.getPlanDocument).mockResolvedValue({
+      output: { resource_drift_count: 2, resource_changes: [] },
+      protectedPlan: false,
+      canReadValues: false,
+    });
+    vi.mocked(runsApi.getPlanLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+    vi.mocked(runsApi.getApply).mockResolvedValue({ 'apply-resources': [] });
+    vi.mocked(runsApi.getApplyLogs).mockResolvedValue({ bytes: 10, text: 'apply tail', done: true });
+    vi.mocked(runsApi.getPlacement).mockResolvedValue(null as never);
+    renderRun();
+
+    expect(await screen.findByText('2 resources drifted.')).toBeVisible();
+    if (status === 'post_apply_running') {
+      await userEvent.click(screen.getByRole('button', { name: /Applied/ }));
+    }
+    expect(await screen.findByText('View Raw Output')).toBeVisible();
+    expect(screen.queryByText('No resources were modified')).not.toBeInTheDocument();
+    expect(screen.queryByText(/Updated the state for/)).not.toBeInTheDocument();
+  },
+);
 
 it('retries both apply reads without saying a finished apply changed nothing', async () => {
   vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {

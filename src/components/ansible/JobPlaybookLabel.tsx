@@ -57,7 +57,7 @@ export function JobPlaybookLabel({ state, orgName, variant }: JobPlaybookLabelPr
       <button
         type="button"
         onClick={openPlaybook}
-        className="text-primary hover:underline"
+        className="text-primary hover:underline max-sm:flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:text-left"
       >
         <span className="break-all">{name}</span>
       </button>

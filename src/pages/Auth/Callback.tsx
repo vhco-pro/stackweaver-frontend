@@ -2,7 +2,7 @@
 
 import { useState, useRef } from 'react';
 import { useMountEffect } from '@/hooks/useMountEffect';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useHref, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { EMAIL_NOT_VERIFIED, fetchSession, redeemSignIn, SessionError } from '@/lib/zitadel';
 import { RETURN_URL_KEY, SESSION_QUERY_KEY } from '@/contexts/authSession';
@@ -38,6 +38,7 @@ function takeReturnUrl(): string | null {
 export default function Callback() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const verifyEmailUrl = useHref(verifyEmailRequiredPath(''));
   const queryClient = useQueryClient();
   const [error, setError] = useState<string | null>(null);
   const started = useRef(false);
@@ -100,7 +101,7 @@ export default function Callback() {
         // page that explains what to do. Any other refusal (an untrusted origin, a proxy that drops
         // the CSRF header) is shown as the error it is.
         if (err instanceof SessionError && err.code === EMAIL_NOT_VERIFIED) {
-          window.location.assign(verifyEmailRequiredPath(''));
+          window.location.assign(verifyEmailUrl);
           return;
         }
         console.error('auth: completing sign-in failed', err instanceof SessionError ? `status=${err.status}` : err instanceof Error ? err.name : typeof err);

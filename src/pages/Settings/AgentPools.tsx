@@ -1,6 +1,8 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { ReadError } from '@/components/layout/ReadError';
+import { WorkspacePicker } from '@/components/workspaces/WorkspacePicker';
+import { useWorkspaceChoices } from '@/components/workspaces/useWorkspaceChoices';
 import { useState, useRef } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
@@ -15,7 +17,6 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import {
   agentPoolsApi,
-  workspacesApi,
   projectsApi,
   runnersApi,
   type AgentPool,
@@ -98,21 +99,12 @@ export default function AgentPools() {
 
   const scopeQuery = useQuery({
     queryKey: ['agentPoolsScope', orgName],
-    queryFn: async () => {
-      const [projectsRes, workspacesRes] = await Promise.all([
-        projectsApi.list(orgName!),
-        workspacesApi.list(orgName!),
-      ]);
-      return {
-        projects: projectsRes?.data || [],
-        workspaces: workspacesRes?.data || [],
-      };
-    },
+    queryFn: async () => (await projectsApi.list(orgName!)).data ?? [],
     enabled: !!orgName,
   });
-
-  const projects = scopeQuery.data?.projects ?? [];
-  const workspaces = scopeQuery.data?.workspaces ?? [];
+  const projects = scopeQuery.data ?? [];
+  const workspaceChoices = useWorkspaceChoices(orgName ?? '');
+  const workspaces = workspaceChoices.data?.pages.flatMap(page => page.data) ?? [];
 
   const poolRunners = useQueries({
     queries: pools.map((pool) => ({
@@ -613,8 +605,8 @@ export default function AgentPools() {
             <DialogTitle>Edit agent pool</DialogTitle>
             <DialogDescription>Update name, scoping, and allowed/excluded workspaces and projects.</DialogDescription>
           </DialogHeader>
-          {scopeQuery.isError && (
-            <ReadError message="Could not load assignment projects and workspaces" retry={() => { void scopeQuery.refetch(); }} fetching={scopeQuery.isFetching} />
+          {(scopeQuery.isError || workspaceChoices.isError) && (
+            <ReadError message="Could not load assignment projects and workspaces" retry={() => { void scopeQuery.refetch(); void workspaceChoices.refetch(); }} fetching={scopeQuery.isFetching || workspaceChoices.isFetching} />
           )}
           {editPool && (
             <form onSubmit={(e) => { void handleUpdate(e); }} className="space-y-4">
@@ -637,35 +629,47 @@ export default function AgentPools() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="agentpools-allowed-workspaces">Allowed workspaces {editForm.organization_scoped && <span className="text-xs text-muted-foreground">(selecting disables org-scoped)</span>}</Label>
-                <Select value="" onValueChange={(v) => v && toggleAllowedWorkspace(v)}>
-                  <SelectTrigger ref={allowedWorkspacePicker} id="agentpools-allowed-workspaces"><SelectValue placeholder="Add workspace…" /></SelectTrigger>
-                  <SelectContent emptyMessage="No workspaces available">
-                    {availableForAllowed.map((w) => (
-                      <SelectItem key={w.id} value={w.id}>
-                        {w.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <div className="flex flex-wrap gap-1 mt-1">
-                  {editForm.allowed_workspace_ids.map((id) => {
-                    const w = workspaces.find((x) => x.id === id);
-                    return (
-                      <button
-                        type="button"
-                        key={id}
-                        aria-label={`Remove allowed workspace ${w?.name ?? id}`}
-                        className={cn(badgeVariants({ variant: 'outline' }), 'max-sm:min-h-11 max-sm:min-w-11 justify-center cursor-pointer bg-green-500/10 text-foreground border-green-500/20 hover:bg-red-500/20 hover:border-red-500/30 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background')}
-                        onClick={(event) => {
-                          focusAfterRemovingChip(event.currentTarget, allowedWorkspacePicker.current);
-                          toggleAllowedWorkspace(id);
-                        }}
-                      >
-                        {w?.name ?? id} <span aria-hidden="true">×</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <WorkspacePicker
+                  org={orgName ?? ''}
+                  id="agentpools-allowed-workspaces"
+                  removalLabel="allowed workspace"
+                  selectedIds={editForm.allowed_workspace_ids}
+                  excludedIds={editForm.excluded_workspace_ids}
+                  onToggle={toggleAllowedWorkspace}
+                  legacy={
+                    <>
+                      <Select value="" onValueChange={(v) => v && toggleAllowedWorkspace(v)}>
+                        <SelectTrigger ref={allowedWorkspacePicker} id="agentpools-allowed-workspaces"><SelectValue placeholder="Add workspace…" /></SelectTrigger>
+                        <SelectContent emptyMessage="No workspaces available">
+                          {availableForAllowed.map((w) => (
+                            <SelectItem key={w.id} value={w.id}>
+                              {w.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {editForm.allowed_workspace_ids.map((id) => {
+                          const w = workspaces.find((x) => x.id === id);
+                          return (
+                            <button
+                              type="button"
+                              key={id}
+                              aria-label={`Remove allowed workspace ${w?.name ?? id}`}
+                              className={cn(badgeVariants({ variant: 'outline' }), 'max-sm:min-h-11 max-sm:min-w-11 justify-center cursor-pointer bg-green-500/10 text-foreground border-green-500/20 hover:bg-red-500/20 hover:border-red-500/30 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background')}
+                              onClick={(event) => {
+                                focusAfterRemovingChip(event.currentTarget, allowedWorkspacePicker.current);
+                                toggleAllowedWorkspace(id);
+                              }}
+                            >
+                              {w?.name ?? id} <span aria-hidden="true">×</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  }
+                />
               </div>
               <div className="space-y-2">
                 <Label htmlFor="agentpools-allowed-projects">Allowed projects {editForm.organization_scoped && <span className="text-xs text-muted-foreground">(selecting disables org-scoped)</span>}</Label>
@@ -701,35 +705,47 @@ export default function AgentPools() {
               </div>
               <div className="space-y-2">
                 <Label htmlFor="agentpools-excluded-workspaces-only-applies-when-org-scoped">Excluded workspaces <span className="text-xs text-muted-foreground">(only applies when org-scoped)</span></Label>
-                <Select value="" onValueChange={(v) => v && toggleExcludedWorkspace(v)}>
-                  <SelectTrigger ref={excludedWorkspacePicker} id="agentpools-excluded-workspaces-only-applies-when-org-scoped"><SelectValue placeholder="Add workspace…" /></SelectTrigger>
-                  <SelectContent emptyMessage="No workspaces available">
-                    {availableForExcluded.map((w) => (
-                      <SelectItem key={w.id} value={w.id}>
-                        {w.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <div className="flex flex-wrap gap-1 mt-1">
-                  {editForm.excluded_workspace_ids.map((id) => {
-                    const w = workspaces.find((x) => x.id === id);
-                    return (
-                      <button
-                        type="button"
-                        key={id}
-                        aria-label={`Remove excluded workspace ${w?.name ?? id}`}
-                        className={cn(badgeVariants({ variant: 'outline' }), 'max-sm:min-h-11 max-sm:min-w-11 justify-center cursor-pointer bg-red-500/10 text-foreground border-red-500/20 hover:bg-red-500/30 hover:border-red-500/40 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background')}
-                        onClick={(event) => {
-                          focusAfterRemovingChip(event.currentTarget, excludedWorkspacePicker.current);
-                          toggleExcludedWorkspace(id);
-                        }}
-                      >
-                        {w?.name ?? id} <span aria-hidden="true">×</span>
-                      </button>
-                    );
-                  })}
-                </div>
+                <WorkspacePicker
+                  org={orgName ?? ''}
+                  id="agentpools-excluded-workspaces-only-applies-when-org-scoped"
+                  removalLabel="excluded workspace"
+                  selectedIds={editForm.excluded_workspace_ids}
+                  excludedIds={editForm.allowed_workspace_ids}
+                  onToggle={toggleExcludedWorkspace}
+                  legacy={
+                    <>
+                      <Select value="" onValueChange={(v) => v && toggleExcludedWorkspace(v)}>
+                        <SelectTrigger ref={excludedWorkspacePicker} id="agentpools-excluded-workspaces-only-applies-when-org-scoped"><SelectValue placeholder="Add workspace…" /></SelectTrigger>
+                        <SelectContent emptyMessage="No workspaces available">
+                          {availableForExcluded.map((w) => (
+                            <SelectItem key={w.id} value={w.id}>
+                              {w.name}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <div className="flex flex-wrap gap-1 mt-1">
+                        {editForm.excluded_workspace_ids.map((id) => {
+                          const w = workspaces.find((x) => x.id === id);
+                          return (
+                            <button
+                              type="button"
+                              key={id}
+                              aria-label={`Remove excluded workspace ${w?.name ?? id}`}
+                              className={cn(badgeVariants({ variant: 'outline' }), 'max-sm:min-h-11 max-sm:min-w-11 justify-center cursor-pointer bg-red-500/10 text-foreground border-red-500/20 hover:bg-red-500/30 hover:border-red-500/40 transition-colors focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background')}
+                              onClick={(event) => {
+                                focusAfterRemovingChip(event.currentTarget, excludedWorkspacePicker.current);
+                                toggleExcludedWorkspace(id);
+                              }}
+                            >
+                              {w?.name ?? id} <span aria-hidden="true">×</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  }
+                />
               </div>
               {/* The native pool settings (#933, D4, D7). */}
               <div className="space-y-4 rounded-xl border border-gray-200 dark:border-white/10 p-4">

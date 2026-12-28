@@ -20,7 +20,7 @@ vi.mock('@/api/client', () => ({
 }));
 vi.mock('@/api/runPlacement', () => ({
   runImagesApi: { list: vi.fn().mockResolvedValue([]) },
-  identityBindingsApi: { list: vi.fn().mockResolvedValue([]) },
+  identityBindingsApi: { listOrganization: vi.fn().mockResolvedValue([]) },
 }));
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
@@ -60,6 +60,10 @@ describe('EditProjectDialog', () => {
     const user = userEvent.setup();
     const onUpdated = vi.fn();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const templateSettings = ['effectiveSettings', 'job-template', 'tpl-1'];
+    const launchPools = ['ansibleLaunchPools', 'project', project.id];
+    client.setQueryData(templateSettings, { agent_pool_id: { value: 'pool-1', level: 'project' } });
+    client.setQueryData(launchPools, { default_source: 'project' });
     render(
       <QueryClientProvider client={client}>
         <EditProjectDialog open onOpenChange={() => undefined} orgName="acme" project={project} onUpdated={onUpdated} />
@@ -78,6 +82,7 @@ describe('EditProjectDialog', () => {
       });
     });
     expect(onUpdated).toHaveBeenCalled();
+    expect([templateSettings, launchPools].map(key => client.getQueryState(key)?.isInvalidated)).toEqual([true, true]);
   });
 
   it('refuses a negative timeout or text instead of saving it as inherit', async () => {

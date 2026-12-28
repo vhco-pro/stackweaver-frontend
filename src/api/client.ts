@@ -124,6 +124,7 @@ class ApiClient {
           const errorMessage = errorMessageFrom(errorData, response.status);
           const error = new Error(errorMessage);
           (error as Error & { status?: number }).status = response.status;
+          (error as Error & { meta?: unknown }).meta = errorData.meta;
           // False when the server answered without a JSON:API error document, as an API that
           // predates a route does: callers detecting an optional route read it.
           (error as Error & { errorDocument?: boolean }).errorDocument = Array.isArray(
@@ -257,6 +258,7 @@ export interface Organization {
   send_passing_statuses_for_untriggered_speculative_plans?: boolean;
   default_terraform_version?: string;
   ansible_job_retention_days?: number;
+  deletion_retention_days?: number;
   ansible_adhoc_modules?: string;
   /** tfe_organization_default_settings: org-wide workspace execution defaults. */
   default_execution_mode?: 'remote' | 'agent' | 'local';
@@ -272,6 +274,8 @@ export interface Organization {
   allow_stored_vcs_credentials_on_agent_pools?: boolean;
   /** Bytes; 0 uses the deployment's cache size limit (D7). */
   cache_size_limit?: number;
+  /** Bytes; 0 uses the deployment default. Absent when the API does not expose registry storage limits. */
+  registry_storage_limit?: number;
   /**
    * The caller's permissions block of a single-organization read, as the API sends it. A key an
    * older API does not send is absent, which a feature gated on it reads as unavailable.
@@ -342,6 +346,7 @@ export interface Project {
   id: string;
   organization_id: string;
   name: string;
+  permissions?: Record<string, boolean>;
   description?: string;
   /** The project's default execution settings (tfe_project_settings) and its level of the level
    * rule (#933, D0); present on get and update. */
@@ -386,6 +391,7 @@ function projectFromJsonApi(item: JsonApiResource): Project {
     organization_id: getRelationship(item, 'organization')?.id || '',
     name: a.name || '',
     description: a.description,
+    permissions: booleanPermissions(a.permissions),
     default_execution_mode: typeof a['default-execution-mode'] === 'string' ? a['default-execution-mode'] : undefined,
     default_agent_pool_id: getRelationship(item, 'default-agent-pool')?.id ?? null,
     settings_overwritten: overwrites['default-execution-mode'] === true || overwrites['default-agent-pool'] === true,
@@ -403,10 +409,14 @@ function projectFromJsonApi(item: JsonApiResource): Project {
   };
 }
 
+export type AutoApplyPolicy = 'all-changes' | 'creates-and-updates' | 'creates-only';
+
 export interface Workspace {
   id: string;
+  permissions?: Record<string, boolean>;
   project_id: string;
   name: string;
+  organization_name?: string;
   description?: string;
   vcs_connection_id?: string;
   vcs_provider?: string;
@@ -419,6 +429,8 @@ export interface Workspace {
   working_directory?: string;
   auto_queue_runs?: boolean;
   auto_apply?: boolean;
+  auto_apply_policy?: AutoApplyPolicy;
+  plan_expiry_hours?: number;
   // Whether destroy plans can be queued on the workspace (on unless turned off). The API refuses
   // a destroy run when it is false, and the new-run dialog disables its Destroy choice.
   allow_destroy_plan?: boolean;
@@ -444,6 +456,7 @@ export interface Workspace {
   ssh_key_id?: string | null;
   created_at: string;
   updated_at: string;
+  latest_change_at?: string;
   // Effective tags (own + inherited from project), populated when the list is fetched with
   // ?include=effective_tag_bindings. Used for the workspace-list tag filter.
   tags?: { key: string; value: string }[];
@@ -471,6 +484,9 @@ export interface VCSConnection {
   updated_at: string;
   /** How the connection's provider calls go; absent from an API without connection health. */
   'health-status'?: string;
+  'organization-scoped'?: boolean;
+  allowedProjectIds?: string[];
+  allowedProjectCount?: number;
   capabilities?: string[];
   url?: string;
   'auth-method'?: GitAuthMethod;
@@ -566,6 +582,8 @@ export interface Run {
   engine_version?: string | null;
   plan_output?: Record<string, unknown>;
   error_message?: string;
+  status_detail?: string;
+  plan_expires_at?: string;
   started_at?: string;
   completed_at?: string;
   created_at: string;
@@ -608,6 +626,12 @@ export interface Run {
     'force-canceled-at'?: string;
     'discarded-at'?: string;
   };
+  'target-addrs'?: string[] | null;
+  'replace-addrs'?: string[] | null;
+  'addresses-redacted'?: boolean;
+  refresh?: boolean;
+  'refresh-only'?: boolean;
+  variables?: { key: string }[];
   message?: string;
   'has-changes'?: boolean; // TFE-compatible: Indicates if plan has changes
   // Self-hosted runner info (Phase 3)
@@ -645,6 +669,7 @@ function booleanPermissions(raw: unknown): Record<string, boolean> {
 
 function organizationFromJsonApi(item: JsonApiResource): Organization {
   // TFE uses organization name as id; attributes use kebab-case
+  const retention = item.attributes?.['deletion-retention-days'];
   const name = (item.attributes?.['name'] ?? item.id) as string;
   return {
     id: (item.id ?? name),
@@ -662,6 +687,7 @@ function organizationFromJsonApi(item: JsonApiResource): Organization {
     send_passing_statuses_for_untriggered_speculative_plans: (item.attributes?.['send-passing-statuses-for-untriggered-speculative-plans'] ?? undefined) as boolean | undefined,
     default_terraform_version: (item.attributes?.['default-terraform-version'] ?? undefined) as string | undefined,
     ansible_job_retention_days: (item.attributes?.['ansible-job-retention-days'] ?? undefined) as number | undefined,
+    deletion_retention_days: typeof retention === 'number' ? retention : undefined,
     ansible_adhoc_modules: (item.attributes?.['ansible-adhoc-modules'] ?? undefined) as string | undefined,
     default_execution_mode: (item.attributes?.['default-execution-mode'] ?? 'remote') as Organization['default_execution_mode'],
     // The default agent pool is a relationship (matching go-tfe), absent when unset.
@@ -673,10 +699,19 @@ function organizationFromJsonApi(item: JsonApiResource): Organization {
     identity_binding_id: (item.attributes?.['identity-binding-id'] as string | null | undefined) ?? null,
     allow_stored_vcs_credentials_on_agent_pools: item.attributes?.['allow-stored-vcs-credentials-on-agent-pools'] === true,
     cache_size_limit: Number(item.attributes?.['cache-size-limit']) || 0,
+    ...registryStorageLimitFrom(item.attributes?.['registry-storage-limit']),
     permissions: booleanPermissions(item.attributes?.['permissions']),
     created_at: (item.attributes?.['created-at'] ?? '') as string,
     updated_at: (item.attributes?.['updated-at'] ?? '') as string,
   };
+}
+
+function registryStorageLimitFrom(value: unknown): { registry_storage_limit?: number } {
+  return typeof value === 'number' ? { registry_storage_limit: value } : {};
+}
+
+function registryStorageLimitDocument(bytes: number) {
+  return { data: { type: 'organizations', attributes: { 'registry-storage-limit': bytes } } };
 }
 
 export const organizationsApi = {
@@ -716,6 +751,10 @@ export const organizationsApi = {
     apiClient
       .patch<{ data: JsonApiResource }>(`/organizations/${encodeURIComponent(name)}`, data)
       .then(res => organizationFromJsonApi(res.data)),
+  updateRegistryStorageLimit: (name: string, bytes: number) =>
+    apiClient
+      .patch<{ data: JsonApiResource }>(`/organizations/${encodeURIComponent(name)}`, registryStorageLimitDocument(bytes))
+      .then(res => organizationFromJsonApi(res.data)),
   delete: (name: string) => apiClient.delete(`/organizations/${encodeURIComponent(name)}`),
 
   /**
@@ -754,6 +793,41 @@ export const organizationsApi = {
       .then(res => orgTokenFromJsonApi(res.data)),
   deleteToken: (name: string, tokenType?: string) =>
     apiClient.delete(`/organizations/${encodeURIComponent(name)}/authentication-token${orgTokenQuery(tokenType)}`),
+};
+
+export type DeletedResourceType = 'deleted-workspaces' | 'deleted-projects' | 'deleted-organizations';
+
+export interface DeletedResource {
+  id: string;
+  type: DeletedResourceType;
+  attributes: {
+    name: string;
+    project: string | null;
+    'project-id'?: string;
+    'deleted-at': string;
+    'deleted-by': string | null;
+    'purge-after': string;
+    'state-version-count': number;
+    'current-state-serial': number | null;
+    'state-bytes': number;
+    'run-count': number;
+    'configuration-version-count': number;
+    'workspace-count'?: number;
+  };
+}
+
+export const deletedResourcesApi = {
+  list: async (kind: DeletedResourceType, orgName?: string): Promise<DeletedResource[]> => {
+    const prefix = orgName === undefined ? '' : `/organizations/${encodeURIComponent(orgName)}`;
+    const result = await apiClient.get<{ data: DeletedResource[] }>(`${prefix}/${kind}`);
+    return result.data;
+  },
+  restore: (kind: DeletedResourceType, id: string, attributes?: { name?: string; 'workspace-names'?: Record<string, string> }) =>
+    apiClient.post<unknown>(`/${kind}/${encodeURIComponent(id)}/actions/restore`,
+      attributes ? { data: { type: kind, attributes } } : undefined),
+  purge: async (kind: DeletedResourceType, id: string): Promise<void> => {
+    await apiClient.post<unknown>(`/${kind}/${encodeURIComponent(id)}/actions/purge`);
+  },
 };
 
 function orgTokenQuery(tokenType?: string): string {
@@ -806,8 +880,16 @@ export const projectsApi = {
         `/organizations/${encodeURIComponent(organizationName)}/projects?page[number]=${page}&page[size]=${pageSize}`));
     return items.map(projectFromJsonApi);
   },
+  listAdministered: async (organizationName: string): Promise<Project[]> => {
+    const { items } = await fetchAllPages((page, pageSize) =>
+      apiClient.get<JsonApiListResponse>(
+        `/organizations/${encodeURIComponent(organizationName)}/projects?filter[permissions][update]=true&page[number]=${page}&page[size]=${pageSize}`));
+    return items.map(projectFromJsonApi);
+  },
   get: (organizationName: string, projectName: string) =>
     apiClient.get<{ data: JsonApiResource }>(`/organizations/${encodeURIComponent(organizationName)}/projects/${encodeURIComponent(projectName)}`).then(res => projectFromJsonApi(res.data)),
+  getById: (projectId: string) =>
+    apiClient.get<{ data: JsonApiResource }>(`/projects/${encodeURIComponent(projectId)}`).then(res => projectFromJsonApi(res.data)),
   create: (organizationName: string, data: { name: string; description?: string }) =>
     apiClient.post<{ data: JsonApiResource }>(`/organizations/${encodeURIComponent(organizationName)}/projects`, {
       data: {
@@ -901,6 +983,7 @@ function workspaceFromJsonApi(item: JsonApiResource, included?: JsonApiResource[
     id: item.id,
     project_id: projectRel?.id || '',
     name: String(attrs['name'] || ''),
+    organization_name: getRelationship(item, 'organization')?.id,
     description: attrs['description'] ? String(attrs['description']) : undefined,
     vcs_connection_id: attrs['vcs-connection-id'] ? String(attrs['vcs-connection-id']) : undefined,
     vcs_provider: vcsProvider,
@@ -912,6 +995,8 @@ function workspaceFromJsonApi(item: JsonApiResource, included?: JsonApiResource[
     working_directory: attrs['working-directory'] ? String(attrs['working-directory']) : undefined,
     auto_queue_runs: attrs['auto-queue-runs'] as boolean | undefined,
     auto_apply: attrs['auto-apply'] as boolean | undefined,
+    auto_apply_policy: attrs['auto-apply-policy'] as AutoApplyPolicy | undefined,
+    plan_expiry_hours: attrs['plan-expiry-hours'] as number | undefined,
     allow_destroy_plan: attrs['allow-destroy-plan'] as boolean | undefined,
     execution_mode: attrs['execution-mode'] ? String(attrs['execution-mode']) : undefined,
     execution_overwritten: typeof attrs['execution-overwritten'] === 'boolean' ? attrs['execution-overwritten'] : undefined,
@@ -921,6 +1006,7 @@ function workspaceFromJsonApi(item: JsonApiResource, included?: JsonApiResource[
     locked_by: lockedByRel?.id || undefined,
     locked_at: attrs['locked-at'] ? String(attrs['locked-at']) : undefined,
     locked_reason: attrs['locked-reason'] ? String(attrs['locked-reason']) : undefined,
+    permissions: booleanPermissions(attrs.permissions),
     force_delete: attrs['force-delete'] as boolean | undefined,
     provider_lock_mode: providerLockMode(attrs['provider-lock-mode']),
     run_timeout: attrs['run-timeout'] as number | undefined,
@@ -929,6 +1015,7 @@ function workspaceFromJsonApi(item: JsonApiResource, included?: JsonApiResource[
     ssh_key_id: getRelationship(item, 'ssh-key')?.id ?? null,
     created_at: String(attrs['created-at'] || ''),
     updated_at: String(attrs['updated-at'] || ''),
+    latest_change_at: typeof attrs['latest-change-at'] === 'string' ? attrs['latest-change-at'] : undefined,
   };
 
   // Resolve latest_run from included resources if current-run relationship exists
@@ -965,6 +1052,47 @@ function workspaceFromJsonApi(item: JsonApiResource, included?: JsonApiResource[
   return workspace;
 }
 
+export interface MovePair<T> {
+  before: T;
+  after: T;
+}
+
+interface MoveNames {
+  lost: string[];
+  gained: string[];
+}
+
+interface MoveSettingValue {
+  value: string | number | null | { mode: string; 'pool-id'?: string };
+  level: string;
+  name?: string;
+}
+
+export interface WorkspaceProjectMovePreview {
+  'source-project-id': string;
+  'destination-project-id': string;
+  'workspace-version': string;
+  teams: ({ name: string } & MovePair<Record<string, string>>)[];
+  'project-keys': MovePair<Record<string, number>>;
+  'variable-sets': MoveNames;
+  'detached-variable-sets': string[];
+  variables: { key: string; category: string; sensitive: boolean }[];
+  'git-credentials': MoveNames;
+  'git-credential-routes': ({ protocol: string; host: string; path: string } & MovePair<string>)[];
+  settings: ({ name: string } & MovePair<MoveSettingValue>)[];
+  identity: {
+    'subject-prefix': MovePair<string>;
+    'project-claims': Record<string, MovePair<string>>;
+    'platform-variables': Record<string, MovePair<string>>;
+  };
+  'inbound-triggers': string[];
+  'outbound-triggers': string[];
+  tags: MoveNames;
+  notifications: MoveNames;
+  'change-request-recipients': MoveNames;
+  blockers: { code: string; detail: string }[];
+}
+
 // Other safe-delete conflicts, such as a lock, should show the server's reason.
 export function isWorkspaceUnsafeDeleteConflict(error: unknown): boolean {
   return error instanceof Error && 'status' in error && error.status === 409 &&
@@ -972,16 +1100,104 @@ export function isWorkspaceUnsafeDeleteConflict(error: unknown): boolean {
       error.message.startsWith('Workspace is not safe to delete because '));
 }
 
+export type WorkspaceStatusGroup = 'needs_attention' | 'errored' | 'running' | 'on_hold' | 'success';
+type WorkspaceSearchCounts = Record<'all' | WorkspaceStatusGroup, number>;
+
+interface WorkspacePageOptions {
+  q?: string;
+  page?: number;
+  pageSize?: number;
+}
+
+interface WorkspaceSearchOptions extends WorkspacePageOptions {
+  statusGroup?: WorkspaceStatusGroup;
+  projectId?: string;
+  tag?: { key: string; value: string };
+  counts?: boolean;
+  include?: ('effective_tag_bindings' | 'project')[];
+}
+
+interface WorkspaceListDocument {
+  data: JsonApiResource[];
+  included?: JsonApiResource[];
+  meta: {
+    pagination: {
+      'current-page': number;
+      'page-size': number;
+      'prev-page': number | null;
+      'next-page': number | null;
+      'total-pages': number;
+      'total-count': number;
+    };
+  };
+}
+
+interface WorkspaceSearchDocument extends WorkspaceListDocument {
+  meta: WorkspaceListDocument['meta'] & {
+    'fleet-search'?: true;
+    'status-group-counts'?: WorkspaceSearchCounts;
+  };
+}
+
+function workspacePageParams({ q = '', page = 1, pageSize = 20 }: WorkspacePageOptions) {
+  return new URLSearchParams({ q, 'page[number]': String(page), 'page[size]': String(pageSize) });
+}
+
 export const workspacesApi = {
   // TFE-compatible endpoints - always JSON:API format. Request effective tags so the list can offer a
   // tag filter (own + project-inherited tags per workspace).
-  list: (organizationName: string) =>
-    apiClient.get<{ data: JsonApiResource[]; meta: { pagination: { 'current-page': number; 'page-size': number; 'prev-page': number | null; 'next-page': number | null; 'total-pages': number; 'total-count': number } }; included?: JsonApiResource[] }>(`/organizations/${encodeURIComponent(organizationName)}/workspaces?include=effective_tag_bindings&page%5Bsize%5D=100`).then(res => ({
+  list: (organizationName: string, page = 1) =>
+    apiClient.get<WorkspaceListDocument>(`/organizations/${encodeURIComponent(organizationName)}/workspaces?include=effective_tag_bindings&page%5Bsize%5D=100${page > 1 ? `&page%5Bnumber%5D=${page}` : ''}`).then(res => ({
       data: (res.data || []).map((item: JsonApiResource) => workspaceFromJsonApi(item, res.included)),
       meta: res.meta,
     })),
+  search: async (organizationName: string, options: WorkspaceSearchOptions = {}) => {
+    const params = workspacePageParams(options);
+    if (options.statusGroup) params.set('filter[status-group]', options.statusGroup);
+    if (options.projectId) params.set('filter[project][id]', options.projectId);
+    if (options.tag) {
+      params.set('filter[tagged][0][key]', options.tag.key);
+      params.set('filter[tagged][0][value]', options.tag.value);
+      if (options.tag.value === '') params.set('filter[tagged][0][match-empty]', 'true');
+    }
+    if (options.counts) params.set('status-group-counts', 'true');
+    if (options.include?.length) params.set('include', options.include.join(','));
+    const res = await apiClient.get<WorkspaceSearchDocument>(`/organizations/${encodeURIComponent(organizationName)}/workspaces?${params}`);
+    const projects = (res.included ?? [])
+      .filter(item => item.type === 'projects')
+      .map(item => ({ id: item.id, name: String(item.attributes.name ?? '') }));
+    return {
+      data: (res.data ?? []).map(item => workspaceFromJsonApi(item, res.included)),
+      projects,
+      meta: res.meta,
+    };
+  },
+  tagValues: async (organizationName: string, options: WorkspacePageOptions = {}) => {
+    const params = workspacePageParams(options);
+    const res = await apiClient.get<WorkspaceListDocument>(`/organizations/${encodeURIComponent(organizationName)}/workspace-tag-values?${params}`);
+    return {
+      data: (res.data ?? []).map(item => ({
+        id: item.id,
+        key: String(item.attributes.key ?? ''),
+        value: String(item.attributes.value ?? ''),
+        workspaceCount: Number(item.attributes['workspace-count'] ?? 0),
+      })),
+      meta: res.meta,
+    };
+  },
   get: (organizationName: string, workspaceName: string) =>
     apiClient.get<{ data: JsonApiResource }>(`/organizations/${encodeURIComponent(organizationName)}/workspaces/${encodeURIComponent(workspaceName)}`).then(res => workspaceFromJsonApi(res.data)),
+  previewProjectMove: (workspaceId: string, projectId: string) =>
+    apiClient.get<{ data: { attributes: WorkspaceProjectMovePreview } }>(
+      `/workspaces/${encodeURIComponent(workspaceId)}/project-move?filter[project]=${encodeURIComponent(projectId)}`,
+    ).then(res => res.data.attributes),
+  moveToProject: (workspaceId: string, preview: WorkspaceProjectMovePreview) =>
+    apiClient.patch<{ data: JsonApiResource }>(
+      `/workspaces/${encodeURIComponent(workspaceId)}?expected-workspace-version=${encodeURIComponent(preview['workspace-version'])}`,
+      { data: { type: 'workspaces', id: workspaceId, relationships: {
+        project: { data: { type: 'projects', id: preview['destination-project-id'] } },
+      } } },
+    ).then(res => workspaceFromJsonApi(res.data)),
   create: (organizationName: string, data: {
     name: string;
     description?: string;
@@ -1041,6 +1257,8 @@ export const workspacesApi = {
     terraform_version?: string | null;
     auto_queue_runs?: boolean;
     auto_apply?: boolean;
+    auto_apply_policy?: AutoApplyPolicy;
+    plan_expiry_hours?: number;
     allow_destroy_plan?: boolean;
     execution_mode?: string;
     agent_pool_id?: string | null;
@@ -1067,6 +1285,8 @@ export const workspacesApi = {
           ...(data.working_directory !== undefined && { 'working-directory': data.working_directory }),
           ...(data.auto_queue_runs !== undefined && { 'auto-queue-runs': data.auto_queue_runs }),
           ...(data.auto_apply !== undefined && { 'auto-apply': data.auto_apply }),
+          ...(data.auto_apply_policy !== undefined && { 'auto-apply-policy': data.auto_apply_policy }),
+          ...(data.plan_expiry_hours !== undefined && { 'plan-expiry-hours': data.plan_expiry_hours }),
           ...(data.allow_destroy_plan !== undefined && { 'allow-destroy-plan': data.allow_destroy_plan }),
           ...(data.execution_mode !== undefined && { 'execution-mode': data.execution_mode }),
           ...(data.agent_pool_id !== undefined && { 'agent-pool-id': data.agent_pool_id }),
@@ -1085,7 +1305,7 @@ export const workspacesApi = {
     apiClient.delete<void>(`/workspaces/${encodeURIComponent(workspaceId)}`),
   // Internal API (using UUIDs)
   getById: (id: string) =>
-    apiClient.get<{ data: JsonApiResource }>(`/terraform/workspaces/${id}`).then(res => workspaceFromJsonApi(res.data)),
+    apiClient.get<{ data: JsonApiResource }>(`/workspaces/${encodeURIComponent(id)}`).then(res => workspaceFromJsonApi(res.data)),
   // Workspace actions (TFE-compatible)
   lock: (workspaceId: string, reason?: string) =>
     apiClient.post<{ data: JsonApiResource }>(`/workspaces/${workspaceId}/actions/lock`, reason ? { reason } : {}).then(res => workspaceFromJsonApi(res.data)),
@@ -2194,10 +2414,21 @@ export const oidcConfigApi = {
       .then(res => (res.data || []).map(oidcConfigFromJsonApi)),
 };
 
-type VCSConnectionResource = { id: string; type: string; attributes: Omit<VCSConnection, 'id'>; relationships?: Record<string, JsonApiRelationship> };
+interface VCSConnectionResource {
+  id: string;
+  type: string;
+  attributes: Omit<VCSConnection, 'id' | 'allowedProjectIds' | 'allowedProjectCount'>;
+  relationships?: Record<string, JsonApiRelationship & { meta?: { total?: number } }>;
+}
 
 function vcsConnectionFromResource(item: VCSConnectionResource): VCSConnection {
-  return { ...item.attributes, id: item.id, organization_id: getRelationship(item, 'organization')?.id || '' };
+  return {
+    id: item.id,
+    ...item.attributes,
+    organization_id: getRelationship(item, 'organization')?.id ?? '',
+    allowedProjectIds: getRelationships(item, 'allowed-projects').map(project => project.id),
+    allowedProjectCount: item.relationships?.['allowed-projects']?.meta?.total,
+  };
 }
 
 function gitConnectionTest(id: string, action: 'test' | 'activate-key', repository: string) {
@@ -2208,11 +2439,11 @@ function gitConnectionTest(id: string, action: 'test' | 'activate-key', reposito
 }
 
 export const vcsConnectionsApi = {
-  list: (organizationName: string) =>
-    vcsConnectionsApi.listWithSupport(organizationName).then(res => res.connections),
-  listWithSupport: (organizationName: string) =>
+  list: (organizationName: string, projectFilter?: string) =>
+    vcsConnectionsApi.listWithSupport(organizationName, projectFilter).then(res => res.connections),
+  listWithSupport: (organizationName: string, projectFilter?: string) =>
     apiClient.get<{ data: VCSConnectionResource[]; meta?: { 'supported-providers'?: string[] } }>(
-      `/organizations/${encodeURIComponent(organizationName)}/vcs-connections`,
+      `/organizations/${encodeURIComponent(organizationName)}/vcs-connections${projectFilter ? `?filter[project]=${encodeURIComponent(projectFilter)}` : ''}`,
     ).then(res => ({
       connections: (res.data ?? []).map(vcsConnectionFromResource),
       supportedProviders: res.meta?.['supported-providers'] ?? [],
@@ -2237,13 +2468,22 @@ export const vcsConnectionsApi = {
   listGitBranches: (id: string, repository: string) =>
     apiClient.get<JsonApiListResponse>(`/vcs-connections/${encodeURIComponent(id)}/branches?${new URLSearchParams({ repository })}`)
       .then(res => (res.data ?? []).map(branchFromResource)),
+  updateScope: (id: string, organizationScoped: boolean, projectIds: string[]) =>
+    apiClient.patch<{ data: VCSConnectionResource }>(`/vcs-connections/${encodeURIComponent(id)}`, {
+      data: {
+        type: 'vcs-connections',
+        id,
+        attributes: { 'organization-scoped': organizationScoped },
+        relationships: { 'allowed-projects': { data: projectIds.map(projectId => ({ type: 'projects', id: projectId })) } },
+      },
+    }).then(res => vcsConnectionFromResource(res.data)),
   // The install and authorize steps answer a meta-only document: the URL is computed per request
   // and has no identity of its own. Each call resolves to the URL the browser should go to.
   initiateInstallation: (organizationName: string) =>
     apiClient.get<{ meta: { 'install-url': string } }>(`/organizations/${encodeURIComponent(organizationName)}/vcs-connections/github/install`).then(res => res.meta['install-url']),
-  initiateInstallationWithRedirect: (organizationName: string, redirectUrl: string) =>
+  initiateInstallationWithRedirect: (organizationName: string, redirectUrl: string, returnPath: string) =>
     apiClient.get<{ meta: { 'install-url': string } }>(
-      `/organizations/${encodeURIComponent(organizationName)}/vcs-connections/github/install?redirect=${encodeURIComponent(redirectUrl)}&return=${encodeURIComponent(window.location.pathname + window.location.search)}`
+      `/organizations/${encodeURIComponent(organizationName)}/vcs-connections/github/install?redirect=${encodeURIComponent(redirectUrl)}&return=${encodeURIComponent(returnPath)}`
     ).then(res => res.meta['install-url']),
   // The second step of connecting a GitHub App installation: `state` is the one GitHub's Setup
   // URL returned with the installation, passed through unchanged. Resolves to GitHub's page for
@@ -2397,15 +2637,23 @@ const readLogChunk = async (response: Response): Promise<LogChunk> =>
   parseLogChunk(new Uint8Array(await response.arrayBuffer()));
 
 /**
- * What a new run is for. `autoApply` is the workspace's auto-apply setting: true applies the run
- * as soon as its plan finishes, false leaves it waiting at `planned` for a confirmation.
+ * What a new run is for. Omit `autoApply` to use the workspace's settings. A true value is
+ * explicit approval, while false leaves the run waiting for confirmation.
  * `allowEmptyApply` applies a plan with no changes too, which always happens without a
  * confirmation; it is how an empty apply upgrades a state version.
  */
 export type RunIntent =
   | { kind: 'plan-only' }
-  | { kind: 'plan-and-apply'; autoApply: boolean; allowEmptyApply?: boolean }
-  | { kind: 'destroy'; autoApply: boolean; allowEmptyApply?: boolean };
+  | { kind: 'plan-and-apply'; autoApply?: boolean; allowEmptyApply?: boolean }
+  | { kind: 'destroy'; autoApply?: boolean; allowEmptyApply?: boolean };
+
+export interface RunCreateOptions {
+  'target-addrs'?: string[];
+  'replace-addrs'?: string[];
+  refresh?: boolean;
+  'refresh-only'?: boolean;
+  variables?: { key: string; value: string }[];
+}
 
 // The run-create attributes for an intent, in Terraform Enterprise's vocabulary. A speculative
 // run opts in with `plan-only`; a destroy with `is-destroy`; anything else is an applyable run,
@@ -2413,10 +2661,8 @@ export type RunIntent =
 // `allow-empty-apply` is sent only when it is asked for.
 function runIntentAttributes(intent: RunIntent): Record<string, boolean> {
   if (intent.kind === 'plan-only') return { 'plan-only': true };
-  const attributes: Record<string, boolean> =
-    intent.kind === 'destroy'
-      ? { 'is-destroy': true, 'auto-apply': intent.autoApply }
-      : { 'auto-apply': intent.autoApply };
+  const attributes: Record<string, boolean> = intent.kind === 'destroy' ? { 'is-destroy': true } : {};
+  if (intent.autoApply !== undefined) attributes['auto-apply'] = intent.autoApply;
   if (intent.allowEmptyApply) attributes['allow-empty-apply'] = true;
   return attributes;
 }
@@ -2497,11 +2743,11 @@ export const runsApi = {
   // The body is the document go-tfe marshals for RunCreateOptions and nothing else: the endpoint
   // answers 400 to any top-level key beside `data`. The run's intent travels in the three
   // attributes Terraform Enterprise defines (see runIntentAttributes).
-  create: (run: { workspaceId: string; configurationVersionId?: string; intent: RunIntent }) =>
+  create: (run: { workspaceId: string; configurationVersionId?: string; intent: RunIntent; options?: RunCreateOptions }) =>
     apiClient.post<JsonApiResponse<JsonApiResource>>(`/runs`, {
       data: {
         type: 'runs',
-        attributes: runIntentAttributes(run.intent),
+        attributes: { ...runIntentAttributes(run.intent), ...run.options },
         relationships: {
           workspace: { data: { type: 'workspaces', id: run.workspaceId } },
           ...(run.configurationVersionId && {
@@ -3575,7 +3821,7 @@ export const adminUsersApi = {
   },
 };
 
-/** One organization of the install-wide, read-only organizations listing. */
+/** One organization of the install-wide organizations listing. */
 export interface AdminOrganization {
   /** TFE semantics: the id is the name. */
   name: string;
@@ -3584,6 +3830,7 @@ export interface AdminOrganization {
   created_at: string;
   member_count: number;
   workspace_count: number;
+  registry_storage_limit?: number;
 }
 
 function adminOrganizationFromResource(item: JsonApiResource): AdminOrganization {
@@ -3595,6 +3842,7 @@ function adminOrganizationFromResource(item: JsonApiResource): AdminOrganization
     created_at: (a['created-at'] ?? '') as string,
     member_count: Number(a['member-count'] ?? 0),
     workspace_count: Number(a['workspace-count'] ?? 0),
+    ...registryStorageLimitFrom(a['registry-storage-limit']),
   };
 }
 
@@ -3611,6 +3859,71 @@ export const adminOrganizationsApi = {
   get: async (name: string): Promise<AdminOrganization> => {
     const res = await apiClient.get<{ data: JsonApiResource }>(`/admin/organizations/${encodeURIComponent(name)}`);
     return adminOrganizationFromResource(res.data);
+  },
+  update: async (name: string, { registryStorageLimit }: { registryStorageLimit: number }): Promise<AdminOrganization> => {
+    const res = await apiClient.patch<{ data: JsonApiResource }>(
+      `/admin/organizations/${encodeURIComponent(name)}`, registryStorageLimitDocument(registryStorageLimit),
+    );
+    return adminOrganizationFromResource(res.data);
+  },
+};
+
+interface UsageCapacity {
+  runs: number;
+  jobs: number;
+  syncs: number;
+  seconds: number;
+  minutes: number;
+}
+
+export interface UsageSummary {
+  month: string;
+  organizationName: string;
+  memberCount: number;
+  hosted: UsageCapacity;
+  own: UsageCapacity;
+}
+
+interface UsageSummaryResource {
+  id: string;
+  type: 'usage-summaries';
+  attributes: {
+    month: string;
+    'organization-name': string;
+    'member-count': number;
+    hosted: UsageCapacity;
+    own: UsageCapacity;
+  };
+}
+
+async function getUsageSummary(path: string, month?: string): Promise<UsageSummary> {
+  const query = month ? '?' + new URLSearchParams({ month }).toString() : '';
+  const { data: { attributes } } = await apiClient.get<JsonApiResponse<UsageSummaryResource>>(`${path}${query}`);
+  return {
+    month: attributes.month,
+    organizationName: attributes['organization-name'],
+    memberCount: attributes['member-count'],
+    hosted: attributes.hosted,
+    own: attributes.own,
+  };
+}
+
+export const usageApi = {
+  get: (name: string, month?: string) => getUsageSummary(`/organizations/${encodeURIComponent(name)}/usage`, month),
+};
+
+interface UsageOrganizationResource {
+  id: string;
+  type: 'usage-organizations';
+  attributes: { 'organization-id': string; name: string };
+}
+
+export const adminUsageApi = {
+  get: (id: string, month?: string) => getUsageSummary(`/admin/organizations/${encodeURIComponent(id)}/usage`, month),
+  organizations: async (name: string) => {
+    const query = new URLSearchParams({ q: name });
+    const { data } = await apiClient.get<JsonApiResponse<UsageOrganizationResource[]>>(`/admin/usage-organizations?${query}`);
+    return data.map(({ id, attributes }) => ({ id, organizationId: attributes['organization-id'], name: attributes.name }));
   },
 };
 
@@ -3642,6 +3955,9 @@ export interface DeploymentSettings {
   sync_timeout: number;
   job_log_max_bytes: number;
   cache_size_limit: number;
+  registry_storage_limit?: number;
+  registry_max_concurrent_publishes?: number;
+  registry_max_concurrent_publishes_per_organization?: number;
   runner_rate_limit: { rps: number; burst: number };
   job_rate_limit: { rps: number; burst: number };
   mirror: DeploymentMirror | null;
@@ -3693,6 +4009,11 @@ export function deploymentSettingsFrom(v: unknown): DeploymentSettings {
     sync_timeout: Number(d['sync-timeout']) || 0,
     job_log_max_bytes: Number(d['job-log-max-bytes']) || 0,
     cache_size_limit: Number(d['cache-size-limit']) || 0,
+    ...registryStorageLimitFrom(d['registry-storage-limit']),
+    registry_max_concurrent_publishes: typeof d['registry-max-concurrent-publishes'] === 'number'
+      ? d['registry-max-concurrent-publishes'] : undefined,
+    registry_max_concurrent_publishes_per_organization: typeof d['registry-max-concurrent-publishes-per-organization'] === 'number'
+      ? d['registry-max-concurrent-publishes-per-organization'] : undefined,
     runner_rate_limit: budget(d['runner-rate-limit']),
     job_rate_limit: budget(d['job-rate-limit']),
     mirror: deploymentMirrorFrom(d['mirror']),
@@ -4279,29 +4600,45 @@ function toProvider(item: JsonApiResource): Provider {
   };
 }
 
-export interface ProviderVersion {
-  id: string;
-  provider_id: string;
-  version: string;
-  published_at: string;
-  downloads: number;
-  platforms?: ProviderPlatform[];
-  created_at: string;
-  updated_at: string;
+export const registryStorageApi = {
+  get: async (organizationName: string) => {
+    const { data: { attributes } } = await apiClient.get<{ data: { attributes: {
+      'used-bytes': number;
+      'removing-bytes': number;
+      'limit-bytes': number;
+      'limit-level': 'organization' | 'deployment';
+    } } }>(`/organizations/${encodeURIComponent(organizationName)}/registry/storage`);
+    return {
+      usedBytes: attributes['used-bytes'],
+      removingBytes: attributes['removing-bytes'],
+      limitBytes: attributes['limit-bytes'],
+      limitLevel: attributes['limit-level'],
+    };
+  },
+};
+
+function providerPath(organizationName: string, registryName: string, namespace: string, providerName: string): string {
+  return `/organizations/${encodeURIComponent(organizationName)}/registry-providers/` +
+    `${encodeURIComponent(registryName)}/${encodeURIComponent(namespace)}/${encodeURIComponent(providerName)}`;
 }
 
-export interface ProviderPlatform {
-  id: string;
-  provider_version_id: string;
-  os: string;
-  arch: string;
-  filename: string;
-  shasum: string;
-  binary_path?: string;
-  binary_size?: number;
-  created_at: string;
-  updated_at: string;
-}
+export const registryProvidersApi = {
+  listVersions: async (organizationName: string, registryName: string, namespace: string, providerName: string) => {
+    const path = providerPath(organizationName, registryName, namespace, providerName) + '/versions';
+    const { items } = await fetchAllPages((page, pageSize) =>
+      apiClient.get<JsonApiListResponse>(`${path}?page%5Bnumber%5D=${page}&page%5Bsize%5D=${pageSize}`),
+    );
+    return items.map(({ id, attributes }) => ({
+      id,
+      version: String(attributes?.['version'] ?? ''),
+      size_bytes: Number(attributes?.['size-bytes'] ?? 0),
+      can_delete: booleanPermissions(attributes?.['permissions'])?.['can-delete'] === true,
+      created_at: String(attributes?.['created-at'] ?? ''),
+    }));
+  },
+  deleteVersion: (organizationName: string, registryName: string, namespace: string, providerName: string, version: string) =>
+    apiClient.delete(`${providerPath(organizationName, registryName, namespace, providerName)}/versions/${encodeURIComponent(version)}`),
+};
 
 // Registry API functions
 export const registryApi = {
@@ -4397,8 +4734,7 @@ export const registryApi = {
     // is not unique: the same name can exist under `private` and under `public`.
     get: (organizationName: string, registryName: string, namespace: string, providerName: string) =>
       apiClient.get<{ data: JsonApiResource }>(
-        `/organizations/${encodeURIComponent(organizationName)}/registry-providers/` +
-        `${encodeURIComponent(registryName)}/${encodeURIComponent(namespace)}/${encodeURIComponent(providerName)}`
+        providerPath(organizationName, registryName, namespace, providerName)
       ).then(res => toProvider(res.data)),
 
     // Body is JSON:API. `namespace` is omitted for private providers - the API namespaces those
@@ -4420,8 +4756,7 @@ export const registryApi = {
 
     delete: (organizationName: string, registryName: string, namespace: string, providerName: string) =>
       apiClient.delete(
-        `/organizations/${encodeURIComponent(organizationName)}/registry-providers/` +
-        `${encodeURIComponent(registryName)}/${encodeURIComponent(namespace)}/${encodeURIComponent(providerName)}`
+        providerPath(organizationName, registryName, namespace, providerName)
       ),
 
     publishPlatform: async (
@@ -4439,8 +4774,7 @@ export const registryApi = {
       formData.append('arch', arch);
       formData.append('file', file);
 
-      const url = `${API_BASE_URL}/organizations/${encodeURIComponent(organizationName)}/registry-providers/` +
-        `${encodeURIComponent(registryName)}/${encodeURIComponent(namespace)}/${encodeURIComponent(providerName)}` +
+      const url = `${API_BASE_URL}${providerPath(organizationName, registryName, namespace, providerName)}` +
         `/versions/${encodeURIComponent(version)}/platforms`;
 
       const response = await fetch(url, {
@@ -4639,8 +4973,13 @@ export const organizationMembershipsApi = {
 
 // Teams API (TFE-compatible)
 export const teamsApi = {
-  list: (organizationName: string) =>
-    apiClient.get<{ data: JsonApiResource[]; meta?: { pagination: { 'current-page': number; 'page-size': number; 'prev-page': number | null; 'next-page': number | null; 'total-pages': number; 'total-count': number } } }>(`/organizations/${encodeURIComponent(organizationName)}/teams`).then(res => {
+  list: (organizationName: string, options?: { q?: string; page?: number; pageSize?: number }) => {
+    const params = new URLSearchParams();
+    if (options?.q) params.set('q', options.q);
+    if (options?.page !== undefined) params.set('page[number]', String(options.page));
+    if (options?.pageSize !== undefined) params.set('page[size]', String(options.pageSize));
+    const query = params.size > 0 ? '?' + params.toString() : '';
+    return apiClient.get<{ data: JsonApiResource[]; meta?: { pagination: { 'current-page': number; 'page-size': number; 'prev-page': number | null; 'next-page': number | null; 'total-pages': number; 'total-count': number } } }>(`/organizations/${encodeURIComponent(organizationName)}/teams${query}`).then(res => {
       // Parse JSON:API format to flat Team objects
       return {
         data: (res.data || []).map((item: JsonApiResource) => {
@@ -4661,7 +5000,8 @@ export const teamsApi = {
         }),
         meta: res.meta,
       };
-    }),
+    });
+  },
   get: (id: string, includeMembers?: boolean) => {
     const include = includeMembers ? '?include=organization-memberships' : '';
     return apiClient.get<{ data: JsonApiResource; included?: JsonApiResource[] }>(`/teams/${id}${include}`).then(res => {
@@ -4860,12 +5200,79 @@ function teamTokenFromJsonApi(item: JsonApiResource): TeamToken {
   };
 }
 
+export type TeamAccessScope = 'workspaces' | 'projects';
+type SharedAccessLevel = 'admin' | 'read' | 'write' | 'custom';
+export type WorkspaceAccessLevel = SharedAccessLevel | 'plan';
+export type ProjectAccessLevel = SharedAccessLevel | 'maintain';
+
+export interface WorkspaceAccessPermissions {
+  runs: string;
+  variables: string;
+  'state-versions': string;
+  'sentinel-mocks': string;
+  'workspace-locking': boolean;
+  'run-tasks': boolean;
+}
+
+export interface ProjectAccessPermissions {
+  'project-access': { settings: string; teams: string; 'variable-sets': string };
+  'workspace-access': Omit<WorkspaceAccessPermissions, 'workspace-locking'> & {
+    create: boolean;
+    locking: boolean;
+    move: boolean;
+    delete: boolean;
+  };
+}
+
+type ProjectAccessPatch = {
+  [Group in keyof ProjectAccessPermissions]?: Partial<ProjectAccessPermissions[Group]>;
+};
+
+export const workspaceAccessDefaults: WorkspaceAccessPermissions = {
+  runs: 'read',
+  variables: 'none',
+  'state-versions': 'none',
+  'sentinel-mocks': 'none',
+  'workspace-locking': false,
+  'run-tasks': false,
+};
+
+export const projectAccessDefaults: ProjectAccessPermissions = {
+  'project-access': { settings: 'read', teams: 'none', 'variable-sets': 'none' },
+  'workspace-access': {
+    runs: 'read', variables: 'none', 'state-versions': 'none', 'sentinel-mocks': 'none',
+    create: false, locking: false, move: false, delete: false, 'run-tasks': false,
+  },
+};
+
+interface EffectiveTeamAccessAttributes extends Partial<ProjectAccessPermissions> {
+  'team-id': string;
+  'team-name': string;
+  source: 'workspace' | 'project' | 'organization';
+  'project-id'?: string;
+  'grant-id'?: string;
+  access?: WorkspaceAccessLevel | ProjectAccessLevel;
+  permissions?: WorkspaceAccessPermissions;
+  'organization-access'?: Record<string, boolean>;
+}
+
+export interface EffectiveTeamAccess extends EffectiveTeamAccessAttributes {
+  id: string;
+}
+
+export const teamAccessApi = {
+  list: (scope: TeamAccessScope, id: string) =>
+    apiClient.get<{ data: { id: string; attributes: EffectiveTeamAccessAttributes }[] }>(
+      `/${scope}/${encodeURIComponent(id)}/effective-team-access`,
+    ).then(res => res.data.map(item => ({ id: item.id, ...item.attributes }))),
+};
+
 // Team Project Access API (TFE-compatible)
 export interface TeamProjectAccess {
   id: string;
   team_id: string;
   project_id: string;
-  access?: 'admin' | 'maintain' | 'write' | 'read' | 'custom';
+  access?: ProjectAccessLevel;
   project_settings?: string;
   project_teams?: string;
   project_variable_sets?: string;
@@ -4915,31 +5322,16 @@ export const teamProjectAccessApi = {
       };
     });
   },
-  create: (teamId: string, projectId: string, access: 'admin' | 'maintain' | 'write' | 'read' | 'custom', customPermissions?: {
-    'project-access'?: {
-      settings?: string;
-      teams?: string;
-      'variable-sets'?: string;
-    };
-    'workspace-access'?: {
-      runs?: string;
-      'sentinel-mocks'?: string;
-      'state-versions'?: string;
-      variables?: string;
-      create?: boolean;
-      locking?: boolean;
-      move?: boolean;
-      delete?: boolean;
-      'run-tasks'?: boolean;
-    };
-  }) =>
+  create: (teamId: string, projectId: string, access: ProjectAccessLevel, customPermissions?: ProjectAccessPatch) =>
     apiClient.post<{ data: JsonApiResource }>(`/team-projects`, {
       data: {
         type: 'team-projects',
         attributes: {
           access,
-          ...(customPermissions?.['project-access'] && { 'project-access': customPermissions['project-access'] }),
-          ...(customPermissions?.['workspace-access'] && { 'workspace-access': customPermissions['workspace-access'] }),
+          ...(access === 'custom' && {
+            'project-access': { ...projectAccessDefaults['project-access'], ...customPermissions?.['project-access'] },
+            'workspace-access': { ...projectAccessDefaults['workspace-access'], ...customPermissions?.['workspace-access'] },
+          }),
         },
         relationships: {
           team: { data: { type: 'teams', id: teamId } },
@@ -4947,25 +5339,8 @@ export const teamProjectAccessApi = {
         },
       },
     }),
-  update: (id: string, access?: 'admin' | 'maintain' | 'write' | 'read' | 'custom', customPermissions?: {
-    'project-access'?: {
-      settings?: string;
-      teams?: string;
-      'variable-sets'?: string;
-    };
-    'workspace-access'?: {
-      runs?: string;
-      'sentinel-mocks'?: string;
-      'state-versions'?: string;
-      variables?: string;
-      create?: boolean;
-      locking?: boolean;
-      move?: boolean;
-      delete?: boolean;
-      'run-tasks'?: boolean;
-    };
-  }) =>
-    apiClient.patch<{ data: JsonApiResource }>(`/team-projects/${id}`, {
+  update: (id: string, access?: ProjectAccessLevel, customPermissions?: ProjectAccessPatch) =>
+    apiClient.patch<{ data: JsonApiResource }>(`/team-projects/${encodeURIComponent(id)}`, {
       data: {
         type: 'team-projects',
         id,
@@ -4976,7 +5351,7 @@ export const teamProjectAccessApi = {
         },
       },
     }),
-  delete: (id: string) => apiClient.delete(`/team-projects/${id}`),
+  delete: (id: string) => apiClient.delete(`/team-projects/${encodeURIComponent(id)}`),
 };
 
 // Team Workspace Access API (TFE-compatible)
@@ -4984,7 +5359,7 @@ export interface TeamWorkspaceAccess {
   id: string;
   team_id: string;
   workspace_id: string;
-  access?: 'admin' | 'read' | 'plan' | 'write';
+  access?: WorkspaceAccessLevel;
   runs?: string;
   variables?: string;
   state_versions?: string;
@@ -5002,17 +5377,18 @@ export const teamWorkspaceAccessApi = {
       return {
         data: (res.data || []).map((item: JsonApiResource) => {
           const attrs = item.attributes || {};
+          const permissions: Partial<WorkspaceAccessPermissions> = attrs.permissions ?? attrs;
           return {
             id: item.id,
             team_id: getRelationship(item, 'team')?.id || '',
             workspace_id: getRelationship(item, 'workspace')?.id || '',
             access: attrs.access,
-            runs: attrs.runs,
-            variables: attrs.variables,
-            state_versions: attrs['state-versions'],
-            sentinel_mocks: attrs['sentinel-mocks'],
-            workspace_locking: attrs['workspace-locking'],
-            run_tasks: attrs['run-tasks'],
+            runs: permissions.runs,
+            variables: permissions.variables,
+            state_versions: permissions['state-versions'],
+            sentinel_mocks: permissions['sentinel-mocks'],
+            workspace_locking: permissions['workspace-locking'],
+            run_tasks: permissions['run-tasks'],
             created_at: attrs['created-at'] || '',
             updated_at: attrs['updated-at'] || '',
           };
@@ -5020,12 +5396,13 @@ export const teamWorkspaceAccessApi = {
       };
     });
   },
-  create: (teamId: string, workspaceId: string, access: 'admin' | 'read' | 'plan' | 'write') =>
+  create: (teamId: string, workspaceId: string, access: WorkspaceAccessLevel, permissions?: Partial<WorkspaceAccessPermissions>) =>
     apiClient.post<{ data: JsonApiResource }>(`/team-workspaces`, {
       data: {
         type: 'team-workspaces',
         attributes: {
           access,
+          ...(access === 'custom' && { ...workspaceAccessDefaults, ...permissions }),
         },
         relationships: {
           team: { data: { type: 'teams', id: teamId } },
@@ -5033,17 +5410,18 @@ export const teamWorkspaceAccessApi = {
         },
       },
     }),
-  update: (id: string, access: 'admin' | 'read' | 'plan' | 'write') =>
-    apiClient.patch<{ data: JsonApiResource }>(`/team-workspaces/${id}`, {
+  update: (id: string, access?: WorkspaceAccessLevel, permissions?: Partial<WorkspaceAccessPermissions>) =>
+    apiClient.patch<{ data: JsonApiResource }>(`/team-workspaces/${encodeURIComponent(id)}`, {
       data: {
         type: 'team-workspaces',
         id,
         attributes: {
-          access,
+          ...(access !== undefined && { access }),
+          ...permissions,
         },
       },
     }),
-  delete: (id: string) => apiClient.delete(`/team-workspaces/${id}`),
+  delete: (id: string) => apiClient.delete(`/team-workspaces/${encodeURIComponent(id)}`),
 };
 
 // Effective Permissions API

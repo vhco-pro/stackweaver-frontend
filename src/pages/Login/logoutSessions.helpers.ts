@@ -92,11 +92,11 @@ export function parseSearchSessionsResponse(raw: unknown): SessionRow[] {
  *   - Same-origin absolute URL (`https://sw.vhco.pro/logout/done`)
  *
  * Anything else (cross-origin URL, javascript:, protocol-relative)
- * collapses to the safe default `/login/logout/done` - Zitadel's
- * canonical post-logout landing page that the SPA owns.
+ * falls back to the SPA's logout confirmation page under its mount.
  */
-export function resolvePostLogoutRedirect(raw: string, origin: string): string {
-    const fallback = '/login/logout/done';
+export function resolvePostLogoutRedirect(raw: string, origin: string, basePath = ''): string {
+    const mount = basePath.replace(/\/$/, '');
+    const fallback = `${mount}/login/logout/done`;
     if (!raw) return fallback;
     // protocol-relative `//evil.example.com` - the URL parser would
     // accept this as same-origin if we joined it with `origin`, but
@@ -132,7 +132,7 @@ export function resolvePostLogoutRedirect(raw: string, origin: string): string {
         // Match on the pathname only - preserves query/hash on the rewrite.
         const rewritten = zitadelToSpaPathMap[parsed.pathname];
         if (rewritten) {
-            path = rewritten + parsed.search + parsed.hash;
+            path = mount + rewritten + parsed.search + parsed.hash;
         }
         return path;
     } catch {

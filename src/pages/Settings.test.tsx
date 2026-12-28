@@ -31,15 +31,20 @@ vi.mock('@/hooks/usePermissions', () => ({
 const auth = vi.hoisted(() => ({ session: null as { user: { email: string } } | null }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ session: auth.session }) }));
 
-const probes = vi.hoisted(() => ({ agentPools: vi.fn(), memberships: vi.fn(), get: vi.fn() }));
+const probes = vi.hoisted(() => ({ agentPools: vi.fn(), memberships: vi.fn(), get: vi.fn(), usage: vi.fn() }));
 vi.mock('@/api/client', () => ({
   agentPoolsApi: { list: probes.agentPools },
   organizationMembershipsApi: { list: probes.memberships },
   apiClient: { get: probes.get },
+  usageApi: { get: probes.usage },
   organizationsApi: { get: vi.fn().mockResolvedValue({ id: 'acme', name: 'acme', created_at: '', updated_at: '', permissions: {} }) },
 }));
 
 let client: QueryClient;
+
+beforeEach(() => {
+  probes.usage.mockRejectedValue(Object.assign(new Error('not found'), { status: 404 }));
+});
 
 function renderAt(path: string) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -97,6 +102,25 @@ describe('Settings hub: the platform section', () => {
     expect(screen.queryByText('OpenTofu Versions')).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Platform' })).not.toBeInTheDocument();
     expect(document.querySelector('a[href$="/terraform-versions"]')).toBeNull();
+  });
+});
+
+describe('Settings hub: the usage card', () => {
+  it('links to Usage after the organization usage route answers', async () => {
+    probes.usage.mockResolvedValue({ month: '2026-01' });
+    renderAt('/app/acme/settings');
+
+    expect(await screen.findByRole('link', { name: /Usage/ })).toHaveAttribute('href', '/app/acme/settings/usage');
+  });
+
+  it('omits the Usage link after a 404', async () => {
+    renderAt('/app/acme/settings');
+
+    await waitFor(() => {
+      expect(probes.usage).toHaveBeenCalledWith('acme', undefined);
+      expect(client.isFetching({ queryKey: ['usage-summary'] })).toBe(0);
+      expect(screen.queryByRole('link', { name: /Usage/ })).not.toBeInTheDocument();
+    });
   });
 });
 

@@ -32,6 +32,8 @@ import { JsonSyntaxHighlighter } from '@/components/code/JsonSyntaxHighlighter';
 
 interface OutputViewerProps {
   data: Record<string, unknown>;
+  refreshDriftCount?: number;
+  confirmable?: boolean;
   showJsonViewer?: boolean;
   title?: string; // Optional title (defaults to "OpenTofu Plan" for plan output)
   logs?: string; // Optional raw logs for terminal view (plan phase output)
@@ -393,7 +395,7 @@ function OutputChangeCard({ output }: { output: OutputChange }) {
   );
 }
 
-export function OutputViewer({ data, showJsonViewer = true, title = "OpenTofu Plan", logs, runId }: OutputViewerProps) {
+export function OutputViewer({ data, refreshDriftCount = 0, confirmable = false, showJsonViewer = true, title = "OpenTofu Plan", logs, runId }: OutputViewerProps) {
   const [viewMode] = useState<'readable' | 'json'>('readable');
   
   // Load UI state from localStorage on mount (per-run basis)
@@ -822,6 +824,11 @@ export function OutputViewer({ data, showJsonViewer = true, title = "OpenTofu Pl
               </div>
             </div>
 
+            {confirmable && refreshDriftCount > 0 && (
+              <p className="text-sm text-muted-foreground">
+                Applying updates the state for {refreshDriftCount} drifted {refreshDriftCount === 1 ? 'resource' : 'resources'}.
+              </p>
+            )}
             {/* Resource list or no changes message */}
             {hasChanges || (showDataSources && resourceChanges.length > 0) ? (
               <div className="space-y-3">
@@ -848,13 +855,13 @@ export function OutputViewer({ data, showJsonViewer = true, title = "OpenTofu Pl
                   </div>
                 )}
               </div>
-            ) : (
+            ) : refreshDriftCount === 0 ? (
               <div className="border rounded-lg p-8 text-center text-muted-foreground">
                 <CheckCircle2 className="h-12 w-12 mx-auto mb-3 opacity-50" />
                 <p className="font-medium">No changes detected</p>
                 <p className="text-sm mt-1">This plan would make no changes to your infrastructure.</p>
               </div>
-            )}
+            ) : null}
           </div>
 
           {/* View Raw Output Toggle - Same styling as apply outputs */}

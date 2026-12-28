@@ -3,7 +3,7 @@
 // eslint-disable-next-line no-restricted-imports -- legitimate dependency-based effect
 import { useState, useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { useHref, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import {
@@ -32,6 +32,7 @@ import { workspacesApi, vcsConnectionsApi, projectsApi, agentPoolsApi, terraform
 import { ManualVcsRepository } from '@/components/vcs/ManualVcsRepository';
 import { vcsCanBrowse } from '@/lib/vcs';
 import { VCSProviderSelector } from '@/components/vcs/VCSProviderSelector';
+import { VcsConnectionLoadError } from '@/components/vcs/VcsConnectionLoadError';
 import { VCSProjectSelect } from '@/components/vcs/VCSProjectSelect';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
@@ -40,6 +41,8 @@ import { autoFillWorkspaceName, resolveProjectId } from './CreateWorkspaceDialog
 import { defaultBranchLabel, defaultBranchOption } from './EditWorkspaceDialog.helpers';
 import { VcsConnectionOption } from '@/components/vcs/VcsConnectionOption';
 import { WorkspaceVersionField, type WorkspaceVersionChoice } from './WorkspaceVersionField';
+import { ReadError } from '@/components/layout/ReadError';
+import { useDefaultExecutionPool } from '@/hooks/useDefaultExecutionPool';
 
 interface CreateWorkspaceDialogProps {
   open: boolean;
@@ -55,6 +58,7 @@ export function CreateWorkspaceDialog({
   projectId,
 }: CreateWorkspaceDialogProps) {
   const navigate = useNavigate();
+  const vcsConnectionsHref = useHref(`/app/${orgName}/settings/vcs-connections`);
   const [creating, setCreating] = useState(false);
   
   // Form state
@@ -88,7 +92,7 @@ export function CreateWorkspaceDialog({
   // Projects, VCS connections, agent pools and OpenTofu versions, loaded when the dialog opens.
   // All three queries return what they loaded and the lists are read from the query result: a
   // query function that stored them in state would leave them empty whenever the cache answers.
-  const { data: dialogData, isLoading: loadingVCS } = useQuery({
+  const { data: dialogData, isLoading: loadingDialog } = useQuery({
     queryKey: ['workspace-dialog-data', orgName],
     queryFn: async () => {
       if (!orgName || orgName.trim() === '') {
@@ -98,10 +102,9 @@ export function CreateWorkspaceDialog({
         return null;
       }
 
-      const [tfRes, projectsRes, vcsRes, poolsRes] = await Promise.all([
+      const [tfRes, projectsRes, poolsRes] = await Promise.all([
         terraformVersionsApi.listEnabled().catch(() => undefined),
         projectsApi.list(orgName),
-        vcsConnectionsApi.list(orgName),
         agentPoolsApi.list(orgName),
       ]);
 
@@ -109,7 +112,6 @@ export function CreateWorkspaceDialog({
         tfVersions: Array.isArray(tfRes?.data) ? tfRes.data : [],
         versionConstraints: tfRes?.meta?.['workspace-version-constraints'] === true,
         projects: projectsRes?.data || [],
-        vcsConnections: Array.isArray(vcsRes) ? vcsRes : [],
         agentPools: Array.isArray(poolsRes?.data) ? poolsRes.data : [],
       };
     },
@@ -117,12 +119,20 @@ export function CreateWorkspaceDialog({
   });
   const availableTfVersions = dialogData?.tfVersions ?? [];
   const projects = dialogData?.projects ?? [];
-  const vcsConnections = dialogData?.vcsConnections ?? [];
+  const agentPools = dialogData?.agentPools ?? [];
+  const effectiveProjectId = resolveProjectId(selectedProjectId, projectId, projects);
+  const projectFilter = effectiveProjectId || 'none';
+  const { data: vcsConnections = [], isLoading: loadingConnections, isError: vcsError, refetch: refetchVCS } = useQuery({
+    queryKey: ['vcsConnections', orgName, projectFilter],
+    queryFn: () => vcsConnectionsApi.list(orgName, projectFilter),
+    enabled: open && !!orgName && !loadingDialog,
+  });
   const selectedConnection = vcsConnections.find(conn => conn.id === vcsConnectionId);
   const manualRepository = selectedConnection && !vcsCanBrowse(selectedConnection, 'repository-listing') ? selectedConnection : undefined;
   const genericGit = selectedConnection?.provider === 'git';
-  const agentPools = dialogData?.agentPools ?? [];
-  const effectiveProjectId = resolveProjectId(selectedProjectId, projectId, projects);
+  const inheritedPool = useDefaultExecutionPool(orgName, effectiveProjectId, open && executionMode === 'inherit');
+  const bindingPoolId = executionMode === 'inherit' ? inheritedPool.data : executionMode === 'agent' ? agentPoolId || undefined : null;
+  const loadingVCS = loadingDialog || loadingConnections;
 
   // Load repositories when VCS connection is selected
   const { data: repositories = [], isLoading: loadingRepos } = useQuery({
@@ -131,7 +141,7 @@ export function CreateWorkspaceDialog({
       const repos = await vcsConnectionsApi.listAllRepositories(vcsConnectionId, selectedVcsProject || undefined);
       return repos || [];
     },
-    enabled: !!vcsConnectionId && open && !manualRepository,
+    enabled: !!selectedConnection && open && !manualRepository,
   });
 
   // Load branches when repository is selected
@@ -289,7 +299,15 @@ export function CreateWorkspaceDialog({
             <Label htmlFor="project">Project *</Label>
             <Select
               value={effectiveProjectId}
-              onValueChange={setSelectedProjectId}
+              onValueChange={id => {
+                if (id !== effectiveProjectId) {
+                  setVcsConnectionId('');
+                  setSelectedVcsProject('');
+                  setSelectedRepository('');
+                  setSelectedBranch('');
+                }
+                setSelectedProjectId(id);
+              }}
               required
             >
               <SelectTrigger id="project">
@@ -313,9 +331,12 @@ export function CreateWorkspaceDialog({
                 <Loader2 className="h-4 w-4 animate-spin" />
                 Loading VCS connections...
               </div>
+            ) : vcsError ? (
+              <VcsConnectionLoadError retry={() => { void refetchVCS(); }} />
             ) : vcsConnections.length === 0 ? (
               <VCSProviderSelector
                 orgName={orgName}
+                projectFilter={projectFilter}
                 selectedConnectionId={undefined}
                 onConnectionSelect={(id) => {
                   setVcsConnectionId(id || '');
@@ -345,7 +366,7 @@ export function CreateWorkspaceDialog({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  onClick={() => { window.open(`/app/${orgName}/settings/vcs-connections`, '_blank'); }}
+                  onClick={() => { window.open(vcsConnectionsHref, '_blank'); }}
                   className="w-full text-xs"
                 >
                   <Plus className="h-3 w-3 mr-2" />
@@ -616,7 +637,10 @@ export function CreateWorkspaceDialog({
 
           {/* Run image and identity binding (#933, D6, D8): empty inherits from the project. */}
           <RunImageSelect id="run-image" orgName={orgName} kind="tofu" value={runImageId} onChange={setRunImageId} inheritLabel="Inherit from the project" />
-          <IdentityBindingSelect id="identity-binding" orgName={orgName} poolId={executionMode === 'agent' && agentPoolId ? agentPoolId : undefined} value={identityBindingId} onChange={setIdentityBindingId} inheritLabel="Inherit from the project" />
+          <IdentityBindingSelect id="identity-binding" orgName={orgName} pool={{ id: bindingPoolId }} value={identityBindingId} onChange={setIdentityBindingId} inheritLabel="Inherit from the project" />
+          {executionMode === 'inherit' && inheritedPool.isError && (
+            <ReadError message="Could not load the inherited execution pool" retry={() => { void inheritedPool.refetch(); }} fetching={inheritedPool.isFetching} />
+          )}
 
           <DialogFooter className={cn("pt-6 pb-2", repositorySelectOpen && "pb-6")}>
             <Button

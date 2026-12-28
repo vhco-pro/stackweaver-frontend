@@ -54,6 +54,39 @@ describe('DeploymentSettingsPanel', () => {
     expect(screen.queryByText(/runner/i)).not.toBeInTheDocument();
     // An API that does not report the maximum shows no row for it.
     expect(screen.queryByText('Run timeout maximum')).not.toBeInTheDocument();
+    expect(screen.queryByText('Default registry storage limit')).not.toBeInTheDocument();
+    expect(screen.queryByText('Concurrent registry publishes per replica')).not.toBeInTheDocument();
+    expect(screen.queryByText('Concurrent registry publishes per organization per replica')).not.toBeInTheDocument();
+  });
+
+  it('shows all reported registry values and omits each missing value independently', async () => {
+    const deployment = {
+      images_allowed_registries: [], hosted_default_max_concurrent_jobs: 0, run_timeout_default: 3600,
+      sync_timeout: 600, job_log_max_bytes: 1024, cache_size_limit: 1024,
+      runner_rate_limit: { rps: 5, burst: 10 }, job_rate_limit: { rps: 2, burst: 4 }, mirror: null,
+    };
+    vi.mocked(platformSettingsApi.get).mockResolvedValue({
+      organization_creation: 'everyone',
+      deployment: {
+        ...deployment,
+        registry_storage_limit: 50 * 1024 ** 3,
+        registry_max_concurrent_publishes: 4,
+        registry_max_concurrent_publishes_per_organization: 2,
+      },
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><DeploymentSettingsPanel /></QueryClientProvider>);
+    expect((await screen.findByText('Default registry storage limit')).parentElement).toHaveTextContent('50 GiB');
+    expect(screen.getByText('Concurrent registry publishes per replica').parentElement).toHaveTextContent('4');
+    expect(screen.getByText('Concurrent registry publishes per organization per replica').parentElement).toHaveTextContent('2');
+
+    client.setQueryData(['platformSettings'], {
+      organization_creation: 'everyone',
+      deployment: { ...deployment, registry_max_concurrent_publishes: 1 },
+    });
+    expect(await screen.findByText('1', { exact: true })).toBeInTheDocument();
+    expect(screen.queryByText('Default registry storage limit')).not.toBeInTheDocument();
+    expect(screen.queryByText('Concurrent registry publishes per organization per replica')).not.toBeInTheDocument();
   });
 
   it('shows the largest run timeout the operator allows', async () => {

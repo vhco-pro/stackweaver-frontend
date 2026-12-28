@@ -1,7 +1,8 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-import { Navigate, useLocation } from 'react-router-dom';
+import { Navigate, useHref, useLocation } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
+import { RETURN_URL_KEY } from '@/contexts/authSession';
 
 interface ProtectedRouteProps {
   children: React.ReactNode;
@@ -10,6 +11,7 @@ interface ProtectedRouteProps {
 export function ProtectedRoute({ children }: ProtectedRouteProps) {
   const { session, loading } = useAuth();
   const location = useLocation();
+  const returnPath = useHref(location);
 
   if (loading) {
     return (
@@ -23,15 +25,10 @@ export function ProtectedRoute({ children }: ProtectedRouteProps) {
   }
 
   if (!session) {
-    // Remember where the user was headed so login returns them there instead of the dashboard.
-    // Auth/Callback.tsx already reads this key (and applies the same-origin open-redirect guard);
-    // until now only the Terraform CLI /oauth/authorize flow ever set it, so every other deep link
-    // - a shared workspace URL, or the change_request_url in a notification webhook - was silently
-    // dropped on login. Path only, never an absolute URL, so there is nothing external to honour.
-    //
-    // /auth/* is excluded: bouncing back to a login page after logging in would be a redirect loop.
+    // The callback uses a full navigation, so save the browser path including the router basename.
+    // Skip auth routes so sign-in cannot return to its own entry page.
     if (!location.pathname.startsWith('/auth/')) {
-      sessionStorage.setItem('oauth_return_url', `${location.pathname}${location.search}${location.hash}`);
+      sessionStorage.setItem(RETURN_URL_KEY, returnPath);
     }
     return <Navigate to="/auth/login" replace />;
   }

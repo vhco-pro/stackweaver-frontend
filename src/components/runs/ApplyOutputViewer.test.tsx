@@ -107,7 +107,7 @@ function setup(props: Partial<ViewerProps>) {
     <RunDisplayPreferencesProvider>
       <Fuse>
         <Profiler id="apply-output-viewer" onRender={onRender}>
-          <ApplyOutputViewer logs="" planOutput={planOutput} showJsonViewer={false} {...props} />
+          <ApplyOutputViewer logs="" planOutput={planOutput} showJsonViewer={false} isApplied={false} {...props} />
         </Profiler>
       </Fuse>
     </RunDisplayPreferencesProvider>,
@@ -143,6 +143,13 @@ it('reports a refused resource address copy without claiming success', async () 
   fireEvent.click(screen.getByRole('button', { name: 'Copy address terraform_data.first' }));
   expect(toast.success).not.toHaveBeenCalled();
   await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('Copying resource address failed'); });
+});
+
+it('confirms that applying a refresh-only plan saved the drift to state', () => {
+  setup({ planOutput: { resource_changes: [] }, refreshedResourceCount: 1, isApplied: true });
+
+  expect(screen.getByText('Updated the state for 1 drifted resource.')).toBeVisible();
+  expect(screen.queryByText('No resources were modified')).toBeNull();
 });
 
 describe('ApplyOutputViewer: an apply that failed without naming a resource', () => {
@@ -234,6 +241,7 @@ describe('ApplyOutputViewer: an apply whose plan only moves or imports resources
 
   it('says what the plan moved and imported', () => {
     setup({
+      isApplied: true,
       logs: stateOnlyApply,
       planOutput: {
         resource_changes: [
@@ -249,6 +257,7 @@ describe('ApplyOutputViewer: an apply whose plan only moves or imports resources
 
   it('still says nothing changed for a plan of unchanged resources', () => {
     setup({
+      isApplied: true,
       logs: stateOnlyApply,
       planOutput: {
         resource_changes: [

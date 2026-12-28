@@ -29,6 +29,8 @@ import {
 } from '@/components/ui/select';
 import { organizationsApi, terraformVersionsApi, type Organization } from '@/api/client';
 import { compareVersionsDesc } from '@/lib/semver';
+import { RecentlyDeleted } from '@/components/settings/RecentlyDeleted';
+import { OrgRegistryStorage } from '@/components/settings/OrgRegistryStorage';
 import { OrgRunDefaults } from '@/components/settings/OrgRunDefaults';
 import { toast } from '@/lib/toast';
 
@@ -79,6 +81,8 @@ export default function OrganizationSettings() {
   const [authPolicy, setAuthPolicy] = useState<'password' | 'two_factor_mandatory'>('password');
   const [generalDirty, setGeneralDirty] = useState(false);
   const [savingGeneral, setSavingGeneral] = useState(false);
+  const [retentionDraft, setRetentionDraft] = useState<string>();
+  const [savingRetention, setSavingRetention] = useState(false);
   const [savingFlag, setSavingFlag] = useState<string | null>(null);
   const [lastSyncedKey, setLastSyncedKey] = useState<string | undefined>(undefined);
 
@@ -89,7 +93,7 @@ export default function OrganizationSettings() {
   });
 
   // The API lets only an owner change these settings.
-  const { isOrganizationOwner: isOwner, loading: permissionsLoading } = usePermissions(orgName);
+  const { isOrganizationOwner: isOwner, loading: permissionsLoading, canManageProjects, canManageWorkspaces } = usePermissions(orgName);
 
   // The versions a workspace may run: the open list (enabled versions), without the deprecated
   // ones, newest first, and the installation default the list's meta names (#1069, D4). Any member
@@ -114,6 +118,7 @@ export default function OrganizationSettings() {
   const dataKey = org ? `${org.name}:${org.email ?? ''}:${org.collaborator_auth_policy ?? ''}` : 'none';
   if (dataKey !== lastSyncedKey) {
     setLastSyncedKey(dataKey);
+    setRetentionDraft(undefined);
     if (org) {
       setEmail(org.email ?? '');
       setAuthPolicy(org.collaborator_auth_policy ?? 'password');
@@ -140,6 +145,19 @@ export default function OrganizationSettings() {
       toast.error(err instanceof Error ? err.message : 'Failed to save organization settings');
     } finally {
       setSavingGeneral(false);
+    }
+  };
+
+  const saveRetention = async (days: number) => {
+    setSavingRetention(true);
+    try {
+      await patchOrg({ 'deletion-retention-days': days });
+      setRetentionDraft(undefined);
+      toast.success('Deletion retention saved');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Could not save deletion retention.');
+    } finally {
+      setSavingRetention(false);
     }
   };
 
@@ -193,6 +211,9 @@ export default function OrganizationSettings() {
     );
   }
 
+  const retention = org.deletion_retention_days;
+  const retentionValue = retentionDraft ?? String(retention ?? '');
+  const retentionDays = Number(retentionValue);
   const busy = savingFlag !== null;
   const defaultVersion = org.default_terraform_version ?? '';
   // A default that has since been disabled or deprecated stays selectable, so the control shows
@@ -350,6 +371,9 @@ export default function OrganizationSettings() {
 
       {/* The organization's level of the level rule (#933, D0, D15). */}
       {orgName && <OrgRunDefaults orgName={orgName} org={org} />}
+      {orgName && org.registry_storage_limit !== undefined && (
+        <OrgRegistryStorage key={orgName} orgName={orgName} limit={org.registry_storage_limit} canEdit={isOwner && !permissionsLoading} />
+      )}
 
       {/* Pull request statuses */}
       <Card>
@@ -430,7 +454,27 @@ export default function OrganizationSettings() {
           </div>
         </CardContent>
       </Card>
+      {retention !== undefined && (
+        <Card>
+          <CardHeader><CardTitle>Deletion retention</CardTitle></CardHeader>
+          <CardContent className="flex flex-wrap items-end gap-3">
+            <Field label="Deletion retention (days)" htmlFor="deletion-retention-days"
+              hint="How long future deletions can be recovered. Enter 1 to 365 days.">
+              <Input id="deletion-retention-days" type="number" min={1} max={365} value={retentionValue}
+                disabled={savingRetention} onChange={(event) => { setRetentionDraft(event.target.value); }} />
+            </Field>
+            <GradientButton ramp="app" emphasis="secondary" className="w-auto"
+              disabled={savingRetention || !Number.isInteger(retentionDays) || retentionDays < 1 ||
+              retentionDays > 365 || retentionDays === retention}
+              onClick={() => { void saveRetention(retentionDays); }}>Save retention</GradientButton>
+          </CardContent>
+        </Card>
+      )}
       </fieldset>
+      {orgName && retention !== undefined && (isOwner || canManageProjects || canManageWorkspaces) && (
+        <RecentlyDeleted key={orgName} orgName={orgName} canManageProjects={isOwner || canManageProjects}
+          canManageWorkspaces={isOwner || canManageWorkspaces} canPurge={isOwner} />
+      )}
     </Page>
   );
 }

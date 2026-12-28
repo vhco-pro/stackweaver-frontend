@@ -8,7 +8,10 @@ import { TemplateAccessCard } from './TemplateAccessCard';
 import { TemplateNotificationsCard } from './TemplateNotificationsCard';
 
 const http = vi.hoisted(() => ({ get: vi.fn() }));
-vi.mock('@/api/client', () => ({ apiClient: http, projectsApi: {} }));
+vi.mock('@/api/client', () => ({
+  apiClient: http,
+  projectsApi: { getById: () => Promise.reject(new Error('Project not readable')) },
+}));
 
 it.each([
   {
@@ -23,7 +26,7 @@ it.each([
   {
     section: 'Access',
     path: '/ansible/job-templates/t1/access',
-    card: <TemplateAccessCard templateId="t1" />,
+    card: <TemplateAccessCard templateId="t1" org="acme" projectId="p1" />,
     message: 'Could not load team access',
     empty: 'No team access',
     label: 'Operators',

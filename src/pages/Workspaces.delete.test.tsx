@@ -15,14 +15,33 @@ afterEach(() => { vi.restoreAllMocks(); });
 
 const activeInfrastructure = 'Cannot delete workspace with active infrastructure. Please run a destroy operation first.';
 
+const names: Record<string, string> = { 'ws-one': 'sample', 'ws-two': 'other' };
+
+function fleetPage(gone: string[]) {
+  const rows = Object.entries(names).filter(([id]) => !gone.includes(id));
+  return Response.json({
+    data: rows.map(([id, name]) => ({ id, type: 'workspaces', attributes: { name } })),
+    meta: {
+      'fleet-search': true,
+      pagination: { 'current-page': 1, 'page-size': 20, 'prev-page': null, 'next-page': null, 'total-pages': 1, 'total-count': rows.length },
+    },
+  });
+}
+
 async function openDeleteDialog(conflictDetail?: string | Promise<string>, refreshList?: () => Promise<Response>) {
   const requests: { method: string; path: string }[] = [];
+  const gone: string[] = [];
+  let listed = false;
   vi.spyOn(globalThis, 'fetch').mockImplementation((url, options) => {
     const address = typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
     const path = address.slice(config.apiUrl.length);
     const method = options?.method ?? 'GET';
     if (method === 'GET') {
-      if (refreshList && path.startsWith('/organizations/acme/workspaces?')) return refreshList();
+      if (path.startsWith('/organizations/acme/workspaces?')) {
+        if (listed && refreshList) return refreshList();
+        listed = true;
+        return Promise.resolve(fleetPage(gone));
+      }
       return Promise.resolve(Response.json({ data: [] }));
     }
     requests.push({ method, path });
@@ -31,15 +50,12 @@ async function openDeleteDialog(conflictDetail?: string | Promise<string>, refre
         errors: [{ detail }],
       }, { status: 409 }));
     }
+    gone.push(path.split('/')[2]);
     return Promise.resolve(new Response(null, { status: 204 }));
   });
 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(['effective-permissions', 'acme'], { 'org:manage-workspaces': true });
-  client.setQueryData(['workspaces', 'acme'], [
-    { id: 'ws-one', name: 'sample' },
-    { id: 'ws-two', name: 'other' },
-  ]);
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/app/acme/workspaces']}>
@@ -50,7 +66,7 @@ async function openDeleteDialog(conflictDetail?: string | Promise<string>, refre
 
   const user = userEvent.setup();
   const openFor = async (name: string) => {
-    const row = screen.getByRole('row', { name: new RegExp(name) });
+    const row = await screen.findByRole('row', { name: new RegExp(name) });
     await user.click(within(row).getByRole('button', { name: 'Workspace actions' }));
     await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
   };
@@ -79,14 +95,14 @@ it('allows dismissing the next delete dialog while the workspace list refreshes'
 
     await openFor('other');
     const dialog = screen.getByRole('dialog', { name: 'Delete Workspace' });
-    expect(dialog).toHaveTextContent('"other"');
+    expect(dialog).toHaveTextContent(/"other"\? \S/);
     expect(within(dialog).getByRole('button', { name: 'Delete' })).toBeEnabled();
     expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeEnabled();
     await user.keyboard('{Escape}');
     expect(dialog).not.toBeInTheDocument();
     expect(requests).toEqual([{ method: 'POST', path: '/workspaces/ws-one/actions/safe-delete' }]);
   } finally {
-    finishRefresh(Response.json({ data: [] }));
+    finishRefresh(fleetPage(['ws-one']));
   }
 });
 

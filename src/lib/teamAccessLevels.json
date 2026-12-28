@@ -1,0 +1,252 @@
+{
+  "workspaces": {
+    "levels": [
+      {
+        "value": "read",
+        "description": "View the workspace and its runs, variables, and state.",
+        "allows": ["read workspace", "read run", "read variable", "read state outputs", "download full state"],
+        "refuses": ["read project", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+      },
+      {
+        "value": "plan",
+        "description": "View the workspace and its runs, variables, and state. Queueing a plan requires workspace write access.",
+        "allows": ["read workspace", "read run", "read variable", "read state outputs", "download full state"],
+        "refuses": ["read project", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+      },
+      {
+        "value": "write",
+        "description": "Queue plans, confirm applies, edit variables, lock the workspace, and write state.",
+        "allows": ["read workspace", "read run", "read variable", "read state outputs", "download full state", "queue plan", "confirm apply", "change variable", "lock workspace", "upload state"],
+        "refuses": ["read project", "read project variable set", "read Ansible inventory", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access"]
+      },
+      {
+        "value": "admin",
+        "description": "Manage workspace settings and run task attachments along with Write access. Managing team access also requires organization permission to manage teams.",
+        "allows": ["read workspace", "read run", "read variable", "read state outputs", "download full state", "queue plan", "confirm apply", "change variable", "change workspace settings", "attach run task", "lock workspace", "upload state"],
+        "refuses": ["read project", "read project variable set", "read Ansible inventory", "change project variable set", "change Ansible inventory", "manage workspace team access", "manage project team access"]
+      },
+      {
+        "value": "custom",
+        "description": "Choose individual permissions for runs, variables, state, locking, and run task attachments.",
+        "allows": [],
+        "refuses": ["read workspace", "read project", "read run", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+      }
+    ],
+    "custom": {
+      "permissions": {
+        "runs": [
+          {
+            "value": "read",
+            "description": "View runs.",
+            "allows": ["read run"],
+            "refuses": ["read workspace", "read project", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+          }
+        ],
+        "variables": [
+          {
+            "value": "none",
+            "description": "Give no access to workspace variables.",
+            "allows": [],
+            "refuses": ["read workspace", "read project", "read run", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+          },
+          {
+            "value": "read",
+            "description": "View workspace variables.",
+            "allows": ["read variable"],
+            "refuses": ["read workspace", "read project", "read run", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+          }
+        ],
+        "state-versions": [
+          {
+            "value": "none",
+            "description": "Give no access to state versions or outputs.",
+            "allows": [],
+            "refuses": ["read workspace", "read project", "read run", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+          },
+          {
+            "value": "read-outputs",
+            "description": "View non-sensitive state outputs.",
+            "allows": ["read state outputs"],
+            "refuses": ["read workspace", "read project", "read run", "read variable", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+          },
+          {
+            "value": "read",
+            "description": "View outputs and download full state.",
+            "allows": ["read state outputs", "download full state"],
+            "refuses": ["read workspace", "read project", "read run", "read variable", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+          },
+          {
+            "value": "write",
+            "description": "View outputs, download full state, and upload state when you hold the workspace lock.",
+            "allows": ["read state outputs", "download full state", "upload state"],
+            "refuses": ["read workspace", "read project", "read run", "read variable", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace"]
+          }
+        ],
+        "workspace-locking": [
+          {
+            "value": false,
+            "description": "Give no permission to lock the workspace.",
+            "allows": [],
+            "refuses": ["read workspace", "read project", "read run", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+          },
+          {
+            "value": true,
+            "description": "Lock the workspace and release your own lock.",
+            "allows": ["lock workspace"],
+            "refuses": ["read workspace", "read project", "read run", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "upload state"]
+          }
+        ],
+        "run-tasks": [
+          {
+            "value": false,
+            "description": "Give no permission to manage workspace run tasks.",
+            "allows": [],
+            "refuses": ["read workspace", "read project", "read run", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+          },
+          {
+            "value": true,
+            "description": "Manage run task attachments on the workspace.",
+            "allows": ["attach run task"],
+            "refuses": ["read workspace", "read project", "read run", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+          }
+        ]
+      }
+    }
+  },
+  "projects": {
+    "levels": [
+      {
+        "value": "read",
+        "description": "View the project and its workspaces, project-owned variable sets, and Ansible resources.",
+        "allows": ["read workspace", "read project", "read run", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory"],
+        "refuses": ["queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+      },
+      {
+        "value": "write",
+        "description": "Queue plans, confirm applies, edit workspace variables and state, and manage project-owned variable sets and Ansible resources.",
+        "allows": ["read workspace", "read project", "read run", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "lock workspace", "upload state"],
+        "refuses": ["change workspace settings", "attach run task", "manage workspace team access", "manage project team access"]
+      },
+      {
+        "value": "maintain",
+        "description": "Get Write access and manage the settings and run task attachments of the project's workspaces.",
+        "allows": ["read workspace", "read project", "read run", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "lock workspace", "upload state"],
+        "refuses": ["manage workspace team access", "manage project team access"]
+      },
+      {
+        "value": "admin",
+        "description": "Administer the project's workspaces with Maintain access. Managing project team access also requires organization permission to manage teams.",
+        "allows": ["read workspace", "read project", "read run", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "lock workspace", "upload state"],
+        "refuses": ["manage workspace team access", "manage project team access"]
+      },
+      {
+        "value": "custom",
+        "description": "Choose permissions for project-owned variable sets and for workspaces in this project. Custom access gives no access to Ansible resources.",
+        "allows": [],
+        "refuses": ["read workspace", "read project", "read run", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+      }
+    ],
+    "custom": {
+      "project-access": {
+        "variable-sets": [
+          {
+            "value": "none",
+            "description": "Give no access to project-owned variable sets.",
+            "allows": [],
+            "refuses": ["read workspace", "read project", "read run", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+          },
+          {
+            "value": "read",
+            "description": "View project-owned variable sets.",
+            "allows": ["read project variable set"],
+            "refuses": ["read workspace", "read project", "read run", "read variable", "read state outputs", "download full state", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+          },
+          {
+            "value": "write",
+            "description": "View and change project-owned variable sets.",
+            "allows": ["read project variable set", "change project variable set"],
+            "refuses": ["read workspace", "read project", "read run", "read variable", "read state outputs", "download full state", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+          }
+        ]
+      },
+      "workspace-access": {
+        "runs": [
+          {
+            "value": "read",
+            "description": "View runs.",
+            "allows": ["read run"],
+            "refuses": ["read workspace", "read project", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+          }
+        ],
+        "variables": [
+          {
+            "value": "none",
+            "description": "Give no access to workspace variables.",
+            "allows": [],
+            "refuses": ["read workspace", "read project", "read run", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+          },
+          {
+            "value": "read",
+            "description": "View workspace variables.",
+            "allows": ["read variable"],
+            "refuses": ["read workspace", "read project", "read run", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+          }
+        ],
+        "state-versions": [
+          {
+            "value": "none",
+            "description": "Give no access to state versions or outputs.",
+            "allows": [],
+            "refuses": ["read workspace", "read project", "read run", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+          },
+          {
+            "value": "read-outputs",
+            "description": "View non-sensitive state outputs.",
+            "allows": ["read state outputs"],
+            "refuses": ["read workspace", "read project", "read run", "read variable", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+          },
+          {
+            "value": "read",
+            "description": "View outputs and download full state.",
+            "allows": ["read state outputs", "download full state"],
+            "refuses": ["read workspace", "read project", "read run", "read variable", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+          },
+          {
+            "value": "write",
+            "description": "View outputs, download full state, and upload state when you hold the workspace lock.",
+            "allows": ["read state outputs", "download full state", "upload state"],
+            "refuses": ["read workspace", "read project", "read run", "read variable", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace"]
+          }
+        ],
+        "locking": [
+          {
+            "value": false,
+            "description": "Give no permission to lock the workspace.",
+            "allows": [],
+            "refuses": ["read workspace", "read project", "read run", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+          },
+          {
+            "value": true,
+            "description": "Lock the workspace and release your own lock.",
+            "allows": ["lock workspace"],
+            "refuses": ["read workspace", "read project", "read run", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "upload state"]
+          }
+        ],
+        "run-tasks": [
+          {
+            "value": false,
+            "description": "Give no permission to manage workspace run tasks.",
+            "allows": [],
+            "refuses": ["read workspace", "read project", "read run", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+          },
+          {
+            "value": true,
+            "description": "Manage run task attachments on the workspace.",
+            "allows": ["attach run task"],
+            "refuses": ["read workspace", "read project", "read run", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+          }
+        ]
+      }
+    }
+  }
+}

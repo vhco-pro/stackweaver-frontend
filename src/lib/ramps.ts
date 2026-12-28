@@ -158,6 +158,7 @@ export const SETTINGS_PAGE_RAMPS: Record<string, RampName> = {
   'Settings/Sessions.tsx': 'account',
   'Settings/TeamDetail.tsx': 'account',
   'Settings/TofuVersions.tsx': 'tofuVersions',
+  'Settings/Usage.tsx': 'app',
   'Settings/Users.tsx': 'app',
   'Settings/VCSConnections.tsx': 'integrations',
   'Settings/VariableSets.tsx': 'variableSets',

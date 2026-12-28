@@ -21,6 +21,7 @@ import {
 import { agentPoolsApi, variableSetsApi, type AgentPool } from '@/api/client';
 import { effectiveSettingsApi } from '@/api/runPlacement';
 import type { JsonApiResource } from '@/utils/jsonapi';
+import { identityBindingOptions } from '@/test/identityBindings';
 import JobTemplateDetail from './JobTemplateDetail';
 
 vi.mock('@/api/ansible', () => ({
@@ -57,7 +58,7 @@ vi.mock('@/api/runPlacement', async (importOriginal) => ({
 
 vi.mock('@/hooks/useRunPlacement', () => ({
   useRunImages: () => ({ data: [] }),
-  useIdentityBindingOptions: () => ({ data: [] }),
+  useIdentityBindingOptions: () => ({ data: identityBindingOptions }),
 }));
 
 // The credential, notification and access cards fetch their own data and keep their own tests.
@@ -240,6 +241,48 @@ beforeEach(() => {
     run_timeout: { value: 3600, level: 'organization' },
   };
   serve();
+});
+
+describe('job template identity binding options', () => {
+  it.each([
+    { pool: 'pool-deploy', level: 'project', expected: 'deploy (build-pool)' },
+    { pool: null, level: 'deployment', expected: 'hosted (hosted capacity)' },
+  ])('offers $expected when the template inherits its pool', async ({ pool, level, expected }) => {
+    effective.agent_pool_id = { value: pool, level };
+    const user = userEvent.setup();
+    renderPage();
+
+    await loaded();
+    await user.click(screen.getByRole('button', { name: /^Edit$/ }));
+    const edit = within(await screen.findByRole('dialog'));
+    const binding = edit.getByRole('combobox', { name: 'Identity binding' });
+    await waitFor(() => { expect(binding).toBeEnabled(); });
+    await user.click(binding);
+    await screen.findByRole('option', { name: expected });
+    expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['Inherit', expected]);
+  });
+
+  it('offers the project default pool binding after clearing the template pool', async () => {
+    template.relationships!['agent-pool'] = { data: { id: 'pool-other', type: 'agent-pools' } };
+    effective.agent_pool_id = { value: 'pool-other', level: 'job-template' };
+    vi.mocked(ansibleLaunchPoolsApi.forProject).mockResolvedValue(page([
+      { id: 'pool-deploy', type: 'ansible-launch-pools', attributes: { name: 'build-pool', kind: 'customer', default: true } },
+      { id: 'pool-other', type: 'ansible-launch-pools', attributes: { name: 'other-pool', kind: 'customer', default: false } },
+    ]));
+    const user = userEvent.setup();
+    renderPage();
+
+    await loaded();
+    await user.click(screen.getByRole('button', { name: /^Edit$/ }));
+    const edit = within(await screen.findByRole('dialog'));
+    const pool = await edit.findByRole('combobox', { name: 'Agent pool (optional)' });
+    expect(pool).toHaveTextContent('other-pool');
+    await user.click(pool);
+    await user.click(await screen.findByRole('option', { name: 'Project default (build-pool)' }));
+    await user.click(edit.getByRole('combobox', { name: 'Identity binding' }));
+    await screen.findByRole('option', { name: 'deploy (build-pool)' });
+    expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['Inherit', 'deploy (build-pool)']);
+  });
 });
 
 describe('landing', () => {

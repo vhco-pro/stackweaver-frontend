@@ -1,7 +1,7 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -10,22 +10,88 @@ import WorkspaceDetail from './WorkspaceDetail';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
-function renderWorkspace({ seedWorkspace = true } = {}) {
+function renderWorkspace({ seedWorkspace = true, search = '' } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   if (seedWorkspace) {
     client.setQueryData(['workspace-detail', 'acme', 'sample'], {
-      workspace: { id: 'ws-one', name: 'sample', permissions: {} },
+      workspace: { id: 'ws-one', name: 'sample', auto_apply: true, permissions: {} },
       runs: [], variables: [], variableSets: [], stateVersions: [], platformVariableKeys: [],
     });
   }
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/acme/sample']}>
-        <Routes><Route path="/:orgName/:workspaceName" element={<WorkspaceDetail />} /></Routes>
+      <MemoryRouter initialEntries={[`/acme/sample${search}`]}>
+        <Routes>
+          <Route path="/:orgName/:workspaceName" element={<WorkspaceDetail />} />
+          <Route path="/app/:orgName/workspaces/:workspaceName/runs/:runId" element={<p>Run detail</p>} />
+        </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
+
+it('lets the workspace policy decide auto-apply for a new run', async () => {
+  vi.spyOn(apiClient, 'get').mockResolvedValue({ data: [] });
+  const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: { id: 'run-one', type: 'runs' } });
+  renderWorkspace();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'New run' }));
+  await user.click(screen.getByRole('button', { name: /^Plan & Apply/ }));
+  await waitFor(() => {
+    expect(post).toHaveBeenCalledWith('/runs', {
+      data: {
+        type: 'runs',
+        attributes: {},
+        relationships: { workspace: { data: { type: 'workspaces', id: 'ws-one' } } },
+      },
+    });
+  });
+});
+
+it('lists a run started here after going back to the workspace', async () => {
+  const run = { id: 'run-one', type: 'runs', attributes: { status: 'applied', operation: 'plan-only', 'created-at': '2026-01-01T00:00:00Z' } };
+  let started = false;
+  vi.spyOn(apiClient, 'get').mockImplementation(path => {
+    if (path === '/organizations/acme/workspaces/sample') {
+      return Promise.resolve({ data: { id: 'ws-one', type: 'workspaces', attributes: { name: 'sample' } } });
+    }
+    return Promise.resolve({ data: started && path.startsWith('/workspaces/ws-one/runs') ? [run] : [] });
+  });
+  vi.spyOn(apiClient, 'post').mockImplementation(() => { started = true; return Promise.resolve({ data: run }); });
+  const router = createMemoryRouter([
+    { path: '/app/:orgName/workspaces/:workspaceName', element: <WorkspaceDetail /> },
+    { path: '/app/:orgName/workspaces/:workspaceName/runs/:runId', element: <p>Run detail</p> },
+  ], { initialEntries: ['/app/acme/workspaces/sample'] });
+  // The app keeps what it read for a while, so a return within that time shows the cached list.
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } })}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'New run' }));
+  await user.click(screen.getByRole('button', { name: /^Plan Only/ }));
+  expect(await screen.findByText('Run detail')).toBeInTheDocument();
+  await act(() => router.navigate(-1));
+  await user.click(await screen.findByRole('tab', { name: 'Runs' }));
+  expect(await screen.findByRole('link', { name: 'Plan Only run-one' })).toBeInTheDocument();
+});
+
+it('opens the latest run from its card, which holds no second control', async () => {
+  const run = { id: 'run-one', type: 'runs', attributes: { status: 'applied', operation: 'plan-and-apply', 'created-at': '2026-01-01T00:00:00Z' } };
+  vi.spyOn(apiClient, 'get').mockImplementation(path => {
+    if (path === '/organizations/acme/workspaces/sample') {
+      return Promise.resolve({ data: { id: 'ws-one', type: 'workspaces', attributes: { name: 'sample' } } });
+    }
+    return Promise.resolve({ data: path.startsWith('/workspaces/ws-one/runs') ? [run] : [] });
+  });
+  renderWorkspace({ seedWorkspace: false });
+  const text = await screen.findByText('See details');
+  const card = screen.getByRole('link', { name: /See details/ });
+  expect(within(card).queryByRole('button')).not.toBeInTheDocument();
+  await userEvent.click(text);
+  expect(await screen.findByText('Run detail')).toBeInTheDocument();
+});
 
 it('shows empty tabs for a workspace without state', async () => {
   vi.spyOn(apiClient, 'get').mockRejectedValue(Object.assign(new Error('No state'), { status: 404 }));
@@ -103,6 +169,44 @@ it('shows managed resources, data sources and outputs on the first read', async 
   expect(screen.getByText('region')).toBeInTheDocument();
 });
 
+it.each([
+  { name: 'advertised and writable', offered: true, canWrite: true },
+  { name: 'advertised and read-only', offered: true, canWrite: false },
+  { name: 'unadvertised', offered: false, canWrite: true },
+])('gates run options on the live workspace response when $name', async ({ offered, canWrite }) => {
+  vi.spyOn(apiClient, 'get').mockImplementation(path => {
+    if (path === '/organizations/acme/workspaces/sample') {
+      return Promise.resolve({
+        data: {
+          id: 'ws-one',
+          type: 'workspaces',
+          attributes: { name: 'sample', permissions: { 'can-update-variable': canWrite } },
+        },
+      });
+    }
+    if (path.startsWith('/workspaces/ws-one/runs?')) {
+      return Promise.resolve({ data: [], meta: offered ? { 'run-create-attributes': ['target-addrs', 'variables'] } : {} });
+    }
+    return Promise.resolve({ data: [] });
+  });
+  const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: { id: 'run-created', type: 'runs' } });
+  renderWorkspace({ seedWorkspace: false });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'New run' }));
+
+  expect(Boolean(screen.queryByRole('group', { name: 'Options' }))).toBe(offered);
+  expect(Boolean(screen.queryByRole('button', { name: 'Add run variable' }))).toBe(offered && canWrite);
+  if (offered) {
+    await user.type(screen.getByLabelText('Target addresses'), 'module.net');
+  }
+  await user.click(screen.getByRole('button', { name: /^Plan Only/ }));
+  expect(post).toHaveBeenCalledWith('/runs', expect.objectContaining({
+    data: expect.objectContaining({
+      attributes: { 'plan-only': true, ...(offered && { 'target-addrs': ['module.net'] }) },
+    }),
+  }));
+});
+
 it.each(['Import .env', 'Delete'])('closes the %s dialog on a workspace switch', async (action) => {
   vi.spyOn(apiClient, 'get').mockResolvedValue({ data: [] });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
@@ -127,4 +231,13 @@ it.each(['Import .env', 'Delete'])('closes the %s dialog on a workspace switch',
   await act(() => router.navigate('/acme/workspaces/two?tab=variables'));
   expect(screen.getByRole('heading', { name: 'two', hidden: true })).toBeInTheDocument();
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+it('opens the Team access tab from the workspace URL', async () => {
+  const get = vi.spyOn(apiClient, 'get').mockResolvedValue({ data: [] });
+  renderWorkspace({ search: '?tab=team-access' });
+  expect(await screen.findByRole('tab', { name: 'Team access', selected: true })).toBeVisible();
+  expect(await screen.findByRole('region', { name: 'Granted here' })).toBeVisible();
+  expect(get).toHaveBeenCalledWith('/workspaces/ws-one/effective-team-access');
+  expect(screen.queryByRole('button', { name: 'Add team' })).not.toBeInTheDocument();
 });

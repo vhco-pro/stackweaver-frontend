@@ -1,0 +1,15 @@
+// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+
+import { Button } from '@/components/ui/button';
+
+export function VcsConnectionLoadError({ retry, message = 'Could not load VCS connections.' }: {
+  retry: () => void;
+  message?: string;
+}) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+      <span>{message}</span>
+      <Button type="button" variant="outline" size="sm" onClick={retry}>Retry</Button>
+    </div>
+  );
+}

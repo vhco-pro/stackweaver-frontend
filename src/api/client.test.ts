@@ -12,6 +12,8 @@ import {
   activitiesApi,
   organizationsApi,
   registryApi,
+  registryStorageApi,
+  registryProvidersApi,
   runnersApi,
   runsApi,
   offersRunCreateAttribute,
@@ -27,6 +29,7 @@ import {
   workspacesApi,
   type RunIntent,
 } from './client';
+import { gitCredentialsApi } from './gitCredentials';
 import { refusalsAt, refusedAttribute } from '@/lib/attributeRefusal';
 import { onAuthenticationRequired } from '@/lib/zitadel';
 
@@ -264,6 +267,16 @@ describe('workspacesApi.get', () => {
     const ws = await workspacesApi.get('acme', 'network');
 
     expect(ws.allow_destroy_plan).toBeUndefined();
+    expect(ws.auto_apply_policy).toBeUndefined();
+    expect(ws.plan_expiry_hours).toBeUndefined();
+  });
+
+  it('round-trips an auto-apply policy and a zero confirmation window', async () => {
+    const sent = captureRequest(workspaceResponse({ 'auto-apply-policy': 'creates-only', 'plan-expiry-hours': 0 }));
+    const workspace = await workspacesApi.update('acme', 'network', { auto_apply_policy: 'creates-only', plan_expiry_hours: 0 });
+    expect(sent().body).toEqual({ data: { type: 'workspaces', attributes: { 'auto-apply-policy': 'creates-only', 'plan-expiry-hours': 0 } } });
+    expect(workspace.auto_apply_policy).toBe('creates-only');
+    expect(workspace.plan_expiry_hours).toBe(0);
   });
 });
 
@@ -681,6 +694,66 @@ describe('platform documents (Phase 3)', () => {
     expect(revoke.url).toMatch(/\/admin\/users\/user-1\/actions\/revoke_admin$/);
   });
 
+  it('reads storage usage and the effective limit', async () => {
+    const sent = stubResponses({ body: { data: { id: 'org-1', type: 'registry-storage', attributes: {
+      'used-bytes': 100, 'removing-bytes': 30, 'limit-bytes': 200, 'limit-level': 'organization',
+    } } } });
+
+    await expect(registryStorageApi.get('acme')).resolves.toEqual({
+      usedBytes: 100, removingBytes: 30, limitBytes: 200, limitLevel: 'organization',
+    });
+    expect(sent()[0].url).toMatch(/\/organizations\/acme\/registry\/storage$/);
+  });
+
+  it('lists every provider version with its size and deletes by version on the composite path', async () => {
+    const first = { id: 'v1', type: 'registry-provider-versions', attributes: {
+      version: '1.0.0', 'size-bytes': 2048, permissions: { 'can-delete': true }, 'created-at': '2026-06-01T00:00:00Z',
+    } };
+    const second = { id: 'v2', type: first.type, attributes: {
+      ...first.attributes, version: '2.0.0', 'size-bytes': 512, permissions: { 'can-delete': false },
+    } };
+    const sent = stubResponses(
+      { body: { data: [first], meta: { pagination: { 'next-page': 2 } } } },
+      { body: { data: [second], meta: { pagination: { 'next-page': null } } } },
+      { status: 204 },
+    );
+
+    const versions = await registryProvidersApi.listVersions('acme', 'public', 'vendor', 'cloud');
+    expect(versions).toMatchObject([
+      { id: 'v1', version: '1.0.0', size_bytes: 2048, can_delete: true },
+      { id: 'v2', version: '2.0.0', size_bytes: 512, can_delete: false },
+    ]);
+    await registryProvidersApi.deleteVersion('acme', 'public', 'vendor', 'cloud', '2.0.0+build');
+
+    const [pageOne, pageTwo, deletion] = sent();
+    const path = '/organizations/acme/registry-providers/public/vendor/cloud/versions';
+    expect(new URL(pageOne.url, 'https://stackweaver.test').pathname).toBe('/api/v2' + path);
+    expect(new URL(pageTwo.url, 'https://stackweaver.test').searchParams.get('page[number]')).toBe('2');
+    expect(deletion.url.endsWith(path + '/2.0.0%2Bbuild')).toBe(true);
+    expect(deletion.method).toBe('DELETE');
+  });
+
+  it('writes only the storage limit for an owner or administrator and preserves its absence', async () => {
+    const withLimit = { data: { ...organizationResponse.data, attributes: {
+      ...organizationResponse.data.attributes, 'registry-storage-limit': 0,
+    } } };
+    const sent = stubResponses(
+      { body: organizationResponse }, { body: withLimit }, { body: withLimit },
+    );
+
+    expect(await organizationsApi.get('acme')).not.toHaveProperty('registry_storage_limit');
+    await expect(organizationsApi.updateRegistryStorageLimit('acme', 0)).resolves.toMatchObject({ registry_storage_limit: 0 });
+    await expect(adminOrganizationsApi.update('acme', { registryStorageLimit: 0 })).resolves.toMatchObject({ registry_storage_limit: 0 });
+
+    const [, owner, admin] = sent();
+    for (const request of [owner, admin]) {
+      expect(request.method).toBe('PATCH');
+      expect(request.body).toEqual({ data: { type: 'organizations', attributes: { 'registry-storage-limit': 0 } } });
+    }
+    expect(owner.url).toMatch(/\/organizations\/acme$/);
+    expect(admin.url).toMatch(/\/admin\/organizations\/acme$/);
+  });
+
   it('adminOrganizationsApi and platformSettingsApi read their resources', async () => {
     const sent = stubResponses(
       {
@@ -704,6 +777,9 @@ describe('platform documents (Phase 3)', () => {
                 'sync-timeout': 3600,
                 'job-log-max-bytes': 67108864,
                 'cache-size-limit': 53687091200,
+                'registry-storage-limit': 53687091200,
+                'registry-max-concurrent-publishes': 4,
+                'registry-max-concurrent-publishes-per-organization': 2,
                 'runner-rate-limit': { rps: 20, burst: 40 },
                 'job-rate-limit': { rps: 10, burst: 20 },
                 mirror: {
@@ -740,6 +816,9 @@ describe('platform documents (Phase 3)', () => {
       run_timeout_default: 7200,
       run_timeout_max: 172800,
       cache_size_limit: 53687091200,
+      registry_storage_limit: 53687091200,
+      registry_max_concurrent_publishes: 4,
+      registry_max_concurrent_publishes_per_organization: 2,
       job_rate_limit: { rps: 10, burst: 20 },
     });
     expect(settings.deployment.mirror).toMatchObject({
@@ -791,13 +870,13 @@ describe('platform documents (Phase 3)', () => {
   });
 
   it('the install and authorize steps read the URL from meta', async () => {
-    stubResponses(
+    const sent = stubResponses(
       { body: { meta: { 'install-url': 'https://github.com/apps/sw/installations/new?state=a' } } },
       { body: { meta: { 'auth-url': 'https://github.com/login/oauth/authorize?state=b' } } },
       { body: { meta: { 'auth-url': 'https://app.vssps.visualstudio.com/oauth2/authorize?state=c' } } },
     );
 
-    await expect(vcsConnectionsApi.initiateInstallationWithRedirect('acme', 'https://sw.example/back')).resolves.toBe(
+    await expect(vcsConnectionsApi.initiateInstallationWithRedirect('acme', 'https://sw.example/stack/back', '/back?tab=vcs#connections')).resolves.toBe(
       'https://github.com/apps/sw/installations/new?state=a',
     );
     await expect(vcsConnectionsApi.authorizeGitHubInstallation('acme', '4242', 's')).resolves.toBe(
@@ -806,6 +885,20 @@ describe('platform documents (Phase 3)', () => {
     await expect(vcsConnectionsApi.initiateAzureDevOpsInstallation('acme', 'contoso', '/back')).resolves.toBe(
       'https://app.vssps.visualstudio.com/oauth2/authorize?state=c',
     );
+    const installQuery = new URL(sent()[0].url).searchParams;
+    expect(installQuery.get('redirect')).toBe('https://sw.example/stack/back');
+    expect(installQuery.get('return')).toBe('/back?tab=vcs#connections');
+  });
+
+  it('sends a VCS project filter and reads scope with the relationship total', async () => {
+    const sent = stubResponses({ body: { data: [{
+      type: 'vcs-connections', id: 'vc-1', attributes: { 'organization-scoped': false },
+      relationships: { 'allowed-projects': { data: [{ id: 'project-one', type: 'projects' }], meta: { total: 2 } } },
+    }] } });
+    await expect(vcsConnectionsApi.list('acme', 'project-one,project-two')).resolves.toEqual([
+      expect.objectContaining({ 'organization-scoped': false, allowedProjectIds: ['project-one'], allowedProjectCount: 2 }),
+    ]);
+    expect(new URL(sent()[0].url, 'http://x').searchParams.get('filter[project]')).toBe('project-one,project-two');
   });
 
   it('listAllRepositories follows next-page and maps vcs-repositories back onto Repository', async () => {
@@ -1334,5 +1427,129 @@ describe('workspacesApi: ingress-submodules', () => {
     sent = captureRequest(workspaceResponse());
     await workspacesApi.update('acme', 'network', { description: 'core' });
     expect(attributesOf(sent().body)).toEqual({ description: 'core' });
+  });
+});
+
+it('sends Git credential scope and grants together on the wire', async () => {
+  const sent = captureRequest({ data: { id: 'gitcred-1', type: 'git-credentials', attributes: {} } });
+  await gitCredentialsApi.update('gitcred-1', {
+    vcs_connection_id: 'vc-1', global: false, project_ids: ['project-one'], workspace_ids: [],
+  });
+  const request = sent();
+  expect(request.method).toBe('PATCH');
+  expect(request.url).toMatch(/\/git-credentials\/gitcred-1$/);
+  expect(request.body).toEqual({ data: {
+    id: 'gitcred-1',
+    type: 'git-credentials',
+    attributes: { global: false },
+    relationships: {
+      'vcs-connection': { data: { id: 'vc-1', type: 'vcs-connections' } },
+      projects: { data: [{ id: 'project-one', type: 'projects' }] },
+      workspaces: { data: [] },
+    },
+  } });
+});
+
+describe('workspace fleet search', () => {
+  const pagination = {
+    'current-page': 2, 'page-size': 20, 'prev-page': 1, 'next-page': 3, 'total-pages': 3, 'total-count': 55,
+  };
+
+  function stubList(document: unknown) {
+    const fetch = vi.fn().mockResolvedValue(new Response(JSON.stringify(document), {
+      headers: { 'Content-Type': 'application/json' },
+    }));
+    vi.stubGlobal('fetch', fetch);
+    return () => {
+      expect(fetch).toHaveBeenCalledTimes(1);
+      const [url] = fetch.mock.calls[0] as [string];
+      return new URL(url, 'http://localhost');
+    };
+  }
+
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('sends the fleet filters and reads the counts, projects and effective tags', async () => {
+    const counts = { all: 63, needs_attention: 1, on_hold: 5, errored: 55, running: 1, success: 1 };
+    const url = stubList({
+      data: [{
+        id: 'ws-1', type: 'workspaces', attributes: { name: 'platform', 'latest-change-at': '2026-12-27T00:00:00Z' },
+        relationships: {
+          project: { data: { id: 'project-1', type: 'projects' } },
+          'effective-tag-bindings': { data: [{ id: 'tag-1', type: 'effective-tag-bindings' }] },
+        },
+      }],
+      included: [
+        { id: 'project-1', type: 'projects', attributes: { name: 'Foundation' } },
+        { id: 'tag-1', type: 'effective-tag-bindings', attributes: { key: 'team=name', value: 'blue=green' } },
+      ],
+      meta: { pagination, 'fleet-search': true, 'status-group-counts': counts },
+    });
+
+    const result = await workspacesApi.search('org name', {
+      q: 'net + west', statusGroup: 'errored', projectId: 'project-1',
+      tag: { key: 'team=name', value: 'blue=green' }, page: 2, pageSize: 20,
+      counts: true, include: ['effective_tag_bindings', 'project'],
+    });
+
+    const request = url();
+    expect(request.pathname).toMatch(/\/organizations\/org%20name\/workspaces$/);
+    expect(Object.fromEntries(request.searchParams)).toEqual({
+      q: 'net + west', 'filter[status-group]': 'errored', 'filter[project][id]': 'project-1',
+      'filter[tagged][0][key]': 'team=name', 'filter[tagged][0][value]': 'blue=green',
+      'page[number]': '2', 'page[size]': '20', 'status-group-counts': 'true', include: 'effective_tag_bindings,project',
+    });
+    expect(result.meta).toEqual({ pagination, 'fleet-search': true, 'status-group-counts': counts });
+    expect(result.projects).toEqual([{ id: 'project-1', name: 'Foundation' }]);
+    expect(result.data).toMatchObject([{
+      name: 'platform', latest_change_at: '2026-12-27T00:00:00Z',
+      tags: [{ key: 'team=name', value: 'blue=green' }],
+    }]);
+  });
+
+  it('sends an empty q to detect support and preserves a missing signal', async () => {
+    const url = stubList({ data: [], meta: { pagination } });
+    const result = await workspacesApi.search('acme');
+    expect(url().searchParams.get('q')).toBe('');
+    expect(result.meta['fleet-search']).toBeUndefined();
+  });
+
+  it('requests an exact match when the selected tag value is empty', async () => {
+    const url = stubList({ data: [], meta: { pagination } });
+    await workspacesApi.search('acme', { tag: { key: 'owner', value: '' } });
+    const params = url().searchParams;
+    expect(params.get('filter[tagged][0][key]')).toBe('owner');
+    expect(params.get('filter[tagged][0][value]')).toBe('');
+    expect(params.get('filter[tagged][0][match-empty]')).toBe('true');
+  });
+
+  it('reads the workspace and its organization by workspace ID', async () => {
+    const url = stubList({
+      data: {
+        id: 'ws-120', type: 'workspaces', attributes: { name: 'platform' },
+        relationships: { organization: { data: { id: 'acme', type: 'organizations' } } },
+      },
+    });
+    const result = await workspacesApi.getById('ws-120');
+    expect(url().pathname).toMatch(/\/workspaces\/ws-120$/);
+    expect(result).toMatchObject({ id: 'ws-120', name: 'platform', organization_name: 'acme' });
+  });
+
+  it('searches and pages tag values without splitting keys or values on equals signs', async () => {
+    const url = stubList({
+      data: [{
+        id: 'team%3Dname=blue%3Dgreen', type: 'workspace-tag-values',
+        attributes: { key: 'team=name', value: 'blue=green', 'workspace-count': 41 },
+      }],
+      meta: { pagination },
+    });
+    const result = await workspacesApi.tagValues('acme', { q: 'blue=', page: 2, pageSize: 20 });
+    const request = url();
+    expect(request.pathname).toMatch(/\/organizations\/acme\/workspace-tag-values$/);
+    expect(Object.fromEntries(request.searchParams)).toEqual({ q: 'blue=', 'page[number]': '2', 'page[size]': '20' });
+    expect(result).toEqual({
+      data: [{ id: 'team%3Dname=blue%3Dgreen', key: 'team=name', value: 'blue=green', workspaceCount: 41 }],
+      meta: { pagination },
+    });
   });
 });

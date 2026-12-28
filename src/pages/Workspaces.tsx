@@ -1,13 +1,14 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 // eslint-disable-next-line no-restricted-imports -- legitimate dependency-based effect
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMountEffect } from '@/hooks/useMountEffect';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams, useNavigate } from 'react-router-dom';
+import { useInfiniteQuery, useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { isWorkspaceUnsafeDeleteConflict, workspacesApi, organizationsApi, projectsApi, changeRequestsApi, type Organization, type Project, type Workspace } from '@/api/client';
 import { usePermissions } from '@/hooks/usePermissions';
 import { EditWorkspaceDialog } from '@/components/workspace/EditWorkspaceDialog';
+import { useWorkspaceSearchText, workspaceSearchDelay } from '@/components/workspaces/useWorkspaceSearchText';
 import { getRunStatus, getRunOperation, getAttribute, type JsonApiResource } from '@/utils/jsonapi';
 import {
   hasActiveWorkspaceRun,
@@ -15,10 +16,12 @@ import {
   latestRunResource,
   countWorkspacesByStatus,
   workspaceMatchesStatus,
-  workspaceStatusCategory,
+  readWorkspaceFilters,
   type WorkspaceStatusFilter,
 } from './Workspaces.helpers';
 import { useOrganization } from '@/contexts/OrganizationContext';
+import { DeletionNotice } from '@/components/settings/DeletionNotice';
+import { useDeletionRetention } from '@/hooks/useDeletionRetention';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Page } from '@/components/layout/Page';
@@ -26,6 +29,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Input } from '@/components/ui/input';
 import { SearchField } from '@/components/ui/search-field';
+import { Skeleton } from '@/components/ui/skeleton';
 import { StatusBadge } from '@/components/runs/StatusBadge';
 import { computeDisplayStatus } from '@/utils/runStatus';
 import {
@@ -77,41 +81,155 @@ import { toast } from '@/lib/toast';
 type StatusFilter = WorkspaceStatusFilter;
 const emptyOrganizations: Organization[] = [];
 
-/** Status filters the URL may deep-link into, so `?status=needs_attention` from the dashboard lands here. */
-const URL_STATUS_FILTERS: StatusFilter[] = ['needs_attention', 'errored', 'running', 'on_hold', 'success'];
-
-function statusFilterFromUrl(): StatusFilter {
-  const requested = new URLSearchParams(window.location.search).get('status');
-  return URL_STATUS_FILTERS.find(f => f === requested) ?? 'all';
+interface WorkspaceWithStats extends Workspace {
+  project?: Pick<Project, 'id' | 'name'>;
+  latestRun?: JsonApiResource;
 }
 
-interface WorkspaceWithStats extends Workspace {
-  project?: Project;
-  organization?: Organization;
-  latestRun?: JsonApiResource; // JSON:API format - use helper functions to access properties
+type WorkspaceTag = NonNullable<ReturnType<typeof readWorkspaceFilters>['tag']>;
+
+function WorkspaceTagFilter({ org, tag, onChange }: {
+  org: string;
+  tag?: WorkspaceTag;
+  onChange: (tag?: WorkspaceTag) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const { text, q, change, reset } = useWorkspaceSearchText();
+  const search = useRef<HTMLInputElement>(null);
+  const options = useRef<HTMLDivElement>(null);
+  const values = useInfiniteQuery({
+    queryKey: ['workspaces', org, 'tag-values', q],
+    queryFn: ({ pageParam }) => workspacesApi.tagValues(org, { q, page: pageParam }),
+    initialPageParam: 1,
+    getNextPageParam: response => response.meta.pagination['next-page'] ?? undefined,
+    enabled: open,
+  });
+  const searching = text !== q;
+  const tags = searching ? [] : values.data?.pages.flatMap(page => page.data) ?? [];
+  return (
+    <DropdownMenu open={open} onOpenChange={next => { setOpen(next); if (!next) reset(); }}>
+      <DropdownMenuTrigger asChild>
+        <Button type="button" variant="outline" aria-label="Filter by tag" className="max-w-56">
+          <span className="truncate">{tag ? `${tag.key}: ${tag.value}` : 'Tags'}</span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        className="w-64"
+        onFocus={event => { if (event.target === event.currentTarget) search.current?.focus(); }}
+      >
+        <SearchField
+          ref={search}
+          value={text}
+          aria-label="Search tags"
+          placeholder="Search tags..."
+          onChange={event => change(event.target.value)}
+          onKeyDown={event => {
+            if (event.key === 'ArrowDown') {
+              event.preventDefault();
+              options.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus();
+            }
+            if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation();
+          }}
+        />
+        <div ref={options} className="max-h-60 overflow-y-auto">
+          <DropdownMenuItem onSelect={() => onChange()}>All Tags</DropdownMenuItem>
+          {(searching || values.isLoading) && <Skeleton className="m-2 h-8" aria-label="Loading tags" />}
+          {!searching && values.isError && (
+            <DropdownMenuItem onSelect={event => { event.preventDefault(); void values.refetch(); }}>
+              Retry loading tags
+            </DropdownMenuItem>
+          )}
+          {!searching && values.isSuccess && tags.length === 0 && (
+            <p className="p-2 text-sm text-muted-foreground">{q ? 'No matching tags' : 'No tags yet'}</p>
+          )}
+          {tags.map(value => (
+            <DropdownMenuItem key={value.id} onSelect={() => onChange({ key: value.key, value: value.value })}>
+              <span className="min-w-0 flex-1 truncate">{value.key}: {value.value}</span>
+              <span className="tabular-nums text-muted-foreground">{value.workspaceCount}</span>
+            </DropdownMenuItem>
+          ))}
+          {!searching && values.hasNextPage && (
+            <DropdownMenuItem
+              disabled={values.isFetching}
+              onSelect={event => { event.preventDefault(); void values.fetchNextPage(); }}
+            >
+              More tags
+            </DropdownMenuItem>
+          )}
+        </div>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
 }
 
 export default function Workspaces() {
   const { orgName } = useParams<{ orgName: string }>();
+  const { currentOrg } = useOrganization();
+  const selectedOrg = orgName || currentOrg?.name || '';
+  return <WorkspaceList key={selectedOrg} selectedOrg={selectedOrg} orgName={orgName} />;
+}
+
+function WorkspaceList({ selectedOrg, orgName }: { selectedOrg: string; orgName?: string }) {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { currentOrg } = useOrganization();
-  // Prefer orgName from URL params, fallback to currentOrg from context
-  const selectedOrg = orgName || currentOrg?.name || '';
-  const [searchQuery, setSearchQuery] = useState('');
-  // Seeded from `?status=` so the dashboard's attention cards can deep-link into a bucket. Read once
-  // at mount: the filter is user state from then on, and re-reading it would fight the controls.
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>(statusFilterFromUrl);
-  const [tagFilter, setTagFilter] = useState<string>('');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { q, status: statusFilter, tag: tagFilter, page: currentPage } = readWorkspaceFilters(searchParams);
+  const [draft, setDraft] = useState<{ params: URLSearchParams; value: string }>();
+  const searchQuery = draft?.params === searchParams ? draft.value : q;
+  const searchTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const activeParams = useRef<URLSearchParams | null>(null);
+  useEffect(() => {
+    activeParams.current = searchParams;
+    return () => {
+      activeParams.current = null;
+      clearTimeout(searchTimer.current);
+    };
+  }, [searchParams]);
+
+  function updateUrl(changes: Record<string, string | undefined>, replace = false) {
+    clearTimeout(searchTimer.current);
+    const next = new URLSearchParams(searchParams);
+    for (const [key, value] of Object.entries(changes)) {
+      if (value === undefined) next.delete(key);
+      else next.set(key, value);
+    }
+    if (next.toString() !== searchParams.toString()) setSearchParams(next, { replace });
+  }
+
+  function searchChanged(value: string) {
+    setDraft({ params: searchParams, value });
+    clearTimeout(searchTimer.current);
+    searchTimer.current = setTimeout(() => {
+      updateUrl({ q: value || undefined, page: undefined }, true);
+    }, workspaceSearchDelay);
+  }
+
+  const setStatusFilter = (status: StatusFilter) =>
+    updateUrl({ q: searchQuery || undefined, status: status === 'all' ? undefined : status, page: undefined });
+  const setTagFilter = (tag?: WorkspaceTag) =>
+    updateUrl({ q: searchQuery || undefined, 'tag-key': tag?.key, 'tag-value': tag?.value, page: undefined });
+  const setCurrentPage = (page: number) => {
+    if (searchQuery !== q) {
+      updateUrl({ q: searchQuery || undefined, page: undefined });
+      return;
+    }
+    updateUrl({ page: page === 1 ? undefined : String(page) });
+  };
+  const clearFilters = () => {
+    setDraft({ params: searchParams, value: '' });
+    updateUrl({ q: undefined, status: undefined, 'tag-key': undefined, 'tag-value': undefined, page: undefined });
+  };
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const deletionRetention = useDeletionRetention(selectedOrg, deleteDialogOpen);
   const [workspaceToDelete, setWorkspaceToDelete] = useState<WorkspaceWithStats | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [forceDeleteMode, setForceDeleteMode] = useState(false);
   const [deleteConfirmName, setDeleteConfirmName] = useState('');
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [workspaceToEdit, setWorkspaceToEdit] = useState<WorkspaceWithStats | null>(null);
-  const [currentPage, setCurrentPage] = useState(1);
   const itemsPerPage = 20;
 
   // Filing a change request is a per-workspace action on the row's menu, alongside Edit and Delete.
@@ -132,7 +250,11 @@ export default function Workspaces() {
   useMountEffect(() => {
     const { open, clearUrl, clearStorage } = evaluatePendingCreateDialog(selectedOrg, orgName);
     if (open) setCreateDialogOpen(true);
-    if (clearUrl) window.history.replaceState({}, '', window.location.pathname);
+    if (clearUrl) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('openDialog');
+      setSearchParams(next, { replace: true });
+    }
     if (clearStorage) localStorage.removeItem('pendingWorkspaceDialog');
   });
 
@@ -153,45 +275,53 @@ export default function Workspaces() {
     }
   }, [orgName, navigate, currentOrg, organizations]);
 
-  // Fetch and enrich workspaces with project info and latest run from server
-  const { isLoading: loading, isError: loadFailed, data: workspacesData, refetch: refetchWorkspaces } = useQuery({
-    queryKey: ['workspaces', selectedOrg],
+  const queryKey = ['workspaces', selectedOrg, 'fleet', itemsPerPage, q, statusFilter, tagFilter?.key, tagFilter?.value, currentPage];
+  const { isPending: loading, isError, isFetching, data: workspacesData, refetch: refetchWorkspaces, isPlaceholderData } = useQuery({
+    queryKey,
     queryFn: async () => {
-      const [workspacesRes, projectsRes] = await Promise.all([
-        workspacesApi.list(selectedOrg),
-        projectsApi.list(selectedOrg),
-      ]);
-      const allWorkspaces = workspacesRes.data || [];
-      const projects = projectsRes.data || [];
-
-      // Enrich workspaces with project info and convert server-side latest_run
-      // to JsonApiResource format for compatibility with existing UI helpers
-      const enrichedWorkspaces: WorkspaceWithStats[] = allWorkspaces.map((workspace) => {
-        const project = projects.find(p => p.id === workspace.project_id);
-        const org = organizations.find(o => o.name === selectedOrg);
-
-        // Convert flat latest_run from API to JsonApiResource shape
-        const latestRun = latestRunResource(workspace);
-
-        return {
-          ...workspace,
-          project,
-          organization: org,
-          latestRun,
-        };
+      const result = await workspacesApi.search(selectedOrg, {
+        q,
+        statusGroup: statusFilter === 'all' ? undefined : statusFilter,
+        tag: tagFilter,
+        page: currentPage,
+        pageSize: itemsPerPage,
+        counts: true,
+        include: ['effective_tag_bindings', 'project'],
       });
-
-      return enrichedWorkspaces;
+      const fleet = result.meta['fleet-search'] === true;
+      const [list, projects] = fleet ? [result, result.projects] : await Promise.all([
+        workspacesApi.list(selectedOrg),
+        projectsApi.list(selectedOrg).then(response => response.data),
+      ]);
+      const projectsById = new Map(projects.map(project => [project.id, project]));
+      const workspaces: WorkspaceWithStats[] = list.data.map(workspace => ({
+        ...workspace,
+        project: projectsById.get(workspace.project_id),
+        latestRun: latestRunResource(workspace),
+      }));
+      return {
+        workspaces,
+        fleet,
+        pagination: result.meta.pagination,
+        counts: result.meta['status-group-counts'],
+      };
     },
     enabled: !!selectedOrg,
-    // Poll every 5s while any workspace has an active run; stop once none do.
-    // React Query re-evaluates this after each fetch, so it resumes when a new
-    // run appears (replaces the old setInterval + latest-workspaces ref).
-    refetchInterval: (query) => (hasActiveWorkspaceRun(query.state.data ?? []) ? 5000 : false),
+    placeholderData: (previous, previousQuery) => {
+      if (previousQuery?.queryKey.length === queryKey.length
+        && queryKey.slice(0, -1).every((part, index) => part === previousQuery.queryKey[index])) {
+        return previous;
+      }
+    },
+    refetchInterval: ({ state: { data } }) =>
+      data?.counts?.running || data?.counts?.on_hold || hasActiveWorkspaceRun(data?.workspaces ?? []) ? 5000 : false,
   });
 
-  // Derive workspaces from query data
-  const workspaces = workspacesData ?? [];
+  const workspaces = workspacesData?.workspaces ?? [];
+  const fleet = workspacesData?.fleet === true;
+  const loadFailed = isError && !workspacesData;
+  const invalidateFleet = () =>
+    queryClient.invalidateQueries({ queryKey: ['workspaces', selectedOrg] });
 
   const handleDeleteWorkspace = async (force = false) => {
     if (!workspaceToDelete || !selectedOrg) return;
@@ -209,20 +339,20 @@ export default function Workspaces() {
       } else {
         await workspacesApi.safeDeleteById(workspaceToDelete.id);
       }
+      void queryClient.invalidateQueries({ queryKey: ['deleted-resources', selectedOrg, 'deleted-workspaces'] });
       toast.success('Workspace deleted successfully');
       setDeleteDialogOpen(false);
       setWorkspaceToDelete(null);
       setForceDeleteMode(false);
       setDeleteConfirmName('');
 
-      // Optimistically remove the deleted workspace immediately so UI feels snappy
-      queryClient.setQueryData<WorkspaceWithStats[]>(
-        ['workspaces', selectedOrg],
-        (prev) => prev?.filter(w => w.id !== workspaceToDelete.id) ?? []
-      );
-
-      // Refresh the enriched list in the background without blocking the next dialog.
-      void refetchWorkspaces();
+      if (activeParams.current === searchParams && currentPage > 1 && currentPage === totalPages && paginatedWorkspaces.length === 1) {
+        setCurrentPage(currentPage - 1);
+      }
+      // The row goes at once; the fleet refreshes in the background without blocking the next dialog.
+      queryClient.setQueryData<typeof workspacesData>(queryKey, prev =>
+        prev && { ...prev, workspaces: prev.workspaces.filter(w => w.id !== workspaceToDelete.id) });
+      void invalidateFleet();
     } catch (error: unknown) {
       if (!force && isWorkspaceUnsafeDeleteConflict(error)) {
         setForceDeleteMode(true);
@@ -258,6 +388,7 @@ export default function Workspaces() {
   };
 
   const getLatestChangeTime = (workspace: WorkspaceWithStats) => {
+    if (fleet && workspace.latest_change_at) return new Date(workspace.latest_change_at);
     if (workspace.latestRun) {
       const completedAt = getAttribute<string>(workspace.latestRun, 'completed-at');
       const createdAt = getAttribute<string>(workspace.latestRun, 'created-at');
@@ -290,28 +421,17 @@ export default function Workspaces() {
     return `${diffYears} year${diffYears > 1 ? 's' : ''} ago`;
   };
 
-  // Filter workspaces
-  const filteredWorkspaces = workspaces.filter(workspace => {
-    // Search filter
-    const matchesSearch = searchQuery === '' ||
-      workspace.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      workspace.description?.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      workspace.vcs_repository?.toLowerCase().includes(searchQuery.toLowerCase());
-
-    // Status filter (shared with the dashboard's attention strip - see Workspaces.helpers.ts)
+  const filteredWorkspaces = fleet ? workspaces : workspaces.filter(workspace => {
+    const text = searchQuery.toLowerCase();
+    const matchesSearch = !text || [workspace.name, workspace.description, workspace.vcs_repository]
+      .some(value => value?.toLowerCase().includes(text));
     const matchesStatus = workspaceMatchesStatus(workspace.latestRun, statusFilter);
-
-    // Tag filter - match on an exact effective tag (key=value)
-    const matchesTag = tagFilter === '' || tagFilter === 'all' ||
-      (workspace.tags?.some(t => `${t.key}=${t.value}` === tagFilter) ?? false);
-
+    const matchesTag = !tagFilter || workspace.tags?.some(tag => tag.key === tagFilter.key && tag.value === tagFilter.value);
     return matchesSearch && matchesStatus && matchesTag;
   });
 
-  // Distinct effective tags across all workspaces, as sorted "key=value" options for the tag filter.
-  const availableTags = Array.from(
-    new Set(workspaces.flatMap(w => (w.tags ?? []).map(t => `${t.key}=${t.value}`)))
-  ).sort();
+  const legacyTags = new Map(workspaces.flatMap(workspace => (workspace.tags ?? [])
+    .map(tag => [JSON.stringify([tag.key, tag.value]), tag] as const)));
 
   const fileChangeRequest = useMutation({
     mutationFn: () =>
@@ -327,31 +447,24 @@ export default function Workspaces() {
     onError: (e: unknown) => { toast.error(e instanceof Error ? e.message : 'Failed to file change request'); },
   });
 
-  // Aggregate stats: workspaces counted by their latest run's bucket, not runs within workspaces.
-  const aggregateStats = countWorkspacesByStatus(workspaces);
-
-  // Workspaces whose latest run is executing (drives the spinner on the Running counter).
-  const totalRunningRuns = workspaces.filter(
-    w => workspaceStatusCategory(w.latestRun) === 'running',
-  ).length;
-
-  // Derive totalPages from filtered workspaces
-  const totalPages = Math.ceil(filteredWorkspaces.length / itemsPerPage);
-
-  // Pagination
-  const paginatedWorkspaces = filteredWorkspaces.slice(
-    (currentPage - 1) * itemsPerPage,
-    currentPage * itemsPerPage
+  const counts = workspacesData?.counts;
+  const localCounts = fleet ? undefined : countWorkspacesByStatus(workspaces);
+  const pagination = workspacesData?.pagination;
+  const visiblePage = fleet ? pagination?.['current-page'] ?? currentPage : currentPage;
+  const totalCount = fleet ? pagination?.['total-count'] ?? 0 : filteredWorkspaces.length;
+  const totalPages = fleet ? pagination?.['total-pages'] ?? 0 : Math.ceil(totalCount / itemsPerPage);
+  const pageOutOfRange = totalCount > 0 && visiblePage > totalPages;
+  useEffect(() => {
+    if (!pageOutOfRange || isPlaceholderData || searchQuery !== q) return;
+    const next = new URLSearchParams(searchParams);
+    if (totalPages === 1) next.delete('page');
+    else next.set('page', String(totalPages));
+    setSearchParams(next, { replace: true });
+  }, [pageOutOfRange, isPlaceholderData, q, searchQuery, searchParams, setSearchParams, totalPages]);
+  const paginatedWorkspaces = fleet ? workspaces : filteredWorkspaces.slice(
+    (currentPage - 1) * itemsPerPage, currentPage * itemsPerPage,
   );
-
-  // A search, a status bucket or a tag narrows the list. A list that is empty only because of
-  // one of them is not an empty state: the header keeps the action and the card offers to clear.
-  const filtersActive = searchQuery !== '' || statusFilter !== 'all' || (tagFilter !== '' && tagFilter !== 'all');
-  const clearFilters = () => {
-    setSearchQuery('');
-    setStatusFilter('all');
-    setTagFilter('all');
-  };
+  const filtersActive = searchQuery !== '' || statusFilter !== 'all' || !!tagFilter;
 
   // Defined once and handed to both the header and the empty-state card: the header does not
   // render it while there is nothing to list, so the action never appears twice.
@@ -361,7 +474,7 @@ export default function Workspaces() {
       New Workspace
     </GradientButton>
   ) : undefined;
-  const listState = loading ? 'loading' : loadFailed ? 'error' : workspaces.length === 0 && !filtersActive ? 'empty' : 'ready';
+  const listState = loading ? 'loading' : loadFailed ? 'error' : totalCount === 0 && !filtersActive ? 'empty' : 'ready';
   const header = (
     <PageHeader
       icon={FolderOpen}
@@ -372,61 +485,53 @@ export default function Workspaces() {
     />
   );
 
-  if (loading) {
-    return (
-      <Page>
-        {header}
-        <div className="flex min-h-[400px] items-center justify-center">
-          <div className="text-center space-y-4">
-            <Loader2 className="h-8 w-8 animate-spin mx-auto text-primary" />
-            <p className="text-muted-foreground">Loading workspaces...</p>
-          </div>
-        </div>
-      </Page>
-    );
-  }
-
   return (
     <Page>
       {header}
+      {!loading && !loadFailed && (
+        <StatusFilterChips className="p-3 sm:p-4 bg-muted/50 rounded-lg border border-border/40">
+          <StatusFilterChip icon={Layers} label="All" count={counts?.all ?? workspaces.length} tone="purple"
+            active={statusFilter === 'all'} onClick={() => { setStatusFilter('all'); }} />
+          <StatusFilterChip icon={AlertTriangle} label="Needs Attention" count={counts?.needs_attention ?? localCounts?.needsAttention ?? 0} tone="orange"
+            active={statusFilter === 'needs_attention'} onClick={() => { setStatusFilter('needs_attention'); }} />
+          <StatusFilterChip icon={XCircle} label="Errored" count={counts?.errored ?? localCounts?.errored ?? 0} tone="red"
+            active={statusFilter === 'errored'} onClick={() => { setStatusFilter('errored'); }} />
+          <StatusFilterChip icon={Loader2} iconClassName={(counts?.running ?? localCounts?.running ?? 0) > 0 ? 'animate-spin' : undefined}
+            label="Running" count={counts?.running ?? localCounts?.running ?? 0} tone="blue"
+            active={statusFilter === 'running'} onClick={() => { setStatusFilter('running'); }} />
+          <StatusFilterChip icon={Pause} label="On Hold" count={counts?.on_hold ?? localCounts?.onHold ?? 0} tone="gray"
+            active={statusFilter === 'on_hold'} onClick={() => { setStatusFilter('on_hold'); }} />
+          <StatusFilterChip icon={CheckCircle2} label="Success" count={counts?.success ?? localCounts?.success ?? 0} tone="green"
+            active={statusFilter === 'success'} onClick={() => { setStatusFilter('success'); }} />
+        </StatusFilterChips>
+      )}
 
-      {/* Stats Bar: icon and count only once the full labels no longer fit */}
-      <StatusFilterChips className="p-3 sm:p-4 bg-muted/50 rounded-lg border border-border/40">
-        <StatusFilterChip icon={Layers} label="All" count={workspaces.length} tone="purple"
-          active={statusFilter === 'all'} onClick={() => { setStatusFilter('all'); }} />
-        <StatusFilterChip icon={AlertTriangle} label="Needs Attention" count={aggregateStats.needsAttention} tone="orange"
-          active={statusFilter === 'needs_attention'} onClick={() => { setStatusFilter('needs_attention'); }} />
-        <StatusFilterChip icon={XCircle} label="Errored" count={aggregateStats.errored} tone="red"
-          active={statusFilter === 'errored'} onClick={() => { setStatusFilter('errored'); }} />
-        <StatusFilterChip icon={Loader2} iconClassName={totalRunningRuns > 0 ? 'animate-spin' : undefined}
-          label="Running" count={aggregateStats.running} tone="blue"
-          active={statusFilter === 'running'} onClick={() => { setStatusFilter('running'); }} />
-        <StatusFilterChip icon={Pause} label="On Hold" count={aggregateStats.onHold} tone="gray"
-          active={statusFilter === 'on_hold'} onClick={() => { setStatusFilter('on_hold'); }} />
-        <StatusFilterChip icon={CheckCircle2} label="Success" count={aggregateStats.success} tone="green"
-          active={statusFilter === 'success'} onClick={() => { setStatusFilter('success'); }} />
-      </StatusFilterChips>
-
-      {/* Search and Filters */}
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-4">
         <SearchField
-          className="flex-1 max-w-md"
+          className="flex-1 max-w-md max-sm:max-w-none max-sm:basis-full"
           placeholder="Search workspaces..."
           aria-label="Search workspaces"
           value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
+          onChange={event => searchChanged(event.target.value)}
         />
-        <Select value={tagFilter} onValueChange={setTagFilter}>
-          <SelectTrigger className="w-[150px]">
-            <SelectValue placeholder="Tags" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All Tags</SelectItem>
-            {availableTags.map(tag => (
-              <SelectItem key={tag} value={tag}>{tag.replace('=', ': ')}</SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+        {!loading && !loadFailed && (fleet ? (
+          <WorkspaceTagFilter org={selectedOrg} tag={tagFilter} onChange={setTagFilter} />
+        ) : (
+          <Select
+            value={tagFilter ? JSON.stringify([tagFilter.key, tagFilter.value]) : 'all'}
+            onValueChange={value => setTagFilter(legacyTags.get(value))}
+          >
+            <SelectTrigger aria-label="Filter by tag" className="w-[150px]">
+              <SelectValue placeholder="Tags" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Tags</SelectItem>
+              {[...legacyTags.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([id, pair]) => (
+                <SelectItem key={id} value={id}>{pair.key}: {pair.value}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ))}
         <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as StatusFilter)}>
           <SelectTrigger className="w-[150px]">
             <SelectValue placeholder="Status" />
@@ -453,8 +558,28 @@ export default function Workspaces() {
         )}
       </div>
 
-      {/* Workspaces Table */}
-      {paginatedWorkspaces.length > 0 ? (
+      {isError && workspacesData && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <p role="status" className="text-sm text-muted-foreground">Could not refresh workspaces</p>
+          <Button type="button" variant="outline" size="sm" disabled={isFetching}
+            onClick={() => { void refetchWorkspaces(); }}>
+            Retry
+          </Button>
+        </div>
+      )}
+
+      {loading || pageOutOfRange ? (
+        <div role="status" className="space-y-3">
+          <span className="sr-only">Loading workspaces...</span>
+          {[0, 1, 2, 3].map(row => <Skeleton key={row} className="h-14 w-full" />)}
+        </div>
+      ) : loadFailed ? (
+        <PageEmptyState
+          icon={AlertTriangle}
+          title="Could not load workspaces"
+          action={<Button variant="outline" onClick={() => { void refetchWorkspaces(); }}>Retry</Button>}
+        />
+      ) : paginatedWorkspaces.length > 0 ? (
         <div className="border rounded-lg border-border/40 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full">
@@ -487,9 +612,9 @@ export default function Workspaces() {
                           <div className="font-medium group-hover:text-primary transition-colors">
                             {workspace.name}
                           </div>
-                          {workspace.project && (
+                          {(workspace.project || fleet) && (
                             <div className="text-xs text-muted-foreground mt-0.5">
-                              {workspace.project.name}
+                              {workspace.project?.name ?? 'Restricted project'}
                             </div>
                           )}
                         </div>
@@ -582,7 +707,7 @@ export default function Workspaces() {
             </table>
           </div>
         </div>
-      ) : filtersActive ? (
+      ) : totalCount === 0 && filtersActive ? (
         <PageEmptyState
           icon={FolderOpen}
           title="No workspaces found"
@@ -590,27 +715,27 @@ export default function Workspaces() {
           filtered
           onClearFilters={clearFilters}
         />
-      ) : (
+      ) : totalCount === 0 ? (
         <PageEmptyState
           icon={FolderOpen}
           title="No workspaces found"
           description="Create your first workspace to start managing infrastructure"
           action={listState === 'empty' ? newWorkspaceAction : undefined}
         />
-      )}
+      ) : null}
 
       {/* Pagination */}
-      {totalPages > 1 && (
-        <div className="flex items-center justify-between">
+      {!loading && !loadFailed && !pageOutOfRange && totalPages > 1 && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-sm text-muted-foreground">
-            Showing {((currentPage - 1) * itemsPerPage) + 1}-{Math.min(currentPage * itemsPerPage, filteredWorkspaces.length)} of {filteredWorkspaces.length}
+            Showing {((visiblePage - 1) * itemsPerPage) + 1}-{Math.min(visiblePage * itemsPerPage, totalCount)} of {totalCount}
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setCurrentPage(p => Math.max(1, p - 1))}
-              disabled={currentPage === 1}
+              onClick={() => setCurrentPage(Math.max(1, currentPage - 1))}
+              disabled={currentPage === 1 || isPlaceholderData}
             >
               Previous
             </Button>
@@ -632,6 +757,7 @@ export default function Workspaces() {
                     variant={currentPage === pageNum ? "default" : "outline"}
                     size="sm"
                     onClick={() => setCurrentPage(pageNum)}
+                    disabled={isPlaceholderData}
                     className="w-10"
                   >
                     {pageNum}
@@ -642,8 +768,8 @@ export default function Workspaces() {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => setCurrentPage(p => Math.min(totalPages, p + 1))}
-              disabled={currentPage === totalPages}
+              onClick={() => setCurrentPage(Math.min(totalPages, currentPage + 1))}
+              disabled={currentPage === totalPages || isPlaceholderData}
             >
               Next
             </Button>
@@ -658,8 +784,7 @@ export default function Workspaces() {
           onOpenChange={(open) => {
             setCreateDialogOpen(open);
             if (!open) {
-              // Refresh workspaces when dialog closes (with full enrichment)
-              void refetchWorkspaces();
+              void invalidateFleet();
             }
           }}
           orgName={orgName}
@@ -674,15 +799,13 @@ export default function Workspaces() {
             setEditDialogOpen(open);
             if (!open) {
               setWorkspaceToEdit(null);
-              // Refresh workspaces when dialog closes (with full enrichment)
-              void refetchWorkspaces();
+              void invalidateFleet();
             }
           }}
           orgName={orgName}
           workspace={workspaceToEdit}
           onUpdated={() => {
-            // Refresh workspaces after update (with full enrichment)
-            void refetchWorkspaces();
+            void invalidateFleet();
           }}
         />
       )}
@@ -756,15 +879,18 @@ export default function Workspaces() {
             <DialogDescription>
               {forceDeleteMode ? (
                 <>
-                  This workspace may be managing infrastructure. Force deleting removes the workspace and all its data and leaves any managed resources in place.
+                  This workspace may be managing infrastructure. Force deleting removes the workspace{deletionRetention === undefined ? ' and all its data' : ''} and leaves any managed resources in place.
                   This may leave orphaned infrastructure in your cloud provider.
+                  {deletionRetention !== undefined && <> <DeletionNotice days={deletionRetention} /></>}
                   <br /><br />
                   Type <strong>{workspaceToDelete?.name}</strong> to confirm.
                 </>
               ) : (
                 <>
-                  Are you sure you want to delete the workspace &quot;{workspaceToDelete?.name}&quot;?
-                  This action cannot be undone and will delete all associated runs, state versions, and variables.
+                  Are you sure you want to delete the workspace &quot;{workspaceToDelete?.name}&quot;?{' '}
+                  <DeletionNotice days={deletionRetention}>
+                    This action cannot be undone and will delete all associated runs, state versions, and variables.
+                  </DeletionNotice>
                 </>
               )}
             </DialogDescription>

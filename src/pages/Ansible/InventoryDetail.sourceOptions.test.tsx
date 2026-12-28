@@ -17,8 +17,9 @@ import {
   ansibleCredentialsApi,
   ansibleSchedulesApi,
 } from '@/api/ansible';
-import { vcsConnectionsApi, azureOIDCConfigApi, permissionsApi, type EffectivePermissions } from '@/api/client';
+import { vcsConnectionsApi, azureOIDCConfigApi, organizationsApi, permissionsApi, projectsApi, type EffectivePermissions, type Project } from '@/api/client';
 import { toast } from '@/lib/toast';
+import { identityBindingOptions } from '@/test/identityBindings';
 import InventoryDetail from './InventoryDetail';
 
 vi.mock('@/api/ansible', () => ({
@@ -34,6 +35,8 @@ vi.mock('@/api/client', () => ({
   vcsConnectionsApi: { list: vi.fn() },
   azureOIDCConfigApi: { list: vi.fn() },
   permissionsApi: { getEffective: vi.fn() },
+  projectsApi: { getById: vi.fn() },
+  organizationsApi: { get: vi.fn() },
 }));
 
 vi.mock('@/api/runPlacement', async (original) => ({
@@ -43,7 +46,7 @@ vi.mock('@/api/runPlacement', async (original) => ({
 
 vi.mock('@/hooks/useRunPlacement', () => ({
   useRunImages: () => ({ data: [] }),
-  useIdentityBindingOptions: () => ({ data: [] }),
+  useIdentityBindingOptions: () => ({ data: identityBindingOptions }),
 }));
 
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -133,6 +136,29 @@ describe('InventoryDetail source address and grouping options', () => {
     vi.mocked(permissionsApi.getEffective).mockResolvedValue({} as EffectivePermissions);
     vi.mocked(ansibleInventorySourcesApi.create).mockResolvedValue({ data: source('aws') });
     vi.mocked(ansibleInventorySourcesApi.update).mockResolvedValue({ data: source('aws') });
+    vi.mocked(organizationsApi.get).mockResolvedValue({ id: 'acme', name: 'acme', created_at: '', updated_at: '' });
+  });
+
+  it.each([
+    { projectId: 'proj-1', expected: 'deploy (build-pool)' },
+    { projectId: undefined, expected: 'hosted (hosted capacity)' },
+  ])('offers $expected for a source in project $projectId', async ({ projectId, expected }) => {
+    vi.mocked(ansibleInventoriesApi.get).mockResolvedValue({
+      data: {
+        id: 'inv-1', type: 'ansible-inventories', attributes: { name: 'cloud', 'inventory-type': 'dynamic' },
+        relationships: projectId ? { project: { data: { id: projectId, type: 'projects' } } } : undefined,
+      },
+    });
+    vi.mocked(projectsApi.getById).mockResolvedValue({
+      id: 'proj-1', default_execution_mode: 'agent', settings_overwritten: true, default_agent_pool_id: 'pool-deploy',
+    } as Project);
+    mockSources(source('aws'));
+    const user = userEvent.setup();
+    await openSources(user);
+    const edit = within(await openEdit(user));
+    await user.click(edit.getByRole('combobox', { name: 'Identity binding' }));
+    await screen.findByRole('option', { name: expected });
+    expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['Inherit', expected]);
   });
 
   it.each([

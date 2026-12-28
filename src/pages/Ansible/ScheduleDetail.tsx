@@ -374,8 +374,11 @@ function SchedulePage({ orgName, scheduleId }: { orgName: string; scheduleId: st
             </button>
           </Card>
           <Card className="p-0">
-            <button type="button" onClick={() => { setSection('runs'); }} className="flex w-full flex-col items-start gap-1.5 rounded-xl px-[15px] py-[13px] text-left hover:bg-slate-900/[0.03] dark:hover:bg-white/[0.04]">
-              <span className={cellKey}><Play aria-hidden="true" className="h-3.5 w-3.5" />Last run</span>
+            {/* The button covers the tile; the link to the run lies above it. */}
+            <div className="relative flex w-full flex-col items-start gap-1.5 rounded-xl px-[15px] py-[13px] text-left hover:bg-slate-900/[0.03] dark:hover:bg-white/[0.04]">
+              <button type="button" onClick={() => { setSection('runs'); }} className={cn(cellKey, 'after:absolute after:inset-0 after:rounded-xl focus-visible:outline-hidden focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring')}>
+                <Play aria-hidden="true" className="h-3.5 w-3.5" />Last run
+              </button>
               {schedule.last_run_at && schedule.last_run_status ? (
                 <>
                   <span className={cn(cellValue, 'flex flex-wrap items-center gap-[7px]')}>
@@ -385,12 +388,12 @@ function SchedulePage({ orgName, scheduleId }: { orgName: string; scheduleId: st
                       <RunPill outcome={outcomeOf(schedule.last_run_status)} />
                     )}
                     {schedule.last_job_id && (
-                      <Link to={`/app/${orgName}/ansible/jobs/${schedule.last_job_id}`} onClick={(e) => { e.stopPropagation(); }} className={cn('font-mono font-semibold hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center', textScale.mono)}>
+                      <Link to={`/app/${orgName}/ansible/jobs/${schedule.last_job_id}`} className={cn('relative font-mono font-semibold hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center', textScale.mono)}>
                         {schedule.last_job_id.slice(0, 12)}
                       </Link>
                     )}
                     {lastWorkflowRun && schedule.workflow_id && (
-                      <Link to={workflowRunHref(orgName, schedule.workflow_id, lastWorkflowRun)} onClick={(e) => { e.stopPropagation(); }} className={cn('font-mono font-semibold hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center', textScale.mono)}>
+                      <Link to={workflowRunHref(orgName, schedule.workflow_id, lastWorkflowRun)} className={cn('relative font-mono font-semibold hover:underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center', textScale.mono)}>
                         {lastWorkflowRun.slice(0, 12)}
                       </Link>
                     )}
@@ -404,7 +407,7 @@ function SchedulePage({ orgName, scheduleId }: { orgName: string; scheduleId: st
                 <span className={cn(cellValue, 'font-normal text-muted-foreground')}>No runs yet</span>
               )}
               {lastSkip && <span className={cellSub}>{lastSkip}</span>}
-            </button>
+            </div>
           </Card>
         </div>
 

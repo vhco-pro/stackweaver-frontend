@@ -21,6 +21,7 @@ import { useVcsRepoBrowser } from './useVcsRepoBrowser';
 
 interface PlaybookSourcePickerProps {
   organizationName: string;
+  projectId?: string | null;
   /** Registered playbooks for the registered-mode dropdown. */
   playbooks: AnsiblePlaybook[];
   /**
@@ -45,7 +46,7 @@ interface PlaybookSourcePickerProps {
  * parents should remount the picker per dialog open (key it on the dialog-open
  * flag) so a stale browse tree never survives a cancel.
  */
-export function PlaybookSourcePicker({ organizationName, playbooks, offeredOnly, value, onChange, disabled }: PlaybookSourcePickerProps) {
+export function PlaybookSourcePicker({ organizationName, projectId, playbooks, offeredOnly, value, onChange, disabled }: PlaybookSourcePickerProps) {
   const [mode, setMode] = useState<'registered' | 'browse'>(value?.kind === 'file' ? 'browse' : 'registered');
   // The last file picked in browse mode, kept for display even when the pick
   // resolved to an already-registered playbook (a registered selection).
@@ -60,6 +61,7 @@ export function PlaybookSourcePicker({ organizationName, playbooks, offeredOnly,
     value?.kind === 'file'
       ? { connectionId: value.connectionId, repository: value.repository, branch: value.branch }
       : undefined,
+    projectId ?? 'none',
   );
 
   const manualFile = !vcsCanBrowse(browser.connection, 'file-browsing');

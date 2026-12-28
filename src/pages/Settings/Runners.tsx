@@ -428,14 +428,14 @@ export default function Runners() {
             </Surface>
             {runners.map((runner) => (
               <Surface key={runner.id} variant="glass" interactive="transition" highlight={selected.has(runner.id) ? 'purple' : undefined} className="p-6">
-                <div className="flex items-start justify-between gap-4">
+                <div className="flex items-start justify-between gap-4 max-sm:flex-wrap">
                   <Checkbox
                     className="mt-1.5"
                     checked={selected.has(runner.id)}
                     onCheckedChange={() => { setSelected((prev) => toggleOne(prev, runner.id)); }}
                     aria-label={`Select launcher ${runner.name}`}
                   />
-                  <div className="flex-1">
+                  <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-3 mb-2">
                       <div className={cn('w-3 h-3 rounded-full', getStatusColor(runner.status))} />
                       <Link 
@@ -465,7 +465,7 @@ export default function Runners() {
                     </div>
                     <div className="text-sm text-muted-foreground space-y-1">
                       <p>
-                        {runner.hostname && <span>{runner.hostname}</span>}
+                        {runner.hostname && <span className="wrap-anywhere">{runner.hostname}</span>}
                         {runner.ip_address && <span className="ml-2">({runner.ip_address})</span>}
                       </p>
                       <p>
@@ -489,7 +489,7 @@ export default function Runners() {
                       </p>
                     </div>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex gap-2 max-sm:w-full max-sm:justify-end">
                     <Button variant="outline" size="sm" onClick={() => openEdit(runner)}>
                       <Settings2 className="h-4 w-4 mr-1" />
                       Edit

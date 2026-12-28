@@ -10,7 +10,7 @@ export function ReadError({ message, retry, fetching }: {
   return (
     <div role="alert" className="flex flex-wrap items-center gap-3 p-3 text-sm text-destructive">
       <span>{message}</span>
-      <Button variant="outline" size="sm" onClick={retry} disabled={fetching}>Try again</Button>
+      <Button type="button" variant="outline" size="sm" onClick={retry} disabled={fetching}>Try again</Button>
     </div>
   );
 }

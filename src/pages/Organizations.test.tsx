@@ -12,13 +12,14 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { accountApi, organizationsApi, platformSettingsApi, type Organization, type UserProfile } from '@/api/client';
+import { accountApi, deletedResourcesApi, organizationsApi, platformSettingsApi, type Organization, type UserProfile } from '@/api/client';
 import { toast } from '@/lib/toast';
 import Organizations from './Organizations';
 
 vi.mock('@/api/client', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/api/client')>(),
   accountApi: { details: vi.fn() },
+  deletedResourcesApi: { list: vi.fn(), restore: vi.fn() },
   organizationsApi: { list: vi.fn(), create: vi.fn(), delete: vi.fn() },
   platformSettingsApi: { get: vi.fn() },
 }));
@@ -67,6 +68,7 @@ const SUBSTITUTE =
 describe('Organizations: creation follows the account permission', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(deletedResourcesApi.list).mockResolvedValue([]);
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ data: [] }))));
   });
   afterEach(() => vi.unstubAllGlobals());
@@ -107,6 +109,30 @@ describe('Organizations: creation follows the account permission', () => {
     expect(screen.getByRole('button', { name: /Create Organization/ })).toBeInTheDocument();
     expect(platformSettingsApi.get).not.toHaveBeenCalled();
   });
+  it('lets an owner restore their last deleted organization', async () => {
+    const user = userEvent.setup();
+    vi.mocked(accountApi.details).mockResolvedValue(profile(false));
+    vi.mocked(organizationsApi.list).mockResolvedValue({ data: [], total: 0 });
+    vi.mocked(deletedResourcesApi.list).mockResolvedValueOnce([{
+      id: 'gone', type: 'deleted-organizations', attributes: {
+        name: 'last-org', project: null, 'deleted-at': '2026-06-01T10:00:00Z',
+        'deleted-by': 'user-1', 'purge-after': '2026-07-01T10:00:00Z',
+        'state-version-count': 0, 'current-state-serial': null, 'state-bytes': 0,
+        'run-count': 0, 'configuration-version-count': 0, 'workspace-count': 0,
+      },
+    }]);
+    vi.mocked(deletedResourcesApi.restore).mockResolvedValue({});
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Actions for last-org' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Restore' }));
+    await user.click(screen.getByRole('button', { name: 'Restore' }));
+    await waitFor(() => {
+      expect(deletedResourcesApi.restore).toHaveBeenCalledWith('deleted-organizations', 'gone', undefined);
+      expect(screen.queryByText('last-org')).not.toBeInTheDocument();
+    });
+  });
+
 
   it('gives opening and deleting the card separate controls', async () => {
     vi.mocked(accountApi.details).mockResolvedValue(profile(true));

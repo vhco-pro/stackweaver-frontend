@@ -833,6 +833,7 @@ export default function JobTemplates() {
             <PlaybookSourcePicker
               key={String(createDialogOpen)}
               organizationName={selectedOrg}
+              projectId={defaultProject}
               playbooks={playbooks}
               value={playbookSelection}
               onChange={handlePlaybookChange}

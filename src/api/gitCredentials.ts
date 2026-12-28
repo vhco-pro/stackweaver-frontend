@@ -34,8 +34,7 @@ export interface GitCredential {
 
 /**
  * The writable attributes of a Git credential. An omitted field is left as it is. `kind` is read
- * on create only, and the grants (`workspace_ids`, `project_ids`) too: an existing credential
- * changes its grants through the relationship routes.
+ * on create only. The grant lists replace the corresponding relationships when supplied.
  */
 export interface GitCredentialInput {
   name?: string;
@@ -143,7 +142,7 @@ export const gitCredentialsApi = {
       .then(res => gitCredentialFromJsonApi(res.data)),
   update: (id: string, input: GitCredentialInput): Promise<GitCredential> =>
     apiClient
-      .patch<{ data: JsonApiResource }>(credentialPath(id), gitCredentialDocument({ ...input, kind: undefined, workspace_ids: undefined, project_ids: undefined }, id))
+      .patch<{ data: JsonApiResource }>(credentialPath(id), gitCredentialDocument({ ...input, kind: undefined }, id))
       .then(res => gitCredentialFromJsonApi(res.data)),
   delete: (id: string) => apiClient.delete(credentialPath(id)),
   grantWorkspaces: (id: string, workspaceIds: string[]) =>

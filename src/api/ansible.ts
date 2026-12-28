@@ -1102,12 +1102,14 @@ export const ansiblePlaybooksApi = {
     repository: string;
     branch?: string;
     path?: string;
+    project_id?: string;
   }) => {
     const query = new URLSearchParams({
       vcs_connection_id: params.vcs_connection_id,
       repository: params.repository,
     });
     if (params.branch) query.set('branch', params.branch);
+    if (params.project_id) query.set('project_id', params.project_id);
     if (params.path) query.set('path', params.path);
     return apiClient.get<JsonApiListResponse<JsonApiResource>>(
       `/organizations/${organizationName}/ansible/vcs-playbook-files?${query.toString()}`

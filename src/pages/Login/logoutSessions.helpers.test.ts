@@ -103,6 +103,18 @@ describe('parseSearchSessionsResponse', () => {
 });
 
 describe('resolvePostLogoutRedirect', () => {
+    it.each([
+        ['', '/stack/login/logout/done'],
+        ['https://unrelated.example.test/', '/stack/login/logout/done'],
+        ['/logout/done?reason=manual#bye', '/stack/login/logout/done?reason=manual#bye'],
+        ['/loginname?authRequest=V2_1', '/stack/login/loginname?authRequest=V2_1'],
+        ['/stack/login/logout/done', '/stack/login/logout/done'],
+        ['https://sw.vhco.pro/stack', '/stack'],
+        ['/other/app', '/other/app'],
+    ])('resolves %j with a mounted frontend', (target, expected) => {
+        expect(resolvePostLogoutRedirect(target, 'https://sw.vhco.pro', '/stack')).toBe(expected);
+    });
+
     const ORIGIN = 'https://sw.vhco.pro';
     const SAFE_DEFAULT = '/login/logout/done';
 

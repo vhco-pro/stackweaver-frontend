@@ -1,7 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { useState } from 'react';
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { Link, useNavigate } from 'react-router-dom';
 import { organizationInvitationsApi, organizationsApi, type Organization } from '@/api/client';
@@ -9,6 +9,8 @@ import { useOrganization } from '@/contexts/OrganizationContext';
 import { useOrganizationInvitations } from '@/hooks/useOrganizationInvitations';
 import { formatDate, readDateFormat } from '@/lib/timeFormat';
 import { usePlatformAdmin } from '@/hooks/usePlatformAdmin';
+import { RecentlyDeletedOrganizations } from '@/components/settings/RecentlyDeleted';
+import { DeletionNotice } from '@/components/settings/DeletionNotice';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Page } from '@/components/layout/Page';
@@ -42,6 +44,7 @@ export default function Organizations() {
   const [confirmName, setConfirmName] = useState('');
   const [formData, setFormData] = useState({ name: '', description: '' });
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const { refreshOrganizations, switchOrganization } = useOrganization();
   // Whether this person may create organizations: TFE's `permissions.can-create-organizations`
   // on the account resource, which reflects the deployment's organization-creation setting.
@@ -141,6 +144,7 @@ export default function Organizations() {
     setDeleting(true);
     try {
       await organizationsApi.delete(organizationToDelete.name);
+      await queryClient.invalidateQueries({ queryKey: ['deleted-organizations'] });
       toast.success('Organization deleted successfully');
       setDeleteDialogOpen(false);
       setOrganizationToDelete(null);
@@ -353,6 +357,11 @@ export default function Organizations() {
         </DialogContent>
       </Dialog>
 
+      <RecentlyDeletedOrganizations onChanged={async () => {
+        await refreshOrganizations();
+        fetchOrganizations();
+      }} />
+
       {/* Delete Organization Dialog */}
       <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
         <DialogContent>
@@ -360,8 +369,14 @@ export default function Organizations() {
             <DialogTitle>Delete Organization</DialogTitle>
             <DialogDescription asChild>
               <div className="text-sm text-muted-foreground">
-                This action cannot be undone. This will permanently delete the organization &quot;{organizationToDelete?.name}&quot;
-                and all associated resources including:
+                {organizationToDelete?.deletion_retention_days === undefined ? (
+                  <>This action cannot be undone. This will permanently delete the organization &quot;{organizationToDelete?.name}&quot;
+                    and all associated resources including:</>
+                ) : (
+                  <>Delete the organization &quot;{organizationToDelete.name}&quot; and revoke its API keys and agent pool tokens.
+                    {' '}<DeletionNotice days={organizationToDelete.deletion_retention_days} />
+                    {' '}Purge removes the retained resources, including:</>
+                )}
                 <ul className="list-disc list-inside mt-2 space-y-1 text-sm">
                   <li>All projects and workspaces</li>
                   <li>All runs, state versions, and configuration versions</li>

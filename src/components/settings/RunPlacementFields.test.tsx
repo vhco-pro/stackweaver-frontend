@@ -6,6 +6,7 @@
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { IdentityBindingSelect, InheritedBindingHint, InheritedHint } from './RunPlacementFields';
 import { bindingsForPool } from '@/lib/runPlacement';
@@ -36,7 +37,7 @@ describe('bindingsForPool', () => {
     expect(bindingsForPool(options, 'pool-1').map(o => o.binding.id)).toEqual(['a', 'c']);
   });
 
-  it('offers every binding while the pool is not chosen here (inherited)', () => {
+  it('offers every binding for an unrestricted picker', () => {
     expect(bindingsForPool(options, undefined)).toHaveLength(3);
   });
 });
@@ -67,13 +68,49 @@ function stubBindings(filtered: string[]) {
   return urls;
 }
 
-function withQueries(children: ReactNode) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function withQueries(children: ReactNode, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
-describe('IdentityBindingSelect on an inventory', () => {
+describe('IdentityBindingSelect', () => {
   afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('lets the user retry a failed list without claiming the saved binding is unavailable', async () => {
+    stubBindings([]);
+    vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ errors: [{ status: '403', title: 'Forbidden' }] }), {
+      status: 403, headers: { 'Content-Type': 'application/json' },
+    }));
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    render(withQueries(<IdentityBindingSelect id="b" orgName="acme" pool={{ id: 'pool-1' }} value="ib-1" onChange={onChange} />));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Could not load identity bindings');
+    expect(screen.queryByText(/The selected binding is unavailable/)).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'Identity binding' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: 'Identity binding' })).toHaveTextContent('deploy (build-pool)');
+    });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('names the saved binding and explains when changing pools makes it unavailable', async () => {
+    stubBindings([]);
+    const onChange = vi.fn();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const picker = (id: string) => <IdentityBindingSelect id="b" orgName="acme" pool={{ id }} value="ib-1" onChange={onChange} />;
+    const view = render(withQueries(picker('pool-1'), client));
+    const trigger = screen.getByRole('combobox', { name: 'Identity binding' });
+    await waitFor(() => { expect(trigger).toHaveTextContent('deploy (build-pool)'); });
+    expect(screen.queryByText(/The selected binding is unavailable/)).not.toBeInTheDocument();
+
+    view.rerender(withQueries(picker('pool-2'), client));
+    expect(await screen.findByText('The selected binding is unavailable on this pool. Choose another binding or inherit.')).toBeInTheDocument();
+    expect(trigger).toHaveTextContent('deploy (build-pool)');
+    expect(onChange).not.toHaveBeenCalled();
+  });
 
   it('passes filter[inventory] for an inventoryId', async () => {
     const urls = stubBindings(['ib-1']);

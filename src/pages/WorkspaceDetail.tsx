@@ -1,11 +1,12 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useCallback, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   isWorkspaceUnsafeDeleteConflict,
   workspacesApi,
+  projectsApi,
   runsApi,
   offersRunCreateAttribute,
   stateVersionsApi,
@@ -25,9 +26,11 @@ import { MarkdownRenderer } from 'vhcopress/renderer';
 import { RunCard } from '@/components/runs/RunCard';
 import { RunSourceDisplay } from '@/components/runs/RunSourceDisplay';
 import { EditWorkspaceDialog } from '@/components/workspace/EditWorkspaceDialog';
+import { MoveWorkspaceDialog } from '@/components/workspace/MoveWorkspaceDialog';
 import { CreateRunDialog, type ApplyableRunOptions, type RunOperation } from '@/components/workspace/CreateRunDialog';
 import { WorkspaceTags } from '@/components/workspace/WorkspaceTags';
 import { WorkspaceNotifications } from '@/components/workspace/WorkspaceNotifications';
+import { TeamAccessSection } from '@/components/access/TeamAccessSection';
 import { WorkspaceChangeRequests } from '@/components/workspace/WorkspaceChangeRequests';
 import { WorkspaceRunTasks } from '@/components/workspace/WorkspaceRunTasks';
 import { WorkspaceProviderLock } from '@/components/workspace/WorkspaceProviderLock';
@@ -35,7 +38,10 @@ import { RunTimeoutDialog } from '@/components/workspace/RunTimeoutDialog';
 import { RunTimeoutSummary } from '@/components/workspace/RunTimeoutSummary';
 import { WorkspaceGitCredentials } from '@/components/workspace/WorkspaceGitCredentials';
 import { ImportEnvDialog, type ImportedVariable, type ImportAction } from '@/components/variables/ImportEnvDialog';
+import { DeletionNotice } from '@/components/settings/DeletionNotice';
+import { useDeletionRetention } from '@/hooks/useDeletionRetention';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Page } from '@/components/layout/Page';
@@ -76,6 +82,7 @@ import {
   Check,
   X,
   Server,
+  Ellipsis,
   FileUp,
   Layers
 } from 'lucide-react';
@@ -114,7 +121,7 @@ import { CodeBlock } from '@/components/code/CodeBlock';
 // Single source of truth for the tabs. The union and the `?tab=` allowlist are derived from this, so a
 // new tab cannot be deep-linkable in one place and not the other. (They previously drifted: `tags` and
 // `notifications` were added as tabs but never here, so `?tab=tags` silently fell back to overview.)
-const TABS = ['overview', 'runs', 'states', 'variables', 'tags', 'notifications', 'change-requests', 'run-tasks'] as const;
+const TABS = ['overview', 'runs', 'states', 'variables', 'tags', 'notifications', 'change-requests', 'run-tasks', 'team-access'] as const;
 type TabType = (typeof TABS)[number];
 
 function isTabType(value: string | null): value is TabType {
@@ -161,6 +168,8 @@ export default function WorkspaceDetail() {
 
 function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspaceName?: string }) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [moveDialogOpen, setMoveDialogOpen] = useState(false);
   const [searchParams] = useSearchParams();
   // workspace, runs, stateVersions, variables, variableSets, platformVariableKeys
   // are derived from the main useQuery below (workspaceData)
@@ -178,6 +187,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
   const [createVariableDialogOpen, setCreateVariableDialogOpen] = useState(false);
   const [editingVariable, setEditingVariable] = useState<Variable | null>(null);
   const [workspaceToDelete, setWorkspaceToDelete] = useState<{ id: string; name: string } | null>(null);
+  const deletionRetention = useDeletionRetention(orgName, workspaceToDelete !== null);
   const [deleting, setDeleting] = useState(false);
   const [forceDeleteMode, setForceDeleteMode] = useState(false);
   const [deleteConfirmName, setDeleteConfirmName] = useState('');
@@ -281,8 +291,17 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
     return summary;
   };
 
+  const revealActiveTab = useCallback((list: HTMLDivElement | null) => {
+    const tab = list?.querySelector(`[data-state="active"][data-workspace-tab="${activeTab}"]`);
+    if (!list || !tab) return;
+    const visible = list.getBoundingClientRect();
+    const selected = tab.getBoundingClientRect();
+    if (selected.left < visible.left) list.scrollLeft += selected.left - visible.left - 4;
+    if (selected.right > visible.right) list.scrollLeft += selected.right - visible.right + 4;
+  }, [activeTab]);
+
   // Main data fetch: workspace + runs + state versions + variables + variable sets + platform keys
-  const { isLoading: loading, isFetching, data: workspaceData, refetch: refetchData } = useQuery({
+  const { isLoading: loading, isFetching, isError: workspaceReadError, data: workspaceData, refetch: refetchData } = useQuery({
     queryKey: ['workspace-detail', orgName, workspaceName],
     queryFn: async () => {
       console.log('WorkspaceDetail: Fetching workspace', { orgName, workspaceName });
@@ -389,6 +408,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
         variableSets: filteredSets,
         platformVariableKeys: Array.isArray(platformKeysRes) ? platformKeysRes as string[] : [],
         offersEmptyApply: offersRunCreateAttribute(runsRes?.meta, 'allow-empty-apply'),
+        runCreateMeta: runsRes?.meta,
       };
     },
     enabled: !!orgName && !!workspaceName,
@@ -402,8 +422,15 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
 
   // Derive fetched data from the query result
   const workspace = workspaceData?.workspace ?? null;
+  const { data: project } = useQuery({
+    queryKey: ['workspace-project', workspace?.project_id],
+    queryFn: () => projectsApi.getById(workspace?.project_id ?? ''),
+    enabled: !!workspace?.project_id,
+    retry: false,
+  });
+  // The run timeout the workspace inherits when it sets none (#933, D0).
   const { data: effectiveSettings } = useQuery({
-    queryKey: ['effectiveSettings', 'workspace', workspace?.id, workspace?.run_timeout, workspace?.provider_lock_mode],
+    queryKey: ['effectiveSettings', 'workspace', workspace?.id, workspace?.run_timeout, workspace?.provider_lock_mode, workspace?.project_id],
     queryFn: () => effectiveSettingsApi.get('workspace', workspace!.id),
     enabled: !!workspace?.id,
   });
@@ -476,23 +503,21 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
     
     const isDestroy = operation === 'destroy';
 
-    // The run's intent in Terraform Enterprise's terms. A plan-only run is speculative and has
-    // no apply phase. The other two are applyable: they wait at `planned` for a confirmation
-    // unless the workspace has auto-apply on, in which case they apply as soon as the plan
-    // finishes.
-    const autoApply = workspace.auto_apply === true;
+    // Let the API use the workspace's auto-apply settings for runs queued from this page.
     const intent: RunIntent =
       operation === 'plan-only'
         ? { kind: 'plan-only' }
-        : { kind: operation, autoApply, allowEmptyApply: options?.allowEmptyApply === true };
+        : { kind: operation, allowEmptyApply: options?.allowEmptyApply === true };
 
-    void runsApi.create({ workspaceId: workspace.id, intent })
+    void runsApi.create({ workspaceId: workspace.id, intent, options: options?.planOptions })
       .then((runRes) => {
         // Convert JSON:API format to Run object
         const run = getRunFromJsonApi(runRes.data);
         const message = isDestroy ? 'Destroy run created' : 'Plan run created';
         toast.success(message);
         setCreateRunDialogOpen(false);
+        // The cached run list lacks this run; read it again when the page is next shown.
+        void queryClient.invalidateQueries({ queryKey: ['workspace-detail', orgName, workspaceName], refetchType: 'none' });
         // Navigate to the run detail page
         if (run?.id) {
           void navigate(`/app/${orgName}/workspaces/${workspaceName}/runs/${run.id}`);
@@ -704,6 +729,8 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
       } else {
         await workspacesApi.safeDeleteById(workspaceToDelete.id);
       }
+      void queryClient.invalidateQueries({ queryKey: ['deleted-resources', orgName, 'deleted-workspaces'] });
+      void queryClient.invalidateQueries({ queryKey: ['workspaces', orgName] });
       toast.success('Workspace deleted successfully');
       setWorkspaceToDelete(null);
       void navigate(`/app/${orgName}/workspaces`);
@@ -804,6 +831,18 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
   const stateOutputs = currentOutputs.data ?? [];
   const stateCreatedAt = latestStateVersion?.created_at;
 
+  function refreshAfterMove(workspaceId: string) {
+    void Promise.all([
+      queryClient.invalidateQueries({ queryKey: ['workspace-detail', orgName, workspaceName] }),
+      queryClient.invalidateQueries({ queryKey: ['workspaces', orgName] }),
+      queryClient.invalidateQueries({ queryKey: ['projectDetail', orgName] }),
+      queryClient.invalidateQueries({ queryKey: ['effectiveSettings', 'workspace', workspaceId] }),
+      queryClient.invalidateQueries({ queryKey: ['workspaceEffectiveTags', workspaceId] }),
+      queryClient.invalidateQueries({ queryKey: ['workspaceRunTasks', workspaceId] }),
+      queryClient.invalidateQueries({ queryKey: ['workspace-task-plan-access', workspaceId] }),
+    ]);
+  }
+
   if (loading) {
     return (
       <div className="flex min-h-[400px] items-center justify-center">
@@ -877,6 +916,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
               >
                 <Copy className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
+              {project && <Link className="hover:text-foreground max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center" to={`/app/${orgName}/projects/${encodeURIComponent(project.name)}`}>{project.name}</Link>}
             </div>
             {isEditingDescription ? (
               <div className="flex items-center gap-2">
@@ -954,11 +994,11 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
               <Tag className="h-4 w-4" />
               <span>Outputs{currentOutputs.isSuccess && ` ${stateOutputs.length}`}</span>
             </div>
-            {workspace.terraform_version && (
+            {(effectiveVersion?.setting || effectiveVersion?.value || workspace.terraform_version) && (
               <div className="flex items-center gap-1.5 text-muted-foreground">
                 <span>
-                  OpenTofu {workspace.terraform_version}
-                  {effectiveVersion?.setting === workspace.terraform_version &&
+                  OpenTofu {effectiveVersion?.setting || effectiveVersion?.value || workspace.terraform_version}
+                  {effectiveVersion?.setting &&
                     (effectiveVersion.value ? `, currently ${effectiveVersion.value}` : ', no enabled version matches')}
                 </span>
               </div>
@@ -1048,6 +1088,16 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
               <Trash2 className="mr-2 h-4 w-4" />
               Delete
             </Button>
+            {workspace.permissions?.['can-move'] === true && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon" aria-label="Workspace actions"><Ellipsis className="h-4 w-4" /></Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => { setMoveDialogOpen(true); }}>Move to project</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
           </>
         }
         action={
@@ -1058,17 +1108,24 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
         }
       />
 
+      {moveDialogOpen && orgName && (
+        <MoveWorkspaceDialog key={workspace.id} orgName={orgName} workspaceId={workspace.id} projectId={workspace.project_id}
+          onOpenChange={setMoveDialogOpen} onWorkspaceChanged={() => { refreshAfterMove(workspace.id); }}
+          onMoved={() => { refreshAfterMove(workspace.id); toast.success('Workspace moved'); }} />
+      )}
+
       {/* Tabs */}
-      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as TabType)}>
-        <TabsList className="w-full max-sm:justify-start max-sm:overflow-x-auto sm:grid sm:grid-cols-8">
-          <TabsTrigger value="overview">Overview</TabsTrigger>
-          <TabsTrigger value="runs">Runs</TabsTrigger>
-          <TabsTrigger value="states">States</TabsTrigger>
-          <TabsTrigger value="variables">Variables</TabsTrigger>
-          <TabsTrigger value="tags">Tags</TabsTrigger>
-          <TabsTrigger value="notifications">Notifications</TabsTrigger>
-          <TabsTrigger value="change-requests">Change Requests</TabsTrigger>
-          <TabsTrigger value="run-tasks">Run Tasks</TabsTrigger>
+      <Tabs value={activeTab} onValueChange={value => { if (isTabType(value)) setActiveTab(value); }}>
+        <TabsList ref={revealActiveTab} className="w-full justify-start overflow-x-auto max-sm:h-auto [&>[role=tab]]:shrink-0 [&>[role=tab]]:grow max-sm:[&>[role=tab]]:min-h-11">
+          <TabsTrigger value="overview" data-workspace-tab="overview">Overview</TabsTrigger>
+          <TabsTrigger value="runs" data-workspace-tab="runs">Runs</TabsTrigger>
+          <TabsTrigger value="states" data-workspace-tab="states">States</TabsTrigger>
+          <TabsTrigger value="variables" data-workspace-tab="variables">Variables</TabsTrigger>
+          <TabsTrigger value="tags" data-workspace-tab="tags">Tags</TabsTrigger>
+          <TabsTrigger value="notifications" data-workspace-tab="notifications">Notifications</TabsTrigger>
+          <TabsTrigger value="change-requests" data-workspace-tab="change-requests">Change Requests</TabsTrigger>
+          <TabsTrigger value="run-tasks" data-workspace-tab="run-tasks">Run Tasks</TabsTrigger>
+          <TabsTrigger value="team-access" data-workspace-tab="team-access">Team access</TabsTrigger>
         </TabsList>
 
         {/* Overview Tab */}
@@ -1080,13 +1137,13 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
                 to={`/app/${orgName}/workspaces/${workspaceName}/runs/${latestRun.id}`}
                 className="block border rounded-lg p-6 bg-muted/30 hover:bg-muted/50 transition-colors"
               >
-                <div className="flex items-start justify-between mb-4">
-                  <div className="flex items-center gap-3 flex-1">
-                    <div className="h-8 w-8 rounded-full bg-gradient-to-br from-purple-500/20 via-indigo-500/20 to-purple-500/20 border border-purple-500/30 flex items-center justify-center">
+                <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex min-w-0 flex-1 basis-52 items-center gap-3">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-purple-500/30 bg-gradient-to-br from-purple-500/20 via-indigo-500/20 to-purple-500/20">
                       <PlayCircle className="h-4 w-4 text-purple-600 dark:text-purple-400" />
                     </div>
                     <div className="flex-1 min-w-0">
-                      <div className="font-semibold">
+                      <div className="font-semibold wrap-anywhere">
                         {latestRun.operation === 'plan-and-apply' ? 'Plan-and-apply Run' :
                          latestRun.operation === 'plan-only' ? 'Plan Only Run' :
                          latestRun.operation === 'destroy' ? 'Destroy Run' :
@@ -1174,16 +1231,9 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
                   </div>
                 </div>
                 <div className="mt-4">
-                  <Button 
-                    variant="outline" 
-                    size="sm"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      void navigate(`/app/${orgName}/workspaces/${workspaceName}/runs/${latestRun.id}`);
-                    }}
-                  >
-                    See details
+                  {/* The card is the link; this only looks like a button. */}
+                  <Button asChild variant="outline" size="sm">
+                    <span>See details</span>
                   </Button>
                 </div>
               </Link>
@@ -1193,7 +1243,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
           {/* Resources and Outputs Section */}
           <div className="space-y-6">
             <Tabs defaultValue="resources" className="w-full">
-              <TabsList>
+              <TabsList className="max-w-full justify-start overflow-x-auto">
                 <TabsTrigger value="resources">
                   Resources{currentResources.isSuccess && ` (${managedResources.length})`}
                 </TabsTrigger>
@@ -1493,6 +1543,12 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
                 <div className="text-muted-foreground mb-1">Auto-apply settings</div>
                 <div className="space-y-1">
                   <div>Auto-apply API, UI, & VCS runs: {workspace.auto_apply ? 'On' : 'Off'}</div>
+                  {workspace.auto_apply_policy !== undefined && (
+                    <div>Auto-apply policy: {workspace.auto_apply_policy.replaceAll('-', ' ')}</div>
+                  )}
+                  {workspace.auto_apply_policy !== undefined && workspace.plan_expiry_hours !== undefined && (
+                    <div>Plan confirmation window: {workspace.plan_expiry_hours === 0 ? 'Never expires' : `${workspace.plan_expiry_hours} h`}</div>
+                  )}
                   <div>Auto-apply run triggers: Off</div>
                   <div>Auto-destroy: Off</div>
                 </div>
@@ -1584,9 +1640,9 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
 
         {/* Runs Tab */}
         <TabsContent value="runs" className="space-y-6 mt-6">
-          <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center justify-between gap-4 max-sm:flex-col max-sm:items-stretch">
             {/* Icon and count only once the full labels no longer fit beside the search */}
-            <StatusFilterChips className="flex-1">
+            <StatusFilterChips className="sm:flex-1">
               <StatusFilterChip icon={Layers} label="All" count={runs.length} tone="purple"
                 active={statusFilter === 'all'} onClick={() => { setStatusFilter('all'); }} />
               <StatusFilterChip icon={XCircle} label="Errored" count={runs.filter(r => runMatchesStatusFilter(r, 'errored')).length} tone="red"
@@ -1599,16 +1655,16 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
               <StatusFilterChip icon={CheckCircle2} label="Success" count={runs.filter(r => runMatchesStatusFilter(r, 'success')).length} tone="green"
                 active={statusFilter === 'success'} onClick={() => { setStatusFilter('success'); }} />
             </StatusFilterChips>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="flex min-w-0 shrink-0 items-center gap-2">
               <SearchField
                 placeholder="Search runs..."
                 aria-label="Search runs"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-[200px]"
+                className="w-[200px] max-sm:w-auto max-sm:flex-1"
               />
               <Select value={statusFilter} onValueChange={setStatusFilter}>
-                <SelectTrigger className="w-[150px]">
+                <SelectTrigger className="w-[150px] shrink-0">
                   <SelectValue placeholder="Status" />
                 </SelectTrigger>
                 <SelectContent>
@@ -1670,9 +1726,9 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
                   to={`/app/${orgName}/${workspaceName}/states/${stateVersion.id}`}
                   className="block border rounded-lg p-4 hover:bg-muted/30 transition-colors"
                 >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-3 flex-1">
-                      <div className="h-8 w-8 rounded-full bg-muted flex items-center justify-center">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex min-w-0 flex-1 basis-52 items-center gap-3">
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted">
                         <FolderOpen className="h-4 w-4" />
                       </div>
                       <div className="flex-1 min-w-0">
@@ -1757,14 +1813,14 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
 
         {/* Variables Tab */}
         <TabsContent value="variables" className="space-y-6 mt-6">
-          <div className="flex items-center justify-between">
-            <div>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="min-w-0 flex-1 basis-64">
               <h2 className="text-xl font-semibold">Variables</h2>
               <p className="text-sm text-muted-foreground mt-1">
                 Terraform uses all Terraform and Environment variables for all plans and applies in this workspace. Workspace variables always override variables from variable sets that have the same type and the same key.
               </p>
             </div>
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex flex-wrap items-center gap-2">
               <Button variant="outline" onClick={() => { setImportEnvDialogOpen(true); }}>
                 <FileUp className="mr-2 h-4 w-4" />
                 Import .env
@@ -1821,7 +1877,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
                   </div>
                   {variableSet.variables && variableSet.variables.length > 0 ? (
                     <div className="mt-4 border-t pt-3">
-                      <div className="border rounded-lg overflow-hidden">
+                      <div className="overflow-x-auto rounded-lg border">
                         <table className="w-full">
                           <thead className="bg-muted/50 border-b">
                             <tr>
@@ -1876,7 +1932,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
                 <p>There are no variables added.</p>
               </div>
             ) : (
-              <div className="border rounded-lg overflow-hidden">
+              <div className="overflow-x-auto rounded-lg border">
                 <table className="w-full">
                   <thead className="bg-muted/50 border-b">
                     <tr>
@@ -1972,7 +2028,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
                         </p>
                       </div>
                     </div>
-                    <div className="border rounded-lg overflow-hidden bg-muted/20">
+                    <div className="overflow-x-auto rounded-lg border bg-muted/20">
                       <table className="w-full">
                         <thead className="bg-muted/50 border-b">
                           <tr>
@@ -2017,7 +2073,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
 
         {/* Tags Tab */}
         <TabsContent value="tags" className="space-y-6 mt-6">
-          {workspace.id && <WorkspaceTags workspaceId={workspace.id} />}
+          {workspace.id && orgName && <WorkspaceTags workspaceId={workspace.id} orgName={orgName} />}
         </TabsContent>
 
         {/* Notifications Tab */}
@@ -2033,6 +2089,15 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
         <TabsContent value="run-tasks" className="space-y-6 mt-6">
           {workspace.id && orgName && <WorkspaceRunTasks workspaceId={workspace.id} orgName={orgName} />}
         </TabsContent>
+        <TabsContent value="team-access" className="mt-6">
+          {workspace.id && orgName && (
+            <TeamAccessSection
+              key={workspace.id} scope="workspaces" id={workspace.id} org={orgName}
+              canManage={workspace.permissions?.['can-manage-team-access'] === true && !workspaceReadError}
+              refreshTarget={refetchData}
+            />
+          )}
+        </TabsContent>
       </Tabs>
 
       {/* Create Run Dialog */}
@@ -2044,6 +2109,8 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
           isCreatingRun={isCreatingRun}
           onCreateRun={handleCreateRun}
           offersEmptyApply={workspaceData?.offersEmptyApply === true}
+          runCreateMeta={workspaceData?.runCreateMeta}
+          canWriteRunVariables={workspace.permissions?.['can-update-variable'] === true}
         />
       )}
 
@@ -2308,15 +2375,18 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
             <DialogDescription>
               {forceDeleteMode ? (
                 <>
-                  This workspace may be managing infrastructure. Force deleting removes the workspace and all its data and leaves any managed resources in place.
+                  This workspace may be managing infrastructure. Force deleting removes the workspace{deletionRetention === undefined ? ' and all its data' : ''} and leaves any managed resources in place.
                   This may leave orphaned infrastructure in your cloud provider.
+                  {deletionRetention !== undefined && <> <DeletionNotice days={deletionRetention} /></>}
                   <br /><br />
                   Type <strong>{workspaceToDelete?.name}</strong> to confirm.
                 </>
               ) : (
                 <>
-                  Are you sure you want to delete the workspace &quot;{workspaceToDelete?.name}&quot;?
-                  This action cannot be undone and will delete all associated runs, state versions, and variables.
+                  Are you sure you want to delete the workspace &quot;{workspaceToDelete?.name}&quot;?{' '}
+                  <DeletionNotice days={deletionRetention}>
+                    This action cannot be undone and will delete all associated runs, state versions, and variables.
+                  </DeletionNotice>
                 </>
               )}
             </DialogDescription>
