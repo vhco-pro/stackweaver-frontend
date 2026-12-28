@@ -11,7 +11,7 @@ import { Button } from '@/components/ui/button';
 import { Surface } from '@/components/ui/surface';
 
 // OAuthAuthorize is the SPA authorization page for the Terraform CLI login.v1
-// flow (advertised as `authz: "/oauth/authorize"` in /.well-known/terraform.json).
+// flow (advertised as `authz` in /.well-known/terraform.json).
 //
 // `terraform login <host>` opens the system browser here with the OAuth2
 // authorization-code + PKCE query parameters and binds a loopback listener.

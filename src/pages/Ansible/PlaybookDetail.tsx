@@ -17,7 +17,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useHref, useParams, useNavigate, Link } from 'react-router-dom';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -62,6 +62,7 @@ import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { cn } from '@/lib/utils';
 import { dangerGhostIcon } from '@/lib/surfaces';
 import { getVcsProviderIcon, getVcsCompareUrl, getVcsManageUrl } from '@/lib/vcs';
+import { VcsConnectionLoadError } from '@/components/vcs/VcsConnectionLoadError';
 import { ManualVcsRepository } from '@/components/vcs/ManualVcsRepository';
 import { vcsCanBrowse } from '@/lib/vcs';
 import { VCSProviderSelector } from '@/components/vcs/VCSProviderSelector';
@@ -112,6 +113,7 @@ export default function PlaybookDetail() {
 function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: string }) {
   const { currentOrg } = useOrganization();
   const selectedOrg = orgName || currentOrg?.name || '';
+  const vcsConnectionsHref = useHref(`/app/${selectedOrg}/settings/vcs-connections`);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { canExecuteJobs } = usePermissions(selectedOrg);
@@ -314,23 +316,14 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
   // selection is reset - no synchronous reset-in-effect needed.
   const [pbOwner, pbRepo] = (editForm.vcs_repository || '').split('/');
 
-  const { data: vcsConnections = [], isLoading: loadingVCS } = useQuery({
-    queryKey: ['pb-edit-vcs', selectedOrg],
-    queryFn: async () => {
-      try {
-        const vcsRes = await vcsConnectionsApi.list(selectedOrg);
-        const connections = Array.isArray(vcsRes) ? vcsRes : [];
-        // Every connection: an App and a token connection of one account are both listed.
-        return connections;
-      } catch (err) {
-        console.error('Failed to load VCS connections:', err);
-        toast.error('Failed to load VCS connections');
-        return [];
-      }
-    },
-    enabled: editDialogOpen && !!selectedOrg,
+  const projectFilter = playbook?.project_id || 'none';
+  const { data: vcsConnections = [], isLoading: loadingVCS, isSuccess: loadedVCS, isError: vcsError, refetch: refetchVCS } = useQuery({
+    queryKey: ['vcsConnections', selectedOrg, projectFilter],
+    queryFn: () => vcsConnectionsApi.list(selectedOrg, projectFilter),
+    enabled: !!selectedOrg && (editDialogOpen),
   });
   const selectedConnection = vcsConnections.find(conn => conn.id === editForm.vcs_connection_id);
+  const connectionAvailable = !!selectedConnection;
   const manualRepository = selectedConnection && !vcsCanBrowse(selectedConnection, 'repository-listing') ? selectedConnection : undefined;
 
 
@@ -345,7 +338,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
         return [];
       }
     },
-    enabled: !manualRepository && editDialogOpen && !!editForm.vcs_connection_id,
+    enabled: editDialogOpen && connectionAvailable && !manualRepository,
   });
 
   const { data: branches = [], isLoading: loadingBranches } = useQuery({
@@ -359,11 +352,11 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
         return [];
       }
     },
-    enabled: !manualRepository && editDialogOpen && !!editForm.vcs_connection_id && !!pbOwner && !!pbRepo,
+    enabled: editDialogOpen && connectionAvailable && !manualRepository && !!pbOwner && !!pbRepo,
   });
 
   const { data: playbookFiles = [], isLoading: loadingPlaybookFiles } = useQuery({
-    queryKey: ['pb-edit-playbook-files', selectedOrg, editForm.vcs_connection_id, editForm.vcs_repository, editForm.vcs_branch],
+    queryKey: ['pb-edit-playbook-files', selectedOrg, projectFilter, editForm.vcs_connection_id, editForm.vcs_repository, editForm.vcs_branch],
     queryFn: async () => {
       try {
         // Playbook candidates only: the discovery endpoint drops roles, vars,
@@ -372,6 +365,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
           vcs_connection_id: editForm.vcs_connection_id,
           repository: editForm.vcs_repository,
           branch: editForm.vcs_branch,
+          project_id: projectFilter === 'none' ? undefined : projectFilter,
         });
         // Each file resource's id is its path.
         return (res.data || []).map((file) => file.id);
@@ -749,14 +743,20 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
             {/* VCS Connection */}
             <div className="space-y-2">
               <Label id="playbookdetail-vcs-connection">VCS Connection *</Label>
+              {loadedVCS && editForm.vcs_connection_id && !connectionAvailable && (
+                <p className="text-sm text-muted-foreground">VCS connection not available</p>
+              )}
               {loadingVCS ? (
                 <div className="flex items-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" />
                   Loading VCS connections...
                 </div>
+              ) : vcsError ? (
+                <VcsConnectionLoadError retry={() => { void refetchVCS(); }} />
               ) : vcsConnections.length === 0 ? (
                 <VCSProviderSelector
                   orgName={selectedOrg}
+                    projectFilter={projectFilter}
                   selectedConnectionId={undefined}
                   onConnectionSelect={(id) => {
                     setSelectedVcsProject('');
@@ -794,7 +794,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
                     type="button"
                     variant="ghost"
                     size="sm"
-                    onClick={() => { window.open(`/app/${selectedOrg}/settings/vcs-connections`, '_blank'); }}
+                    onClick={() => { window.open(vcsConnectionsHref, '_blank'); }}
                     className="w-full text-xs"
                   >
                     <Plus className="h-3 w-3 mr-2" />
@@ -805,7 +805,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
             </div>
 
             {/* Project Selector (Azure DevOps only) */}
-            {editForm.vcs_connection_id && (
+            {connectionAvailable && (
               <VCSProjectSelect
                 connectionId={editForm.vcs_connection_id}
                 provider={vcsConnections.find(c => c.id === editForm.vcs_connection_id)?.provider}
@@ -823,7 +823,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
                 onRepositoryChange={value => setEditForm({ ...editForm, vcs_repository: value, vcs_branch: '', playbook_path: '' })}
                 onBranchChange={value => setEditForm({ ...editForm, vcs_branch: value, playbook_path: '' })} />
             )}
-            {editForm.vcs_connection_id && !manualRepository && (
+            {connectionAvailable && !manualRepository && (
               <div className="space-y-2">
                 <Label htmlFor="playbookdetail-repository">Repository *</Label>
                 {loadingRepos ? (

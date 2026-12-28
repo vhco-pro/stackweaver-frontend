@@ -4,7 +4,7 @@
 // while the dialog was open survives an unrelated save (#1261, D3, AC-01).
 
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -15,7 +15,7 @@ import AgentPools from './AgentPools';
 vi.mock('@/api/client', () => ({
   agentPoolsApi: { list: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
   projectsApi: { list: vi.fn() },
-  workspacesApi: { list: vi.fn() },
+  workspacesApi: { list: vi.fn(), search: vi.fn(), getById: vi.fn() },
   runnersApi: { list: vi.fn() },
 }));
 vi.mock('@/components/settings/OrgDefaultExecution', () => ({ OrgDefaultExecution: () => null }));
@@ -71,6 +71,10 @@ describe('Agent pools edit dialog (#1261, D3)', () => {
     vi.mocked(agentPoolsApi.list).mockResolvedValue({ data: [pool] } as Awaited<ReturnType<typeof agentPoolsApi.list>>);
     vi.mocked(agentPoolsApi.update).mockResolvedValue(pool);
     vi.mocked(projectsApi.list).mockResolvedValue({ data: [{ id: 'prj-1', name: 'payments' }] } as Awaited<ReturnType<typeof projectsApi.list>>);
+    vi.mocked(workspacesApi.search).mockResolvedValue({
+      data: [], projects: [],
+      meta: { pagination: { 'current-page': 1, 'page-size': 100, 'prev-page': null, 'next-page': null, 'total-pages': 0, 'total-count': 0 } },
+    });
     vi.mocked(workspacesApi.list).mockResolvedValue({ data: [] } as unknown as Awaited<ReturnType<typeof workspacesApi.list>>);
     vi.mocked(runnersApi.list).mockResolvedValue({ data: [] } as unknown as Awaited<ReturnType<typeof runnersApi.list>>);
   });
@@ -141,5 +145,38 @@ describe('Agent pools edit dialog (#1261, D3)', () => {
     await user.click(within(dialog).getByRole('button', { name: /Save/ }));
     expect(agentPoolsApi.update).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('allows a workspace found by fleet search and resolves it when reopening the pool', async () => {
+    const match = { id: 'ws-120', name: 'network-120', project_id: 'prj-1', created_at: '', updated_at: '' };
+    vi.mocked(workspacesApi.search).mockImplementation((_org, options) => Promise.resolve({
+      data: options?.q === 'network' ? [match] : [], projects: [],
+      meta: {
+        'fleet-search': true,
+        pagination: { 'current-page': 1, 'page-size': 100, 'prev-page': null, 'next-page': null, 'total-pages': 1, 'total-count': 1 },
+      },
+    }));
+    vi.mocked(workspacesApi.getById).mockResolvedValue(match);
+    vi.mocked(agentPoolsApi.update).mockImplementation(() => {
+      const updated = { ...pool, organization_scoped: false, allowed_workspace_ids: [match.id] };
+      vi.mocked(agentPoolsApi.list).mockResolvedValue({ data: [updated] } as Awaited<ReturnType<typeof agentPoolsApi.list>>);
+      return Promise.resolve(updated);
+    });
+
+    const { user, dialog, edit } = await openEditDialog();
+    await user.click(await within(dialog).findByRole('button', { name: /^Allowed workspaces/ }));
+    fireEvent.change(await screen.findByRole('textbox', { name: 'Search workspaces' }), { target: { value: 'network' } });
+    await user.click(await screen.findByRole('menuitemcheckbox', { name: 'network-120' }));
+    await user.keyboard('{Escape}');
+    await user.click(within(dialog).getByRole('button', { name: /Save/ }));
+    await waitFor(() => {
+      expect(agentPoolsApi.update).toHaveBeenCalledWith(pool.id, expect.objectContaining({ allowed_workspace_ids: [match.id] }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+
+    await user.click(edit);
+    expect(await screen.findByRole('button', { name: 'Remove allowed workspace network-120' })).toBeVisible();
+    expect(vi.mocked(workspacesApi.getById).mock.calls).toContainEqual([match.id]);
+    expect(vi.mocked(workspacesApi.list).mock.calls).toHaveLength(0);
   });
 });

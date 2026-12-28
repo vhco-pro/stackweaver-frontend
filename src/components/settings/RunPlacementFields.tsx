@@ -6,6 +6,7 @@ import { Layers } from 'lucide-react';
 import type { EffectiveSetting, RunImageKind, SettingLevel } from '@/api/runPlacement';
 import { useIdentityBindingOptions, useRunImages } from '@/hooks/useRunPlacement';
 import { INHERIT, bindingLabel, bindingsForPool } from '@/lib/runPlacement';
+import { ReadError } from '@/components/layout/ReadError';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { FieldHint } from '@/components/ui/field';
@@ -138,8 +139,8 @@ export function RunImageSelect({ id, orgName, kind, value, onChange, label = 'Ru
 interface IdentityBindingSelectProps {
   id: string;
   orgName: string;
-  /** The pool the object runs on when it chooses one itself; only that pool's bindings are offered. */
-  poolId?: string;
+  /** Scope to the effective pool. A null ID is hosted capacity and an undefined ID is unresolved. */
+  pool?: { id: string | null | undefined };
   /** The inventory the binding is for; only the bindings of pools it may use, and the hosted one, are offered. */
   inventoryId?: string;
   /** The selected binding id, or '' to inherit. */
@@ -151,15 +152,19 @@ interface IdentityBindingSelectProps {
 }
 
 /** IdentityBindingSelect picks an identity binding one of the organization's pools offers, or inherits. */
-export function IdentityBindingSelect({ id, orgName, poolId, inventoryId, value, onChange, hint, inheritLabel = 'Inherit', disabled = false }: IdentityBindingSelectProps) {
-  const { data: all = [], isLoading } = useIdentityBindingOptions(orgName, inventoryId);
-  const options = bindingsForPool(all, poolId);
+export function IdentityBindingSelect({ id, orgName, pool, inventoryId, value, onChange, hint, inheritLabel = 'Inherit', disabled = false }: IdentityBindingSelectProps) {
+  const { data: all = [], isLoading, isSuccess, isError, isFetching, refetch } = useIdentityBindingOptions(orgName, inventoryId);
+  const poolUnknown = pool !== undefined && pool.id === undefined;
+  const options = poolUnknown ? [] : bindingsForPool(all, pool?.id);
+  const selectedOutsideOptions = value && !options.some(o => o.binding.id === value);
   return (
     <div className="space-y-2">
       <Label htmlFor={id}>Identity binding</Label>
-      <Select value={value || INHERIT} onValueChange={v => { onChange(v === INHERIT ? '' : v); }} disabled={isLoading || disabled}>
+      <Select value={value || INHERIT} onValueChange={v => { onChange(v === INHERIT ? '' : v); }} disabled={isLoading || isError || disabled}>
         <SelectTrigger id={id} aria-label="Identity binding">
-          <SelectValue placeholder={isLoading ? 'Loading identity bindings...' : inheritLabel} />
+          <SelectValue placeholder={isLoading ? 'Loading identity bindings...' : inheritLabel}>
+            {selectedOutsideOptions && (pool || isError) ? bindingLabel(all, value) : undefined}
+          </SelectValue>
         </SelectTrigger>
         <SelectContent>
           <SelectItem value={INHERIT}>{inheritLabel}</SelectItem>
@@ -171,6 +176,9 @@ export function IdentityBindingSelect({ id, orgName, poolId, inventoryId, value,
         </SelectContent>
       </Select>
       {hint}
+      {isError && <ReadError message="Could not load identity bindings" retry={() => { void refetch(); }} fetching={isFetching} />}
+      {poolUnknown && <FieldHint size="sm">Choose a binding once the execution pool is known.</FieldHint>}
+      {isSuccess && pool && !poolUnknown && selectedOutsideOptions && <FieldHint size="sm">The selected binding is unavailable on this pool. Choose another binding or inherit.</FieldHint>}
       <FieldHint size="sm">
         The cloud identity jobs run as. A binding belongs to a pool and applies when the job runs on that pool.
       </FieldHint>

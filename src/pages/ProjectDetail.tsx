@@ -1,9 +1,9 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useParams, Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { projectsApi, workspacesApi } from '@/api/client';
 import { 
   ansibleInventoriesApi, 
@@ -24,19 +24,36 @@ import { GradientButton } from '@/components/ui/gradient-button';
 import { Surface } from '@/components/ui/surface';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { Skeleton } from '@/components/ui/skeleton';
 import { CreateWorkspaceDialog } from '@/components/workspace/CreateWorkspaceDialog';
 import { EditProjectDialog } from '@/components/project/EditProjectDialog';
 import { ProjectTags } from '@/components/project/ProjectTags';
 import { WorkspaceNotifications } from '@/components/workspace/WorkspaceNotifications';
+import { TeamAccessSection } from '@/components/access/TeamAccessSection';
 import { Plus, FolderKanban, Building2, Loader2, Server, FileCode, Layers, Workflow, Key, ChevronRight, ChevronDown, Settings2 } from 'lucide-react';
 
-export default function ProjectDetail() {
-  const { orgName, projectName } = useParams<{ orgName: string; projectName: string }>();
-  return <ProjectPage key={`${orgName}/${projectName}`} orgName={orgName} projectName={projectName} />;
+// A project reader may lack the organization permission for these optional lists.
+async function readProjectAnsibleList<T>(request: Promise<{ data: T[] }>) {
+  try {
+    const { data } = await request;
+    return { data, hidden: false };
+  } catch (error) {
+    if (error instanceof Error && 'status' in error && error.status === 403) return { data: [], hidden: true };
+    throw error;
+  }
 }
 
-function ProjectPage({ orgName, projectName }: { orgName?: string; projectName?: string }) {
+export default function ProjectDetail() {
+  const { orgName, projectName, projectId } = useParams();
+  return <ProjectPage key={`${orgName}/${projectId ? 'by-id/' + projectId : projectName}`} orgName={orgName} projectName={projectName} projectId={projectId} />;
+}
+
+function ProjectPage({ orgName, projectName, projectId }: { orgName?: string; projectName?: string; projectId?: string }) {
   const [searchParams] = useSearchParams();
+  const { hash } = useLocation();
+  const teamAccessAnchor = useCallback((section: HTMLDivElement | null) => {
+    if (hash === '#team-access') section?.scrollIntoView?.({ block: 'start' });
+  }, [hash]);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
@@ -50,22 +67,22 @@ function ProjectPage({ orgName, projectName }: { orgName?: string; projectName?:
     credentials: false,
   });
 
-  const { isLoading: loading, data: projectData, refetch: refetchData } = useQuery({
-    queryKey: ['projectDetail', orgName, projectName],
+  const detailKey = projectId ? ['projectDetail', orgName, 'by-id', projectId] : ['projectDetail', orgName, projectName];
+  const { isLoading: loading, isError: projectReadError, data: projectData, refetch: refetchData } = useQuery({
+    queryKey: detailKey,
     queryFn: async () => {
-      const [projectRes, workspacesRes, inventoriesRes, playbooksRes, jobTemplatesRes, workflowsRes, credentialsRes] = await Promise.all([
-        projectsApi.get(orgName!, projectName!),
-        workspacesApi.list(orgName!),
-        ansibleInventoriesApi.list(orgName!),
-        ansiblePlaybooksApi.listByOrganization(orgName!),
-        ansibleJobTemplatesApi.listByOrganization(orgName!),
-        ansibleWorkflowsApi.list(orgName!),
-        ansibleCredentialsApi.list(orgName!),
+      const [projectRes, inventoriesRes, playbooksRes, jobTemplatesRes, workflowsRes, credentialsRes] = await Promise.all([
+        projectId ? projectsApi.getById(projectId) : projectsApi.get(orgName!, projectName!),
+        readProjectAnsibleList(ansibleInventoriesApi.list(orgName!)),
+        readProjectAnsibleList(ansiblePlaybooksApi.listByOrganization(orgName!)),
+        readProjectAnsibleList(ansibleJobTemplatesApi.listByOrganization(orgName!)),
+        readProjectAnsibleList(ansibleWorkflowsApi.list(orgName!)),
+        readProjectAnsibleList(ansibleCredentialsApi.list(orgName!)),
       ]);
-      const projectWorkspaces = (workspacesRes?.data || []).filter(w => w.project_id === projectRes.id);
+      if (projectId && projectRes.organization_id !== orgName) throw new Error('Project not found');
       return {
         project: projectRes,
-        workspaces: projectWorkspaces,
+        ansibleResourcesHidden: [inventoriesRes, playbooksRes, jobTemplatesRes, workflowsRes, credentialsRes].some(result => result.hidden),
         inventories: (inventoriesRes.data || []).map(getAnsibleInventoryFromJsonApi).filter(i => i.project_id === projectRes.id),
         playbooks: (playbooksRes.data || []).map(getAnsiblePlaybookFromJsonApi).filter(p => p.project_id === projectRes.id),
         jobTemplates: (jobTemplatesRes.data || []).map(getAnsibleJobTemplateFromJsonApi).filter(jt => jt.project_id === projectRes.id),
@@ -73,11 +90,10 @@ function ProjectPage({ orgName, projectName }: { orgName?: string; projectName?:
         credentials: (credentialsRes.data || []).map(getAnsibleCredentialFromJsonApi).filter(c => c.project_id === projectRes.id),
       };
     },
-    enabled: !!orgName && !!projectName,
+    enabled: !!orgName && !!(projectId || projectName),
   });
 
   const project = projectData?.project ?? null;
-  const workspaces = projectData?.workspaces ?? [];
   const inventories = projectData?.inventories ?? [];
   const playbooks = projectData?.playbooks ?? [];
   const jobTemplates = projectData?.jobTemplates ?? [];
@@ -189,7 +205,7 @@ function ProjectPage({ orgName, projectName }: { orgName?: string; projectName?:
               return;
             }
             // The dialog starts from this project, so it has the saved one before it can reopen.
-            queryClient.setQueryData<typeof projectData>(['projectDetail', orgName, projectName], data => data && { ...data, project: updated });
+            queryClient.setQueryData<typeof projectData>(detailKey, data => data && { ...data, project: updated });
             void refetchData();
           }}
         />
@@ -200,9 +216,8 @@ function ProjectPage({ orgName, projectName }: { orgName?: string; projectName?:
           open={createDialogOpen}
           onOpenChange={(open) => {
             setCreateDialogOpen(open);
-            // Refresh workspaces when dialog closes (in case a workspace was created)
             if (!open) {
-              void refetchData();
+              void queryClient.invalidateQueries({ queryKey: ['workspaces', orgName] });
             }
           }}
           orgName={orgName}
@@ -211,57 +226,32 @@ function ProjectPage({ orgName, projectName }: { orgName?: string; projectName?:
       )}
 
       {/* Tags */}
-      {project.id && <ProjectTags projectId={project.id} />}
+      {project.id && orgName && <ProjectTags projectId={project.id} orgName={orgName} />}
       {project.id && <WorkspaceNotifications scope="projects" id={project.id} />}
+      {project.id && orgName && (
+        <div id="team-access" ref={teamAccessAnchor} className="scroll-mt-4">
+          <TeamAccessSection
+            key={project.id} scope="projects" id={project.id} org={orgName}
+            canManage={project.permissions?.['can-manage-team-access'] === true && !projectReadError}
+            refreshTarget={refetchData}
+          />
+        </div>
+      )}
 
       {/* Resource Sections */}
       <div className="space-y-6">
-        {/* Workspaces Section */}
-        {workspaces.length > 0 && (
-          <div>
-            <button
-              onClick={() => setExpandedSections(prev => ({ ...prev, workspaces: !prev.workspaces }))}
-              aria-expanded={expandedSections.workspaces}
-              className="w-full max-sm:min-h-11 flex items-center justify-between mb-4 text-left hover:opacity-80 transition-opacity"
-            >
-              <h2 className="text-2xl font-semibold">Workspaces</h2>
-              <div className="flex items-center gap-3">
-                <span className="text-sm text-muted-foreground">{workspaces.length}</span>
-                {expandedSections.workspaces ? (
-                  <ChevronDown className="h-5 w-5 text-muted-foreground" />
-                ) : (
-                  <ChevronRight className="h-5 w-5 text-muted-foreground" />
-                )}
-              </div>
-            </button>
-            {expandedSections.workspaces && (
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 gap-4">
-                {workspaces.map((workspace) => (
-                  <Surface key={workspace.id} variant="panel" glow="blue" interactive="lift-border" className="group relative overflow-hidden p-6" asChild>
-                    <Link
-                      to={`/app/${orgName}/workspaces/${workspace.name}`}
-                    >
-                      <div className="flex items-start gap-3">
-                        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500/20 to-indigo-500/20 group-hover:from-blue-500/30 group-hover:to-indigo-500/30 transition-all duration-300 shrink-0">
-                          <FolderKanban className="h-5 w-5 text-blue-600 dark:text-blue-400" />
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <h3 className="font-semibold text-base mb-1 group-hover:text-primary transition-colors truncate">
-                            {workspace.name}
-                          </h3>
-                          {workspace.description && (
-                            <p className="text-sm text-muted-foreground line-clamp-2">
-                              {workspace.description}
-                            </p>
-                          )}
-                        </div>
-                      </div>
-                    </Link>
-                  </Surface>
-                ))}
-              </div>
-            )}
-          </div>
+        {orgName && (
+          <ProjectWorkspaces
+            key={project.id}
+            org={orgName}
+            projectId={project.id}
+            expanded={expandedSections.workspaces}
+            onToggle={() => setExpandedSections(prev => ({ ...prev, workspaces: !prev.workspaces }))}
+          />
+        )}
+
+        {projectData?.ansibleResourcesHidden && (
+          <p className="text-sm text-muted-foreground">Some Ansible resources are hidden because of your access.</p>
         )}
 
         {/* Inventories Section */}
@@ -508,3 +498,90 @@ function ProjectPage({ orgName, projectName }: { orgName?: string; projectName?:
   );
 }
 
+
+function ProjectWorkspaces({ org, projectId, expanded, onToggle }: {
+  org: string;
+  projectId: string;
+  expanded: boolean;
+  onToggle: () => void;
+}) {
+  const [page, setPage] = useState(1);
+  const { data, isPending, isError, refetch } = useQuery({
+    queryKey: ['workspaces', org, 'project', projectId, page],
+    queryFn: async () => {
+      const result = await workspacesApi.search(org, { q: '', page, projectId });
+      if (result.meta['fleet-search']) {
+        return { workspaces: result.data, pagination: result.meta.pagination };
+      }
+      const legacy = await workspacesApi.list(org);
+      return { workspaces: legacy.data.filter(workspace => workspace.project_id === projectId) };
+    },
+  });
+  const workspaces = data?.workspaces ?? [];
+  const pagination = data?.pagination;
+  const total = pagination?.['total-count'] ?? workspaces.length;
+  const prev = pagination?.['prev-page'];
+  const next = pagination?.['next-page'];
+  if (data && !pagination && !total && !isError) return null;
+
+  return (
+    <section>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={expanded}
+        className="w-full max-sm:min-h-11 flex items-center justify-between mb-4 text-left hover:opacity-80 transition-opacity"
+      >
+        <h2 className="text-2xl font-semibold">Workspaces</h2>
+        <span className="flex items-center gap-3 text-sm text-muted-foreground">
+          {data && total}
+          {expanded ? <ChevronDown className="size-5" /> : <ChevronRight className="size-5" />}
+        </span>
+      </button>
+      {expanded && (isPending ? (
+        <Skeleton className="h-24" aria-label="Loading project workspaces" />
+      ) : isError ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <p>Could not load project workspaces.</p>
+          <Button type="button" variant="outline" onClick={() => { void refetch(); }}>Retry</Button>
+        </div>
+      ) : !workspaces.length ? (
+        <p className="text-sm text-muted-foreground">No workspaces in this project.</p>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 gap-4">
+          {workspaces.map((workspace) => (
+            <Surface key={workspace.id} variant="panel" glow="blue" interactive="lift-border" className="group relative overflow-hidden p-6" asChild>
+              <Link
+                to={`/app/${org}/workspaces/${workspace.name}`}
+              >
+                <div className="flex items-start gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500/20 to-indigo-500/20 group-hover:from-blue-500/30 group-hover:to-indigo-500/30 transition-all duration-300 shrink-0">
+                    <FolderKanban className="h-5 w-5 text-blue-600 dark:text-blue-400" />
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <h3 className="font-semibold text-base mb-1 group-hover:text-primary transition-colors truncate">
+                      {workspace.name}
+                    </h3>
+                    {workspace.description && (
+                      <p className="text-sm text-muted-foreground line-clamp-2">
+                        {workspace.description}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </Link>
+            </Surface>
+          ))}
+        </div>
+      ))}
+      {expanded && !isError && (prev || next) && (
+        <div className="mt-4 flex items-center justify-end gap-2">
+          <Button type="button" variant="outline" aria-label="Previous workspaces page" disabled={!prev}
+            onClick={() => { if (prev) setPage(prev); }}>Previous</Button>
+          <Button type="button" variant="outline" aria-label="Next workspaces page" disabled={!next}
+            onClick={() => { if (next) setPage(next); }}>Next</Button>
+        </div>
+      )}
+    </section>
+  );
+}

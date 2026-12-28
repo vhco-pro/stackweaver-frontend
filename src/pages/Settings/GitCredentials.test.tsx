@@ -7,7 +7,7 @@
 // organization payload carries `can-manage-git-credentials`, which an older API does not send.
 
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -17,6 +17,7 @@ import { OrganizationGuard } from '@/components/routes/OrganizationGuard';
 import { OrganizationContext } from '@/contexts/OrganizationContext';
 import GitCredentials from './GitCredentials';
 import Settings from '../Settings';
+import { toast } from '@/lib/toast';
 
 vi.mock('@/api/gitCredentials', () => ({
   gitCredentialsApi: {
@@ -34,11 +35,12 @@ vi.mock('@/api/gitCredentials', () => ({
 
 vi.mock('@/api/client', () => ({
   organizationsApi: { get: vi.fn() },
-  projectsApi: { list: vi.fn() },
-  workspacesApi: { list: vi.fn() },
+  projectsApi: { listAll: vi.fn() },
+  workspacesApi: { list: vi.fn(), search: vi.fn(), getById: vi.fn() },
   vcsConnectionsApi: { list: vi.fn() },
   agentPoolsApi: { list: vi.fn() },
   organizationMembershipsApi: { list: vi.fn() },
+  usageApi: { get: vi.fn() },
 }));
 
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -112,9 +114,12 @@ beforeEach(() => {
   vi.mocked(gitCredentialsApi.revokeWorkspaces).mockResolvedValue({});
   vi.mocked(gitCredentialsApi.grantProjects).mockResolvedValue({});
   vi.mocked(gitCredentialsApi.revokeProjects).mockResolvedValue({});
-  vi.mocked(projectsApi.list).mockResolvedValue({
-    data: [{ id: PROJECT_ID, organization_id: 'acme', name: 'infra', created_at: '', updated_at: '' }],
-    meta: { pagination: { 'current-page': 1, 'page-size': 20, 'prev-page': null, 'next-page': null, 'total-pages': 1, 'total-count': 1 } },
+  vi.mocked(projectsApi.listAll).mockResolvedValue([
+    { id: PROJECT_ID, organization_id: 'acme', name: 'infra', created_at: '', updated_at: '' },
+  ]);
+  vi.mocked(workspacesApi.search).mockResolvedValue({
+    data: [], projects: [],
+    meta: { pagination: { 'current-page': 1, 'page-size': 100, 'prev-page': null, 'next-page': null, 'total-pages': 0, 'total-count': 0 } },
   });
   vi.mocked(workspacesApi.list).mockResolvedValue({
     data: [
@@ -337,7 +342,112 @@ describe('Git credentials page', () => {
     expect(vi.mocked(gitCredentialsApi.update).mock.calls[1]).toEqual(['gitcred-1', expect.objectContaining({ token: 'new-secret' })]);
   });
 
-  it('grants and revokes workspaces and projects through their relationships', async () => {
+  it('omits the untouched project grants when editing workspace grants', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(within(await rowFor('gitlab-modules')).getByRole('button', { name: /Edit/ }));
+    await user.click(screen.getByRole('button', { name: /Workspaces/ }));
+    await user.click(await screen.findByRole('menuitemcheckbox', { name: 'net-prod' }));
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => { expect(gitCredentialsApi.update).toHaveBeenCalledTimes(1); });
+    const input = vi.mocked(gitCredentialsApi.update).mock.calls[0][1];
+    expect(input.workspace_ids).toEqual([]);
+    expect(input).not.toHaveProperty('project_ids');
+  });
+
+  it('renames a GitHub App credential when the grant filter returns no connections', async () => {
+    vi.mocked(gitCredentialsApi.list).mockResolvedValue([{ ...appCred, project_ids: [PROJECT_ID] }]);
+    vi.mocked(vcsConnectionsApi.list).mockResolvedValue([]);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(within(await rowFor('github-acme')).getByRole('button', { name: /Edit/ }));
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: 'GitHub App connection' })).toHaveTextContent('VCS connection not available');
+    });
+    await user.type(screen.getByLabelText('Name'), '-renamed');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => { expect(gitCredentialsApi.update).toHaveBeenCalledTimes(1); });
+    const input = vi.mocked(gitCredentialsApi.update).mock.calls[0][1];
+    expect(input.name).toBe('github-acme-renamed');
+    expect(input).not.toHaveProperty('workspace_ids');
+    expect(input).not.toHaveProperty('project_ids');
+    expect(input).not.toHaveProperty('vcs_connection_id');
+    expect(input).not.toHaveProperty('global');
+  });
+
+  it('revokes a project grant when the remaining grant hides the connection', async () => {
+    const unreadableProject = '022dfc43-202a-41f0-b44f-16d56af224a0';
+    vi.mocked(gitCredentialsApi.list).mockResolvedValue([{ ...appCred, project_ids: [PROJECT_ID, unreadableProject] }]);
+    vi.mocked(vcsConnectionsApi.list).mockResolvedValue([]);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(within(await rowFor('github-acme')).getByRole('button', { name: /Edit/ }));
+    await user.click(screen.getByRole('button', { name: /Projects/ }));
+    await user.click(await screen.findByRole('menuitemcheckbox', { name: 'infra' }));
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.getByRole('combobox', { name: 'GitHub App connection' })).toHaveTextContent('VCS connection not available');
+    });
+    const save = screen.getByRole('button', { name: 'Save' });
+    expect(save).toBeEnabled();
+    await user.click(save);
+    await waitFor(() => {
+      expect(gitCredentialsApi.update).toHaveBeenCalledWith(appCred.id, expect.objectContaining({ project_ids: [unreadableProject] }));
+    });
+  });
+
+  it('retries workspace pagination before looking up the granted connection', async () => {
+    const first = await workspacesApi.list('acme');
+    vi.mocked(workspacesApi.list).mockClear().mockImplementation((_org, page) => {
+      if (page === 2) return Promise.reject(new Error('unavailable'));
+      return Promise.resolve({ data: [], meta: { pagination: { ...first.meta.pagination, 'next-page': 2, 'total-pages': 2 } } });
+    });
+    vi.mocked(gitCredentialsApi.list).mockResolvedValue([{ ...appCred, workspace_ids: ['ws-net'] }]);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(within(await rowFor('github-acme')).getByRole('button', { name: /Edit/ }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Could not load workspaces.');
+    expect(vcsConnectionsApi.list).not.toHaveBeenCalledWith('acme', 'none');
+
+    vi.mocked(workspacesApi.list).mockResolvedValue(first);
+    await user.click(dialog.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => { expect(vcsConnectionsApi.list).toHaveBeenCalledWith('acme', PROJECT_ID); });
+    expect(workspacesApi.list).toHaveBeenLastCalledWith('acme', 1);
+  });
+
+  it('uses the project of a granted workspace on the next page', async () => {
+    const first = await workspacesApi.list('acme');
+    vi.mocked(workspacesApi.list)
+      .mockResolvedValueOnce({ data: [], meta: { pagination: { ...first.meta.pagination, 'next-page': 2, 'total-pages': 2 } } })
+      .mockResolvedValueOnce({ ...first, meta: { pagination: { ...first.meta.pagination, 'current-page': 2, 'prev-page': 1, 'total-pages': 2 } } });
+    vi.mocked(gitCredentialsApi.list).mockResolvedValue([{ ...appCred, workspace_ids: ['ws-net'] }]);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(within(await rowFor('github-acme')).getByRole('button', { name: /Edit/ }));
+
+    await waitFor(() => { expect(vcsConnectionsApi.list).toHaveBeenCalledWith('acme', PROJECT_ID); });
+    expect(screen.getByRole('button', { name: /Workspaces.*net-prod/ })).toBeInTheDocument();
+  });
+
+  it('retries a VCS connection load instead of showing an unavailable connection', async () => {
+    const connections = await vcsConnectionsApi.list('acme');
+    vi.mocked(vcsConnectionsApi.list).mockRejectedValue(new Error('offline'));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(within(await rowFor('github-acme')).getByRole('button', { name: /Edit/ }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Could not load VCS connections.');
+    expect(dialog.queryByText('VCS connection not available')).not.toBeInTheDocument();
+    vi.mocked(vcsConnectionsApi.list).mockResolvedValue(connections);
+    await user.click(dialog.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => { expect(dialog.getByRole('combobox', { name: 'GitHub App connection' })).toHaveTextContent('acme'); });
+  });
+
+  it('sends replacements for both grant lists in one request', async () => {
     const user = userEvent.setup();
     renderPage();
     const row = await rowFor('gitlab-modules');
@@ -354,10 +464,14 @@ describe('Git credentials page', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => {
-      expect(gitCredentialsApi.grantWorkspaces).toHaveBeenCalledWith('gitcred-1', ['ws-app']);
+      expect(gitCredentialsApi.update).toHaveBeenCalledWith('gitcred-1', expect.objectContaining({
+        workspace_ids: ['ws-app'], project_ids: [],
+      }));
     });
-    expect(gitCredentialsApi.revokeWorkspaces).toHaveBeenCalledWith('gitcred-1', ['ws-net']);
-    expect(gitCredentialsApi.revokeProjects).toHaveBeenCalledWith('gitcred-1', [PROJECT_ID]);
+    expect(gitCredentialsApi.update).toHaveBeenCalledTimes(1);
+    expect(gitCredentialsApi.grantWorkspaces).not.toHaveBeenCalled();
+    expect(gitCredentialsApi.revokeWorkspaces).not.toHaveBeenCalled();
+    expect(gitCredentialsApi.revokeProjects).not.toHaveBeenCalled();
     expect(gitCredentialsApi.grantProjects).not.toHaveBeenCalled();
   });
 
@@ -371,6 +485,37 @@ describe('Git credentials page', () => {
     await waitFor(() => {
       expect(gitCredentialsApi.update).toHaveBeenCalledWith('gitcred-1', expect.objectContaining({ global: true }));
     });
+  });
+
+  it('rechecks the connection for the grants and the global switch, and shows a refused edit', async () => {
+    const otherProject = '1c334f37-cdd1-4601-aaa0-f169971e0d57';
+    const workspaceList = await workspacesApi.list('acme');
+    vi.mocked(workspacesApi.list).mockResolvedValue({
+      ...workspaceList,
+      data: workspaceList.data.map(w => w.id === 'ws-app' ? { ...w, project_id: otherProject } : w),
+    });
+    vi.mocked(gitCredentialsApi.list).mockResolvedValue([{ ...appCred, project_ids: [PROJECT_ID] }]);
+    vi.mocked(gitCredentialsApi.update).mockRejectedValue(new Error('VCS connection not found'));
+    const user = userEvent.setup();
+    renderPage();
+
+    const row = await rowFor('github-acme');
+    await user.click(within(row).getByRole('button', { name: /Edit/ }));
+    await waitFor(() => { expect(vcsConnectionsApi.list).toHaveBeenCalledWith('acme', PROJECT_ID); });
+    await user.click(screen.getByRole('button', { name: /Workspaces/ }));
+    await user.click(await screen.findByRole('menuitemcheckbox', { name: 'app-prod' }));
+    await user.keyboard('{Escape}');
+    await waitFor(() => { expect(vcsConnectionsApi.list).toHaveBeenCalledWith('acme', `${PROJECT_ID},${otherProject}`); });
+    await user.click(screen.getByRole('switch', { name: 'All workspaces in the organization' }));
+    await waitFor(() => { expect(vcsConnectionsApi.list).toHaveBeenCalledWith('acme', 'none'); });
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith('VCS connection not found');
+    });
+    expect(gitCredentialsApi.update).toHaveBeenCalledExactlyOnceWith('gitcred-2', expect.objectContaining({
+      global: true, workspace_ids: ['ws-app'],
+    }));
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 
   it('deletes a credential after confirmation', async () => {
@@ -415,4 +560,88 @@ describe('the Settings hub entry for Git credentials', () => {
     await settle();
     expect(screen.queryByRole('link', { name: /Git Credentials/ })).not.toBeInTheDocument();
   });
+});
+
+it('grants a workspace found by fleet search and resolves it when reopening the credential', async () => {
+  const match = { id: 'ws-120', name: 'network-120', project_id: PROJECT_ID, created_at: '', updated_at: '' };
+  vi.mocked(workspacesApi.search).mockImplementation((_org, options) => Promise.resolve({
+    data: options?.q === 'network' ? [match] : [], projects: [],
+    meta: {
+      'fleet-search': true,
+      pagination: { 'current-page': 1, 'page-size': 100, 'prev-page': null, 'next-page': null, 'total-pages': 1, 'total-count': 1 },
+    },
+  }));
+  vi.mocked(workspacesApi.getById).mockImplementation(id => Promise.resolve({ ...match, id, name: id === match.id ? match.name : 'net-prod' }));
+  vi.mocked(gitCredentialsApi.update).mockImplementation(() => {
+    vi.mocked(gitCredentialsApi.list).mockResolvedValue([{ ...httpsCred, workspace_ids: ['ws-net', match.id] }]);
+    return Promise.resolve(httpsCred);
+  });
+
+  const user = userEvent.setup();
+  renderPage();
+  const row = await rowFor('gitlab-modules');
+  await user.click(within(row).getByRole('button', { name: /Edit/ }));
+  await user.click(await screen.findByRole('button', { name: 'Workspaces' }));
+  fireEvent.change(await screen.findByRole('textbox', { name: 'Search workspaces' }), { target: { value: 'network' } });
+  await user.click(await screen.findByRole('menuitemcheckbox', { name: 'network-120' }));
+  await user.keyboard('{Escape}');
+  await user.click(screen.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(gitCredentialsApi.update).toHaveBeenCalledWith(httpsCred.id, expect.objectContaining({ workspace_ids: ['ws-net', match.id] }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  await user.click(within(await rowFor('gitlab-modules')).getByRole('button', { name: /Edit/ }));
+  expect(await screen.findByRole('button', { name: 'Remove network-120' })).toBeVisible();
+  expect(vi.mocked(workspacesApi.getById).mock.calls).toContainEqual([match.id]);
+  expect(vi.mocked(workspacesApi.list).mock.calls).toHaveLength(0);
+});
+
+
+it('filters connections by a selected workspace outside the first fleet page', async () => {
+  const match = { id: 'ws-120', name: 'network-120', project_id: PROJECT_ID, created_at: '', updated_at: '' };
+  vi.mocked(workspacesApi.search).mockResolvedValue({
+    data: [], projects: [],
+    meta: { 'fleet-search': true, pagination: {
+      'current-page': 1, 'page-size': 100, 'prev-page': null, 'next-page': 2, 'total-pages': 2, 'total-count': 101,
+    } },
+  });
+  vi.mocked(workspacesApi.getById).mockResolvedValue(match);
+  vi.mocked(gitCredentialsApi.list).mockResolvedValue([{ ...appCred, workspace_ids: [match.id] }]);
+  const user = userEvent.setup();
+  renderPage();
+  await user.click(within(await rowFor(appCred.name)).getByRole('button', { name: /Edit/ }));
+  await waitFor(() => { expect(vcsConnectionsApi.list).toHaveBeenCalledWith('acme', PROJECT_ID); });
+  expect(vcsConnectionsApi.list).not.toHaveBeenCalledWith('acme', 'none');
+});
+
+it('filters by live grants and keeps retained grants when adding a project', async () => {
+  const retainedProject = '022dfc43-202a-41f0-b44f-16d56af224a0';
+  const retainedWorkspace = 'ws-deleted';
+  vi.mocked(workspacesApi.search).mockResolvedValue({
+    data: [], projects: [],
+    meta: { 'fleet-search': true, pagination: {
+      'current-page': 1, 'page-size': 100, 'prev-page': null, 'next-page': null, 'total-pages': 0, 'total-count': 0,
+    } },
+  });
+  vi.mocked(workspacesApi.getById).mockRejectedValue(Object.assign(new Error('Workspace not found'), { status: 404 }));
+  vi.mocked(gitCredentialsApi.list).mockResolvedValue([{
+    ...appCred, project_ids: [retainedProject], workspace_ids: [retainedWorkspace],
+  }]);
+
+  const user = userEvent.setup();
+  renderPage();
+  await user.click(within(await rowFor(appCred.name)).getByRole('button', { name: /Edit/ }));
+  const dialog = within(screen.getByRole('dialog'));
+  await user.click(dialog.getByRole('button', { name: /Projects/ }));
+  await user.click(await screen.findByRole('menuitemcheckbox', { name: 'infra' }));
+  await user.keyboard('{Escape}');
+  await waitFor(() => { expect(vcsConnectionsApi.list).toHaveBeenCalledWith('acme', PROJECT_ID); });
+  expect(dialog.queryByText('Could not load workspaces.')).not.toBeInTheDocument();
+  expect(vi.mocked(vcsConnectionsApi.list).mock.calls.every(([, filter]) => !filter?.includes(retainedProject))).toBe(true);
+  await user.click(dialog.getByRole('button', { name: 'Save' }));
+  await waitFor(() => {
+    expect(gitCredentialsApi.update).toHaveBeenCalledWith(appCred.id, expect.objectContaining({ project_ids: [retainedProject, PROJECT_ID] }));
+  });
+  expect(vi.mocked(gitCredentialsApi.update).mock.calls[0][1]).not.toHaveProperty('workspace_ids');
 });

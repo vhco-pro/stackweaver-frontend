@@ -599,6 +599,9 @@ function JobTemplatePage({ orgName, templateId }: { orgName?: string; templateId
   const banner = templateBanner(template, playbook);
   const runsFrom = playbook ? launchRuns(playbook) : null;
   const poolId = effective?.agent_pool_id?.value;
+  const inheritedBindingPool = effective?.agent_pool_id?.level === 'job-template' ? undefined : effective?.agent_pool_id;
+  const defaultLaunchPool = launchPools?.pools.find(pool => pool.default);
+  const bindingPoolId = editForm.agent_pool_id || (inheritedBindingPool ? inheritedBindingPool.value : defaultLaunchPool?.id);
   const poolName = poolId
     ? poolNames.get(poolId) ?? effective?.agent_pool_name ?? 'Unavailable pool'
     : effective?.agent_pool_id?.value;
@@ -883,7 +886,7 @@ function JobTemplatePage({ orgName, templateId }: { orgName?: string; templateId
           </TabsContent>
 
           <TabsContent value="access" className="mt-0">
-            <TemplateAccessCard templateId={template.id} />
+            <TemplateAccessCard templateId={template.id} org={orgName ?? ''} projectId={template.project_id} />
           </TabsContent>
         </Tabs>
 
@@ -1279,6 +1282,7 @@ function JobTemplatePage({ orgName, templateId }: { orgName?: string; templateId
             <PlaybookSourcePicker
               key={String(editDialogOpen)}
               organizationName={orgName || ''}
+              projectId={template.project_id}
               // A job runs a playbook of its own project only.
               playbooks={(editPlaybooksQuery.data ?? []).filter((pb) => pb.project_id === template.project_id)}
               offeredOnly
@@ -1348,7 +1352,7 @@ function JobTemplatePage({ orgName, templateId }: { orgName?: string; templateId
             <IdentityBindingSelect
               id="template-identity-binding"
               orgName={orgName || ''}
-              poolId={editForm.agent_pool_id || undefined}
+              pool={{ id: bindingPoolId }}
               value={editForm.identity_binding_id}
               onChange={v => setEditForm({ ...editForm, identity_binding_id: v })}
               hint={!editForm.identity_binding_id && (

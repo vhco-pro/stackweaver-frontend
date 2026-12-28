@@ -31,6 +31,8 @@ interface ApplyOutputViewerProps {
   showJsonViewer?: boolean;
   resourceReadFailed?: boolean;
   planOutput?: Record<string, unknown>; // Plan output to show staged resources
+  refreshedResourceCount?: number;
+  isApplied: boolean;
   isApplying?: boolean; // Whether apply is currently running (to show all resources as applying initially)
   isCancelled?: boolean; // Whether apply was cancelled (marks applying resources as cancelled)
   isFailed?: boolean; // Whether apply has failed (marks applying resources as failed)
@@ -377,7 +379,7 @@ function overlayErrorStatuses(
   return changed ? overlaid : statuses;
 }
 
-export function ApplyOutputViewer({ logs, showJsonViewer = true, resourceReadFailed = false, planOutput, isApplying = false, isCancelled = false, isFailed = false, applyState = null, runId, runOutputs, isDestroyRun = false }: ApplyOutputViewerProps) {
+export function ApplyOutputViewer({ logs, showJsonViewer = true, resourceReadFailed = false, planOutput, refreshedResourceCount = 0, isApplied, isApplying = false, isCancelled = false, isFailed = false, applyState = null, runId, runOutputs, isDestroyRun = false }: ApplyOutputViewerProps) {
   // Load UI state from localStorage on mount (per-run basis)
   // Default to 'terminal' view for apply phase (faster loading than JSON)
   const getStoredUIState = (): { jsonExpanded: boolean; rawOutputView: 'json' | 'terminal' } => {
@@ -1349,10 +1351,14 @@ export function ApplyOutputViewer({ logs, showJsonViewer = true, resourceReadFai
             })}
           </div>
         </div>
-      ) : !resourceReadFailed && (
+      ) : !resourceReadFailed && isApplied && (
         <div className="border rounded-lg p-8 text-center text-muted-foreground">
           <CheckCircle2 className="h-12 w-12 mx-auto mb-3 opacity-50" />
-          {stateOnlyChanges.moved + stateOnlyChanges.imported > 0 ? (
+          {refreshedResourceCount > 0 ? (
+            <p className="font-medium">
+              Updated the state for {refreshedResourceCount} drifted {refreshedResourceCount === 1 ? 'resource' : 'resources'}.
+            </p>
+          ) : stateOnlyChanges.moved + stateOnlyChanges.imported > 0 ? (
             <>
               <p className="font-medium">No resources to create, change or destroy</p>
               <p className="text-sm mt-1">{describeStateOnlyChanges(stateOnlyChanges)}</p>

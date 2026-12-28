@@ -142,6 +142,28 @@ describe('PageHeader', () => {
     expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['Import', 'New']);
   });
 
+  it('lets the phone action group shrink and wrap with four actions', () => {
+    renderInPage(
+      <PageHeader
+        title="Workspace"
+        actions={
+          <>
+            <button type="button">Edit</button>
+            <button type="button">Lock</button>
+            <button type="button">Delete</button>
+          </>
+        }
+        action={<button type="button">New run</button>}
+      />,
+    );
+    const buttons = screen.getAllByRole('button');
+    const group = buttons[0].parentElement!;
+    expect(group).toHaveAttribute('data-page-header-actions');
+    expect(group).toHaveClass('max-sm:min-w-0', 'max-sm:shrink', 'flex-wrap');
+    expect(buttons.map(button => button.textContent)).toEqual(['Edit', 'Lock', 'Delete', 'New run']);
+    expect(buttons.every(button => button.parentElement === group)).toBe(true);
+  });
+
   it('stretches a first-placed primary action across the phone row, beside the other actions', () => {
     renderInPage(
       <PageHeader title="Patch" actionPlacement="start" actions={<button type="button">Edit</button>} action={<button type="button">Launch</button>} />,

@@ -110,9 +110,19 @@ describe('Schedule detail', () => {
   ])('shows the last skipped occurrence beside the last run: %s', async (reason, text) => {
     vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(scheduleDoc({ 'schedule-type': 'workflow', 'last-skipped-at': '2027-03-27T20:00:00Z', 'last-skip-reason': reason }));
     renderPage();
-    const lastRun = within(within(await screen.findByTestId('schedule-tiles')).getByRole('button', { name: /Last run/ }));
+    const lastRun = within(await screen.findByTestId('schedule-tiles'));
     expect(lastRun.getByText(text)).toBeInTheDocument();
     expect(lastRun.getByText('Successful')).toBeInTheDocument();
+  });
+
+  it('keeps the link to the last job outside the button that opens the runs', async () => {
+    renderPage();
+    const tiles = within(await screen.findByTestId('schedule-tiles'));
+    const link = tiles.getByRole('link', { name: 'job-2' });
+    expect(link).toHaveAttribute('href', expect.stringMatching(/\/ansible\/jobs\/job-2$/));
+    expect(link.closest('button')).toBeNull();
+    await userEvent.setup().click(tiles.getByRole('button', { name: 'Last run' }));
+    expect(screen.getByRole('tab', { name: /Runs/ })).toHaveAttribute('aria-selected', 'true');
   });
 
   // The late and overlapping occurrences spec, AC-15.

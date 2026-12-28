@@ -30,6 +30,7 @@ import {
 } from '@/components/ui/dialog';
 import { Loader2, FolderGit2, CheckCircle2, XCircle, SkipForward } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { VcsConnectionLoadError } from '@/components/vcs/VcsConnectionLoadError';
 import { VcsRepoBranchPicker } from '@/components/vcs/VcsRepoBranchPicker';
 import { registeredPlaybookLabel } from './playbook-selection';
 import { useVcsRepoBrowser } from './useVcsRepoBrowser';
@@ -38,6 +39,7 @@ interface PlaybookImportWizardProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   organizationName: string;
+  defaultProject: { data?: string | null; isSuccess: boolean; isError: boolean; refetch: () => Promise<unknown> };
   /** The organization's registered playbooks, which name the playbook a registered file points at. */
   playbooks: AnsiblePlaybook[];
   /** Called after a successful import so the parent can refresh its playbook list. */
@@ -50,7 +52,7 @@ interface PlaybookImportWizardProps {
  * all in one call. Already-registered files are shown disabled. The summary
  * lists the playbooks that exist afterwards and each file that failed.
  */
-export function PlaybookImportWizard({ open, onOpenChange, organizationName, playbooks, onImported }: PlaybookImportWizardProps) {
+export function PlaybookImportWizard({ open, onOpenChange, organizationName, defaultProject, playbooks, onImported }: PlaybookImportWizardProps) {
   const [scopePath, setScopePath] = useState('');
   const [manualPaths, setManualPaths] = useState('');
   const [sourceMode, setSourceMode] = useState('cached');
@@ -58,7 +60,8 @@ export function PlaybookImportWizard({ open, onOpenChange, organizationName, pla
   const [importing, setImporting] = useState(false);
   const [result, setResult] = useState<{ playbooks: AnsiblePlaybook[]; meta: BulkImportMeta } | null>(null);
 
-  const browser = useVcsRepoBrowser(organizationName, open);
+  const projectId = defaultProject.data;
+  const browser = useVcsRepoBrowser(organizationName, open && defaultProject.isSuccess, undefined, projectId ?? 'none');
 
   // Selecting a different connection/repo/branch invalidates the checklist.
   const selectionKey = `${browser.connectionId}|${browser.repository}|${browser.branch}`;
@@ -186,9 +189,15 @@ export function PlaybookImportWizard({ open, onOpenChange, organizationName, pla
           </div>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto py-2">
-            <VcsRepoBranchPicker organizationName={organizationName} browser={browser} />
+            {defaultProject.isError ? (
+              <VcsConnectionLoadError message="Could not load the default project." retry={() => { void defaultProject.refetch(); }} />
+            ) : defaultProject.isSuccess ? (
+              <VcsRepoBranchPicker organizationName={organizationName} browser={browser} />
+            ) : (
+              <p role="status">Loading the default project...</p>
+            )}
 
-            {browser.branch && (
+            {defaultProject.isSuccess && browser.branch && (
               <>
                 <div className="grid grid-cols-2 gap-4">
                   {canBrowseFiles && <Field label="Directory Filter" hint="Optionally narrow the list to one directory." hintSize="sm">
@@ -276,7 +285,7 @@ export function PlaybookImportWizard({ open, onOpenChange, organizationName, pla
           ) : (
             <>
               <Button variant="outline" onClick={() => { handleOpenChange(false); }}>Cancel</Button>
-              <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { void handleImport(); }} disabled={importing || !browser.branch || chosenPaths.length === 0}>
+              <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { void handleImport(); }} disabled={importing || !defaultProject.isSuccess || !browser.branch || chosenPaths.length === 0}>
                 {importing && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
                 Import {chosenPaths.length > 0 ? `${chosenPaths.length} playbook${chosenPaths.length === 1 ? '' : 's'}` : 'playbooks'}
               </GradientButton>

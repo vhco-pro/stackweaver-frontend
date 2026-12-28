@@ -1,9 +1,11 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { projectsApi, type Project } from '@/api/client';
+import { DeletionNotice } from '@/components/settings/DeletionNotice';
+import { useDeletionRetention } from '@/hooks/useDeletionRetention';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Surface } from '@/components/ui/surface';
@@ -29,10 +31,12 @@ export default function Projects() {
   const params = useParams<{ orgName: string }>();
   const orgName = params.orgName;
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const deletionRetention = useDeletionRetention(orgName, deleteDialogOpen);
   const [projectToDelete, setProjectToDelete] = useState<Project | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [formData, setFormData] = useState({ name: '', description: '' });
@@ -95,6 +99,8 @@ export default function Projects() {
     setDeleting(true);
     try {
       await projectsApi.delete(orgName, projectToDelete.name);
+      void queryClient.invalidateQueries({ queryKey: ['deleted-resources', orgName] });
+      void queryClient.invalidateQueries({ queryKey: ['workspaces', orgName] });
       toast.success('Project deleted successfully');
       setDeleteDialogOpen(false);
       setProjectToDelete(null);
@@ -226,8 +232,9 @@ export default function Projects() {
           <DialogHeader>
             <DialogTitle>Delete Project</DialogTitle>
             <DialogDescription>
-              Are you sure you want to delete the project "{projectToDelete?.name}"? 
-              This action cannot be undone. A project that still has workspaces is not deleted: delete its workspaces first.
+              Are you sure you want to delete the project "{projectToDelete?.name}"?{' '}
+              Its workspaces will be deleted{deletionRetention !== undefined && ' and restored'} with it.{' '}
+              <DeletionNotice days={deletionRetention} />
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

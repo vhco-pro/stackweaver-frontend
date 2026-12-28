@@ -979,7 +979,7 @@ export default function JobDetail() {
                     {inventory ? (
                       <button 
                         onClick={() => { void navigate(`/app/${orgName}/ansible/inventories/${inventory.id}`); }}
-                        className="text-primary hover:underline"
+                        className="text-primary hover:underline max-sm:flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:text-left"
                       >
                         {inventory.name}
                       </button>

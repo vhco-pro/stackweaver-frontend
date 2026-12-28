@@ -14,7 +14,7 @@ interface TagBinding {
  * ProjectTags renders a project's key/value tag bindings (TFE-compatible) with add/remove editing.
  * Workspaces in the project inherit these tags. Data fetching uses React Query (no raw useEffect).
  */
-export function ProjectTags({ projectId }: { projectId: string }) {
+export function ProjectTags({ projectId, orgName }: { projectId: string; orgName: string }) {
   const queryClient = useQueryClient();
   const [newKey, setNewKey] = useState('');
   const [newValue, setNewValue] = useState('');
@@ -29,6 +29,7 @@ export function ProjectTags({ projectId }: { projectId: string }) {
     mutationFn: (next: TagBinding[]) => projectsApi.setTags(projectId, next),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['projectTags', projectId] });
+      void queryClient.invalidateQueries({ queryKey: ['workspaces', orgName] });
     },
   });
 

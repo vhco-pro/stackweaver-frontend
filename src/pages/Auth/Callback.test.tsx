@@ -9,22 +9,28 @@
 // first account when it signed in again as another.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ProtectedRoute } from '@/components/ProtectedRoute';
 import Callback from './Callback';
+
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ session: null, loading: false }) }));
+
+const deepLink = '/app/acme/workspaces?tab=runs#output';
 
 const sessionDoc = { data: { id: 's-1', type: 'sessions', attributes: { email: 'ada@example.com' } } };
 
-function renderCallback(query: string) {
+function renderCallback(query: string, basename = '', startAtDeepLink = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[`/auth/callback${query}`]}>
+      <MemoryRouter basename={basename} initialEntries={[`${basename}${startAtDeepLink ? deepLink : `/auth/callback${query}`}`]}>
         <Routes>
           <Route path="/auth/callback" element={<Callback />} />
           <Route path="/dashboard" element={<p>dashboard</p>} />
-          <Route path="/auth/login" element={<p>login page</p>} />
+          <Route path="/auth/login" element={<Link to={`/auth/callback${query}`}>Complete sign-in</Link>} />
+          <Route path="/app/acme/workspaces" element={<ProtectedRoute><p>workspaces</p></ProtectedRoute>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -76,13 +82,13 @@ describe('Callback', () => {
   });
 
   // AC15: the person lands back on the page they had open.
-  it('returns to the page the person was on', async () => {
+  it.each(['', '/stack'])('returns to the saved page at mount %j', async (basename) => {
     stubFetch(401, 201);
-    sessionStorage.setItem('oauth_return_url', '/app/acme/workspaces?tab=runs');
     const hrefs: string[] = [];
     vi.stubGlobal('location', { ...window.location, origin: 'http://localhost:3000', set href(v: string) { hrefs.push(v); } });
-    renderCallback('?code=c&state=s');
-    await waitFor(() => { expect(hrefs).toEqual(['http://localhost:3000/app/acme/workspaces?tab=runs']); });
+    renderCallback('?code=c&state=s', basename, true);
+    fireEvent.click(await screen.findByRole('link', { name: 'Complete sign-in' }));
+    await waitFor(() => { expect(hrefs).toEqual([`http://localhost:3000${basename}${deepLink}`]); });
     expect(sessionStorage.getItem('oauth_return_url')).toBeNull();
   });
 
@@ -94,12 +100,12 @@ describe('Callback', () => {
   });
 
   // #829 D5: an unverified email is refused at sign-in and sent to the page that explains it.
-  it('sends an unverified account to the verify-email page', async () => {
+  it.each(['', '/stack'])('sends an unverified account to the verify-email page at mount %j', async (basename) => {
     stubFetch(401, 403, { errors: [{ status: '403', code: 'email-not-verified', detail: 'the account\'s email address is not verified' }] });
     const assign = vi.fn();
     vi.stubGlobal('location', { ...window.location, assign });
-    renderCallback('?code=c&state=s');
-    await waitFor(() => { expect(assign).toHaveBeenCalledWith('/login/verify-email-required?email='); });
+    renderCallback('?code=c&state=s', basename);
+    await waitFor(() => { expect(assign).toHaveBeenCalledWith(`${basename}/login/verify-email-required?email=`); });
   });
 
   // Any other 403 (an untrusted origin, a proxy that drops the CSRF header) is shown as itself, not

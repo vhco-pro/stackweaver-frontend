@@ -14,7 +14,8 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { AuthProvider, useAuth } from './AuthContext';
-import { TOUCH_INTERVAL_MS } from './authSession';
+import { startSignIn, TOUCH_INTERVAL_MS } from './authSession';
+import { config } from '@/config';
 import { needsEmailVerification } from '@/lib/emailVerification';
 import { reportAuthenticationRequired } from '@/lib/zitadel';
 
@@ -33,6 +34,7 @@ function wrapper(children: ReactNode) {
 }
 
 const sessionDoc = { data: { id: 's-1', type: 'sessions', attributes: { email: 'ada@example.com', name: 'Ada' } } };
+const defaultBasePath = config.basePath;
 
 // fetchRoutes answers the session endpoints and records what the SPA sent.
 function fetchRoutes(signedIn: boolean) {
@@ -65,10 +67,27 @@ describe('needsEmailVerification', () => {
 describe('AuthProvider', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
     vi.clearAllMocks();
     vi.useRealTimers();
+    config.basePath = defaultBasePath;
     sessionStorage.clear();
     localStorage.clear();
+  });
+
+  it('starts sign-in at the mounted login UI and returns there on a start error', async () => {
+    const hrefs: string[] = [];
+    config.basePath = '/stack';
+    vi.stubGlobal('location', { ...window.location, set href(v: string) { hrefs.push(v); } });
+
+    authClient.authorize.mockResolvedValueOnce({ authRequest: 'V2_1' });
+    await startSignIn();
+    expect(hrefs).toEqual(['/stack/login/loginname?authRequest=V2_1']);
+
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    authClient.authorize.mockRejectedValueOnce(new Error('sign-in unavailable'));
+    await startSignIn();
+    expect(hrefs.at(-1)).toBe('/stack/auth/login');
   });
 
   it('reads the profile from GET /auth/session, sending no Authorization header', async () => {
@@ -138,6 +157,19 @@ describe('AuthProvider', () => {
     render(wrapper(<Probe />));
     expect(await screen.findByText('no session')).toBeInTheDocument();
     expect(authClient.authorize).not.toHaveBeenCalled();
+  });
+
+  it('does not save a mounted sign-in page as the return address during a token upgrade', async () => {
+    config.basePath = '/stack';
+    sessionStorage.setItem('zitadel_access_token', 'old-token');
+    vi.stubGlobal('location', { ...window.location, pathname: '/stack/login/loginname', set href(_value: string) {} });
+    authClient.authorize.mockResolvedValueOnce({ authRequest: 'V2_1' });
+    fetchRoutes(false);
+
+    render(wrapper(<Probe />));
+
+    expect(await screen.findByText('no session')).toBeInTheDocument();
+    expect(sessionStorage.getItem('oauth_return_url')).toBeNull();
   });
 
   // AC8: the activity touch is sent only after input, and at most once a minute.

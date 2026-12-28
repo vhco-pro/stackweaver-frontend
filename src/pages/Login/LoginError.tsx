@@ -1,11 +1,12 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-import { useRouteError, isRouteErrorResponse } from 'react-router-dom';
+import { useHref, useRouteError, isRouteErrorResponse } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import LoginLayout from './LoginLayout';
 
 export default function LoginError() {
   const error = useRouteError();
+  const signInUrl = useHref('/login/loginname');
 
   let title = 'Something went wrong';
   let message = 'An unexpected error occurred during sign in. Please try again.';
@@ -28,7 +29,7 @@ export default function LoginError() {
         <p className="text-sm text-muted-foreground">{message}</p>
         <Button
           variant="outline"
-          onClick={() => { window.location.href = '/login/loginname'; }}
+          onClick={() => { window.location.href = signInUrl; }}
         >
           Back to sign in
         </Button>

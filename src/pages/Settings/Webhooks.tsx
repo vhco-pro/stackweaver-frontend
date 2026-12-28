@@ -378,7 +378,7 @@ export default function Webhooks() {
                 <span className="font-medium">2.</span> Click "Add webhook"
               </p>
               <p className="text-sm">
-                <span className="font-medium">3.</span> Set the Payload URL to: <code className="text-xs bg-muted px-1 rounded-sm">{webhookUrl}</code>
+                <span className="font-medium">3.</span> Set the Payload URL to: <code className="break-all text-xs bg-muted px-1 rounded-sm">{webhookUrl}</code>
               </p>
               <p className="text-sm">
                 <span className="font-medium">4.</span> Set Content type to: <code className="text-xs bg-muted px-1 rounded-sm">application/json</code>

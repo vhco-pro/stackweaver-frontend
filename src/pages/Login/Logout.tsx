@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Loader2, LogOut, X } from 'lucide-react';
 import { signOut } from '@/lib/zitadel';
+import { config } from '@/config';
 import { searchSessions, deleteSession } from '@/api/auth-client';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import LoginLayout from './LoginLayout';
@@ -84,7 +85,7 @@ export default function Logout() {
         const logoutToken = searchParams.get('logout_token');
         const postLogout = searchParams.get('post_logout_redirect');
         if (logoutToken && postLogout && isJWTShape(logoutToken)) {
-            const target = resolvePostLogoutRedirect(postLogout, window.location.origin);
+            const target = resolvePostLogoutRedirect(postLogout, window.location.origin, config.basePath);
             // Replace so the user can't back-button into the dead-
             // end /login/logout?logout_token=… URL.
             window.location.replace(target);

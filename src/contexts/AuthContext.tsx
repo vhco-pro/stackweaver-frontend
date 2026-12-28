@@ -11,6 +11,7 @@ import {
   type SessionProfile,
 } from '@/lib/zitadel';
 import { useMountEffect } from '@/hooks/useMountEffect';
+import { config } from '@/config';
 import { RETURN_URL_KEY, SESSION_QUERY_KEY, TOUCH_INTERVAL_MS, startSignIn } from './authSession';
 
 // The signed-in person. The browser holds no token: its credential is the httpOnly session cookie
@@ -66,9 +67,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // returns to this page. Render-time initializer: it runs once, before the first request.
   const [upgradedFromTokens] = useState(() => {
     const signedIn = sweepTokenEraStorage();
-    if (signedIn && !window.location.pathname.startsWith('/auth/') && !window.location.pathname.startsWith('/login/')) {
+    const basePath = config.basePath.replace(/\/$/, '');
+    const { pathname, search, hash } = window.location;
+    if (signedIn && !pathname.startsWith(`${basePath}/auth/`) && !pathname.startsWith(`${basePath}/login/`)) {
       try {
-        sessionStorage.setItem(RETURN_URL_KEY, `${window.location.pathname}${window.location.search}${window.location.hash}`);
+        sessionStorage.setItem(RETURN_URL_KEY, `${pathname}${search}${hash}`);
       } catch {
         // Without storage the person lands on the dashboard instead; nothing else changes.
       }

@@ -59,6 +59,7 @@ const RunTasks = deferredPage(() => import('./pages/Settings/RunTasks'), 'RunTas
 const TeamDetail = deferredPage(() => import('./pages/Settings/TeamDetail'), 'TeamDetail');
 const RunnerDetail = deferredPage(() => import('./pages/Settings/RunnerDetail'), 'RunnerDetail');
 const AnsibleConfiguration = deferredPage(() => import('./pages/Settings/AnsibleConfig'), 'AnsibleConfiguration');
+const OrganizationUsage = deferredPage(() => import('./pages/Settings/Usage'), 'OrganizationUsage');
 const OrganizationSettings = deferredPage(() => import('./pages/Settings/Organization'), 'OrganizationSettings');
 const Providers = deferredPage(() => import('./pages/Providers'), 'Providers');
 const RunDetail = deferredPage(() => import('./pages/RunDetail'), 'RunDetail');
@@ -397,6 +398,19 @@ export const appRoutes = createRoutesFromElements(<>
             />
             <Route
               path="/app/:orgName/projects/:projectName"
+              element={
+                <ProtectedRoute>
+                  <OrganizationGuard>
+                    {/* Card grid: extra room becomes extra columns, not fatter cards. */}
+                    <Layout width="wide">
+                      <ProjectDetail />
+                    </Layout>
+                  </OrganizationGuard>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/app/:orgName/projects/by-id/:projectId"
               element={
                 <ProtectedRoute>
                   <OrganizationGuard>
@@ -749,6 +763,19 @@ export const appRoutes = createRoutesFromElements(<>
                   <OrganizationGuard>
                     <Layout>
                       <OrganizationSettings />
+                    </Layout>
+                  </OrganizationGuard>
+                </ProtectedRoute>
+              }
+            />
+
+            <Route
+              path="/app/:orgName/settings/usage"
+              element={
+                <ProtectedRoute>
+                  <OrganizationGuard>
+                    <Layout>
+                      <OrganizationUsage />
                     </Layout>
                   </OrganizationGuard>
                 </ProtectedRoute>

@@ -2,7 +2,7 @@
 
 // eslint-disable-next-line no-restricted-imports -- legitimate dependency-based effect
 import { useEffect, useState, useRef, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, Link } from 'react-router-dom';
 import { runsApi } from '@/api/client';
 import { getRunFromJsonApi } from '@/utils/jsonapi';
@@ -23,6 +23,7 @@ import { ErrorDisplay } from '@/components/runs/ErrorDisplay';
 import { LostApplyRequeue } from '@/components/runs/LostApplyRequeue';
 import { isLostApply } from '@/lib/lostApply';
 import { WarningDisplay } from '@/components/runs/WarningDisplay';
+import { RunOptionsNotice } from '@/components/runs/RunOptionsNotice';
 import { useRunPolling } from '@/hooks/useRunPolling';
 import { useRunDisplayPreferences } from '@/contexts/RunDisplayPreferencesContext';
 import { TerminalOutput } from '@/components/runs/TerminalOutput';
@@ -68,6 +69,7 @@ export default function RunDetail() {
 }
 
 function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: string; workspaceName?: string }) {
+  const queryClient = useQueryClient();
   const id = runId;
   const org = orgName;
   const wsName = workspaceName;
@@ -108,6 +110,8 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
     pollInterval, // Dynamic polling interval based on run status
     onStatusChange: (updatedRun) => {
       runStatusRef.current = updatedRun.status;
+      // The workspace page lists this run: going back must not show the status it had before.
+      void queryClient.invalidateQueries({ queryKey: ['workspace-detail', orgName, workspaceName], refetchType: 'none' });
       // Show toast notification on status change: a run succeeds when it is applied, or planned
       // and finished (a plan-only run, or a plan with nothing to apply).
       const succeeded = updatedRun.status === 'applied' || updatedRun.status === 'planned_and_finished';
@@ -122,6 +126,8 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
   // Use polled data if available
   const run = polledRun;
   const planOutput = polledPlanOutput;
+  const driftCount = planOutput?.resource_drift_count;
+  const refreshDriftCount = run?.['refresh-only'] && typeof driftCount === 'number' && driftCount > 0 ? driftCount : 0;
   const planVersion = planOutput?.terraform_version;
   const engineVersion = run?.engine_version ?? (typeof planVersion === 'string' ? planVersion : undefined);
   const runLogs = polledLogs;
@@ -382,6 +388,10 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
   // The API decides whether the plan can be confirmed (is-confirmable), with the same change
   // predicate the plan's completion used, so the button does not second-guess it.
   const canApply = run.actions?.['is-confirmable'] === true && run.permissions?.['can-apply'] === true;
+  const confirmable = run.actions?.['is-confirmable'] === true;
+  const showStatusDetail = run.status_detail && (confirmable || run.status === 'discarded');
+  const planDeadline = run.status_detail !== undefined && (confirmable || run.status === 'post_plan_running')
+    ? run.plan_expires_at : undefined;
 
   // Discarding is offered beside the confirmation, for a plan the caller decides not to apply.
   const canDiscard = run.actions?.['is-confirmable'] === true
@@ -421,9 +431,10 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
         }, 100);
         setApplying(false);
       })
-      .catch((err) => {
-        console.error('Failed to apply run:', err);
-        toast.error('Failed to apply run');
+      .catch((err: unknown) => {
+        console.error('Applying run:', err);
+        toast.error(err instanceof Error ? err.message : 'Could not apply run');
+        refetchRun();
         setIsApplyStarting(false); // Clear flag on error
         setApplying(false);
       });
@@ -481,7 +492,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
         <ReadError key={name} message={`Could not load ${name}`} retry={() => { void query.refetch(); }} fetching={query.isFetching} />
       ))}
       {/* Breadcrumb */}
-      <div className="flex items-center gap-2 text-sm text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground wrap-anywhere">
         {org && wsName ? (
           <>
             <span>{org}</span>
@@ -520,7 +531,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
           </div>
         }
         stats={
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
             <RunSourceDisplay run={run} className="contents" />
             <ConfigurationContent configurationVersionId={run.configuration_version_id} />
             {engineVersion && (
@@ -537,6 +548,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
             )}
             <ProviderLockPanel runId={run.id} status={run.status} />
             <MetaChip
+              className="max-sm:h-11"
               trailing={<button
                 onClick={() => {
                   void (async () => {
@@ -550,7 +562,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
                     }
                   })();
                 }}
-                className="touch-target rounded-full p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                className="touch-target inline-flex shrink-0 items-center justify-center rounded-full p-1 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground max-sm:h-11 max-sm:w-11"
                 title="Copy run ID"
                 aria-label="Copy run ID"
               >
@@ -606,6 +618,16 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
 
         <QueueReasonNotice placement={placement} />
 
+        {(showStatusDetail || planDeadline) && (
+          <Surface className="space-y-1 px-4 py-3 text-sm" role="status">
+            {showStatusDetail && <p>{run.status_detail}</p>}
+            {planDeadline && (
+              <p>Plan expires <time dateTime={planDeadline}>{new Date(planDeadline).toLocaleString()}</time>.</p>
+            )}
+          </Surface>
+        )}
+        <RunOptionsNotice run={run} planOutput={planOutput ?? undefined} />
+
         <UnifiedPhaseTimeline
           run={run}
           planOutput={planOutput}
@@ -659,9 +681,18 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
                 {run['status-timestamps']?.['planned-at'] && !(run.status === 'errored' && !run['status-timestamps']?.['planned-at']) && (
                   planOutput ? (
                     protectedPlan && id ? (
-                      <ProtectedPlanViewer key={id} runId={id} summary={planOutput} canReadValues={canReadPlanValues} />
+                      <ProtectedPlanViewer
+                        key={id}
+                        runId={id}
+                        summary={planOutput}
+                        canReadValues={canReadPlanValues}
+                        refreshDriftCount={refreshDriftCount}
+                        confirmable={confirmable}
+                      />
                     ) : <OutputViewer
                       data={planOutput}
+                      refreshDriftCount={refreshDriftCount}
+                      confirmable={confirmable}
                       showJsonViewer={true}
                       title="OpenTofu Plan"
                       logs={displayPlanLogs || undefined}
@@ -707,6 +738,8 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
                     showJsonViewer={!applyLogQuery.isError || !!runLogs}
                     resourceReadFailed={planQuery.isError || applyStateQuery.isError || applyLogQuery.isError}
                     planOutput={planOutput || undefined}
+                    refreshedResourceCount={run.status === 'applied' ? refreshDriftCount : 0}
+                    isApplied={run.status === 'applied'}
                     isApplying={run.status === 'applying' || isApplyStarting}
                     isCancelled={(run.status === 'canceled' || run.status === 'force_canceled') && run['status-timestamps']?.['applying-at'] !== undefined}
                     isFailed={run.status === 'errored' && run['status-timestamps']?.['applying-at'] !== undefined}
@@ -735,7 +768,9 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
             <DialogDescription>
               {run?.operation === 'destroy'
                 ? 'Are you sure you want to destroy the planned resources? This action cannot be undone.'
-                : 'Are you sure you want to apply this plan? This will execute the infrastructure changes.'}
+                : run?.['refresh-only']
+                  ? 'Applying this plan saves the refreshed values to the workspace state.'
+                  : 'Are you sure you want to apply this plan? This will execute the infrastructure changes.'}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

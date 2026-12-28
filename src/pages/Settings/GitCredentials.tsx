@@ -1,8 +1,10 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
+import { WorkspacePicker } from '@/components/workspaces/WorkspacePicker';
+import { useWorkspaceChoices } from '@/components/workspaces/useWorkspaceChoices';
 import { useId, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertCircle, ChevronDown, FolderKey, Loader2, Plus, RefreshCw, Settings2, Trash2 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { Page, PageDialogContent } from '@/components/layout/Page';
@@ -27,13 +29,13 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Surface } from '@/components/ui/surface';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import { VcsConnectionLoadError } from '@/components/vcs/VcsConnectionLoadError';
 import { projectsApi, vcsConnectionsApi, workspacesApi } from '@/api/client';
 import { gitCredentialsApi, type GitCredential, type GitCredentialInput, type GitCredentialKind } from '@/api/gitCredentials';
 import { useCanManageGitCredentials, useGitCredentials } from '@/hooks/useGitCredentials';
 import {
   GIT_CREDENTIAL_KINDS,
   gitCredentialKindLabel,
-  grantChanges,
   isGitHubAppConnection,
 } from '@/lib/gitCredentials';
 import { cn } from '@/lib/utils';
@@ -127,6 +129,11 @@ interface Choice {
   name: string;
 }
 
+function sameGrants(current: string[], original: string[]): boolean {
+  const originalIds = new Set(original);
+  return current.length === original.length && current.every(id => originalIds.has(id));
+}
+
 /** A multi-select of projects or workspaces, as the variable set scope picks them. */
 function GrantPicker({ label, hint, choices, selected, onChange, emptyMessage, disabled }: {
   label: string;
@@ -195,22 +202,77 @@ export default function GitCredentials() {
   const allowed = permission.allowed;
   const { data: credentials = [], isLoading, isError, refetch } = useGitCredentials(orgName, allowed);
 
-  const { data: projects = [] } = useQuery({
+  const projectQuery = useQuery({
     queryKey: ['projects', orgName, 'git-credentials'],
-    queryFn: async (): Promise<Choice[]> => (await projectsApi.list(orgName)).data.map(p => ({ id: p.id, name: p.name })),
+    queryFn: async (): Promise<Choice[]> => (await projectsApi.listAll(orgName)).map(p => ({ id: p.id, name: p.name })),
     enabled: !!orgName && allowed,
   });
-  const { data: workspaces = [] } = useQuery({
-    queryKey: ['workspaces', orgName, 'git-credentials'],
-    queryFn: async (): Promise<Choice[]> => (await workspacesApi.list(orgName)).data.map(w => ({ id: w.id, name: w.name })),
-    enabled: !!orgName && allowed,
-  });
-  const { data: connections = [] } = useQuery({
+  const projects = projectQuery.data ?? [];
+  const editing = dialog?.mode === 'edit' ? dialog.cred : null;
+  const workspaceQuery = useWorkspaceChoices(orgName, '', allowed);
+  const workspaceChoices = workspaceQuery.data;
+  const workspaces = workspaceChoices?.pages.flatMap(page => page.data) ?? [];
+  const fleet = workspaceChoices?.pages[0]?.meta['fleet-search'] === true;
+  const allConnections = useQuery({
     queryKey: ['vcsConnections', orgName],
     queryFn: () => vcsConnectionsApi.list(orgName),
     enabled: !!orgName && allowed,
   });
-  const appConnections = connections.filter(isGitHubAppConnection);
+  const connections = allConnections.data ?? [];
+  const needsWorkspaceProjects = !form.global && form.workspaceIds.length > 0;
+  const projectByWorkspace = new Map<string, string | undefined>(workspaces.map(workspace => [workspace.id, workspace.project_id]));
+  const unresolved = fleet && needsWorkspaceProjects && form.kind === 'github-app'
+    ? form.workspaceIds.filter(id => !projectByWorkspace.get(id))
+    : [];
+  const selectedWorkspaces = useQueries({
+    queries: unresolved.map(id => ({
+      queryKey: ['workspaces', orgName, 'picker-selection', id],
+      queryFn: () => workspacesApi.getById(id),
+      retry: false,
+    })),
+  });
+  const unavailableWorkspaces = new Set<string>();
+  for (const [index, id] of unresolved.entries()) {
+    const { data, error } = selectedWorkspaces[index];
+    if (editing?.workspace_ids.includes(id) && error instanceof Error && 'status' in error && error.status === 404) {
+      unavailableWorkspaces.add(id);
+    }
+    projectByWorkspace.set(id, data?.project_id);
+  }
+  const workspaceProjectsError = needsWorkspaceProjects && (workspaceQuery.isError ||
+    selectedWorkspaces.some((query, index) => query.isError && !unavailableWorkspaces.has(unresolved[index])));
+  const waitingForWorkspaceProjects = needsWorkspaceProjects && (workspaceQuery.isPending || selectedWorkspaces.some(query => query.isPending));
+  const needsProjects = !form.global && form.projectIds.length > 0;
+  const projectGrantsError = needsProjects && projectQuery.isError;
+  const waitingForProjects = needsProjects && projectQuery.isPending;
+  // A retained grant stays selected for saving. The filter only accepts readable, live projects.
+  const workspaceProjects = form.workspaceIds
+    .filter(id => !unavailableWorkspaces.has(id) &&
+      (fleet || !workspaceQuery.isSuccess || projectByWorkspace.has(id) || !editing?.workspace_ids.includes(id)))
+    .map(id => projectByWorkspace.get(id));
+  const visibleProjectGrants = form.projectIds.filter(id => projects.some(project => project.id === id));
+  const grantProjects = [...new Set([...visibleProjectGrants, ...workspaceProjects.filter(id => id !== undefined)])].sort();
+  const projectFilter = form.global || workspaceProjects.some(id => !id)
+    ? 'none'
+    : grantProjects.join(',') || undefined;
+  const scopedConnections = useQuery({
+    queryKey: ['vcsConnections', orgName, projectFilter],
+    queryFn: () => vcsConnectionsApi.list(orgName, projectFilter),
+    enabled: !!orgName && allowed && !!dialog && form.kind === 'github-app' && !!projectFilter &&
+      !waitingForWorkspaceProjects && !workspaceProjectsError && !waitingForProjects && !projectGrantsError,
+  });
+  const offeredConnections = projectFilter ? scopedConnections : allConnections;
+  const appConnections = (offeredConnections.data ?? []).filter(isGitHubAppConnection);
+  const loadingAppConnections = waitingForWorkspaceProjects || waitingForProjects || offeredConnections.isLoading;
+  const connectionAvailable = !workspaceProjectsError && !projectGrantsError && !loadingAppConnections &&
+    offeredConnections.isSuccess && appConnections.some(c => c.id === form.vcsConnectionId);
+  const workspaceGrantsChanged = !editing || !sameGrants(form.workspaceIds, editing.workspace_ids);
+  const projectGrantsChanged = !editing || !sameGrants(form.projectIds, editing.project_ids);
+  const globalChanged = !editing || form.global !== editing.global;
+  const connectionChanged = !editing || form.vcsConnectionId !== (editing.vcs_connection_id ?? '');
+  const needsConnection = connectionChanged || (form.global && globalChanged) ||
+    (editing !== null && (form.workspaceIds.some(id => !editing.workspace_ids.includes(id)) ||
+      form.projectIds.some(id => !editing.project_ids.includes(id))));
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ['gitCredentials', orgName] });
@@ -219,23 +281,13 @@ export default function GitCredentials() {
   const save = useMutation({
     mutationFn: async () => {
       const input = inputFrom(form);
-      if (dialog?.mode !== 'edit') {
-        return gitCredentialsApi.create(orgName, {
-          ...input,
-          kind: form.kind,
-          workspace_ids: form.workspaceIds,
-          project_ids: form.projectIds,
-        });
-      }
-      const { cred } = dialog;
-      const saved = await gitCredentialsApi.update(cred.id, input);
-      const ws = grantChanges(cred.workspace_ids, form.workspaceIds);
-      const pr = grantChanges(cred.project_ids, form.projectIds);
-      if (ws.add.length > 0) await gitCredentialsApi.grantWorkspaces(cred.id, ws.add);
-      if (ws.remove.length > 0) await gitCredentialsApi.revokeWorkspaces(cred.id, ws.remove);
-      if (pr.add.length > 0) await gitCredentialsApi.grantProjects(cred.id, pr.add);
-      if (pr.remove.length > 0) await gitCredentialsApi.revokeProjects(cred.id, pr.remove);
-      return saved;
+      if (workspaceGrantsChanged) input.workspace_ids = form.workspaceIds;
+      if (projectGrantsChanged) input.project_ids = form.projectIds;
+      if (!globalChanged) delete input.global;
+      if (!connectionChanged) delete input.vcs_connection_id;
+      return editing
+        ? gitCredentialsApi.update(editing.id, input)
+        : gitCredentialsApi.create(orgName, { ...input, kind: form.kind });
     },
     onSuccess: () => {
       toast.success(dialog?.mode === 'edit' ? 'Git credential saved' : 'Git credential created');
@@ -267,7 +319,6 @@ export default function GitCredentials() {
     setDialog({ mode: 'edit', cred });
   };
 
-  const editing = dialog?.mode === 'edit' ? dialog.cred : null;
   // A secret field shows on create, and on edit once the stored secret is being replaced.
   const showSecret = !editing || !editing.secret_set || form.replaceSecret;
   const secretMissing = !editing && (
@@ -277,7 +328,7 @@ export default function GitCredentials() {
   const canSave = form.name.trim() !== '' &&
     !secretMissing &&
     (form.kind !== 'https-token' || form.host.trim() !== '') &&
-    (form.kind !== 'github-app' || form.vcsConnectionId !== '') &&
+    (form.kind !== 'github-app' || !needsConnection || connectionAvailable) &&
     !save.isPending;
 
   const nameOf = (list: Choice[], id: string) => list.find(c => c.id === id)?.name ?? id;
@@ -351,10 +402,14 @@ export default function GitCredentials() {
                   <dd className="font-mono break-all">{cred.host || <span className="font-sans text-muted-foreground">Any host with a pinned key</span>}</dd>
                   <dt className="text-muted-foreground">Path prefix</dt>
                   <dd className="font-mono break-all">{cred.path_prefix || <span className="font-sans text-muted-foreground">Whole host</span>}</dd>
-                  {cred.kind === 'github-app' && (
+                  {cred.kind === 'github-app' && !allConnections.isError && (
                     <>
                       <dt className="text-muted-foreground">Connection</dt>
-                      <dd>{connections.find(c => c.id === cred.vcs_connection_id)?.account_name ?? 'A GitHub App connection'}</dd>
+                      <dd>
+                        {allConnections.isSuccess
+                          ? connections.find(c => c.id === cred.vcs_connection_id)?.account_name ?? 'VCS connection not available'
+                          : 'Loading connections'}
+                      </dd>
                     </>
                   )}
                 </dl>
@@ -406,6 +461,8 @@ export default function GitCredentials() {
         listState={listState}
       />
 
+      {allConnections.isError && credentials.some(cred => cred.kind === 'github-app') &&
+        loadError('Could not load VCS connections.', () => { void allConnections.refetch(); })}
       {body}
 
       <Dialog open={dialog !== null} onOpenChange={open => { if (!open) setDialog(null); }}>
@@ -449,7 +506,18 @@ export default function GitCredentials() {
               </Field>
             )}
 
-            {form.kind === 'github-app' ? (
+            {form.kind === 'github-app' && workspaceProjectsError ? (
+              <VcsConnectionLoadError message="Could not load workspaces." retry={() => {
+                if (workspaceQuery.isError) void workspaceQuery.refetch();
+                for (const [index, query] of selectedWorkspaces.entries()) {
+                  if (query.isError && !unavailableWorkspaces.has(unresolved[index])) void query.refetch();
+                }
+              }} />
+            ) : form.kind === 'github-app' && projectGrantsError ? (
+              <VcsConnectionLoadError message="Could not load projects." retry={() => { void projectQuery.refetch(); }} />
+            ) : form.kind === 'github-app' && !loadingAppConnections && offeredConnections.isError ? (
+              <VcsConnectionLoadError retry={() => { void offeredConnections.refetch(); }} />
+            ) : form.kind === 'github-app' ? (
               <Field
                 label="GitHub App connection"
                 htmlFor="git-credential-connection"
@@ -457,11 +525,12 @@ export default function GitCredentials() {
                 hintSize="sm"
               >
                 <Select
-                  value={form.vcsConnectionId}
+                  value={connectionAvailable ? form.vcsConnectionId : ''}
+                  disabled={loadingAppConnections}
                   onValueChange={v => { setForm(f => ({ ...f, vcsConnectionId: v })); }}
                 >
                   <SelectTrigger id="git-credential-connection" aria-label="GitHub App connection" aria-describedby="git-credential-connection-hint">
-                    <SelectValue placeholder="Select a connection" />
+                    <SelectValue placeholder={loadingAppConnections ? 'Loading connections' : offeredConnections.isSuccess && form.vcsConnectionId && !connectionAvailable ? 'VCS connection not available' : 'Select a connection'} />
                   </SelectTrigger>
                   <SelectContent>
                     {appConnections.map(c => <SelectItem key={c.id} value={c.id}>{c.account_name}</SelectItem>)}
@@ -469,9 +538,9 @@ export default function GitCredentials() {
                 </Select>
               </Field>
             ) : null}
-            {form.kind === 'github-app' && appConnections.length === 0 && (
+            {form.kind === 'github-app' && !workspaceProjectsError && !projectGrantsError && !loadingAppConnections && offeredConnections.isSuccess && appConnections.length === 0 && (
               <p className="text-sm text-amber-700 dark:text-amber-300">
-                No GitHub App connection yet.{' '}
+                No GitHub App connections are available for these grants.{' '}
                 <Link className="underline underline-offset-2" to={`/app/${orgName}/settings/vcs-connections`}>Connect GitHub</Link> first.
               </p>
             )}
@@ -595,14 +664,31 @@ export default function GitCredentials() {
                 onChange={ids => { setForm(f => ({ ...f, projectIds: ids })); }}
                 emptyMessage="No projects"
               />
-              <GrantPicker
-                label="Workspaces"
-                hint="These workspaces may use it."
-                choices={workspaces}
-                selected={form.workspaceIds}
-                onChange={ids => { setForm(f => ({ ...f, workspaceIds: ids })); }}
-                emptyMessage="No workspaces"
-              />
+              <div className="space-y-1.5">
+                {workspaceChoices?.pages[0]?.meta['fleet-search'] && (
+                  <Label htmlFor="git-credential-workspaces">Workspaces</Label>
+                )}
+                <WorkspacePicker
+                  org={orgName}
+                  id="git-credential-workspaces"
+                  selectedIds={form.workspaceIds}
+                  onToggle={id => setForm(f => ({
+                    ...f,
+                    workspaceIds: f.workspaceIds.includes(id) ? f.workspaceIds.filter(item => item !== id) : [...f.workspaceIds, id],
+                  }))}
+                  legacy={
+                    <GrantPicker
+                      label="Workspaces"
+                      hint="These workspaces may use it."
+                      choices={workspaces}
+                      selected={form.workspaceIds}
+                      onChange={ids => { setForm(f => ({ ...f, workspaceIds: ids })); }}
+                      emptyMessage="No workspaces"
+                    />
+                  }
+                />
+                {workspaceChoices?.pages[0]?.meta['fleet-search'] && <FieldHint>These workspaces may use it.</FieldHint>}
+              </div>
             </div>
 
             <DialogFooter>

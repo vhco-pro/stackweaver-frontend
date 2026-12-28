@@ -9,10 +9,10 @@ import { render, screen } from '@testing-library/react';
 import { RunDisplayPreferencesProvider } from '@/contexts/RunDisplayPreferencesContext';
 import { OutputViewer } from './OutputViewer';
 
-function renderPlan(data: Record<string, unknown>) {
+function renderPlan(data: Record<string, unknown>, refreshDriftCount?: number, confirmable = false) {
   return render(
     <RunDisplayPreferencesProvider>
-      <OutputViewer data={data} showJsonViewer={false} />
+      <OutputViewer data={data} showJsonViewer={false} refreshDriftCount={refreshDriftCount} confirmable={confirmable} />
     </RunDisplayPreferencesProvider>,
   );
 }
@@ -20,6 +20,13 @@ function renderPlan(data: Record<string, unknown>) {
 const noOp = { actions: ['no-op'], before: {}, after: {} };
 
 describe('OutputViewer', () => {
+  it('explains what applying a drift-only refresh plan saves', () => {
+    renderPlan({ resource_changes: [] }, 1, true);
+
+    expect(screen.getByText('Applying updates the state for 1 drifted resource.')).toBeVisible();
+    expect(screen.queryByText('No changes detected')).toBeNull();
+  });
+
   it('shows a resource the plan only moves, with its earlier address', () => {
     renderPlan({
       format_version: '1.2',

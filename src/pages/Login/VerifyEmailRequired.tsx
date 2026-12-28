@@ -1,6 +1,6 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
-import { useSearchParams } from 'react-router-dom';
+import { useHref, useSearchParams } from 'react-router-dom';
 import { MailCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import LoginLayout from './LoginLayout';
@@ -13,6 +13,7 @@ import LoginLayout from './LoginLayout';
 export default function VerifyEmailRequired() {
   const [searchParams] = useSearchParams();
   const email = searchParams.get('email') ?? '';
+  const signInUrl = useHref('/login/loginname');
 
   return (
     <LoginLayout title="Verify your email" subtitle="Confirm your email address to start using Stackweaver">
@@ -24,7 +25,7 @@ export default function VerifyEmailRequired() {
             : <>We sent a verification code to your email address when you signed up.</>}
           {' '}Sign in again and enter that code when you are asked for it.
         </p>
-        <Button className="w-full" onClick={() => { window.location.href = '/login/loginname'; }}>
+        <Button className="w-full" onClick={() => { window.location.href = signInUrl; }}>
           Sign in again
         </Button>
       </div>

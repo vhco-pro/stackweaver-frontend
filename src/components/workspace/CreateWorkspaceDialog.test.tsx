@@ -11,6 +11,7 @@
 // three are reachable by role and name, and both still submit their values.
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CreateModuleDialog } from '@/components/registry/CreateModuleDialog';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -19,13 +20,16 @@ import {
   workspacesApi,
   vcsConnectionsApi,
   projectsApi,
+  organizationsApi,
   agentPoolsApi,
   terraformVersionsApi,
   type Repository,
+  type Project,
   type VCSConnection,
 } from '@/api/client';
 import { CreateWorkspaceDialog } from './CreateWorkspaceDialog';
 import { toast } from '@/lib/toast';
+import { identityBindingOptions } from '@/test/identityBindings';
 
 vi.mock('@/api/client', () => ({
   workspacesApi: { create: vi.fn() },
@@ -35,7 +39,8 @@ vi.mock('@/api/client', () => ({
     listBranches: vi.fn(),
     listProjects: vi.fn(),
   },
-  projectsApi: { list: vi.fn() },
+  projectsApi: { list: vi.fn(), getById: vi.fn() },
+  organizationsApi: { get: vi.fn() },
   agentPoolsApi: { list: vi.fn() },
   terraformVersionsApi: { listEnabled: vi.fn() },
 }));
@@ -44,7 +49,7 @@ vi.mock('@/api/client', () => ({
 // above does not cover: unmocked, each render queries an API that is not there.
 vi.mock('@/hooks/useRunPlacement', () => ({
   useRunImages: () => ({ data: [] }),
-  useIdentityBindingOptions: () => ({ data: [] }),
+  useIdentityBindingOptions: () => ({ data: identityBindingOptions }),
 }));
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
@@ -62,7 +67,7 @@ const githubConnection: VCSConnection = {
 // A second installation; the dialog lists every connection by id, labelled App or token (#938).
 const otherConnection: VCSConnection = { ...githubConnection, id: 'conn-2', account_name: 'other-org', installation_id: '102' };
 
-type ProjectStub = { id: string; name: string };
+type ProjectStub = Pick<Project, 'id' | 'name' | 'default_execution_mode' | 'default_agent_pool_id' | 'settings_overwritten'>;
 
 const defaultProject: ProjectStub = { id: 'proj-default', name: 'default' };
 const platformProject: ProjectStub = { id: 'proj-platform', name: 'platform' };
@@ -98,6 +103,7 @@ function mockApi(
   vi.mocked(projectsApi.list).mockResolvedValue({
     data: projects,
   } as Awaited<ReturnType<typeof projectsApi.list>>);
+  vi.mocked(projectsApi.getById).mockImplementation((id) => Promise.resolve(projects.find(project => project.id === id) as Project));
   vi.mocked(vcsConnectionsApi.list).mockResolvedValue(connections);
   vi.mocked(vcsConnectionsApi.listAllRepositories).mockImplementation(
     (connectionId) => Promise.resolve(repositories[connectionId] ?? []),
@@ -194,6 +200,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  vi.mocked(organizationsApi.get).mockResolvedValue({ id: 'acme', name: 'acme', created_at: '', updated_at: '' });
 });
 
 // A workspace created without a version stores none and inherits its project's, its
@@ -382,6 +389,21 @@ describe('CreateWorkspaceDialog: the rows beside it are the same checkbox (AC11)
 // until the user picks one by hand. Opened from the Workspaces list the dialog has no project of
 // its own and has to choose one: the project named `default`, otherwise the first.
 describe('CreateWorkspaceDialog: the project is preselected', () => {
+  it('offers Retry without remounting the picker when the VCS list keeps failing', async () => {
+    const { user } = await openDialog({ connections: [githubConnection], projects: [defaultProject, platformProject] });
+    vi.mocked(vcsConnectionsApi.list).mockRejectedValue(new Error('unavailable'));
+
+    await pickProject(user, 'platform');
+    const connectionField = within(dialog().getByRole('group', { name: 'VCS Connection (Optional)' }));
+    expect(await connectionField.findByRole('alert')).toHaveTextContent('Could not load VCS connections.');
+    const requests = () => vi.mocked(vcsConnectionsApi.list).mock.calls.filter(([, filter]) => filter === platformProject.id);
+    expect(requests()).toHaveLength(1);
+
+    await user.click(connectionField.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => { expect(requests()).toHaveLength(2); });
+    expect(await connectionField.findByRole('alert')).toBeInTheDocument();
+  });
+
   it('preselects the project named default when opened without a project', async () => {
     // `default` is listed second, so it is chosen by name and not by position.
     const { user } = await openDialog({ projects: [platformProject, defaultProject] });
@@ -603,4 +625,66 @@ describe('CreateWorkspaceDialog execution setting-overwrites', () => {
     const [, data] = await submit(user);
     expect(data).toMatchObject({ execution_mode: 'remote', execution_overwritten: true });
   });
+});
+
+describe('CreateWorkspaceDialog identity binding options', () => {
+  it('retries the pool read without submitting the workspace', async () => {
+    vi.mocked(organizationsApi.get)
+      .mockRejectedValueOnce(new Error('Unavailable'))
+      .mockResolvedValue({ id: 'acme', name: 'acme', created_at: '', updated_at: '' });
+    const { user } = await openDialog();
+    await user.type(dialog().getByRole('textbox', { name: /^Name/ }), 'network');
+    await user.click(await dialog().findByRole('button', { name: 'Try again' }));
+
+    await waitFor(() => { expect(organizationsApi.get).toHaveBeenCalledTimes(2); });
+    expect(workspacesApi.create).not.toHaveBeenCalled();
+    await user.click(dialog().getByRole('combobox', { name: 'Identity binding' }));
+    expect(await screen.findByRole('option', { name: 'hosted (hosted capacity)' })).toBeVisible();
+  });
+
+  it('uses the selected project, then updates the options for a different project and for Remote', async () => {
+    vi.mocked(organizationsApi.get).mockResolvedValue({
+      id: 'acme', name: 'acme', default_execution_mode: 'agent', default_agent_pool_id: 'pool-other',
+      created_at: '', updated_at: '',
+    });
+    const { user } = await openDialog({ projects: [
+      { ...defaultProject, default_execution_mode: 'agent', default_agent_pool_id: 'pool-deploy', settings_overwritten: true },
+      sandboxProject,
+    ] });
+    const binding = dialog().getByRole('combobox', { name: 'Identity binding' });
+    async function expectChoices(choice: string) {
+      await waitFor(() => { expect(binding).toBeEnabled(); });
+      await user.click(binding);
+      await screen.findByRole('option', { name: choice });
+      expect(screen.getAllByRole('option').map(option => option.textContent))
+        .toEqual(['Inherit from the project', choice]);
+      await user.keyboard('{Escape}');
+    }
+
+    await expectChoices('deploy (build-pool)');
+    await pickProject(user, 'sandbox');
+    await expectChoices('other (other-pool)');
+    await user.click(dialog().getByRole('combobox', { name: 'Execution Mode' }));
+    await user.click(await screen.findByRole('option', { name: 'Remote (Hosted capacity)' }));
+    await expectChoices('hosted (hosted capacity)');
+  });
+});
+
+it('offers Retry in the module dialog when the organization-wide VCS list keeps failing', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  vi.mocked(vcsConnectionsApi.list).mockReset().mockRejectedValue(new Error('unavailable'));
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <CreateModuleDialog open onOpenChange={vi.fn()} orgName="acme" />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  expect(await dialog().findByRole('alert')).toHaveTextContent('Could not load VCS connections.');
+  expect(vcsConnectionsApi.list).toHaveBeenCalledExactlyOnceWith('acme', 'none');
+
+  await user.click(dialog().getByRole('button', { name: 'Retry' }));
+  await waitFor(() => { expect(vcsConnectionsApi.list).toHaveBeenCalledTimes(2); });
+  expect(await dialog().findByRole('alert')).toBeInTheDocument();
 });

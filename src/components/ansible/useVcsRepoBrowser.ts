@@ -17,16 +17,19 @@ export function useVcsRepoBrowser(
   organizationName: string,
   enabled: boolean,
   initial?: { connectionId?: string; repository?: string; branch?: string },
+  projectFilter = 'none',
 ) {
   const [chosenConnectionId, setChosenConnectionId] = useState(initial?.connectionId || undefined);
   const [vcsProject, setVcsProject] = useState('');
   const [repository, setRepository] = useState(initial?.repository ?? '');
   const [branch, setBranch] = useState(initial?.branch ?? '');
 
-  const { data: connections = [], isLoading: loadingConnections } = useQuery({
-    queryKey: ['vcsRepoBrowserConnections', organizationName],
+  const { data: connections = [], isLoading: loadingConnections,
+    isSuccess: loadedConnections, isError: connectionsError, refetch: refetchConnections,
+  } = useQuery({
+    queryKey: ['vcsConnections', organizationName, projectFilter],
     queryFn: async () => {
-      const res = await vcsConnectionsApi.list(organizationName);
+      const res = await vcsConnectionsApi.list(organizationName, projectFilter);
       // Every connection by id: an App connection and a token connection may share an account (#938).
       return Array.isArray(res) ? res : [];
     },
@@ -42,10 +45,12 @@ export function useVcsRepoBrowser(
   }
   const connection: VCSConnection | undefined = connections.find((c) => c.id === connectionId);
 
+  const connectionUnavailable = loadedConnections && !!connectionId && !connection;
+
   const { data: repositories = [], isLoading: loadingRepos } = useQuery({
     queryKey: ['vcsRepoBrowserRepos', connectionId, vcsProject],
     queryFn: () => vcsConnectionsApi.listAllRepositories(connectionId, vcsProject || undefined),
-    enabled: enabled && !!connectionId && vcsCanBrowse(connection, 'repository-listing'),
+    enabled: enabled && !!connection && vcsCanBrowse(connection, 'repository-listing'),
   });
 
   const { data: branches = [], isLoading: loadingBranches } = useQuery({
@@ -55,20 +60,21 @@ export function useVcsRepoBrowser(
       const res = await vcsConnectionsApi.listBranches(connectionId, owner, repo);
       return res || [];
     },
-    enabled: enabled && !!connectionId && vcsCanBrowse(connection, 'repository-listing') && repository.includes('/'),
+    enabled: enabled && !!connection && vcsCanBrowse(connection, 'repository-listing') && repository.includes('/'),
   });
 
   const { data: files = [], isLoading: loadingFiles } = useQuery({
-    queryKey: ['vcsRepoBrowserFiles', organizationName, connectionId, repository, branch],
+    queryKey: ['vcsRepoBrowserFiles', organizationName, projectFilter, connectionId, repository, branch],
     queryFn: async () => {
       const res = await ansiblePlaybooksApi.listVcsFiles(organizationName, {
         vcs_connection_id: connectionId,
         repository,
         branch,
+        project_id: projectFilter === 'none' ? undefined : projectFilter,
       });
       return (res.data || []).map(getPlaybookFileFromJsonApi);
     },
-    enabled: enabled && !!connectionId && vcsCanBrowse(connection, 'file-browsing') && repository.includes('/') && !!branch,
+    enabled: enabled && !!connection && vcsCanBrowse(connection, 'file-browsing') && repository.includes('/') && !!branch,
   });
 
   const selectConnection = (id: string) => {
@@ -100,8 +106,8 @@ export function useVcsRepoBrowser(
 
   return {
     connectionId, vcsProject, repository, branch,
-    connection, connections, repositories, branches, files,
-    loadingConnections, loadingRepos, loadingBranches, loadingFiles,
+    connection, connections, repositories, branches, files, connectionUnavailable, projectFilter,
+    loadingConnections, connectionsError, refetchConnections, loadingRepos, loadingBranches, loadingFiles,
     selectConnection, selectVcsProject, selectRepository, selectBranch,
   };
 }

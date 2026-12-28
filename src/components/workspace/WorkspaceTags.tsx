@@ -15,7 +15,7 @@ interface TagBinding {
  * It also shows tags inherited from the workspace's project as read-only chips (the workspace's own
  * bindings win on key conflict, matching effective-tag-bindings). Data fetching uses React Query.
  */
-export function WorkspaceTags({ workspaceId }: { workspaceId: string }) {
+export function WorkspaceTags({ workspaceId, orgName }: { workspaceId: string; orgName: string }) {
   const queryClient = useQueryClient();
   const [newKey, setNewKey] = useState('');
   const [newValue, setNewValue] = useState('');
@@ -37,6 +37,7 @@ export function WorkspaceTags({ workspaceId }: { workspaceId: string }) {
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['workspaceTags', workspaceId] });
       void queryClient.invalidateQueries({ queryKey: ['workspaceEffectiveTags', workspaceId] });
+      void queryClient.invalidateQueries({ queryKey: ['workspaces', orgName] });
     },
   });
 

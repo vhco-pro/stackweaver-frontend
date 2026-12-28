@@ -1,18 +1,24 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { useRef, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
-import { Upload } from 'lucide-react';
+import { Loader2, MoreVertical, Trash2, Upload } from 'lucide-react';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge } from '@/components/ui/badge';
-import { registryApi, type ProviderVersion } from '@/api/client';
+import { organizationsApi, registryApi, registryProvidersApi } from '@/api/client';
 import { toast } from '@/lib/toast';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Field } from '@/components/ui/field';
+import { Button } from '@/components/ui/button';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Surface } from '@/components/ui/surface';
+import { formatBytes } from '@/lib/runPlacement';
 import {
   Select,
   SelectContent,
@@ -20,7 +26,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { Loader2 } from 'lucide-react';
 import {
   Table,
   TableBody,
@@ -48,7 +53,8 @@ export default function ProviderPublish() {
 function ProviderPage(
   { orgName, registryName, namespace, providerName }: { orgName?: string; registryName?: string; namespace?: string; providerName?: string },
 ) {
-  const [versions] = useState<ProviderVersion[]>([]);
+  const [versionToDelete, setVersionToDelete] = useState<string>();
+  const [retryingOrganization, setRetryingOrganization] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [version, setVersion] = useState('');
   const [os, setOs] = useState('');
@@ -57,6 +63,8 @@ function ProviderPage(
   const fileInput = useRef<HTMLInputElement>(null);
   const queryClient = useQueryClient();
   const providerKey = ['provider', orgName, registryName, namespace, providerName];
+  const versionsKey = ['provider-versions', orgName, registryName, namespace, providerName];
+  const storageKey = ['registry-storage', orgName];
 
   const { data: provider = null, isLoading: loading } = useQuery({
     queryKey: providerKey,
@@ -65,6 +73,42 @@ function ProviderPage(
     },
     enabled: !!orgName && !!registryName && !!namespace && !!providerName,
   });
+
+  const organization = useQuery({
+    queryKey: ['organization', orgName],
+    queryFn: () => organizationsApi.get(orgName!),
+    enabled: !!orgName,
+  });
+  const showVersions = organization.data?.registry_storage_limit !== undefined;
+  const showOrganizationRetry = !showVersions && (organization.isError || retryingOrganization);
+  const versions = useQuery({
+    queryKey: versionsKey,
+    queryFn: () => registryProvidersApi.listVersions(orgName!, registryName!, namespace!, providerName!),
+    enabled: showVersions && !!provider,
+  });
+
+  const removeVersion = useMutation({
+    mutationFn: (selectedVersion: string) =>
+      registryProvidersApi.deleteVersion(orgName!, registryName!, namespace!, providerName!, selectedVersion),
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: versionsKey }),
+        queryClient.invalidateQueries({ queryKey: storageKey, refetchType: 'all' }),
+      ]);
+      setVersionToDelete(undefined);
+      toast.success('Provider version deleted');
+    },
+  });
+
+  const retryOrganization = async () => {
+    if (retryingOrganization) return;
+    setRetryingOrganization(true);
+    try {
+      await organization.refetch();
+    } finally {
+      setRetryingOrganization(false);
+    }
+  };
 
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -88,6 +132,8 @@ function ProviderPage(
       setFile(null);
       if (fileInput.current) fileInput.current.value = '';
       void queryClient.invalidateQueries({ queryKey: providerKey, exact: true });
+      void queryClient.invalidateQueries({ queryKey: versionsKey });
+      void queryClient.invalidateQueries({ queryKey: storageKey });
     } catch (err: unknown) {
       console.error('Failed to upload provider binary:', err);
       const errorMessage = err && typeof err === 'object' && 'message' in err
@@ -119,7 +165,7 @@ function ProviderPage(
   }
 
   return (
-    <Page className="p-8">
+    <Page className="sm:p-8">
       <PageHeader
         backTo={{ to: `/app/${orgName}/registry/providers`, label: 'Back to providers' }}
         title={provider.name}
@@ -139,10 +185,10 @@ function ProviderPage(
       />
 
       {/* Upload Form */}
-      <div className="border rounded-lg p-6 space-y-6">
+      <div className="border rounded-lg p-4 sm:p-6 space-y-6">
         <h2 className="text-xl font-semibold">Publish Provider Binary</h2>
         <form onSubmit={(e) => { void handleUpload(e); }} className="space-y-4">
-          <div className="grid grid-cols-3 gap-4">
+          <div className="grid gap-4 sm:grid-cols-3">
             <Field label="Version *" hint="Semantic version (MAJOR.MINOR.PATCH)" hintSize="sm">
               <Input
                 id="version"
@@ -197,47 +243,98 @@ function ProviderPage(
         </form>
       </div>
 
-      {/* Published Versions */}
-      {versions.length > 0 && (
-        <div className="border rounded-lg p-6">
-          <h2 className="text-xl font-semibold mb-4">Published Versions</h2>
-          <Table>
-            <TableHeader>
-              <TableRow>
-                <TableHead>Version</TableHead>
-                <TableHead>Platforms</TableHead>
-                <TableHead>Downloads</TableHead>
-                <TableHead>Published</TableHead>
-              </TableRow>
-            </TableHeader>
-            <TableBody>
-              {versions.map((v) => (
-                <TableRow key={v.id}>
-                  <TableCell className="font-medium">{v.version}</TableCell>
-                  <TableCell>
-                    {v.platforms && v.platforms.length > 0 ? (
-                      <div className="flex flex-wrap gap-2">
-                        {v.platforms.map((p) => (
-                          <Badge key={p.id} variant="outline">
-                            {p.os}/{p.arch}
-                          </Badge>
-                        ))}
-                      </div>
-                    ) : (
-                      <span className="text-muted-foreground">No platforms</span>
-                    )}
-                  </TableCell>
-                  <TableCell>{v.downloads}</TableCell>
-                  <TableCell className="text-muted-foreground">
-                    {new Date(v.published_at).toLocaleDateString()}
-                  </TableCell>
+      {(showVersions || showOrganizationRetry) && (
+        <Surface variant="glass" className="space-y-4 p-4 sm:p-6">
+          <h2 className="text-xl font-semibold">Published Versions</h2>
+          {showOrganizationRetry ? (
+            <div className="flex flex-wrap items-center gap-3">
+              {retryingOrganization ? (
+                <div role="status" aria-label="Loading organization settings" className="w-48 max-w-full">
+                  <Skeleton className="h-8 w-full" />
+                </div>
+              ) : (
+                <p role="alert" className="text-sm text-muted-foreground">{organization.error?.message}</p>
+              )}
+              <Button
+                variant="outline"
+                aria-disabled={retryingOrganization}
+                className="aria-disabled:opacity-50"
+                onClick={() => { void retryOrganization(); }}
+              >
+                Retry
+              </Button>
+            </div>
+          ) : versions.isError ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <p role="alert" className="text-sm text-muted-foreground">{versions.error.message}</p>
+              <Button variant="outline" onClick={() => { void versions.refetch(); }}>Retry</Button>
+            </div>
+          ) : !versions.data ? (
+            <div role="status" aria-label="Loading provider versions">
+              <Skeleton className="h-8 w-full" />
+            </div>
+          ) : versions.data.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No versions published.</p>
+          ) : (
+            <Table className="max-sm:[&_td]:px-2 max-sm:[&_th]:px-2">
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Version</TableHead>
+                  <TableHead>Size</TableHead>
+                  <TableHead>Published</TableHead>
+                  <TableHead><span className="sr-only">Actions</span></TableHead>
                 </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </div>
+              </TableHeader>
+              <TableBody>
+                {versions.data.map((published) => (
+                  <TableRow key={published.id}>
+                    <TableCell className="font-medium">{published.version}</TableCell>
+                    <TableCell className="whitespace-nowrap tabular-nums">{formatBytes(published.size_bytes)}</TableCell>
+                    <TableCell className="text-muted-foreground">
+                      {published.created_at && new Date(published.created_at).toLocaleDateString()}
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {published.can_delete && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon" aria-label={`Actions for version ${published.version}`}>
+                              <MoreVertical className="h-4 w-4" />
+                            </Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem className="text-destructive" onSelect={() => {
+                              removeVersion.reset();
+                              setVersionToDelete(published.version);
+                            }}>
+                              <Trash2 className="h-4 w-4" />
+                              Delete version
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          )}
+        </Surface>
       )}
+      <ConfirmDialog
+        open={versionToDelete !== undefined}
+        onOpenChange={(open) => {
+          if (!open && !removeVersion.isPending) setVersionToDelete(undefined);
+        }}
+        title={`Delete version ${versionToDelete ?? ''}?`}
+        description="This removes the provider version and all its platforms. Storage is freed once the files are removed. This action cannot be undone."
+        confirmLabel="Delete version"
+        variant="destructive"
+        loading={removeVersion.isPending}
+        error={removeVersion.error?.message}
+        onConfirm={() => {
+          if (versionToDelete !== undefined) removeVersion.mutate(versionToDelete);
+        }}
+      />
     </Page>
   );
 }
-

@@ -104,10 +104,15 @@ function accessRole(a: TeamAccess): string {
   return 'Read';
 }
 
-export function AccessSection({ access }: { access: TeamAccess[] | undefined }) {
+export function AccessSection({ access, projectLink }: { access: TeamAccess[] | undefined; projectLink?: string }) {
   if (access === undefined) return null;
+  const direction = (
+    <>Manage access in the project's {projectLink
+      ? <Link className="underline underline-offset-2 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center" to={projectLink}>Team access</Link>
+      : 'Team access'} section.</>
+  );
   if (access.length === 0) {
-    return <PageEmptyState icon={Users} title="No team access" description="Grant a team access to this template's project on the team's page." />;
+    return <PageEmptyState icon={Users} title="No team access" description={direction} />;
   }
   return (
     <Card className="overflow-hidden p-0">
@@ -122,7 +127,7 @@ export function AccessSection({ access }: { access: TeamAccess[] | undefined }) 
           </li>
         ))}
       </ul>
-      <div className={foot}>Team access is managed on each team's page.</div>
+      <div className={foot}>{direction}</div>
     </Card>
   );
 }

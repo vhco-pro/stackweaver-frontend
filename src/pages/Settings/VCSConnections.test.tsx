@@ -11,10 +11,11 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import VCSConnections from './VCSConnections';
-import { organizationsApi, permissionsApi, type EffectivePermissions, type Organization } from '@/api/client';
+import { organizationsApi, permissionsApi, projectsApi, vcsConnectionsApi, type EffectivePermissions, type Organization, type VCSConnection } from '@/api/client';
 
 vi.mock('@/api/client', () => ({
-  vcsConnectionsApi: { list: vi.fn().mockResolvedValue([]), listWithSupport: vi.fn().mockResolvedValue({ connections: [], supportedProviders: [] }) },
+  vcsConnectionsApi: { list: vi.fn().mockResolvedValue([]), listWithSupport: vi.fn().mockResolvedValue({ connections: [], supportedProviders: [] }), updateScope: vi.fn() },
+  projectsApi: { listAll: vi.fn() },
   organizationsApi: { get: vi.fn(), update: vi.fn() },
   permissionsApi: { getEffective: vi.fn() },
 }));
@@ -151,5 +152,54 @@ describe('the Allow stored VCS credentials on agent pools switch', () => {
     await user.click(screen.getByRole('button', { name: /Retry/ }));
     const toggle = await screen.findByRole('switch', { name: LABEL });
     await waitFor(() => { expect(toggle).toBeChecked(); });
+  });
+});
+
+describe('project scope', () => {
+  const connection: VCSConnection = {
+    id: 'connection', organization_id: 'acme', provider: 'github', account_name: 'infra-app',
+    account_type: 'organization', created_at: '', updated_at: '',
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(organizationsApi.get).mockResolvedValue(org());
+    vi.mocked(permissionsApi.getEffective).mockResolvedValue({
+      ...permissions(true), 'org:manage-vcs-settings': true,
+    });
+  });
+
+  it('uses the existing row layout against an API without scope', async () => {
+    vi.mocked(vcsConnectionsApi.listWithSupport).mockResolvedValue({ connections: [connection], supportedProviders: [] });
+    renderPage();
+
+    expect(await screen.findByText('infra-app')).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: 'Scope' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Actions for infra-app' })).not.toBeInTheDocument();
+  });
+
+  it('shows the scope, lets a manager edit it and shows the conflict in the dialog', async () => {
+    vi.mocked(vcsConnectionsApi.listWithSupport).mockResolvedValue({ connections: [{ ...connection, 'organization-scoped': true }], supportedProviders: [] });
+    vi.mocked(projectsApi.listAll).mockResolvedValue([
+      { id: 'project', name: 'Infrastructure', organization_id: 'acme', created_at: '', updated_at: '' },
+    ]);
+    vi.mocked(vcsConnectionsApi.updateScope).mockRejectedValue(Object.assign(new Error('Scope would cut off existing resources'), {
+      status: 409,
+      meta: { counts: { workspaces: 2 }, 'retained-counts': { workspaces: 1 }, users: [{ kind: 'workspaces', id: 'ws-1', name: 'prod', project: 'project' }] },
+    }));
+    const user = userEvent.setup();
+    renderPage();
+
+    expect(await screen.findByText('Whole organization')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Actions for infra-app' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Limit to projects' }));
+    await user.click(await screen.findByRole('combobox', { name: 'Allowed projects' }));
+    await user.click(await screen.findByRole('option', { name: 'Infrastructure' }));
+    await user.click(screen.getByRole('button', { name: 'Save scope' }));
+    expect(vcsConnectionsApi.updateScope).toHaveBeenCalledWith('connection', false, ['project']);
+    expect(await screen.findByText('2 workspaces (1 affected by deletion)')).toBeInTheDocument();
+    expect(screen.getByText('Review Recently deleted in Organization Settings.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'prod' })).toHaveAttribute('href', '/app/acme/workspaces/prod');
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
 });

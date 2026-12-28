@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useHref, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Activity, GitBranch, Plus, Trash2, CheckCircle2, ExternalLink, AlertCircle, RefreshCw, MoreHorizontal } from 'lucide-react';
 import { getVcsProviderIcon, getVcsProviderLabel, getVcsManageUrl } from '@/lib/vcs';
 import { Button } from '@/components/ui/button';
@@ -17,6 +17,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Field, FieldHint } from '@/components/ui/field';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { VCSConnectionScopeDialog } from '@/components/vcs/VCSConnectionScopeDialog';
 import { GitConnectionDialog, type GitConnectionAction } from '@/components/vcs/GitConnectionDialog';
 import { ConnectionHealthBadge, ConnectionHealthDialog } from '@/components/vcs/ConnectionHealth';
 import { organizationsApi, vcsConnectionsApi, type Organization, type VCSConnection } from '@/api/client';
@@ -46,9 +47,12 @@ export default function VCSConnections() {
   const { orgName } = useParams<{ orgName: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
+  const { pathname, search, hash } = useLocation();
+  const settingsHref = useHref(`/app/${orgName}/settings/vcs-connections`);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [connectionToDelete, setConnectionToDelete] = useState<VCSConnection | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [scopeOf, setScopeOf] = useState<VCSConnection | null>(null);
   const [healthOf, setHealthOf] = useState<VCSConnection | null>(null);
   const [adoDialogOpen, setAdoDialogOpen] = useState(false);
   const [adoOrg, setAdoOrg] = useState('');
@@ -76,7 +80,7 @@ export default function VCSConnections() {
     enabled: !!orgName,
   });
   // The API lets only an owner change an organization setting.
-  const { isOrganizationOwner, loading: permissionsLoading } = usePermissions(orgName);
+  const { isOrganizationOwner, permissions, loading: permissionsLoading } = usePermissions(orgName);
   const storedCredentials = useMutation({
     mutationFn: (allow: boolean) => organizationsApi.update(orgName!, {
       data: { type: 'organizations', attributes: { 'allow-stored-vcs-credentials-on-agent-pools': allow } },
@@ -90,6 +94,7 @@ export default function VCSConnections() {
       toast.error(error instanceof Error ? error.message : 'Failed to save the organization setting');
     },
   });
+  const showsScope = connections.some(conn => conn['organization-scoped'] !== undefined);
   const allowStoredCredentials = storedCredentials.isPending
     ? storedCredentials.variables
     : org?.allow_stored_vcs_credentials_on_agent_pools ?? false;
@@ -109,8 +114,8 @@ export default function VCSConnections() {
     }
 
     try {
-      const redirectUrl = `${window.location.origin}/app/${orgName}/settings/vcs-connections`;
-      const installUrl = await vcsConnectionsApi.initiateInstallationWithRedirect(orgName, redirectUrl);
+      const redirectUrl = window.location.origin + settingsHref;
+      const installUrl = await vcsConnectionsApi.initiateInstallationWithRedirect(orgName, redirectUrl, pathname + search + hash);
 
       if (installUrl) {
         window.location.href = installUrl;
@@ -346,6 +351,7 @@ export default function VCSConnections() {
                 <TableHead>Provider</TableHead>
                 <TableHead>Account</TableHead>
                 <TableHead>Type</TableHead>
+                {showsScope && <TableHead>Scope</TableHead>}
                 <TableHead>Status</TableHead>
                 <TableHead>Actions</TableHead>
               </TableRow>
@@ -365,6 +371,14 @@ export default function VCSConnections() {
                       {conn.account_type}
                     </Badge>
                   </TableCell>
+                  {showsScope && (
+                    <TableCell>
+                      {conn['organization-scoped'] === true && 'Whole organization'}
+                      {conn['organization-scoped'] === false && (
+                        conn.allowedProjectCount === 1 ? '1 project' : `${conn.allowedProjectCount ?? 0} projects`
+                      )}
+                    </TableCell>
+                  )}
                   <TableCell>
                     <div className="flex flex-wrap items-center gap-2">
                       {conn.provider === 'git' && !conn['verified-at'] ? (
@@ -403,7 +417,7 @@ export default function VCSConnections() {
                           </Button>
                         ) : null;
                       })()}
-                      {conn.provider === 'git' ? (
+                      {(conn.provider === 'git' || (conn['organization-scoped'] !== undefined && permissions?.['org:manage-vcs-settings'])) && (
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
                             <Button variant="ghost" size="icon" aria-label={`Actions for ${conn.account_name}`}>
@@ -411,14 +425,22 @@ export default function VCSConnections() {
                             </Button>
                           </DropdownMenuTrigger>
                           <DropdownMenuContent align="end">
-                            <DropdownMenuItem onSelect={() => setGitDialog({ action: 'test', connection: conn })}>Test connection</DropdownMenuItem>
-                            <DropdownMenuItem onSelect={() => setGitDialog({ action: 'replace', connection: conn })}>Replace credential</DropdownMenuItem>
-                            {conn['public-key'] && <DropdownMenuItem onSelect={() => setGitDialog({ action: 'show-key', connection: conn })}>Show public key</DropdownMenuItem>}
-                            {conn['pending-public-key'] && <DropdownMenuItem onSelect={() => setGitDialog({ action: 'activate', connection: conn })}>Activate SSH key</DropdownMenuItem>}
-                            <DropdownMenuItem onSelect={() => { setConnectionToDelete(conn); setDeleteDialogOpen(true); }}>Disconnect</DropdownMenuItem>
+                            {conn['organization-scoped'] !== undefined && permissions?.['org:manage-vcs-settings'] && (
+                              <DropdownMenuItem onSelect={() => setScopeOf(conn)}>Limit to projects</DropdownMenuItem>
+                            )}
+                            {conn.provider === 'git' && (
+                              <>
+                                <DropdownMenuItem onSelect={() => setGitDialog({ action: 'test', connection: conn })}>Test connection</DropdownMenuItem>
+                                <DropdownMenuItem onSelect={() => setGitDialog({ action: 'replace', connection: conn })}>Replace credential</DropdownMenuItem>
+                                {conn['public-key'] && <DropdownMenuItem onSelect={() => setGitDialog({ action: 'show-key', connection: conn })}>Show public key</DropdownMenuItem>}
+                                {conn['pending-public-key'] && <DropdownMenuItem onSelect={() => setGitDialog({ action: 'activate', connection: conn })}>Activate SSH key</DropdownMenuItem>}
+                                <DropdownMenuItem onSelect={() => { setConnectionToDelete(conn); setDeleteDialogOpen(true); }}>Disconnect</DropdownMenuItem>
+                              </>
+                            )}
                           </DropdownMenuContent>
                         </DropdownMenu>
-                      ) : (
+                      )}
+                      {conn.provider !== 'git' && (
                         <Button variant="outline" size="sm" className={dangerOutline}
                           onClick={() => { setConnectionToDelete(conn); setDeleteDialogOpen(true); }}>
                           <Trash2 className="mr-2 size-4" /> Disconnect
@@ -432,6 +454,10 @@ export default function VCSConnections() {
           </Table>
         )}
       </div>
+
+      {scopeOf && orgName && (
+        <VCSConnectionScopeDialog connection={scopeOf} organization={orgName} onClose={() => setScopeOf(null)} />
+      )}
 
       {/* Organization setting: stored credentials on agent pools */}
       <div className="border rounded-lg p-6">

@@ -1,6 +1,8 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { ReadError } from '@/components/layout/ReadError';
+import { WorkspacePicker } from '@/components/workspaces/WorkspacePicker';
+import { useWorkspaceChoices } from '@/components/workspaces/useWorkspaceChoices';
 import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
@@ -19,7 +21,6 @@ import { Textarea } from '@/components/ui/textarea';
 import {
   variableSetsApi,
   projectsApi,
-  workspacesApi,
   type VariableSet,
 } from '@/api/client';
 import { toast } from '@/lib/toast';
@@ -89,21 +90,12 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
 
   const scopeQuery = useQuery({
     queryKey: ['variable-sets-scope', orgName],
-    queryFn: async () => {
-      const [projectsRes, workspacesRes] = await Promise.all([
-        projectsApi.list(orgName!),
-        workspacesApi.list(orgName!),
-      ]);
-      return {
-        projects: projectsRes?.data || [],
-        workspaces: workspacesRes?.data || [],
-      };
-    },
+    queryFn: async () => (await projectsApi.list(orgName!)).data ?? [],
     enabled: !!orgName,
   });
-
-  const projects = scopeQuery.data?.projects ?? [];
-  const workspaces = scopeQuery.data?.workspaces ?? [];
+  const projects = scopeQuery.data ?? [];
+  const workspaceChoices = useWorkspaceChoices(orgName ?? '');
+  const workspaces = workspaceChoices.data?.pages.flatMap(page => page.data) ?? [];
 
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [manageDialogOpen, setManageDialogOpen] = useState(false);
@@ -681,8 +673,8 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                 Create a new variable set to share variables across workspaces.
               </DialogDescription>
             </DialogHeader>
-            {scopeQuery.isError && (
-              <ReadError message="Could not load assignment projects and workspaces" retry={() => { void scopeQuery.refetch(); }} fetching={scopeQuery.isFetching} />
+            {(scopeQuery.isError || workspaceChoices.isError) && (
+              <ReadError message="Could not load assignment projects and workspaces" retry={() => { void scopeQuery.refetch(); void workspaceChoices.refetch(); }} fetching={scopeQuery.isFetching || workspaceChoices.isFetching} />
             )}
             <div className="space-y-6 py-4">
               <div className="space-y-4">
@@ -856,80 +848,94 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                       <FieldHint className="mt-1 mb-2">
                         Only the selected workspaces will access this variable set.
                       </FieldHint>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <PickerBox id="variable-set-create-workspaces" aria-labelledby="variable-set-create-workspaces-label variable-set-create-workspaces-value">
-                            <ChevronDown className="mr-2 h-4 w-4 shrink-0" />
-                            {variableSetForm.selectedWorkspaces.length > 0 ? (
-                              <span id="variable-set-create-workspaces-value" className="flex flex-wrap gap-1.5 flex-1">
-                                {variableSetForm.selectedWorkspaces.map((workspaceId) => {
-                                  const workspace = workspaces.find(w => w.id === workspaceId);
-                                  return workspace ? (
-                                    <Badge key={workspaceId} variant="secondary" className="text-xs">
-                                      {workspace.name}
-                                    </Badge>
-                                  ) : null;
-                                })}
-                              </span>
-                            ) : (
-                              <span id="variable-set-create-workspaces-value" className="flex-1">Select workspaces</span>
-                            )}
-                          </PickerBox>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent aria-labelledby="variable-set-create-workspaces-label" emptyMessage="No workspaces available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
-                          {(showSelectedWorkspaces && variableSetForm.selectedWorkspaces.length > 0
-                            ? workspaces.filter(w => variableSetForm.selectedWorkspaces.includes(w.id))
-                            : workspaces
-                          ).map((workspace) => (
-                            <DropdownMenuCheckboxItem
-                              key={workspace.id}
-                              checked={variableSetForm.selectedWorkspaces.includes(workspace.id)}
-                              onSelect={(e) => {
-                                e.preventDefault();
-                              }}
-                              onCheckedChange={(checked) => {
-                                if (checked) {
-                                  setVariableSetForm({
-                                    ...variableSetForm,
-                                    selectedWorkspaces: [...variableSetForm.selectedWorkspaces, workspace.id],
-                                  });
-                                } else {
-                                  setVariableSetForm({
-                                    ...variableSetForm,
-                                    selectedWorkspaces: variableSetForm.selectedWorkspaces.filter(id => id !== workspace.id),
-                                  });
-                                }
-                              }}
-                            >
-                              {workspace.name}
-                            </DropdownMenuCheckboxItem>
-                          ))}
-                          {variableSetForm.selectedWorkspaces.length > 0 && (
-                            <>
-                              <DropdownMenuSeparator />
-                              <div className="px-2 py-1 text-xs text-muted-foreground">{variableSetForm.selectedWorkspaces.length} selected</div>
-                              <DropdownMenuCheckboxItem
-                                checked={showSelectedWorkspaces}
-                                onSelect={(event) => event.preventDefault()}
-                                onCheckedChange={setShowSelectedWorkspaces}
-                              >
-                                Show selected
-                              </DropdownMenuCheckboxItem>
-                              <DropdownMenuItem
-                                className="max-sm:min-h-11"
-                                onSelect={() => {
-                                  setVariableSetForm({ ...variableSetForm, selectedWorkspaces: [] });
-                                  setShowSelectedWorkspaces(false);
-                                }}
-                              >
-                                Clear selected
-                              </DropdownMenuItem>
-                            </>
-                          )}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
+                      <WorkspacePicker
+                        org={orgName ?? ''}
+                        id="variable-set-create-workspaces"
+                        selectedIds={variableSetForm.selectedWorkspaces}
+                        onClear={() => setVariableSetForm(form => ({ ...form, selectedWorkspaces: [] }))}
+                        onToggle={id => setVariableSetForm(form => ({
+                          ...form,
+                          selectedWorkspaces: form.selectedWorkspaces.includes(id)
+                            ? form.selectedWorkspaces.filter(selected => selected !== id)
+                            : [...form.selectedWorkspaces, id],
+                        }))}
+                        legacy={
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <PickerBox id="variable-set-create-workspaces" aria-labelledby="variable-set-create-workspaces-label variable-set-create-workspaces-value">
+                                <ChevronDown className="mr-2 h-4 w-4 shrink-0" />
+                                {variableSetForm.selectedWorkspaces.length > 0 ? (
+                                  <span id="variable-set-create-workspaces-value" className="flex flex-wrap gap-1.5 flex-1">
+                                    {variableSetForm.selectedWorkspaces.map((workspaceId) => {
+                                      const workspace = workspaces.find(w => w.id === workspaceId);
+                                      return workspace ? (
+                                        <Badge key={workspaceId} variant="secondary" className="text-xs">
+                                          {workspace.name}
+                                        </Badge>
+                                      ) : null;
+                                    })}
+                                  </span>
+                                ) : (
+                                  <span id="variable-set-create-workspaces-value" className="flex-1">Select workspaces</span>
+                                )}
+                              </PickerBox>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent aria-labelledby="variable-set-create-workspaces-label" emptyMessage="No workspaces available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
+                              {(showSelectedWorkspaces && variableSetForm.selectedWorkspaces.length > 0
+                                ? workspaces.filter(w => variableSetForm.selectedWorkspaces.includes(w.id))
+                                : workspaces
+                              ).map((workspace) => (
+                                <DropdownMenuCheckboxItem
+                                  key={workspace.id}
+                                  checked={variableSetForm.selectedWorkspaces.includes(workspace.id)}
+                                  onSelect={(e) => {
+                                    e.preventDefault();
+                                  }}
+                                  onCheckedChange={(checked) => {
+                                    if (checked) {
+                                      setVariableSetForm({
+                                        ...variableSetForm,
+                                        selectedWorkspaces: [...variableSetForm.selectedWorkspaces, workspace.id],
+                                      });
+                                    } else {
+                                      setVariableSetForm({
+                                        ...variableSetForm,
+                                        selectedWorkspaces: variableSetForm.selectedWorkspaces.filter(id => id !== workspace.id),
+                                      });
+                                    }
+                                  }}
+                                >
+                                  {workspace.name}
+                                </DropdownMenuCheckboxItem>
+                              ))}
+                              {variableSetForm.selectedWorkspaces.length > 0 && (
+                                <>
+                                  <DropdownMenuSeparator />
+                                  <div className="px-2 py-1 text-xs text-muted-foreground">{variableSetForm.selectedWorkspaces.length} selected</div>
+                                  <DropdownMenuCheckboxItem
+                                    checked={showSelectedWorkspaces}
+                                    onSelect={(event) => event.preventDefault()}
+                                    onCheckedChange={setShowSelectedWorkspaces}
+                                  >
+                                    Show selected
+                                  </DropdownMenuCheckboxItem>
+                                  <DropdownMenuItem
+                                    className="max-sm:min-h-11"
+                                    onSelect={() => {
+                                      setVariableSetForm({ ...variableSetForm, selectedWorkspaces: [] });
+                                      setShowSelectedWorkspaces(false);
+                                    }}
+                                  >
+                                    Clear selected
+                                  </DropdownMenuItem>
+                                </>
+                              )}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        }
+                      />
                     </div>
-                    {workspaces.length > 0 && (
+                    {!workspaceChoices.data?.pages[0]?.meta['fleet-search'] && workspaces.length > 0 && (
                       <p className="text-xs text-muted-foreground mt-1">{workspaces.length} total</p>
                     )}
                   </div>
@@ -1121,8 +1127,8 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
               Edit details, manage variables, and configure assignments.
             </DialogDescription>
           </DialogHeader>
-          {scopeQuery.isError && (
-            <ReadError message="Could not load assignment projects and workspaces" retry={() => { void scopeQuery.refetch(); }} fetching={scopeQuery.isFetching} />
+          {(scopeQuery.isError || workspaceChoices.isError) && (
+            <ReadError message="Could not load assignment projects and workspaces" retry={() => { void scopeQuery.refetch(); void workspaceChoices.refetch(); }} fetching={scopeQuery.isFetching || workspaceChoices.isFetching} />
           )}
           
           <Tabs value={manageDialogTab} onValueChange={(v) => setManageDialogTab(v as 'general' | 'variables' | 'assignment')} className="w-full">
@@ -1489,74 +1495,85 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                     <FieldHint className="mt-1 mb-2">
                       Only the selected workspaces will access this variable set.
                     </FieldHint>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild disabled={saving}>
-                        <PickerBox id="variable-set-edit-workspaces" aria-labelledby="variable-set-edit-workspaces-label variable-set-edit-workspaces-value">
-                          <ChevronDown className="mr-2 h-4 w-4 shrink-0" />
-                          {assignedWorkspaces.length > 0 ? (
-                            <span id="variable-set-edit-workspaces-value" className="flex flex-wrap gap-1.5 flex-1">
-                              {assignedWorkspaces.map((workspaceId) => {
-                                const workspace = workspaces.find(w => w.id === workspaceId);
-                                return workspace ? (
-                                  <Badge key={workspaceId} variant="secondary" className="text-xs">
-                                    {workspace.name}
-                                  </Badge>
-                                ) : null;
-                              })}
-                            </span>
-                          ) : (
-                            <span id="variable-set-edit-workspaces-value" className="flex-1">Select workspaces</span>
-                          )}
-                        </PickerBox>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent aria-labelledby="variable-set-edit-workspaces-label" emptyMessage="No workspaces available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
-                        {(showSelectedWorkspaces && assignedWorkspaces.length > 0
-                          ? workspaces.filter(w => assignedWorkspaces.includes(w.id))
-                          : workspaces
-                        ).map((workspace) => (
-                          <DropdownMenuCheckboxItem
-                            key={workspace.id}
-                            checked={assignedWorkspaces.includes(workspace.id)}
-                            onSelect={(e) => {
-                              e.preventDefault();
-                            }}
-                            onCheckedChange={(checked) => {
-                              if (checked) {
-                                setAssignedWorkspaces([...assignedWorkspaces, workspace.id]);
-                              } else {
-                                setAssignedWorkspaces(assignedWorkspaces.filter(id => id !== workspace.id));
-                              }
-                            }}
-                          >
-                            {workspace.name}
-                          </DropdownMenuCheckboxItem>
-                        ))}
-                        {assignedWorkspaces.length > 0 && (
-                          <>
-                            <DropdownMenuSeparator />
-                            <div className="px-2 py-1 text-xs text-muted-foreground">{assignedWorkspaces.length} selected</div>
-                            <DropdownMenuCheckboxItem
-                              checked={showSelectedWorkspaces}
-                              onSelect={(event) => event.preventDefault()}
-                              onCheckedChange={setShowSelectedWorkspaces}
-                            >
-                              Show selected
-                            </DropdownMenuCheckboxItem>
-                            <DropdownMenuItem
-                              className="max-sm:min-h-11"
-                              onSelect={() => {
-                                setAssignedWorkspaces([]);
-                                setShowSelectedWorkspaces(false);
-                              }}
-                            >
-                              Clear selected
-                            </DropdownMenuItem>
-                          </>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
+                    <WorkspacePicker
+                      org={orgName ?? ''}
+                      id="variable-set-edit-workspaces"
+                      selectedIds={assignedWorkspaces}
+                      onClear={() => setAssignedWorkspaces([])}
+                      onToggle={id => setAssignedWorkspaces(current =>
+                        current.includes(id) ? current.filter(selected => selected !== id) : [...current, id])}
+                      disabled={saving}
+                      legacy={
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild disabled={saving}>
+                            <PickerBox id="variable-set-edit-workspaces" aria-labelledby="variable-set-edit-workspaces-label variable-set-edit-workspaces-value">
+                              <ChevronDown className="mr-2 h-4 w-4 shrink-0" />
+                              {assignedWorkspaces.length > 0 ? (
+                                <span id="variable-set-edit-workspaces-value" className="flex flex-wrap gap-1.5 flex-1">
+                                  {assignedWorkspaces.map((workspaceId) => {
+                                    const workspace = workspaces.find(w => w.id === workspaceId);
+                                    return workspace ? (
+                                      <Badge key={workspaceId} variant="secondary" className="text-xs">
+                                        {workspace.name}
+                                      </Badge>
+                                    ) : null;
+                                  })}
+                                </span>
+                              ) : (
+                                <span id="variable-set-edit-workspaces-value" className="flex-1">Select workspaces</span>
+                              )}
+                            </PickerBox>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent aria-labelledby="variable-set-edit-workspaces-label" emptyMessage="No workspaces available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
+                            {(showSelectedWorkspaces && assignedWorkspaces.length > 0
+                              ? workspaces.filter(w => assignedWorkspaces.includes(w.id))
+                              : workspaces
+                            ).map((workspace) => (
+                              <DropdownMenuCheckboxItem
+                                key={workspace.id}
+                                checked={assignedWorkspaces.includes(workspace.id)}
+                                onSelect={(e) => {
+                                  e.preventDefault();
+                                }}
+                                onCheckedChange={(checked) => {
+                                  if (checked) {
+                                    setAssignedWorkspaces([...assignedWorkspaces, workspace.id]);
+                                  } else {
+                                    setAssignedWorkspaces(assignedWorkspaces.filter(id => id !== workspace.id));
+                                  }
+                                }}
+                              >
+                                {workspace.name}
+                              </DropdownMenuCheckboxItem>
+                            ))}
+                            {assignedWorkspaces.length > 0 && (
+                              <>
+                                <DropdownMenuSeparator />
+                                <div className="px-2 py-1 text-xs text-muted-foreground">{assignedWorkspaces.length} selected</div>
+                                <DropdownMenuCheckboxItem
+                                  checked={showSelectedWorkspaces}
+                                  onSelect={(event) => event.preventDefault()}
+                                  onCheckedChange={setShowSelectedWorkspaces}
+                                >
+                                  Show selected
+                                </DropdownMenuCheckboxItem>
+                                <DropdownMenuItem
+                                  className="max-sm:min-h-11"
+                                  onSelect={() => {
+                                    setAssignedWorkspaces([]);
+                                    setShowSelectedWorkspaces(false);
+                                  }}
+                                >
+                                  Clear selected
+                                </DropdownMenuItem>
+                              </>
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      }
+                    />
                   </div>
-                  {workspaces.length > 0 && (
+                  {!workspaceChoices.data?.pages[0]?.meta['fleet-search'] && workspaces.length > 0 && (
                     <p className="text-xs text-muted-foreground mt-1">{workspaces.length} total</p>
                   )}
                 </div>

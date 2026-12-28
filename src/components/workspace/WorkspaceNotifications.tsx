@@ -98,9 +98,9 @@ export function WorkspaceNotifications({ scope = 'workspaces', id }: { scope?: N
 
   return (
     <div className="rounded-2xl border border-white/10 bg-white/5 dark:bg-black/10 backdrop-blur-sm p-6 space-y-6">
-      <div className="flex items-start justify-between gap-4">
-        <div className="flex items-center gap-2">
-          <Bell className="h-5 w-5 text-purple-500" />
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="flex min-w-0 flex-1 basis-52 items-center gap-2">
+          <Bell className="h-5 w-5 shrink-0 text-purple-500" />
           <div>
             <h3 className="text-lg font-semibold">Notifications</h3>
             <p className="text-sm text-muted-foreground">
@@ -170,18 +170,18 @@ export function WorkspaceNotifications({ scope = 'workspaces', id }: { scope?: N
       ) : (
         <div className="space-y-3">
           {configs.map(c => (
-            <div key={c.id} className="flex items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/5 dark:bg-black/10 p-4">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
+            <div key={c.id} className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/5 dark:bg-black/10 p-4">
+              <div className="min-w-0 flex-1 basis-52">
+                <div className="flex flex-wrap items-center gap-2">
                   <Webhook className="h-4 w-4 text-muted-foreground shrink-0" />
-                  <span className="font-medium truncate">{c.name}</span>
+                  <span className="min-w-0 font-medium wrap-anywhere">{c.name}</span>
                   <span className="text-xs px-2 py-0.5 rounded-full bg-purple-500/15 border border-purple-500/20">{c.destination_type}</span>
                   {!c.enabled && <span className="text-xs px-2 py-0.5 rounded-full bg-white/10 text-muted-foreground">disabled</span>}
                 </div>
                 <div className="text-xs text-muted-foreground mt-1 truncate">{c.url}</div>
                 <div className="text-xs text-muted-foreground mt-1">{c.triggers.join(', ')}</div>
               </div>
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1">
                 <Button type="button" variant="ghost" size="sm" onClick={() => { verifyMutation.mutate(c.id); }} disabled={verifyMutation.isPending} className="gap-1.5" aria-label={`Send test for ${c.name}`}>
                   <Send className="h-4 w-4" /> Test
                 </Button>

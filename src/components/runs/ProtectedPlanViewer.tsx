@@ -33,9 +33,11 @@ interface ProtectedPlanViewerProps {
   runId: string;
   summary: Record<string, unknown>;
   canReadValues: boolean;
+  refreshDriftCount?: number;
+  confirmable?: boolean;
 }
 
-export function ProtectedPlanViewer({ runId, summary, canReadValues }: ProtectedPlanViewerProps) {
+export function ProtectedPlanViewer({ runId, summary, canReadValues, refreshDriftCount = 0, confirmable = false }: ProtectedPlanViewerProps) {
   const rows = visiblePlanRows(summary);
   const [detail, setDetail] = useState<{ key: string; values?: string; error?: string } | null>(null);
 
@@ -64,6 +66,11 @@ export function ProtectedPlanViewer({ runId, summary, canReadValues }: Protected
 
   return (
     <section aria-label="OpenTofu plan" className="space-y-3">
+      {confirmable && refreshDriftCount > 0 && (
+        <p className="text-sm text-muted-foreground">
+          Applying updates the state for {refreshDriftCount} drifted {refreshDriftCount === 1 ? 'resource' : 'resources'}.
+        </p>
+      )}
       {rows.length ? (
         <ul className="divide-y rounded-lg border">
           {rows.map(row => {
@@ -89,7 +96,7 @@ export function ProtectedPlanViewer({ runId, summary, canReadValues }: Protected
             );
           })}
         </ul>
-      ) : <p className="text-sm text-muted-foreground">No resource or output changes.</p>}
+      ) : refreshDriftCount === 0 ? <p className="text-sm text-muted-foreground">No resource or output changes.</p> : null}
     </section>
   );
 }

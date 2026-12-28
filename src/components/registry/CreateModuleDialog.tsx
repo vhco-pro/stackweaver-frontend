@@ -2,6 +2,7 @@
 
 // eslint-disable-next-line no-restricted-imports -- legitimate dependency-based effect
 import { useState, useEffect, useRef } from 'react';
+import { useHref } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
@@ -29,6 +30,7 @@ import { registryApi, vcsConnectionsApi } from '@/api/client';
 import { ManualVcsRepository } from '@/components/vcs/ManualVcsRepository';
 import { vcsCanBrowse } from '@/lib/vcs';
 import { VCSProviderSelector } from '@/components/vcs/VCSProviderSelector';
+import { VcsConnectionLoadError } from '@/components/vcs/VcsConnectionLoadError';
 import { VCSProjectSelect } from '@/components/vcs/VCSProjectSelect';
 import { Badge } from '@/components/ui/badge';
 import { VcsConnectionOption } from '@/components/vcs/VcsConnectionOption';
@@ -44,6 +46,7 @@ export function CreateModuleDialog({
   onOpenChange,
   orgName,
 }: CreateModuleDialogProps) {
+  const vcsConnectionsHref = useHref(`/app/${orgName}/settings/vcs-connections`);
   const [creating, setCreating] = useState(false);
 
   // Form state
@@ -62,10 +65,10 @@ export function CreateModuleDialog({
   const repositorySearchInputRef = useRef<HTMLInputElement>(null);
 
   // Load VCS connections when dialog opens
-  const { data: vcsConnections = [], isLoading: loadingVCS } = useQuery({
-    queryKey: ['vcs-connections', orgName],
+  const { data: vcsConnections = [], isLoading: loadingVCS, isError: vcsError, refetch: refetchVCS } = useQuery({
+    queryKey: ['vcsConnections', orgName, 'none'],
     queryFn: async () => {
-      const vcsRes = await vcsConnectionsApi.list(orgName);
+      const vcsRes = await vcsConnectionsApi.list(orgName, 'none');
       // Every connection by id: an App connection and a token connection may share an account (#938).
       return Array.isArray(vcsRes) ? vcsRes : [];
     },
@@ -82,7 +85,7 @@ export function CreateModuleDialog({
       const repos = await vcsConnectionsApi.listAllRepositories(vcsConnectionId, selectedVcsProject || undefined);
       return repos || [];
     },
-    enabled: !!vcsConnectionId && open && publishMethod === 'vcs' && !manualRepository,
+    enabled: vcsConnections.some(conn => conn.id === vcsConnectionId) && open && publishMethod === 'vcs' && !manualRepository,
   });
 
   // Parse Terraform module name from repository name
@@ -256,9 +259,12 @@ export function CreateModuleDialog({
                   <Loader2 className="h-4 w-4 animate-spin" />
                   Loading VCS connections...
                 </div>
+              ) : vcsError ? (
+                <VcsConnectionLoadError retry={() => { void refetchVCS(); }} />
               ) : vcsConnections.length === 0 ? (
                 <VCSProviderSelector
                   orgName={orgName}
+                  projectFilter="none"
                   selectedConnectionId={undefined}
                   onConnectionSelect={(id) => { setVcsConnectionId(id || ''); setSelectedVcsProject(''); setSelectedRepository(''); }}
                   showConfigureOption={false}
@@ -278,7 +284,7 @@ export function CreateModuleDialog({
                     type="button"
                     variant="ghost"
                     size="sm"
-                    onClick={() => { window.open(`/app/${orgName}/settings/vcs-connections`, '_blank'); }}
+                    onClick={() => { window.open(vcsConnectionsHref, '_blank'); }}
                     className="w-full text-xs"
                   >
                     <Plus className="h-3 w-3 mr-2" />

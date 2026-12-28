@@ -266,13 +266,13 @@ function RunnerPage({ orgName, runnerId }: { orgName?: string; runnerId?: string
             </CardTitle>
           </CardHeader>
           <CardContent className="space-y-3">
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">Hostname</span>
-              <span className="font-mono text-sm">{runner.hostname || '-'}</span>
+            <div className="flex justify-between gap-4">
+              <span className="shrink-0 text-muted-foreground">Hostname</span>
+              <span className="min-w-0 break-all text-right font-mono text-sm">{runner.hostname || '-'}</span>
             </div>
-            <div className="flex justify-between">
-              <span className="text-muted-foreground">IP Address</span>
-              <span className="font-mono text-sm">{runner.ip_address || '-'}</span>
+            <div className="flex justify-between gap-4">
+              <span className="shrink-0 text-muted-foreground">IP Address</span>
+              <span className="min-w-0 break-all text-right font-mono text-sm">{runner.ip_address || '-'}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-muted-foreground">OS</span>

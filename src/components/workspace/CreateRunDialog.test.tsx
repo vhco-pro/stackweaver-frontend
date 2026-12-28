@@ -92,6 +92,12 @@ describe('CreateRunDialog: confirming a destroy (AC14)', () => {
     )).toBeInTheDocument();
   });
 
+  it('says a narrow policy holds destructive changes for confirmation', async () => {
+    const { user } = setup({ ...autoApply, auto_apply_policy: 'creates-only' });
+    await user.click(destroyChoice());
+    expect(dialog().getByText('The workspace policy holds plans that destroy resources for confirmation.')).toBeInTheDocument();
+  });
+
   it.each([
     ['a prefix', 'network-pro'],
     ['another case', 'Network-Prod'],

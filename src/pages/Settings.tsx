@@ -2,7 +2,7 @@
 
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Box, User, Bell, Shield, Key, Globe, ArrowRight, GitBranch, Layers, Monitor, KeyRound, KeySquare, Webhook, Users, Cpu, Server, FileKey, FileText, Tag, Cloud, ClipboardList, Zap, Building2, ShieldCheck, FolderKey, Settings as SettingsIcon, type LucideIcon } from 'lucide-react';
+import { Box, User, Bell, Shield, Key, Globe, ArrowRight, GitBranch, Layers, Monitor, KeyRound, KeySquare, Webhook, Users, Cpu, Server, ChartColumn, FileKey, FileText, Tag, Cloud, ClipboardList, Zap, Building2, ShieldCheck, FolderKey, Settings as SettingsIcon, type LucideIcon } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Surface } from '@/components/ui/surface';
@@ -11,12 +11,13 @@ import { useCredentialTypes } from '@/hooks/useCredentialTypes';
 import { useCanManageGitCredentials } from '@/hooks/useGitCredentials';
 import { usePlatformAdmin } from '@/hooks/usePlatformAdmin';
 import { cn } from '@/lib/utils';
+import { usageSummaryQuery } from '@/lib/usageQueries';
 import { useAuth } from '@/contexts/AuthContext';
 import { agentPoolsApi, organizationMembershipsApi } from '@/api/client';
 
 interface SettingsSection {
   /** A stable identifier for the cards whose access is checked: never the display title. */
-  key?: 'users-teams' | 'agent-pools' | 'launchers' | 'change-requests' | 'run-tasks' | 'git-credentials' | 'credential-types';
+  key?: 'users-teams' | 'agent-pools' | 'launchers' | 'change-requests' | 'run-tasks' | 'git-credentials' | 'credential-types' | 'usage';
   title: string;
   description: string;
   icon: LucideIcon;
@@ -90,7 +91,7 @@ const platformSettingsSections: SettingsSection[] = [
   },
   {
     title: 'Organizations',
-    description: 'Every organization on this installation, read-only',
+    description: 'Every organization on this installation',
     icon: Building2,
     gradient: 'from-rose-500 to-pink-500',
     path: '/settings/platform/organizations',
@@ -105,6 +106,14 @@ const orgSettingsSections: SettingsSection[] = [
     icon: Building2,
     gradient: 'from-indigo-500 to-purple-500',
     path: '/app/:orgName/settings/organization',
+  },
+  {
+    key: 'usage',
+    title: 'Usage',
+    description: 'View monthly execution usage for this organization',
+    icon: ChartColumn,
+    gradient: 'from-indigo-500 to-purple-500',
+    path: '/app/:orgName/settings/usage',
   },
   {
     key: 'users-teams',
@@ -269,6 +278,7 @@ export default function Settings() {
 
   // Determine if we're in org context or global context
   const isOrgSettings = !!orgName;
+  const { data: usage, isError: usageUnavailable } = useQuery(usageSummaryQuery('organization', orgName ?? ''));
 
   // Change requests gate on org:manage-workspaces, matching the backend. Read from the effective
   // permissions hook rather than adding another 403 probe like the queries below: the hook already
@@ -330,6 +340,7 @@ export default function Settings() {
             case 'run-tasks': return canManageWorkspaces;
             case 'git-credentials': return canManageGitCredentials;
             case 'credential-types': return !!credentialTypes;
+            case 'usage': return !!usage && !usageUnavailable;
             default: return true;
           }
         })

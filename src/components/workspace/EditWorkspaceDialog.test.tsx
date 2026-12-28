@@ -16,7 +16,9 @@ import {
   workspacesApi,
   vcsConnectionsApi,
   agentPoolsApi,
+  projectsApi,
   terraformVersionsApi,
+  type Project,
   type VCSConnection,
   type Workspace,
 } from '@/api/client';
@@ -24,6 +26,7 @@ import { effectiveSettingsApi, type EffectiveSetting, type EffectiveTofuVersion 
 import { queryClient } from '@/lib/queryClient';
 import { toast } from '@/lib/toast';
 import { EditWorkspaceDialog } from './EditWorkspaceDialog';
+import { identityBindingOptions } from '@/test/identityBindings';
 
 vi.mock('@/api/client', () => ({
   workspacesApi: { update: vi.fn() },
@@ -34,10 +37,15 @@ vi.mock('@/api/client', () => ({
     listProjects: vi.fn(),
   },
   agentPoolsApi: { list: vi.fn() },
+  projectsApi: { getById: vi.fn() },
   terraformVersionsApi: { listEnabled: vi.fn() },
 }));
 
 vi.mock('@/api/runPlacement', () => ({ effectiveSettingsApi: { get: vi.fn() } }));
+vi.mock('@/hooks/useRunPlacement', () => ({
+  useRunImages: () => ({ data: [] }),
+  useIdentityBindingOptions: () => ({ data: identityBindingOptions }),
+}));
 
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
@@ -56,6 +64,7 @@ function setup(
   workspace: Workspace,
   tofuVersion: EffectiveTofuVersion = { value: '1.13.1', level: 'deployment' },
   connections: VCSConnection[] = [],
+  agentPool?: EffectiveSetting<string | null>,
 ) {
   vi.mocked(vcsConnectionsApi.list).mockResolvedValue(connections);
   vi.mocked(agentPoolsApi.list).mockResolvedValue(
@@ -71,7 +80,7 @@ function setup(
       },
     })),
   });
-  vi.mocked(effectiveSettingsApi.get).mockResolvedValue({ tofu_version: tofuVersion });
+  vi.mocked(effectiveSettingsApi.get).mockResolvedValue({ tofu_version: tofuVersion, agent_pool_id: agentPool });
   vi.mocked(workspacesApi.update).mockResolvedValue(workspace);
 
   const onUpdated = vi.fn();
@@ -110,6 +119,38 @@ async function save(user: ReturnType<typeof userEvent.setup>) {
 
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  vi.mocked(projectsApi.getById).mockResolvedValue({
+    id: 'proj-1', default_execution_mode: 'remote', settings_overwritten: true,
+  } as Project);
+});
+
+it('retries a VCS connection load before reporting that a saved connection is unavailable', async () => {
+  vi.mocked(vcsConnectionsApi.list).mockRejectedValueOnce(new Error('offline'));
+  const { user } = setup({ ...baseWorkspace, vcs_connection_id: 'vcs-saved' });
+  expect(await dialog().findByRole('alert')).toHaveTextContent('Could not load VCS connections.');
+  expect(dialog().queryByText('VCS connection not available')).not.toBeInTheDocument();
+
+  await user.click(dialog().getByRole('button', { name: 'Retry' }));
+  expect(await dialog().findByText('VCS connection not available')).toBeInTheDocument();
+});
+
+it('omits plan policy controls when the workspace API omits the attributes', () => {
+  setup(baseWorkspace);
+  expect(dialog().queryByRole('combobox', { name: 'Auto-apply policy' })).toBeNull();
+  expect(dialog().queryByRole('spinbutton', { name: 'Plan confirmation window (hours)' })).toBeNull();
+});
+
+it('shows the saved policy and submits a zero confirmation window', async () => {
+  const user = userEvent.setup();
+  setup({ ...baseWorkspace, auto_apply_policy: 'creates-only', plan_expiry_hours: 336 });
+  expect(dialog().getByRole('combobox', { name: 'Auto-apply policy' })).toHaveTextContent('Creates only');
+  const window = dialog().getByRole('spinbutton', { name: 'Plan confirmation window (hours)' });
+  expect(window).toHaveValue(336);
+  await user.clear(window);
+  await user.type(window, '0');
+  const call = await save(user);
+  expect(call?.[2].plan_expiry_hours).toBe(0);
+  expect(call?.[2].auto_apply_policy).toBeUndefined();
 });
 
 describe('EditWorkspaceDialog: Allow destroy plans (AC10)', () => {
@@ -395,6 +436,41 @@ describe('EditWorkspaceDialog: execution against an earlier API', () => {
     const [, , data] = await save(user);
     expect(data).toMatchObject({ execution_mode: 'remote', agent_pool_id: null });
     expect(data.execution_overwritten).toBeUndefined();
+  });
+});
+
+describe('EditWorkspaceDialog identity binding options', () => {
+  it.each([
+    { overwritten: false, pool: 'pool-deploy', expected: 'deploy (build-pool)' },
+    { overwritten: false, pool: null, expected: 'hosted (hosted capacity)' },
+    { overwritten: true, pool: null, expected: 'hosted (hosted capacity)' },
+  ])('offers $expected with Remote, own settings $overwritten and read pool $pool', async ({ overwritten, pool, expected }) => {
+    const { user } = setup({ ...baseWorkspace, execution_overwritten: overwritten }, undefined, [], {
+      value: pool, level: overwritten ? 'workspace' : pool ? 'project' : 'deployment',
+    });
+    const binding = dialog().getByRole('combobox', { name: 'Identity binding' });
+    await waitFor(() => { expect(binding).toBeEnabled(); });
+    await user.click(binding);
+    await screen.findByRole('option', { name: expected });
+    expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['Inherit', expected]);
+  });
+
+  it('uses the project default when the edit switches from Remote to Inherit', async () => {
+    vi.mocked(projectsApi.getById).mockResolvedValue({
+      id: 'proj-1', default_execution_mode: 'agent', settings_overwritten: true, default_agent_pool_id: 'pool-deploy',
+    } as Project);
+    const { user } = setup({ ...baseWorkspace, execution_overwritten: true }, undefined, [], {
+      value: null, level: 'workspace',
+    });
+    await user.click(dialog().getByRole('combobox', { name: 'Execution Mode' }));
+    await user.click(await screen.findByRole('option', { name: /Inherit defaults/ }));
+
+    const binding = dialog().getByRole('combobox', { name: 'Identity binding' });
+    await waitFor(() => { expect(binding).toBeEnabled(); });
+    await user.click(binding);
+    await screen.findByRole('option', { name: 'deploy (build-pool)' });
+    expect(screen.getAllByRole('option').map(option => option.textContent))
+      .toEqual(['Inherit', 'deploy (build-pool)']);
   });
 });
 

@@ -3,13 +3,14 @@
 // eslint-disable-next-line no-restricted-imports -- legitimate dependency-based effect
 import { useEffect, useState, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams, useNavigate } from 'react-router-dom';
+import { useHref, Link, useParams, useNavigate } from 'react-router-dom';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { usePermissions } from '@/hooks/usePermissions';
 import { ansibleInventoriesApi, ansibleHostsApi, ansibleGroupsApi, type AnsibleInventory } from '@/api/ansible';
 import { getAnsibleInventoryFromJsonApi } from '@/utils/ansible-jsonapi';
 import { fetchAllPages } from '@/lib/pagination';
 import { Pager } from '@/components/ui/pager';
+import { defaultProjectId } from '@/components/ansible/playbook-selection';
 import { vcsConnectionsApi } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
@@ -66,6 +67,7 @@ import {
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { getVcsProviderIcon } from '@/lib/vcs';
+import { VcsConnectionLoadError } from '@/components/vcs/VcsConnectionLoadError';
 import { ManualVcsRepository } from '@/components/vcs/ManualVcsRepository';
 import { vcsCanBrowse } from '@/lib/vcs';
 import { VCSProviderSelector } from '@/components/vcs/VCSProviderSelector';
@@ -116,6 +118,7 @@ export default function Inventories() {
   const navigate = useNavigate();
   const { currentOrg } = useOrganization();
   const selectedOrg = orgName || currentOrg?.name || '';
+  const vcsConnectionsHref = useHref(`/app/${selectedOrg}/settings/vcs-connections`);
   const queryClient = useQueryClient();
   const { canManageInventories } = usePermissions(selectedOrg);
   const [searchQuery, setSearchQuery] = useState('');
@@ -283,23 +286,19 @@ export default function Inventories() {
   const isVcsType = formData.type === 'vcs';
   const [invOwner, invRepo] = (formData.vcs_repository || '').split('/');
 
-  const { data: vcsConnections = [], isLoading: loadingVCS } = useQuery({
-    queryKey: ['inv-create-vcs', selectedOrg],
-    queryFn: async () => {
-      try {
-        const vcsRes = await vcsConnectionsApi.list(selectedOrg);
-        const connections = Array.isArray(vcsRes) ? vcsRes : [];
-        // Every connection: an App and a token connection of one account are both listed.
-        return connections;
-      } catch (err) {
-        console.error('Failed to load VCS connections:', err);
-        toast.error('Failed to load VCS connections');
-        return [];
-      }
-    },
-    enabled: createDialogOpen && !!selectedOrg,
+  const defaultProject = useQuery({
+    queryKey: ['defaultProject', selectedOrg],
+    queryFn: () => defaultProjectId(selectedOrg),
+    enabled: !!selectedOrg && (createDialogOpen && isVcsType),
+  });
+  const projectFilter = defaultProject.data ?? 'none';
+  const { data: vcsConnections = [], isLoading: loadingVCS, isError: vcsError, refetch: refetchVCS } = useQuery({
+    queryKey: ['vcsConnections', selectedOrg, projectFilter],
+    queryFn: () => vcsConnectionsApi.list(selectedOrg, projectFilter),
+    enabled: !!selectedOrg && createDialogOpen && isVcsType && defaultProject.isSuccess,
   });
   const selectedConnection = vcsConnections.find(conn => conn.id === formData.vcs_connection_id);
+  const connectionAvailable = defaultProject.isSuccess && !vcsError && !!selectedConnection;
   const manualRepository = selectedConnection && !vcsCanBrowse(selectedConnection, 'repository-listing') ? selectedConnection : undefined;
 
 
@@ -314,7 +313,7 @@ export default function Inventories() {
         return [];
       }
     },
-    enabled: !manualRepository && createDialogOpen && isVcsType && !!formData.vcs_connection_id,
+    enabled: createDialogOpen && isVcsType && connectionAvailable && !manualRepository,
   });
 
   const { data: branches = [], isLoading: loadingBranches } = useQuery({
@@ -328,7 +327,7 @@ export default function Inventories() {
         return [];
       }
     },
-    enabled: !manualRepository && createDialogOpen && isVcsType && !!formData.vcs_connection_id && !!invOwner && !!invRepo,
+    enabled: createDialogOpen && isVcsType && connectionAvailable && !manualRepository && !!invOwner && !!invRepo,
   });
 
   const { data: inventoryFiles = [], isLoading: loadingInventoryFiles } = useQuery({
@@ -341,7 +340,7 @@ export default function Inventories() {
         return [];
       }
     },
-    enabled: vcsCanBrowse(selectedConnection, 'file-browsing') && createDialogOpen && isVcsType && !!formData.vcs_connection_id && !!formData.vcs_repository && !!formData.vcs_branch && !!invOwner && !!invRepo,
+    enabled: vcsCanBrowse(selectedConnection, 'file-browsing') && createDialogOpen && isVcsType && connectionAvailable && !!formData.vcs_repository && !!formData.vcs_branch && !!invOwner && !!invRepo,
   });
 
   // Auto-select the sole VCS connection once it loads (during render, once per load).
@@ -785,14 +784,19 @@ export default function Inventories() {
               <>
                 <div className="space-y-2 border-t pt-4">
                   <Label id="inventories-vcs-connection">VCS Connection *</Label>
-                  {loadingVCS ? (
+                  {loadingVCS || defaultProject.isLoading ? (
                     <div className="flex items-center gap-2 text-sm text-muted-foreground">
                       <Loader2 className="h-4 w-4 animate-spin" />
                       Loading VCS connections...
                     </div>
+                  ) : defaultProject.isError ? (
+                    <VcsConnectionLoadError message="Could not load the default project." retry={() => { void defaultProject.refetch(); }} />
+                  ) : vcsError ? (
+                    <VcsConnectionLoadError retry={() => { void refetchVCS(); }} />
                   ) : vcsConnections.length === 0 ? (
                     <VCSProviderSelector
                       orgName={selectedOrg}
+                      projectFilter={projectFilter}
                       selectedConnectionId={undefined}
                       onConnectionSelect={(id) => {
                         setSelectedVcsProject('');
@@ -830,7 +834,7 @@ export default function Inventories() {
                         type="button"
                         variant="ghost"
                         size="sm"
-                        onClick={() => { window.open(`/app/${selectedOrg}/settings/vcs-connections`, '_blank'); }}
+                        onClick={() => { window.open(vcsConnectionsHref, '_blank'); }}
                         className="w-full text-xs"
                       >
                         <Plus className="h-3 w-3 mr-2" />
@@ -1041,7 +1045,7 @@ export default function Inventories() {
             </Button>
             <GradientButton ramp="app"
               onClick={() => { void handleCreate(); }}
-              disabled={creating || !formData.name || (formData.type === 'vcs' && (!formData.vcs_connection_id || !formData.vcs_repository || !formData.vcs_branch || !formData.inventory_path))}
+              disabled={creating || !formData.name || (formData.type === 'vcs' && (!connectionAvailable || !formData.vcs_repository || !formData.vcs_branch || !formData.inventory_path))}
               className="w-auto px-4 py-2"
             >
               {creating && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}

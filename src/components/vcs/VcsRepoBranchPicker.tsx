@@ -1,6 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
 
 import { useRef, useState } from 'react';
+import { useHref } from 'react-router-dom';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -14,6 +15,7 @@ import {
 } from '@/components/ui/select';
 import { Loader2, Plus } from 'lucide-react';
 import { getVcsProviderIcon, getVcsManageUrl, vcsCanBrowse } from '@/lib/vcs';
+import { VcsConnectionLoadError } from '@/components/vcs/VcsConnectionLoadError';
 import { VCSProviderSelector } from '@/components/vcs/VCSProviderSelector';
 import { VCSProjectSelect } from '@/components/vcs/VCSProjectSelect';
 import { ManualVcsRepository } from '@/components/vcs/ManualVcsRepository';
@@ -36,6 +38,7 @@ interface VcsRepoBranchPickerProps {
  */
 export function VcsRepoBranchPicker({ organizationName, browser, disabled = false }: VcsRepoBranchPickerProps) {
   const [repositorySelectOpen, setRepositorySelectOpen] = useState(false);
+  const vcsConnectionsHref = useHref(`/app/${organizationName}/settings/vcs-connections`);
   const [repositorySearch, setRepositorySearch] = useState('');
   const repositorySearchInputRef = useRef<HTMLInputElement>(null);
 
@@ -49,14 +52,18 @@ export function VcsRepoBranchPicker({ organizationName, browser, disabled = fals
       {/* VCS Connection */}
       <div role="group" aria-labelledby="vcsrepobranchpicker-vcs-connection" className="space-y-2">
         <Label id="vcsrepobranchpicker-vcs-connection">VCS Connection *</Label>
+        {browser.connectionUnavailable && <p className="text-sm text-muted-foreground">VCS connection not available</p>}
         {browser.loadingConnections ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" />
             Loading VCS connections...
           </div>
+        ) : browser.connectionsError ? (
+          <VcsConnectionLoadError retry={() => { void browser.refetchConnections(); }} />
         ) : browser.connections.length === 0 ? (
           <VCSProviderSelector
             orgName={organizationName}
+            projectFilter={browser.projectFilter}
             selectedConnectionId={undefined}
             onConnectionSelect={(id) => { browser.selectConnection(id || ''); }}
             showConfigureOption={false}
@@ -78,7 +85,7 @@ export function VcsRepoBranchPicker({ organizationName, browser, disabled = fals
               type="button"
               variant="ghost"
               size="sm"
-              onClick={() => { window.open(`/app/${organizationName}/settings/vcs-connections`, '_blank'); }}
+              onClick={() => { window.open(vcsConnectionsHref, '_blank'); }}
               className="w-full text-xs"
             >
               <Plus className="h-3 w-3 mr-2" />
@@ -89,7 +96,7 @@ export function VcsRepoBranchPicker({ organizationName, browser, disabled = fals
       </div>
 
       {/* Project Selector (Azure DevOps only) */}
-      {browser.connectionId && (
+      {!!browser.connection && (
         <VCSProjectSelect
           connectionId={browser.connectionId}
           provider={browser.connection?.provider}
@@ -103,7 +110,7 @@ export function VcsRepoBranchPicker({ organizationName, browser, disabled = fals
         <ManualVcsRepository connection={manualRepository} repository={browser.repository}
           branch={browser.branch} onRepositoryChange={browser.selectRepository} onBranchChange={browser.selectBranch} disabled={disabled} />
       )}
-      {browser.connectionId && !manualRepository && (
+      {!!browser.connection && !manualRepository && (
         <div className="space-y-2">
           <Label htmlFor="vcsrepobranchpicker-repository">Repository *</Label>
           {browser.loadingRepos ? (
@@ -183,7 +190,7 @@ export function VcsRepoBranchPicker({ organizationName, browser, disabled = fals
       )}
 
       {/* Branch Selector */}
-      {browser.repository && !manualRepository && (
+      {!!browser.connection && browser.repository && !manualRepository && (
         <div className="space-y-2">
           <Label htmlFor="vcsrepobranchpicker-branch">Branch *</Label>
           {browser.loadingBranches ? (

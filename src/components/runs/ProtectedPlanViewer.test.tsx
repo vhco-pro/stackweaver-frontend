@@ -13,6 +13,15 @@ const summary = {
 describe('ProtectedPlanViewer', () => {
   afterEach(() => { vi.restoreAllMocks(); });
 
+  it('explains the state update from drift without requesting raw values', () => {
+    const getPrivatePlan = vi.spyOn(runsApi, 'getPrivatePlan');
+    render(<ProtectedPlanViewer runId="run-fixture" summary={{ resource_changes: [] }} canReadValues={false} refreshDriftCount={2} confirmable />);
+
+    expect(screen.getByText('Applying updates the state for 2 drifted resources.')).toBeVisible();
+    expect(screen.queryByText('No resource or output changes.')).toBeNull();
+    expect(getPrivatePlan).not.toHaveBeenCalled();
+  });
+
   it('lets an ordinary reader see structure without requesting raw values', () => {
     const getPrivatePlan = vi.spyOn(runsApi, 'getPrivatePlan');
     render(<ProtectedPlanViewer runId="run-fixture" summary={summary} canReadValues={false} />);

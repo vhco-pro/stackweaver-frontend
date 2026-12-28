@@ -2,6 +2,7 @@
 
 // eslint-disable-next-line no-restricted-imports -- the repository-search auto-focus is a legitimate DOM effect
 import { useState, useEffect, useRef } from 'react';
+import { useHref } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
@@ -27,14 +28,17 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { toast } from '@/lib/toast';
 import { Loader2, GitBranch, Plus, AlertTriangle } from 'lucide-react';
 import { getVcsManageUrl } from '@/lib/vcs';
-import { workspacesApi, vcsConnectionsApi, agentPoolsApi, terraformVersionsApi, type Workspace } from '@/api/client';
+import { workspacesApi, vcsConnectionsApi, agentPoolsApi, terraformVersionsApi, type AutoApplyPolicy, type Workspace } from '@/api/client';
 import { ManualVcsRepository } from '@/components/vcs/ManualVcsRepository';
 import { vcsCanBrowse } from '@/lib/vcs';
+import { VcsConnectionLoadError } from '@/components/vcs/VcsConnectionLoadError';
 import { VCSProviderSelector } from '@/components/vcs/VCSProviderSelector';
 import { VCSProjectSelect } from '@/components/vcs/VCSProjectSelect';
 import { Badge } from '@/components/ui/badge';
 import { effectiveSettingsApi } from '@/api/runPlacement';
 import { IdentityBindingSelect, InheritedHint, RunImageSelect } from '@/components/settings/RunPlacementFields';
+import { ReadError } from '@/components/layout/ReadError';
+import { useDefaultExecutionPool } from '@/hooks/useDefaultExecutionPool';
 import { useIdentityBindingOptions, useRunImages } from '@/hooks/useRunPlacement';
 import { bindingLabel, runImageLabel } from '@/lib/runPlacement';
 import {
@@ -111,6 +115,7 @@ function EditWorkspaceFormBody({
   onOpenChange,
   onUpdated,
 }: EditWorkspaceFormBodyProps) {
+  const vcsConnectionsHref = useHref(`/app/${orgName}/settings/vcs-connections`);
   const queryClient = useQueryClient();
   const [updating, setUpdating] = useState(false);
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
@@ -139,6 +144,10 @@ function EditWorkspaceFormBody({
   const [ingressSubmodules, setIngressSubmodules] = useState(originalVcs.ingressSubmodules);
   const [autoApplyChoice, setAutoApplyChoice] = useState<boolean>();
   const storedAutoApply = workspace.auto_apply ?? false;
+  const [policyChoice, setPolicyChoice] = useState<AutoApplyPolicy>();
+  const [expiryChoice, setExpiryChoice] = useState<string>();
+  const policySupported = workspace.auto_apply_policy !== undefined;
+  const expirySupported = policySupported && workspace.plan_expiry_hours !== undefined;
   const autoApply = autoApplyChoice ?? storedAutoApply;
   // On unless the workspace says otherwise, the same reading the new-run dialog uses.
   const [allowDestroyPlan, setAllowDestroyPlan] = useState(workspace.allow_destroy_plan !== false);
@@ -153,10 +162,18 @@ function EditWorkspaceFormBody({
   const [runImageId, setRunImageId] = useState(workspace.run_image_id ?? '');
   const [identityBindingId, setIdentityBindingId] = useState(workspace.identity_binding_id ?? '');
   const effectiveSettingsKey = ['effectiveSettings', 'workspace', workspace.id];
-  const { data: effective } = useQuery({
+  const effectiveQuery = useQuery({
     queryKey: effectiveSettingsKey,
     queryFn: () => effectiveSettingsApi.get('workspace', workspace.id),
   });
+  const effective = effectiveQuery.data;
+  const savedPool = effective?.agent_pool_id;
+  const inheritedPoolFromWorkspace = savedPool && savedPool.level !== 'workspace' ? savedPool : undefined;
+  const inheritedPool = useDefaultExecutionPool(orgName, workspace.project_id,
+    executionMode === 'inherit' && !inheritedPoolFromWorkspace && !effectiveQuery.isPending);
+  const bindingPoolId = executionMode === 'inherit'
+    ? inheritedPoolFromWorkspace ? inheritedPoolFromWorkspace.value : inheritedPool.data
+    : executionMode === 'agent' ? agentPoolId || undefined : null;
   const effectiveVersion = effective?.tofu_version;
   const storedVersion = effectiveVersion?.level === 'workspace'
     ? effectiveVersion.setting ?? (workspace.terraform_version || effectiveVersion.value || '')
@@ -173,27 +190,30 @@ function EditWorkspaceFormBody({
 
   const { vcsConnectionId: originalVcsConnectionId, selectedRepository: originalRepository, branch: originalBranch } = originalVcs;
 
-  // Org-level reference data: terraform versions, agent pools, VCS connections.
-  const { data: orgData, isLoading: loadingVCS } = useQuery({
+  // Org-level reference data: OpenTofu versions and agent pools.
+  const { data: orgData } = useQuery({
     queryKey: ['edit-workspace-data', orgName],
     queryFn: async () => {
-      const [tfRes, poolsRes, vcsRes] = await Promise.all([
+      const [tfRes, poolsRes] = await Promise.all([
         terraformVersionsApi.listEnabled().catch(() => undefined),
         agentPoolsApi.list(orgName).catch(() => ({ data: [] })),
-        vcsConnectionsApi.list(orgName),
       ]);
       return {
         tfVersions: Array.isArray(tfRes?.data) ? tfRes.data : [],
         versionConstraints: tfRes?.meta?.['workspace-version-constraints'] === true,
         agentPools: Array.isArray(poolsRes?.data) ? poolsRes.data : [],
-        vcsConnections: Array.isArray(vcsRes) ? vcsRes : [],
       };
     },
     enabled: !!orgName,
   });
   const availableTfVersions = orgData?.tfVersions ?? [];
   const agentPools = orgData?.agentPools ?? [];
-  const vcsConnections = orgData?.vcsConnections ?? [];
+  const projectFilter = workspace.project_id || 'none';
+  const { data: vcsConnections = [], isLoading: loadingVCS, isSuccess: loadedVCS, isError: vcsError, refetch: refetchVCS } = useQuery({
+    queryKey: ['vcsConnections', orgName, projectFilter],
+    queryFn: () => vcsConnectionsApi.list(orgName, projectFilter),
+    enabled: !!orgName,
+  });
   const selectedConnection = vcsConnections.find(conn => conn.id === vcsConnectionId);
   const manualRepository = selectedConnection && !vcsCanBrowse(selectedConnection, 'repository-listing') ? selectedConnection : undefined;
   const genericGit = selectedConnection?.provider === 'git';
@@ -288,6 +308,12 @@ function EditWorkspaceFormBody({
       return;
     }
 
+    const expiry = expirySupported && expiryChoice !== undefined ? Number(expiryChoice) : undefined;
+    if (expiry !== undefined && (!expiryChoice?.trim() || !Number.isInteger(expiry) || expiry < 0 || expiry > 8760)) {
+      toast.error('Enter a whole number from 0 to 8760 for the plan confirmation window.');
+      return;
+    }
+
     if (vcsConnectionId && !selectedRepository) {
       toast.error('Choose a repository for this connection');
       return;
@@ -309,6 +335,8 @@ function EditWorkspaceFormBody({
         terraform_version: versionChoice === null ? undefined : versionChoice.value || null,
         auto_queue_runs: linksFirstRepository || autoQueueRuns !== storedAutoQueueRuns ? autoQueueRuns : undefined,
         auto_apply: autoApply !== storedAutoApply ? autoApply : undefined,
+        auto_apply_policy: policySupported && policyChoice !== workspace.auto_apply_policy ? policyChoice : undefined,
+        plan_expiry_hours: expiry !== workspace.plan_expiry_hours ? expiry : undefined,
         allow_destroy_plan: allowDestroyPlan,
         execution_mode: executionMode === 'inherit' ? undefined : executionMode,
         // Null clears the pool, which also takes the workspace out of agent mode, so Agent without a
@@ -389,14 +417,18 @@ function EditWorkspaceFormBody({
         {/* VCS Connection */}
         <div role="group" aria-labelledby="edit-vcs-connection-label" className="space-y-2">
           <Label id="edit-vcs-connection-label">VCS Connection (Optional)</Label>
+          {loadedVCS && vcsConnectionId && !repoConnectionValid && <FieldHint>VCS connection not available</FieldHint>}
           {loadingVCS ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin" />
               Loading VCS connections...
             </div>
+          ) : vcsError ? (
+            <VcsConnectionLoadError retry={() => { void refetchVCS(); }} />
           ) : vcsConnections.length === 0 ? (
             <VCSProviderSelector
               orgName={orgName}
+              projectFilter={projectFilter}
               selectedConnectionId={undefined}
               onConnectionSelect={(id) => { handleVcsConnectionChange(id || ''); }}
               showConfigureOption={false}
@@ -426,7 +458,7 @@ function EditWorkspaceFormBody({
                 type="button"
                 variant="ghost"
                 size="sm"
-                onClick={() => { window.open(`/app/${orgName}/settings/vcs-connections`, '_blank'); }}
+                onClick={() => { window.open(vcsConnectionsHref, '_blank'); }}
                 className="w-full text-xs"
               >
                 <Plus className="h-3 w-3 mr-2" />
@@ -452,7 +484,7 @@ function EditWorkspaceFormBody({
         </div>
 
         {/* Project scoping (Azure DevOps only) */}
-        {vcsConnectionId && (
+        {repoConnectionValid && (
           <VCSProjectSelect
             connectionId={vcsConnectionId}
             provider={vcsConnections.find(c => c.id === vcsConnectionId)?.provider}
@@ -470,7 +502,7 @@ function EditWorkspaceFormBody({
           <ManualVcsRepository connection={manualRepository} repository={selectedRepository} branch={selectedBranch}
             onRepositoryChange={value => { setSelectedRepository(value); setSelectedBranch(''); }} onBranchChange={setSelectedBranch} />
         )}
-        {vcsConnectionId && !manualRepository && (
+        {repoConnectionValid && !manualRepository && (
           <div className="space-y-2">
             <Label htmlFor="edit-repository">Repository *</Label>
             {loadingRepos ? (
@@ -680,7 +712,7 @@ function EditWorkspaceFormBody({
         <IdentityBindingSelect
           id="edit-identity-binding"
           orgName={orgName}
-          poolId={executionMode === 'agent' && agentPoolId ? agentPoolId : undefined}
+          pool={{ id: bindingPoolId }}
           value={identityBindingId}
           onChange={setIdentityBindingId}
           hint={!identityBindingId && (
@@ -692,6 +724,9 @@ function EditWorkspaceFormBody({
             />
           )}
         />
+        {executionMode === 'inherit' && !inheritedPoolFromWorkspace && inheritedPool.isError && (
+          <ReadError message="Could not load the inherited execution pool" retry={() => { void inheritedPool.refetch(); }} fetching={inheritedPool.isFetching} />
+        )}
 
         {/* Auto Queue Runs */}
         {vcsConnectionId && (
@@ -737,6 +772,39 @@ function EditWorkspaceFormBody({
             Auto-apply runs
           </Label>
         </div>
+
+        {policySupported && (
+          <div className="space-y-2">
+            <Label htmlFor="edit-auto-apply-policy">Auto-apply policy</Label>
+            <Select value={policyChoice ?? workspace.auto_apply_policy} onValueChange={(value) => {
+              if (value === 'all-changes' || value === 'creates-and-updates' || value === 'creates-only') setPolicyChoice(value);
+            }}>
+              <SelectTrigger id="edit-auto-apply-policy"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all-changes">All changes apply automatically</SelectItem>
+                <SelectItem value="creates-and-updates">Creates and updates only. Other changes wait.</SelectItem>
+                <SelectItem value="creates-only">Creates only. Other changes wait.</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">Applies when the workspace supplies the auto-apply decision.</p>
+          </div>
+        )}
+        {expirySupported && (
+          <div className="space-y-2">
+            <Label htmlFor="edit-plan-expiry-hours">Plan confirmation window (hours)</Label>
+            <Input
+              id="edit-plan-expiry-hours"
+              type="number"
+              min={0}
+              max={8760}
+              step={1}
+              value={expiryChoice ?? workspace.plan_expiry_hours}
+              onChange={(e) => { setExpiryChoice(e.target.value); }}
+              aria-describedby="edit-plan-expiry-hours-help"
+            />
+            <p id="edit-plan-expiry-hours-help" className="text-xs text-muted-foreground">Enter 0 to keep plans from expiring while they wait.</p>
+          </div>
+        )}
 
         {/* Destruction and Deletion */}
         <div className="space-y-2 rounded-md border border-destructive/20 bg-destructive/5 p-3">

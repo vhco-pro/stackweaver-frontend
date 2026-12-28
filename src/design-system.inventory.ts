@@ -26,7 +26,7 @@ export const SWEPT_PAGES: string[] = [
   'pages/Ansible/Workflows.tsx',
   'pages/Dashboard/index.tsx',
   'pages/Organizations.tsx',
-  'pages/ProjectDetail.tsx',
+  'pages/ProjectDetail.tsx', // Includes the Team access section.
   'pages/Projects.tsx',
   'pages/Providers.tsx',
   'pages/Registry.tsx',
@@ -57,13 +57,14 @@ export const SWEPT_PAGES: string[] = [
   'pages/Settings/Sessions.tsx',
   'pages/Settings/TeamDetail.tsx',
   'pages/Settings/TofuVersions.tsx',
+  'pages/Settings/Usage.tsx',
   'pages/Settings/Users.tsx',
   'pages/Settings/VCSConnections.tsx',
   'pages/Settings/VariableSets.tsx',
   'pages/Settings/Webhooks.tsx',
   'pages/StateVersionDetail.tsx',
   'pages/Usage/index.tsx',
-  'pages/WorkspaceDetail.tsx',
+  'pages/WorkspaceDetail.tsx', // Includes the Team access tab.
   'pages/Workspaces.tsx',
 ];
 
