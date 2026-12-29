@@ -63,10 +63,14 @@ function serve(attributes: Attributes = {}) {
 
 /** The attributes of the one request sent to an endpoint, as they go on the wire. */
 function sent(method: 'post' | 'patch', endpoint: string): Attributes | undefined {
+  const body = JSON.parse(sentBody(method, endpoint) ?? '{}') as { data?: { attributes?: Attributes } };
+  return body.data?.attributes;
+}
+
+function sentBody(method: 'post' | 'patch', endpoint: string): string | undefined {
   const calls = http[method].mock.calls.filter(([url]) => url === endpoint);
   expect(calls).toHaveLength(1);
-  const body = JSON.parse(JSON.stringify(calls[0][1] ?? {})) as { data?: { attributes?: Attributes } };
-  return body.data?.attributes;
+  return JSON.stringify(calls[0][1]);
 }
 
 function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
@@ -173,6 +177,21 @@ describe('Workflows: Edit', () => {
     expect((await dialog()).getByLabelText(/^Extra Variables/)).toHaveValue('');
   });
 
+  it('lets users edit a workflow whose stored extra vars are null', async () => {
+    const user = userEvent.setup();
+    serve({ 'extra-vars': 'null' });
+    renderPage();
+    await choose(user, 'Edit');
+
+    const edit = await dialog();
+    expect(edit.getByLabelText(/^Extra Variables/)).toHaveValue('');
+    await replace(user, edit.getByLabelText(/^Description/), 'verify before patching');
+    await user.click(edit.getByRole('button', { name: 'Save Changes' }));
+
+    await waitFor(() => { expect(http.patch).toHaveBeenCalled(); });
+    expect(sent('patch', '/ansible/workflows/wf-1')).toEqual({ description: 'verify before patching' });
+  });
+
   it('shows an error at its field and describes each option', async () => {
     const user = userEvent.setup();
     http.patch.mockRejectedValue(refusedAt(['extra-vars', 'extra variable "x" is refused'], ['name', 'the name is taken']));
@@ -231,7 +250,7 @@ describe('Workflows: Launch', () => {
     renderPage();
     await choose(user, 'Launch');
     expect(await screen.findByTestId('runs')).toHaveTextContent('nightly-flow');
-    expect(http.post.mock.calls).toEqual([['/ansible/workflows/wf-1/launch', undefined]]);
+    expect(sentBody('post', '/ansible/workflows/wf-1/launch')).toBeUndefined();
   });
 
   // The workflow run control spec, AC-16: `permissions` is what tells an API that queues runs apart.
@@ -286,6 +305,24 @@ describe('Workflows: Launch', () => {
     expect(sent('post', '/ansible/workflows/wf-1/launch')).toEqual({ 'extra-vars': { region: 'eu-west-3' } });
   });
 
+  it('sends a workflow override when only an adjacent integer changes', async () => {
+    const user = userEvent.setup();
+    const stored = '{"nested":[9007199254740993,1.0]}';
+    const edited = stored.replace('9007199254740993', '9007199254740992');
+    serve({ 'ask-variables-on-launch': true, 'extra-vars': stored });
+    renderPage();
+    await choose(user, 'Launch');
+    const launch = await dialog();
+    const variables = launch.getByLabelText(/^Extra Variables/);
+    expect(variables).toHaveValue(stored);
+    await user.clear(variables);
+    await user.paste(edited);
+    await user.click(launch.getByRole('button', { name: 'Launch Workflow' }));
+
+    expect(await screen.findByTestId('runs')).toHaveTextContent('nightly-flow');
+    expect(sentBody('post', '/ansible/workflows/wf-1/launch')).toContain(`"extra-vars":${edited}`);
+  });
+
   // The API checks every variable a launch sends, also one equal to the workflow's own, against
   // what someone who may only launch may set.
   it('sends no variables when none was changed', async () => {
@@ -295,7 +332,7 @@ describe('Workflows: Launch', () => {
     await choose(user, 'Launch');
     await user.click((await dialog()).getByRole('button', { name: 'Launch Workflow' }));
     await screen.findByTestId('runs');
-    expect(http.post.mock.calls).toEqual([['/ansible/workflows/wf-1/launch', undefined]]);
+    expect(sentBody('post', '/ansible/workflows/wf-1/launch')).toBeUndefined();
   });
 
   it('shows a refusal in the dialog and keeps what was typed', async () => {

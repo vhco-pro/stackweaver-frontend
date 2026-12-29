@@ -1,6 +1,7 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import type { AnsibleJobTemplate, PlaybookSourceMode } from '@/api/ansible';
+import { ExactNumber, parseExactNumbers } from '@/utils/ansible-jsonapi';
 
 /** Which of its launch values a job template prompts for (#1118). */
 export interface TemplateLaunchPrompts {
@@ -100,11 +101,11 @@ export function parseExtraVars(text: string): Record<string, unknown> | undefine
   if (!text.trim()) return undefined;
   let parsed: unknown;
   try {
-    parsed = JSON.parse(text) as unknown;
+    parsed = parseExactNumbers(text);
   } catch {
     throw new Error('Invalid JSON in extra variables');
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed) || parsed instanceof ExactNumber) {
     throw new Error('Extra variables must be a JSON object');
   }
   return parsed as Record<string, unknown>;

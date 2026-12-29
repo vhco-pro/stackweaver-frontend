@@ -8,7 +8,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { toast } from '@/lib/toast';
-import { vcsConnectionsApi } from '@/api/client';
+import { vcsConnectionsApi, type VCSCompletion } from '@/api/client';
 import { readAzureDevOpsInstallState } from '@/lib/vcs';
 import AzureDevOpsCallback from './AzureDevOpsCallback';
 
@@ -34,7 +34,12 @@ function issuedState(orgName: string, adoOrg: string, returnPath: string): strin
 
 function Where() {
   const location = useLocation();
-  return <div data-testid="where">{location.pathname + location.search}</div>;
+  return (
+    <>
+      <div data-testid="where">{location.pathname + location.search}</div>
+      <output aria-label="Connection result">{JSON.stringify(location.state)}</output>
+    </>
+  );
 }
 
 function renderAt(search: string) {
@@ -54,7 +59,14 @@ describe('AzureDevOpsCallback', () => {
   });
 
   it('completes with the state unchanged and returns to where the flow started', async () => {
-    vi.mocked(vcsConnectionsApi.completeAzureDevOpsInstallation).mockResolvedValue({} as never);
+    const connection: VCSCompletion = {
+      id: 'connection-1', type: 'vcs-connections',
+      attributes: {
+        provider: 'azure_devops', account_name: 'infra',
+        'last-reattach': { at: '2026-12-27T12:00:00Z', counts: { workspaces: { attached: 1, 'not-attached': 2 } } },
+      },
+    };
+    vi.mocked(vcsConnectionsApi.completeAzureDevOpsInstallation).mockResolvedValue(connection);
     const state = issuedState('acme', 'acme-ado', '/app/acme/settings/vcs-connections');
 
     renderAt(`?code=abc&state=${encodeURIComponent(state)}`);
@@ -63,6 +75,9 @@ describe('AzureDevOpsCallback', () => {
       expect(vcsConnectionsApi.completeAzureDevOpsInstallation).toHaveBeenCalledWith('abc', state);
     });
     expect(await screen.findByTestId('where')).toHaveTextContent('/app/acme/settings/vcs-connections');
+    expect(screen.getByLabelText('Connection result')).toHaveTextContent(JSON.stringify({
+      vcsCompletion: { organization: 'acme', connection },
+    }));
     expect(toast.success).toHaveBeenCalled();
   });
 

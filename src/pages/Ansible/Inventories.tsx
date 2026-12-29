@@ -155,6 +155,7 @@ export default function Inventories() {
     type: 'static' as 'static' | 'dynamic' | 'vcs' | 'constructed',
     vcs_connection_id: '',
     vcs_repository: '',
+    vcs_repository_id: '',
     vcs_branch: '',
     inventory_path: '',
     source_vars: '',
@@ -266,6 +267,7 @@ export default function Inventories() {
       type: 'static',
       vcs_connection_id: '',
       vcs_repository: '',
+      vcs_repository_id: '',
       vcs_branch: '',
       inventory_path: '',
       source_vars: '',
@@ -302,44 +304,21 @@ export default function Inventories() {
   const manualRepository = selectedConnection && !vcsCanBrowse(selectedConnection, 'repository-listing') ? selectedConnection : undefined;
 
 
-  const { data: repositories = [], isLoading: loadingRepos } = useQuery({
+  const { data: repositories = [], isLoading: loadingRepos, error: reposError } = useQuery({
     queryKey: ['inv-create-repos', formData.vcs_connection_id, selectedVcsProject],
-    queryFn: async () => {
-      try {
-        return (await vcsConnectionsApi.listAllRepositories(formData.vcs_connection_id, selectedVcsProject || undefined)) || [];
-      } catch (err) {
-        console.error('Failed to load repositories:', err);
-        toast.error('Failed to load repositories');
-        return [];
-      }
-    },
+    queryFn: () => vcsConnectionsApi.listAllRepositories(formData.vcs_connection_id, selectedVcsProject || undefined),
     enabled: createDialogOpen && isVcsType && connectionAvailable && !manualRepository,
   });
 
-  const { data: branches = [], isLoading: loadingBranches } = useQuery({
-    queryKey: ['inv-create-branches', formData.vcs_connection_id, formData.vcs_repository],
-    queryFn: async () => {
-      try {
-        return (await vcsConnectionsApi.listBranches(formData.vcs_connection_id, invOwner, invRepo)) || [];
-      } catch (err) {
-        console.error('Failed to load branches:', err);
-        toast.error('Failed to load branches');
-        return [];
-      }
-    },
+  const { data: branches = [], isLoading: loadingBranches, error: branchesError } = useQuery({
+    queryKey: ['inv-create-branches', formData.vcs_connection_id, formData.vcs_repository, formData.vcs_repository_id],
+    queryFn: () => vcsConnectionsApi.listBranches(formData.vcs_connection_id, invOwner, invRepo, undefined, undefined, formData.vcs_repository_id || undefined),
     enabled: createDialogOpen && isVcsType && connectionAvailable && !manualRepository && !!invOwner && !!invRepo,
   });
 
-  const { data: inventoryFiles = [], isLoading: loadingInventoryFiles } = useQuery({
-    queryKey: ['inv-create-files', formData.vcs_connection_id, formData.vcs_repository, formData.vcs_branch],
-    queryFn: async () => {
-      try {
-        return (await vcsConnectionsApi.listInventoryFiles(formData.vcs_connection_id, invOwner, invRepo, formData.vcs_branch)) || [];
-      } catch (err) {
-        console.error('Failed to load inventory files:', err);
-        return [];
-      }
-    },
+  const { data: inventoryFiles = [], isLoading: loadingInventoryFiles, error: filesError } = useQuery({
+    queryKey: ['inv-create-files', formData.vcs_connection_id, formData.vcs_repository, formData.vcs_repository_id, formData.vcs_branch],
+    queryFn: () => vcsConnectionsApi.listInventoryFiles(formData.vcs_connection_id, invOwner, invRepo, formData.vcs_branch, undefined, formData.vcs_repository_id || undefined),
     enabled: vcsCanBrowse(selectedConnection, 'file-browsing') && createDialogOpen && isVcsType && connectionAvailable && !!formData.vcs_repository && !!formData.vcs_branch && !!invOwner && !!invRepo,
   });
 
@@ -445,6 +424,7 @@ export default function Inventories() {
         description: formData.description || undefined,
         type: formData.type,
         vcs_connection_id: formData.vcs_connection_id || undefined,
+        vcs_repository_id: formData.vcs_repository_id || undefined,
         vcs_repository: formData.vcs_repository || undefined,
         vcs_branch: formData.vcs_branch || undefined,
         inventory_path: formData.inventory_path || undefined,
@@ -646,7 +626,7 @@ export default function Inventories() {
                     ...formData, 
                     type: value,
                     // Reset VCS fields if switching away from vcs
-                    ...(value !== 'vcs' ? { vcs_connection_id: '', vcs_repository: '', vcs_branch: '', inventory_path: '' } : {})
+                    ...(value !== 'vcs' ? { vcs_connection_id: '', vcs_repository: '', vcs_repository_id: '', vcs_branch: '', inventory_path: '' } : {})
                   });
                 }}
               >
@@ -804,6 +784,7 @@ export default function Inventories() {
                           ...formData,
                           vcs_connection_id: id || '',
                           vcs_repository: '',
+                          vcs_repository_id: '',
                           vcs_branch: '',
                           inventory_path: '',
                         });
@@ -824,6 +805,7 @@ export default function Inventories() {
                               ...formData,
                               vcs_connection_id: newValue,
                               vcs_repository: '',
+                              vcs_repository_id: '',
                               vcs_branch: '',
                               inventory_path: '',
                             });
@@ -852,7 +834,7 @@ export default function Inventories() {
                     value={selectedVcsProject}
                     onChange={(project) => {
                       setSelectedVcsProject(project);
-                      setFormData(prev => ({ ...prev, vcs_repository: '', vcs_branch: '', inventory_path: '' }));
+                      setFormData(prev => ({ ...prev, vcs_repository: '', vcs_repository_id: '', vcs_branch: '', inventory_path: '' }));
                     }}
                   />
                 )}
@@ -860,7 +842,7 @@ export default function Inventories() {
                 {/* Repository Selector */}
                 {manualRepository && (
                   <ManualVcsRepository connection={manualRepository} repository={formData.vcs_repository} branch={formData.vcs_branch}
-                    onRepositoryChange={value => setFormData({ ...formData, vcs_repository: value, vcs_branch: '', inventory_path: '' })}
+                    onRepositoryChange={value => setFormData({ ...formData, vcs_repository: value, vcs_repository_id: '', vcs_branch: '', inventory_path: '' })}
                     onBranchChange={value => setFormData({ ...formData, vcs_branch: value, inventory_path: '' })} />
                 )}
                 {formData.vcs_connection_id && !manualRepository && (
@@ -871,15 +853,17 @@ export default function Inventories() {
                         <Loader2 className="h-4 w-4 animate-spin" />
                         Loading repositories...
                       </div>
+                    ) : reposError ? (
+                      <p role="alert" className="text-sm text-destructive">{reposError.message}</p>
                     ) : repositories.length === 0 ? (
                       <div className="text-sm text-muted-foreground space-y-2">
-                        <p>No repositories found for this installation.</p>
+                        <p>No repositories found for this connection.</p>
                       </div>
                     ) : (
                       <Select
                         value={formData.vcs_repository}
                         onValueChange={(value) => {
-                          setFormData({ ...formData, vcs_repository: value, vcs_branch: '', inventory_path: '' });
+                          setFormData({ ...formData, vcs_repository: value, vcs_repository_id: repositories.find(repo => repo.full_name === value)?.id ?? '', vcs_branch: '', inventory_path: '' });
                         }}
                         open={repositorySelectOpen}
                         onOpenChange={setRepositorySelectOpen}
@@ -945,6 +929,8 @@ export default function Inventories() {
                         <Loader2 className="h-4 w-4 animate-spin" />
                         Loading branches...
                       </div>
+                    ) : branchesError ? (
+                      <p role="alert" className="text-sm text-destructive">{branchesError.message}</p>
                     ) : (
                       <Select
                         value={formData.vcs_branch}
@@ -969,12 +955,13 @@ export default function Inventories() {
                 {formData.vcs_connection_id && formData.vcs_repository && formData.vcs_branch && (
                   <div className="space-y-2">
                     <Label htmlFor="inventory_path">Inventory File Path *</Label>
+                    {filesError && <p role="alert" className="text-sm text-destructive">{filesError.message}</p>}
                     {loadingInventoryFiles ? (
                       <div className="flex items-center gap-2 text-sm text-muted-foreground">
                         <Loader2 className="h-4 w-4 animate-spin" />
                         Loading inventory files...
                       </div>
-                    ) : inventoryFiles.length > 0 ? (
+                    ) : !filesError && inventoryFiles.length > 0 ? (
                       <Select
                         value={formData.inventory_path}
                         onValueChange={(value) => setFormData({ ...formData, inventory_path: value })}
@@ -1030,7 +1017,7 @@ export default function Inventories() {
                       />
                     )}
                     <FieldHint size="sm">
-                      {inventoryFiles.length > 0 
+                      {!filesError && inventoryFiles.length > 0
                         ? `Select an inventory file from the repository (${inventoryFiles.length} found)`
                         : 'Path to the inventory file within the repository (e.g., inventory.ini, inventories/production.yml)'}
                     </FieldHint>

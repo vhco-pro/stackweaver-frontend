@@ -43,7 +43,8 @@ export default function GitHubAuthorized() {
     }
 
     void vcsConnectionsApi.createConnectionFromInstallation(orgName, installationId, code, state)
-      .then(() => {
+      .then((connection) => {
+        const navigation = { replace: true, state: { vcsCompletion: { organization: orgName, connection } } };
         toast.success('GitHub connected successfully');
         // Reopen the workspace dialog the connection was started from, if any.
         const pendingDialog = localStorage.getItem('pendingWorkspaceDialog');
@@ -51,14 +52,14 @@ export default function GitHubAuthorized() {
           try {
             const parsed = JSON.parse(pendingDialog) as { orgName: string };
             if (parsed.orgName === orgName) {
-              void navigate(`/app/${orgName}/workspaces?openDialog=true`, { replace: true });
+              void navigate(`/app/${orgName}/workspaces?openDialog=true`, navigation);
               return;
             }
           } catch (err) {
             console.error('Failed to parse pending dialog state:', err);
           }
         }
-        void navigate(returnPath, { replace: true });
+        void navigate(returnPath, navigation);
       })
       .catch((err: unknown) => {
         console.error('Finalize GitHub connection failed:', err);

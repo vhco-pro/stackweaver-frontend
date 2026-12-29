@@ -14,7 +14,6 @@ import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { CalendarRange, CircleDot, Globe, Pencil, Repeat, SlidersHorizontal, Sun, TriangleAlert } from 'lucide-react';
 import { refusalsAt } from '@/lib/attributeRefusal';
 import { toast } from '@/lib/toast';
-import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import {
   ansibleInventorySourcesApi,
   ansibleSchedulesApi,
@@ -23,7 +22,7 @@ import {
   type ScheduleType,
   type UpdateScheduleInput,
 } from '@/api/ansible';
-import { getAnsibleInventorySourceFromJsonApi, getAnsibleScheduleFromJsonApi } from '@/utils/ansible-jsonapi';
+import { ExactNumber, getAnsibleInventorySourceFromJsonApi, getAnsibleScheduleFromJsonApi, parseExactNumbers } from '@/utils/ansible-jsonapi';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Card } from '@/components/ui/card';
@@ -43,6 +42,7 @@ import { TimeInput } from '@/components/ui/time-input';
 import { useNow } from '@/hooks/useNow';
 import { buildRecurrence, describeRecurrence, lastReachedHour, parseRecurrence, type RecurrenceFields } from '@/lib/schedules/recurrence';
 import { fetchSchedulePreview, scheduleListCapabilities, type Upcoming } from '@/lib/schedules/api';
+import { containsNumericExtraVars, formatScheduleExtraVars, parseScheduleExtraVars } from '@/lib/schedules/extra-vars';
 import { SCHEDULE_TYPE_LABEL, useTargetCatalogue } from '@/lib/schedules/targets';
 import { defaultScheduleZone, scheduleTimezones } from '@/lib/schedules/timezones';
 import { upcomingFootnote, upcomingItems } from '@/lib/schedules/upcomingRows';
@@ -267,7 +267,7 @@ function launchValuesOf(config: Record<string, unknown>): LaunchValues {
     limit: text('limit'),
     tags: text('tags'),
     skip_tags: text('skip_tags'),
-    extra_vars: vars && typeof vars === 'object' && Object.keys(vars).length ? stringifyYaml(vars).trimEnd() : undefined,
+    extra_vars: vars && typeof vars === 'object' && Object.keys(vars).length ? formatScheduleExtraVars(vars) : undefined,
   };
 }
 
@@ -507,9 +507,7 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
     let extra: Record<string, unknown> | undefined;
     if (type === 'job_template' && changed.includes('extra_vars') && values.extra_vars?.trim()) {
       try {
-        const parsed: unknown = parseYaml(values.extra_vars);
-        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not a mapping');
-        extra = parsed as Record<string, unknown>;
+        extra = parseScheduleExtraVars(values.extra_vars);
       } catch {
         next.extra_vars = 'Extra vars must be a YAML mapping of names to values.';
       }
@@ -524,6 +522,12 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
         const value = !changed.includes(key) ? cfg[key] : key === 'extra_vars' ? extra : values[key];
         if (value !== undefined) config[key] = value;
       }
+    }
+    // Saving any launch override replaces the entire config, including numbers left alone.
+    if ((!editing || changed.length > 0) && !(parseExactNumbers('1.0') instanceof ExactNumber) &&
+      containsNumericExtraVars(config.extra_vars)) {
+      setErrors({ extra_vars: 'Use a browser that preserves exact numbers to save these overrides.' });
+      return;
     }
     setSaving(true);
     try {

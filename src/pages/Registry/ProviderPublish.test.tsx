@@ -1,17 +1,19 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
+import { createHash } from 'node:crypto';
 import { act, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import { afterEach, expect, it, vi } from 'vitest';
-import { organizationsApi, registryApi, registryProvidersApi, registryStorageApi } from '@/api/client';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { organizationsApi, registryApi, registryGPGKeysApi, registryProvidersApi, registryStorageApi } from '@/api/client';
 import { toast } from '@/lib/toast';
 import ProviderPublish from './ProviderPublish';
 
 vi.mock('@/api/client', () => ({
   organizationsApi: { get: vi.fn() },
   registryApi: { providers: { get: vi.fn(), publishPlatform: vi.fn() } },
+  registryGPGKeysApi: { list: vi.fn(), create: vi.fn() },
   registryProvidersApi: { listVersions: vi.fn(), deleteVersion: vi.fn() },
   registryStorageApi: { get: vi.fn() },
 }));
@@ -19,7 +21,31 @@ vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 afterEach(() => { vi.restoreAllMocks(); });
 
-it('refreshes only the uploaded provider after navigation and keeps the current draft', async () => {
+const keyId = '1234ABCD1234ABCD';
+const linuxPackage = { name: 'terraform-provider-alpha_1.0.0_linux_amd64.zip', contents: 'linux package' };
+const macPackage = { name: 'terraform-provider-alpha_1.0.0_darwin_arm64.zip', contents: 'mac package' };
+
+beforeEach(() => {
+  vi.mocked(registryGPGKeysApi.list).mockResolvedValue([keyId]);
+  vi.mocked(registryProvidersApi.listVersions).mockResolvedValue([]);
+});
+
+async function fillPublish(user: ReturnType<typeof userEvent.setup>, packages: typeof linuxPackage[], tampered?: string, version = '1.0.0') {
+  await user.type(screen.getByLabelText('Version *'), version);
+  await user.click(await screen.findByRole('combobox', { name: 'Signing key *' }));
+  await user.click(screen.getByRole('option', { name: keyId }));
+  const checksums = packages.map(({ name, contents }) =>
+    `${createHash('sha256').update(contents).digest('hex').toUpperCase()} *${name}\r\n`).join('');
+  const shasums = new File([checksums], 'SHA256SUMS');
+  const signature = new File(['signature'], 'SHA256SUMS.sig');
+  const files = packages.map(({ name, contents }) => new File([name === tampered ? 'tampered' : contents], name));
+  await user.upload(screen.getByLabelText('SHA256SUMS *'), shasums);
+  await user.upload(screen.getByLabelText('SHA256SUMS signature *'), signature);
+  await user.upload(screen.getByLabelText('Platform archives (ZIP) *'), files);
+  return { shasums, signature, files };
+}
+
+it.each(['stored', 'refused'])('reports an upload that was %s after navigation and keeps the current draft', async (outcome) => {
   const user = userEvent.setup();
   vi.mocked(organizationsApi.get).mockResolvedValue(organization);
   const reload = vi.spyOn(window.location, 'reload').mockImplementation(() => undefined);
@@ -27,7 +53,13 @@ it('refreshes only the uploaded provider after navigation and keeps the current 
     id: name, name, namespace, registry_name: 'private', can_delete: true, created_at: '', updated_at: '',
   }));
   let finishUpload = () => {};
-  const upload = new Promise((resolve) => { finishUpload = () => { resolve({}); }; });
+  const refusal = 'Registry storage limit exceeded';
+  const upload = new Promise((resolve, reject) => {
+    finishUpload = () => {
+      if (outcome === 'stored') resolve({});
+      else reject(new Error(refusal));
+    };
+  });
   vi.mocked(registryApi.providers.publishPlatform).mockReturnValue(upload);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   const router = createMemoryRouter([{
@@ -39,33 +71,37 @@ it('refreshes only the uploaded provider after navigation and keeps the current 
 
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
   await screen.findByRole('heading', { name: 'alpha' });
-  await user.type(screen.getByLabelText('Version *'), '1.0.0');
-  await user.click(screen.getByRole('combobox', { name: 'Operating System *' }));
-  await user.click(screen.getByRole('option', { name: 'Linux' }));
-  await user.click(screen.getByRole('combobox', { name: 'Architecture *' }));
-  await user.click(screen.getByRole('option', { name: 'amd64' }));
-  const zip = new File(['test upload'], 'alpha.zip', { type: 'application/zip' });
-  await user.upload(screen.getByLabelText('Provider Binary (ZIP) *'), zip);
-  await user.click(screen.getByRole('button', { name: 'Upload Binary' }));
-  expect(registryApi.providers.publishPlatform).toHaveBeenCalledWith('acme', 'private', 'acme', 'alpha', '1.0.0', 'linux', 'amd64', zip);
+  const { shasums, signature, files: [zip] } = await fillPublish(user, [linuxPackage]);
+  await user.click(screen.getByRole('button', { name: 'Upload archives' }));
+  await waitFor(() => {
+    expect(registryApi.providers.publishPlatform).toHaveBeenCalledWith(
+      'acme', 'private', 'acme', 'alpha', '1.0.0', 'linux', 'amd64', zip,
+      expect.objectContaining({ keyId, shasums, signature }), expect.any(Function),
+    );
+  });
 
   await act(() => router.navigate('/app/acme/registry/providers/private/acme/beta'));
   await screen.findByRole('heading', { name: 'beta' });
   await user.type(screen.getByLabelText('Version *'), '2.0.0');
   await act(() => {
     finishUpload();
-    return upload;
+    return upload.catch(() => undefined);
   });
 
-  expect(toast.success).toHaveBeenCalledWith('Provider binary uploaded successfully');
+  if (outcome === 'stored') {
+    expect(toast.success).toHaveBeenCalledWith('Provider archives published');
+  } else {
+    expect(toast.error).toHaveBeenCalledWith('Provider archives refused', { description: `linux/amd64: ${refusal}` });
+  }
   expect(reload).not.toHaveBeenCalled();
-  expect(client.getQueryState(alphaKey)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(alphaKey)?.isInvalidated).toBe(outcome === 'stored');
   expect(client.getQueryState(betaKey)?.isInvalidated).toBe(false);
   expect(screen.getByLabelText('Version *')).toHaveValue('2.0.0');
 });
 
 const organization = { id: 'acme', name: 'acme', created_at: '', updated_at: '' };
 const providerAddress = ['acme', 'private', 'acme', 'alpha'] as const;
+const publishedVersion = { id: 'v1', version: '1.0.0', protocols: ['6.0'], size_bytes: 2048, can_delete: true, created_at: '' };
 
 function renderVersions() {
   vi.mocked(registryApi.providers.get).mockResolvedValue({
@@ -75,23 +111,283 @@ function renderVersions() {
   const router = createMemoryRouter([{
     path: '/app/:orgName/registry/providers/:registryName/:namespace/:providerName',
     element: <ProviderPublish />,
+  }, {
+    path: '/outside',
+    element: <h1>Another page</h1>,
   }], { initialEntries: ['/app/acme/registry/providers/private/acme/alpha'] });
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
-  return client;
+  return { client, router };
 }
+
+it('checks every selected archive before uploading any platform', async () => {
+  vi.mocked(organizationsApi.get).mockResolvedValue(organization);
+  const user = userEvent.setup();
+  renderVersions();
+  await screen.findByRole('heading', { name: 'Publish Provider Binary' });
+  await fillPublish(user, [linuxPackage, macPackage], macPackage.name);
+  await user.click(screen.getByRole('button', { name: 'Upload archives' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(`Checksum mismatch for ${macPackage.name}`);
+  expect(registryApi.providers.publishPlatform).not.toHaveBeenCalled();
+});
+
+it('reports a checksum mismatch after navigation', async () => {
+  vi.mocked(organizationsApi.get).mockResolvedValue(organization);
+  let finishChecksum = () => {};
+  const checksum = new Promise<ArrayBuffer>((resolve) => {
+    finishChecksum = () => resolve(new ArrayBuffer(32));
+  });
+  const digest = vi.spyOn(crypto.subtle, 'digest').mockReturnValueOnce(checksum);
+  const user = userEvent.setup();
+  const { router } = renderVersions();
+  await screen.findByRole('heading', { name: 'Publish Provider Binary' });
+  await fillPublish(user, [linuxPackage]);
+  await user.click(screen.getByRole('button', { name: 'Upload archives' }));
+  await waitFor(() => { expect(digest).toHaveBeenCalledOnce(); });
+  await act(() => router.navigate('/outside'));
+  await act(() => {
+    finishChecksum();
+    return checksum;
+  });
+
+  expect(toast.error).toHaveBeenCalledWith('Checking archive checksums failed', {
+    description: `Checksum mismatch for ${linuxPackage.name}. Choose the archive listed in SHA256SUMS.`,
+  });
+  expect(registryApi.providers.publishPlatform).not.toHaveBeenCalled();
+});
+
+it('blocks malformed protocols and sends a corrected list', async () => {
+  vi.mocked(organizationsApi.get).mockResolvedValue(organization);
+  const publish = vi.mocked(registryApi.providers.publishPlatform).mockResolvedValue({});
+  const user = userEvent.setup();
+  renderVersions();
+  await screen.findByRole('heading', { name: 'Publish Provider Binary' });
+  await fillPublish(user, [linuxPackage]);
+  const protocols = screen.getByLabelText('Plugin protocols *');
+  await user.clear(protocols);
+  await user.type(protocols, '5.0 6.0');
+  await user.click(screen.getByRole('button', { name: 'Upload archives' }));
+
+  expect(protocols).toBeInvalid();
+  expect(publish).not.toHaveBeenCalled();
+
+  await user.clear(protocols);
+  await user.type(protocols, '5.0,6.0');
+  await user.click(screen.getByRole('button', { name: 'Upload archives' }));
+  await waitFor(() => { expect(publish.mock.calls[0]?.[8]).toMatchObject({ protocols: '5.0,6.0' }); });
+});
+
+it('keeps entered protocols when correcting an unpublished version', async () => {
+  vi.mocked(organizationsApi.get).mockResolvedValue(organization);
+  const publish = vi.mocked(registryApi.providers.publishPlatform).mockResolvedValue({});
+  const user = userEvent.setup();
+  renderVersions();
+  await screen.findByRole('heading', { name: 'Publish Provider Binary' });
+  await fillPublish(user, [linuxPackage]);
+  const protocols = screen.getByLabelText('Plugin protocols *');
+  await user.clear(protocols);
+  await user.type(protocols, '6.0');
+  const version = screen.getByLabelText('Version *');
+  await user.clear(version);
+  await user.type(version, '1.1.0');
+
+  expect(protocols).toHaveValue('6.0');
+  await user.click(screen.getByRole('button', { name: 'Upload archives' }));
+  await waitFor(() => { expect(publish.mock.calls[0]).toEqual([
+    ...providerAddress, '1.1.0', 'linux', 'amd64', expect.any(File),
+    expect.objectContaining({ protocols: '6.0' }), expect.any(Function),
+  ]); });
+});
+
+it('prefills the existing protocols for a version with a v prefix', async () => {
+  vi.mocked(organizationsApi.get).mockResolvedValue(organization);
+  vi.mocked(registryProvidersApi.listVersions).mockResolvedValue([publishedVersion]);
+  const publish = vi.mocked(registryApi.providers.publishPlatform).mockResolvedValue({});
+  const user = userEvent.setup();
+  renderVersions();
+  await screen.findByRole('heading', { name: 'Publish Provider Binary' });
+  await fillPublish(user, [linuxPackage], undefined, '0.1.0');
+  const protocols = screen.getByLabelText('Plugin protocols *');
+  await user.clear(protocols);
+  await user.type(protocols, '5.0,6.0');
+  const version = screen.getByLabelText('Version *');
+  await user.clear(version);
+  await user.type(version, 'v1.0.0');
+
+  expect(protocols).toHaveValue('6.0');
+  await user.click(screen.getByRole('button', { name: 'Upload archives' }));
+  await waitFor(() => { expect(publish.mock.calls[0]?.[8]).toMatchObject({ protocols: '6.0' }); });
+});
+
+it('asks for confirmation before uploading with newly published protocols', async () => {
+  vi.mocked(organizationsApi.get).mockResolvedValue(organization);
+  const publish = vi.mocked(registryApi.providers.publishPlatform).mockResolvedValue({});
+  const user = userEvent.setup();
+  renderVersions();
+  await screen.findByRole('heading', { name: 'Publish Provider Binary' });
+  await fillPublish(user, [linuxPackage]);
+  expect(screen.getByLabelText('Plugin protocols *')).toHaveValue('5.0');
+
+  vi.mocked(registryProvidersApi.listVersions).mockResolvedValue([publishedVersion]);
+  await user.click(screen.getByRole('button', { name: 'Upload archives' }));
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('The published plugin protocols changed');
+  expect(screen.getByLabelText('Plugin protocols *')).toHaveValue('6.0');
+  expect(publish).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Upload archives' }));
+  await waitFor(() => { expect(publish.mock.calls[0]?.[8]).toMatchObject({ protocols: '6.0' }); });
+});
+
+it('shows a busy platform and retries only the platform the API refused', async () => {
+  vi.mocked(organizationsApi.get).mockResolvedValue(organization);
+  const publish = vi.mocked(registryApi.providers.publishPlatform);
+  let releaseBusy = () => {};
+  const busy = new Promise((resolve) => { releaseBusy = () => { resolve({}); }; });
+  publish
+    .mockImplementationOnce(async (...args) => {
+      args[9]?.(5);
+      await busy;
+      args[9]?.(null);
+      return {};
+    })
+    .mockRejectedValueOnce(new Error('Registry storage limit exceeded'))
+    .mockResolvedValueOnce({});
+  const user = userEvent.setup();
+  renderVersions();
+  await screen.findByRole('heading', { name: 'Publish Provider Binary' });
+  await fillPublish(user, [linuxPackage, macPackage]);
+  await user.click(screen.getByRole('button', { name: 'Upload archives' }));
+  expect(await screen.findByText('Waiting 5 seconds to retry linux/amd64')).toBeVisible();
+  expect(publish).toHaveBeenCalledOnce();
+  await act(() => {
+    releaseBusy();
+    return busy;
+  });
+  expect(await screen.findByRole('alert')).toHaveTextContent('Registry storage limit exceeded');
+  expect(screen.getByText('linux/amd64 stored')).toBeVisible();
+  expect(screen.getByText(macPackage.name)).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Retry remaining archives' }));
+  await waitFor(() => { expect(toast.success).toHaveBeenCalledWith('Provider archives published'); });
+  expect(publish.mock.calls.map((call) => call.slice(5, 7))).toEqual([
+    ['linux', 'amd64'], ['darwin', 'arm64'], ['darwin', 'arm64'],
+  ]);
+  expect(publish.mock.calls.map((call) => call[8].protocols)).toEqual(['5.0', '5.0', '5.0']);
+});
+
+it('clears the matching publish draft when a partially uploaded version is deleted', async () => {
+  vi.mocked(organizationsApi.get).mockResolvedValue({ ...organization, registry_storage_limit: 0 });
+  vi.mocked(registryProvidersApi.listVersions).mockResolvedValue([publishedVersion]);
+  vi.mocked(registryProvidersApi.deleteVersion).mockImplementation(() => {
+    vi.mocked(registryProvidersApi.listVersions).mockResolvedValue([]);
+    return Promise.resolve(undefined);
+  });
+  vi.mocked(registryApi.providers.publishPlatform)
+    .mockResolvedValueOnce({})
+    .mockRejectedValueOnce(new Error('Registry storage limit exceeded'));
+  const user = userEvent.setup();
+  renderVersions();
+  await screen.findByRole('heading', { name: 'Publish Provider Binary' });
+  await fillPublish(user, [linuxPackage, macPackage], undefined, 'v1.0.0');
+  await user.click(screen.getByRole('button', { name: 'Upload archives' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Registry storage limit exceeded');
+  expect(screen.getByText('linux/amd64 stored')).toBeVisible();
+
+  await user.click(screen.getByRole('button', { name: 'Actions for version 1.0.0' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Delete version' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Delete version 1.0.0?' });
+  await user.click(within(dialog).getByRole('button', { name: 'Delete version' }));
+  expect(await screen.findByText('No versions published.')).toBeVisible();
+  expect(screen.getByLabelText('Version *')).toHaveValue('');
+  expect(screen.queryByText('linux/amd64 stored')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Upload archives' })).toBeDisabled();
+});
+
+it('keeps the selected files when deleting a version after every archive was refused', async () => {
+  vi.mocked(organizationsApi.get).mockResolvedValue({ ...organization, registry_storage_limit: 0 });
+  vi.mocked(registryProvidersApi.listVersions).mockResolvedValue([publishedVersion]);
+  vi.mocked(registryProvidersApi.deleteVersion).mockImplementation(() => {
+    vi.mocked(registryProvidersApi.listVersions).mockResolvedValue([]);
+    return Promise.resolve(undefined);
+  });
+  const conflict = 'platform linux/amd64 already exists for this version';
+  const publish = vi.mocked(registryApi.providers.publishPlatform)
+    .mockResolvedValue({})
+    .mockRejectedValueOnce(Object.assign(new Error(conflict), { status: 409 }));
+  const user = userEvent.setup();
+  renderVersions();
+  await screen.findByRole('heading', { name: 'Publish Provider Binary' });
+  const { shasums, signature, files: [zip] } = await fillPublish(user, [linuxPackage], undefined, 'v1.0.0');
+  await user.click(screen.getByRole('button', { name: 'Upload archives' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(conflict);
+
+  await user.click(screen.getByRole('button', { name: 'Actions for version 1.0.0' }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Delete version' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Delete version 1.0.0?' });
+  await user.click(within(dialog).getByRole('button', { name: 'Delete version' }));
+  expect(await screen.findByText('No versions published.')).toBeVisible();
+  expect(screen.getByLabelText('Version *')).toHaveValue('v1.0.0');
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Remove linux/amd64 archive' })).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Upload archives' }));
+  await waitFor(() => { expect(publish).toHaveBeenLastCalledWith(
+    ...providerAddress, 'v1.0.0', 'linux', 'amd64', zip,
+    { keyId, shasums, signature, protocols: '6.0' }, expect.any(Function),
+  ); });
+});
+
+it('lets the user remove a conflict after an upload response is lost', async () => {
+  vi.mocked(organizationsApi.get).mockResolvedValue(organization);
+  const conflict = 'platform linux/amd64 already exists for this version';
+  const publish = vi.mocked(registryApi.providers.publishPlatform)
+    .mockRejectedValueOnce(new TypeError('Network error'))
+    .mockResolvedValueOnce({})
+    .mockRejectedValueOnce(Object.assign(new Error(conflict), { status: 409 }));
+  const user = userEvent.setup();
+  renderVersions();
+  await screen.findByRole('heading', { name: 'Publish Provider Binary' });
+  await fillPublish(user, [linuxPackage, macPackage]);
+  await user.click(screen.getByRole('button', { name: 'Upload archives' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Network error');
+  await user.click(screen.getByRole('button', { name: 'Retry remaining archives' }));
+  expect(await screen.findByText(conflict)).toHaveAttribute('role', 'alert');
+  expect(screen.queryByText('linux/amd64 stored')).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole('button', { name: 'Remove linux/amd64 archive' }));
+  expect(screen.queryByText(linuxPackage.name)).not.toBeInTheDocument();
+  expect(screen.getByText('darwin/arm64 stored')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Upload archives' })).toBeDisabled();
+  expect(publish).toHaveBeenCalledTimes(3);
+  expect(toast.success).not.toHaveBeenCalled();
+});
+
+it('registers and selects a new public key when another key is already registered', async () => {
+  vi.mocked(organizationsApi.get).mockResolvedValue(organization);
+  const newKey = '4321DCBA4321DCBA';
+  const armor = '-----BEGIN PGP PUBLIC KEY BLOCK-----\npublic key fixture\n-----END PGP PUBLIC KEY BLOCK-----';
+  vi.mocked(registryGPGKeysApi.create).mockResolvedValue(newKey);
+  const user = userEvent.setup();
+  renderVersions();
+  await screen.findByRole('combobox', { name: 'Signing key *' });
+  await user.click(screen.getByRole('button', { name: 'Add a GPG public key' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Add a GPG public key' });
+  await user.type(within(dialog).getByLabelText('GPG public key'), armor);
+  await user.click(within(dialog).getByRole('button', { name: 'Add key' }));
+  expect(registryGPGKeysApi.create).toHaveBeenCalledWith('acme', armor);
+  expect(await screen.findByRole('combobox', { name: 'Signing key *' })).toHaveTextContent(newKey);
+});
 
 it('lists sizes and confirms deletion only for versions the caller can delete', async () => {
   vi.mocked(organizationsApi.get).mockResolvedValue({ ...organization, registry_storage_limit: 0 });
-  const protectedVersion = { id: 'v2', version: '2.0.0', size_bytes: 4096, can_delete: false, created_at: '' };
+  const protectedVersion = { ...publishedVersion, id: 'v2', version: '2.0.0', size_bytes: 4096, can_delete: false };
   vi.mocked(registryProvidersApi.listVersions)
-    .mockResolvedValueOnce([{ id: 'v1', version: '1.0.0', size_bytes: 2048, can_delete: true, created_at: '' }, protectedVersion])
+    .mockResolvedValueOnce([publishedVersion, protectedVersion])
     .mockResolvedValue([protectedVersion]);
   vi.mocked(registryProvidersApi.deleteVersion).mockResolvedValue(undefined);
   const updatedUsage = { usedBytes: 4096, removingBytes: 0, limitBytes: 65536, limitLevel: 'deployment' } as const;
   vi.mocked(registryStorageApi.get)
     .mockResolvedValueOnce({ ...updatedUsage, usedBytes: 6144 })
     .mockResolvedValue(updatedUsage);
-  const client = renderVersions();
+  const { client } = renderVersions();
   const storageKey = ['registry-storage', 'acme'];
   await client.fetchQuery({ queryKey: storageKey, queryFn: () => registryStorageApi.get('acme') });
   const user = userEvent.setup();
@@ -116,7 +412,7 @@ it('lists sizes and confirms deletion only for versions the caller can delete', 
 
 it('keeps the existing publish page when the organization response has no storage limit', async () => {
   vi.mocked(organizationsApi.get).mockResolvedValue(organization);
-  const client = renderVersions();
+  const { client } = renderVersions();
   await screen.findByRole('heading', { name: 'Publish Provider Binary' });
   await waitFor(() => { expect(client.getQueryData(['organization', 'acme'])).toEqual(organization); });
   expect(registryProvidersApi.listVersions).not.toHaveBeenCalled();

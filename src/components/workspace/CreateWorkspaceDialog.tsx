@@ -68,6 +68,7 @@ export function CreateWorkspaceDialog({
   const [vcsConnectionId, setVcsConnectionId] = useState<string>('');
   const [selectedVcsProject, setSelectedVcsProject] = useState<string>('');
   const [selectedRepository, setSelectedRepository] = useState<string>('');
+  const [pickedRepositoryId, setPickedRepositoryId] = useState<string>();
   const [selectedBranch, setSelectedBranch] = useState<string>('');
   const [workingDirectory, setWorkingDirectory] = useState('');
   const [versionChoice, setVersionChoice] = useState<WorkspaceVersionChoice>({ kind: 'version', value: '' });
@@ -135,7 +136,7 @@ export function CreateWorkspaceDialog({
   const loadingVCS = loadingDialog || loadingConnections;
 
   // Load repositories when VCS connection is selected
-  const { data: repositories = [], isLoading: loadingRepos } = useQuery({
+  const { data: repositories = [], isLoading: loadingRepos, error: reposError } = useQuery({
     queryKey: ['vcs-repositories', vcsConnectionId, selectedVcsProject],
     queryFn: async () => {
       const repos = await vcsConnectionsApi.listAllRepositories(vcsConnectionId, selectedVcsProject || undefined);
@@ -145,8 +146,8 @@ export function CreateWorkspaceDialog({
   });
 
   // Load branches when repository is selected
-  const { data: branches = [], isLoading: loadingBranches } = useQuery({
-    queryKey: ['vcs-branches', vcsConnectionId, selectedRepository],
+  const { data: branches = [], isLoading: loadingBranches, error: branchesError } = useQuery({
+    queryKey: ['vcs-branches', vcsConnectionId, selectedRepository, pickedRepositoryId],
     queryFn: async () => {
       const connection = vcsConnections.find(c => c.id === vcsConnectionId);
       if (!connection) return [];
@@ -154,7 +155,7 @@ export function CreateWorkspaceDialog({
       const [owner, repo] = selectedRepository.split('/');
       if (!owner || repo === undefined) return [];
 
-      const brs = await vcsConnectionsApi.listBranches(vcsConnectionId, owner, repo);
+      const brs = await vcsConnectionsApi.listBranches(vcsConnectionId, owner, repo, undefined, undefined, pickedRepositoryId);
       return brs || [];
     },
     enabled: !!selectedRepository && !!vcsConnectionId && open && !manualRepository,
@@ -167,6 +168,7 @@ export function CreateWorkspaceDialog({
   // effect, per the React "you don't need an effect for user events" guidance.
   const handleRepositorySelect = (value: string) => {
     setSelectedRepository(value);
+    setPickedRepositoryId(repositories.find(repo => repo.full_name === value)?.id || undefined);
     setSelectedBranch('');
     const autoName = autoFillWorkspaceName(name, value);
     if (autoName) setName(autoName);
@@ -212,6 +214,7 @@ export function CreateWorkspaceDialog({
         description: description.trim() || undefined,
         project_id: effectiveProjectId,
         vcs_connection_id: vcsConnectionId || undefined,
+        vcs_repository_id: pickedRepositoryId,
         vcs_repository: selectedRepository || undefined,
         vcs_branch: selectedRepository ? selectedBranch : undefined,
         ingress_submodules: vcsConnectionId ? !genericGit && ingressSubmodules : undefined,
@@ -234,7 +237,7 @@ export function CreateWorkspaceDialog({
       setName('');
       setDescription('');
       setVcsConnectionId('');
-      setSelectedRepository('');
+      setSelectedRepository(''); setPickedRepositoryId(undefined);
       setSelectedBranch('');
       setWorkingDirectory('');
       setVersionChoice({ kind: 'version', value: '' });
@@ -341,7 +344,7 @@ export function CreateWorkspaceDialog({
                 onConnectionSelect={(id) => {
                   setVcsConnectionId(id || '');
                   setSelectedVcsProject('');
-                  setSelectedRepository('');
+                  setSelectedRepository(''); setPickedRepositoryId(undefined);
                   setSelectedBranch('');
                 }}
                 showConfigureOption={false}
@@ -357,7 +360,7 @@ export function CreateWorkspaceDialog({
                       const newValue = vcsConnectionId === conn.id ? '' : conn.id;
                       setVcsConnectionId(newValue);
                       setSelectedVcsProject('');
-                      setSelectedRepository('');
+                      setSelectedRepository(''); setPickedRepositoryId(undefined);
                       setSelectedBranch('');
                     }}
                   />
@@ -384,7 +387,7 @@ export function CreateWorkspaceDialog({
               value={selectedVcsProject}
               onChange={(project) => {
                 setSelectedVcsProject(project);
-                setSelectedRepository('');
+                setSelectedRepository(''); setPickedRepositoryId(undefined);
                 setSelectedBranch('');
               }}
             />
@@ -393,7 +396,7 @@ export function CreateWorkspaceDialog({
           {/* Repository (conditional on VCS connection) */}
           {manualRepository && (
             <ManualVcsRepository connection={manualRepository} repository={selectedRepository} branch={selectedBranch}
-              onRepositoryChange={value => { setSelectedRepository(value); setSelectedBranch(''); }} onBranchChange={setSelectedBranch} />
+              onRepositoryChange={value => { setSelectedRepository(value); setPickedRepositoryId(undefined); setSelectedBranch(''); }} onBranchChange={setSelectedBranch} />
           )}
           {vcsConnectionId && !manualRepository && (
             <div className="space-y-2">
@@ -403,9 +406,11 @@ export function CreateWorkspaceDialog({
                   <Loader2 className="h-4 w-4 animate-spin" />
                   Loading repositories...
                 </div>
+              ) : reposError ? (
+                <p role="alert" className="text-sm text-destructive">{reposError.message}</p>
               ) : repositories.length === 0 ? (
                 <div className="text-sm text-muted-foreground space-y-2">
-                  <p>No repositories found for this installation.</p>
+                  <p>No repositories found for this connection.</p>
                   {(() => {
                     const conn = vcsConnections.find(c => c.id === vcsConnectionId);
                     const manageUrl = conn
@@ -492,6 +497,8 @@ export function CreateWorkspaceDialog({
                   <Loader2 className="h-4 w-4 animate-spin" />
                   Loading branches...
                 </div>
+              ) : branchesError ? (
+                <p role="alert" className="text-sm text-destructive">{branchesError.message}</p>
               ) : (
                 <Select
                   value={selectedBranch || defaultBranchOption}

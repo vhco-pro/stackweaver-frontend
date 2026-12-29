@@ -45,9 +45,10 @@ export default function AzureDevOpsCallback() {
     const returnPath = started.returnPath ?? `/app/${started.orgName}/settings/vcs-connections`;
 
     void vcsConnectionsApi.completeAzureDevOpsInstallation(code, state)
-      .then(() => {
+      .then((connection) => {
+        const navigation = { replace: true, state: { vcsCompletion: { organization: started.orgName, connection } } };
         toast.success('Azure DevOps connected successfully');
-        void navigate(returnPath, { replace: true });
+        void navigate(returnPath, navigation);
       })
       .catch((err: unknown) => {
         console.error('Finalize Azure DevOps connection failed:', err);

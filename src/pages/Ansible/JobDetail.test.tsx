@@ -9,10 +9,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ansibleInventoriesApi, ansibleJobsApi, ansiblePlaybooksApi, ansibleWorkflowsApi } from '@/api/ansible';
 import { toast } from '@/lib/toast';
+import { parseJobDocument } from '@/utils/ansible-jsonapi';
 import JobDetail from './JobDetail';
 
 vi.mock('@/api/ansible', () => ({
@@ -51,13 +52,13 @@ function jobResource(warnings: unknown[]) {
   };
 }
 
-function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/app/acme/ansible/jobs/job-1']}>
         <Routes>
           <Route path="/app/:orgName/ansible/jobs/:jobId" element={<JobDetail />} />
+          <Route path="/app/acme/ansible/jobs" element={<Link to="job-1">Return to job</Link>} />
           <Route path="/app/acme/ansible/inventories/inv-1" element={<h1>Production inventory</h1>} />
           <Route path="/app/acme/ansible/playbooks/pb-1" element={<h1>Deploy playbook</h1>} />
         </Routes>
@@ -65,6 +66,29 @@ function renderPage() {
     </QueryClientProvider>,
   );
 }
+
+it('shows exact extra vars again when returning to the cached job', async () => {
+  const vars = '{"nested":{"values":[9007199254740993,1.0,0.1234567890123456789,0.00001230,"9007199254740993",null,true]}}';
+  const resource = finishedJob({});
+  const response = JSON.stringify({ data: resource }).replace('"attributes":{', `"attributes":{"extra-vars":${vars},`);
+  vi.mocked(ansibleJobsApi.get).mockClear().mockResolvedValue(parseJobDocument(response) as { data: typeof resource });
+  vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryDefaults(['jobDetail'], { staleTime: Infinity });
+  renderPage(client);
+
+  const user = userEvent.setup();
+  const openExtraVars = async () => {
+    await user.click(await screen.findByRole('tab', { name: 'Details' }));
+    const region = await screen.findByRole('region', { name: 'Extra variables' });
+    return region.textContent?.replace(/\s/g, '');
+  };
+  expect(await openExtraVars()).toBe(vars);
+  await user.click(screen.getByRole('link', { name: 'Back to jobs' }));
+  await user.click(await screen.findByRole('link', { name: 'Return to job' }));
+  expect(await openExtraVars()).toBe(vars);
+  expect(ansibleJobsApi.get).toHaveBeenCalledTimes(1);
+});
 
 describe('JobDetail inventory sync warnings', () => {
   beforeEach(() => {

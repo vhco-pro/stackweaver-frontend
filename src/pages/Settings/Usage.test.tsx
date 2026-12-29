@@ -57,7 +57,9 @@ describe('Organization usage', () => {
     expect(fetch).toHaveBeenNthCalledWith(1, expect.stringMatching(/\/organizations\/acme\/usage$/), expect.anything());
 
     await user.click(screen.getByRole('combobox', { name: 'Month (UTC)' }));
-    await user.click(await screen.findByRole('option', { name: 'December 2025' }));
+    // The page names months in the reader's language, and a test runs in that of its host.
+    const december = new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date('2025-12-01T00:00:00Z'));
+    await user.click(await screen.findByRole('option', { name: december }));
 
     await waitFor(() => {
       expect(fetch).toHaveBeenNthCalledWith(2, expect.stringMatching(/\/organizations\/acme\/usage\?month=2025-12$/), expect.anything());

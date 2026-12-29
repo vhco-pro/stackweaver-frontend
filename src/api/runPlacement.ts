@@ -301,11 +301,15 @@ export interface EffectiveTofuVersion extends EffectiveSetting<string | null> {
   setting?: string | null;
 }
 
+/** The effective agent pool; a job template's answer also names it. */
+export interface EffectiveAgentPool extends EffectiveSetting<string | null> {
+  name?: string;
+}
+
 /** The resolved multi-level settings of a workspace, job template, inventory source or VCS inventory. */
 export interface EffectiveSettings {
   execution_mode?: EffectiveSetting<string>;
-  agent_pool_id?: EffectiveSetting<string | null>;
-  agent_pool_name?: string;
+  agent_pool_id?: EffectiveAgentPool;
   tofu_version?: EffectiveTofuVersion;
   provider_lock_mode?: EffectiveSetting<string>;
   run_timeout?: EffectiveSetting<number>;
@@ -329,10 +333,14 @@ export function effectiveSettingsFromJsonApi(item: JsonApiResource): EffectiveSe
   if (tofuVersion && rawVersion && typeof rawVersion === 'object' && 'setting' in rawVersion) {
     tofuVersion.setting = optionalId(rawVersion.setting);
   }
+  const rawPool: unknown = a['agent-pool-id'];
+  const agentPool: EffectiveAgentPool | undefined = setting(rawPool, optionalId);
+  if (agentPool && rawPool && typeof rawPool === 'object' && 'name' in rawPool) {
+    agentPool.name = str(rawPool.name) || undefined;
+  }
   return {
     execution_mode: setting(a['execution-mode'], str),
-    agent_pool_id: setting(a['agent-pool-id'], optionalId),
-    agent_pool_name: str(a['agent-pool-name']) || undefined,
+    agent_pool_id: agentPool,
     tofu_version: tofuVersion,
     provider_lock_mode: setting(a['provider-lock-mode'], str),
     run_timeout: setting(a['run-timeout'], v => (typeof v === 'number' ? v : 0)),

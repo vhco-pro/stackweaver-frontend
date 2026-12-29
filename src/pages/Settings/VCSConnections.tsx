@@ -20,7 +20,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { VCSConnectionScopeDialog } from '@/components/vcs/VCSConnectionScopeDialog';
 import { GitConnectionDialog, type GitConnectionAction } from '@/components/vcs/GitConnectionDialog';
 import { ConnectionHealthBadge, ConnectionHealthDialog } from '@/components/vcs/ConnectionHealth';
-import { organizationsApi, vcsConnectionsApi, type Organization, type VCSConnection } from '@/api/client';
+import { organizationsApi, vcsConnectionsApi, type Organization, type VCSCompletion, type VCSConnection, type VCSReattachOutcome } from '@/api/client';
 import { usePermissions } from '@/hooks/usePermissions';
 import { Switch } from '@/components/ui/switch';
 import { toast } from '@/lib/toast';
@@ -43,11 +43,41 @@ import {
 import { cn } from '@/lib/utils';
 import { dangerOutline } from '@/lib/surfaces';
 
+const reattachLabels: Record<string, string> = {
+  workspaces: 'Workspaces',
+  ansible_playbooks: 'Playbooks',
+  ansible_inventories: 'Inventories',
+  modules: 'Modules',
+  git_credentials: 'Git credentials',
+};
+
+function ReattachSummary({ outcome, pending }: { outcome?: VCSReattachOutcome; pending?: boolean }) {
+  if (pending) return <p className="text-sm text-muted-foreground">Reattaching resources…</p>;
+  if (!outcome) return null;
+  const counts = Object.values(outcome.counts);
+  const attached = counts.reduce((total, count) => total + count.attached, 0);
+  const detached = counts.reduce((total, count) => total + count['not-attached'], 0);
+  return (
+    <details className="text-sm text-muted-foreground">
+      <summary className="min-h-11 cursor-pointer content-center sm:min-h-8">Last attach: {attached} attached, {detached} still detached</summary>
+      <time dateTime={outcome.at}>{new Date(outcome.at).toLocaleString()}</time>
+      <ul className="space-y-1">
+        {Object.entries(outcome.counts).map(([kind, count]) => (
+          <li key={kind}>{reattachLabels[kind] ?? kind}: {count.attached} attached, {count['not-attached']} still detached</li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 export default function VCSConnections() {
   const { orgName } = useParams<{ orgName: string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { pathname, search, hash } = useLocation();
+  const location = useLocation();
+  const redirect = (location.state as { vcsCompletion?: { organization: string; connection: VCSCompletion } } | null)?.vcsCompletion;
+  const completed = redirect?.organization === orgName ? redirect?.connection : undefined;
+  const { pathname, search, hash } = location;
   const settingsHref = useHref(`/app/${orgName}/settings/vcs-connections`);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [connectionToDelete, setConnectionToDelete] = useState<VCSConnection | null>(null);
@@ -61,7 +91,8 @@ export default function VCSConnections() {
   const [gitDialog, setGitDialog] = useState<{ action: GitConnectionAction; connection?: VCSConnection }>();
   const { data: available, isLoading: loading, isError: loadFailed, refetch: refetchConnections } = useQuery({
     queryKey: ['vcsConnectionsSettings', orgName],
-    queryFn: () => vcsConnectionsApi.listWithSupport(orgName!),
+    queryFn: () => vcsConnectionsApi.listWithSupport(orgName!, undefined, true),
+    refetchInterval: query => query.state.data?.connections.some(conn => conn['reattach-pending']) ? 15_000 : false,
     enabled: !!orgName,
   });
   const connections = Array.from(new Map((available?.connections ?? []).map(conn => [conn.id, conn])).values());
@@ -353,6 +384,7 @@ export default function VCSConnections() {
                 <TableHead>Type</TableHead>
                 {showsScope && <TableHead>Scope</TableHead>}
                 <TableHead>Status</TableHead>
+                <TableHead>Resources</TableHead>
                 <TableHead>Actions</TableHead>
               </TableRow>
             </TableHeader>
@@ -391,6 +423,13 @@ export default function VCSConnections() {
                       )}
                       {conn['health-status'] && <ConnectionHealthBadge status={conn['health-status']} />}
                     </div>
+                  </TableCell>
+                  <TableCell>
+                    {conn['resource-count'] !== undefined && <span className="tabular-nums">{conn['resource-count']}</span>}
+                    <ReattachSummary
+                      outcome={conn['last-reattach'] ?? (completed?.id === conn.id ? completed.attributes['last-reattach'] : undefined)}
+                      pending={conn['reattach-pending'] ?? (completed?.id === conn.id && !conn['last-reattach'] && completed.attributes['reattach-pending'])}
+                    />
                   </TableCell>
                   <TableCell>
                     <div className="flex flex-wrap items-center gap-2">

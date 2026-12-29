@@ -603,7 +603,7 @@ function JobTemplatePage({ orgName, templateId }: { orgName?: string; templateId
   const defaultLaunchPool = launchPools?.pools.find(pool => pool.default);
   const bindingPoolId = editForm.agent_pool_id || (inheritedBindingPool ? inheritedBindingPool.value : defaultLaunchPool?.id);
   const poolName = poolId
-    ? poolNames.get(poolId) ?? effective?.agent_pool_name ?? 'Unavailable pool'
+    ? poolNames.get(poolId) ?? effective?.agent_pool_id?.name ?? 'Unavailable pool'
     : effective?.agent_pool_id?.value;
   // Every execution setting; the playbook and inventory live in the identity card alone.
   const inherited = (level: Parameters<typeof inheritedFrom>[0]) => {
@@ -1325,7 +1325,7 @@ function JobTemplatePage({ orgName, templateId }: { orgName?: string; templateId
               launchPools={launchPools}
               launchPoolsError={launchPoolsError?.message}
               retryLaunchPools={launchPoolsFailed && !launchPoolsFetching ? () => { void refetchLaunchPools(); } : undefined}
-              unavailablePoolName={editForm.agent_pool_id === poolId ? effective?.agent_pool_name : undefined}
+              unavailablePoolName={editForm.agent_pool_id === poolId ? effective?.agent_pool_id?.name : undefined}
               value={editForm.agent_pool_id}
               onChange={(agentPoolId) => { setEditForm({ ...editForm, agent_pool_id: agentPoolId }); }}
             />

@@ -28,6 +28,7 @@ interface VcsRepoBranchPickerProps {
   browser: ReturnType<typeof useVcsRepoBrowser>;
   /** Locks the connection cards, which a disabled fieldset around the picker does not reach. */
   disabled?: boolean;
+  showBranch?: boolean;
 }
 
 /**
@@ -36,7 +37,7 @@ interface VcsRepoBranchPickerProps {
  * connection cards with provider icons, progressive disclosure, and a
  * searchable repository dropdown.
  */
-export function VcsRepoBranchPicker({ organizationName, browser, disabled = false }: VcsRepoBranchPickerProps) {
+export function VcsRepoBranchPicker({ organizationName, browser, disabled = false, showBranch = true }: VcsRepoBranchPickerProps) {
   const [repositorySelectOpen, setRepositorySelectOpen] = useState(false);
   const vcsConnectionsHref = useHref(`/app/${organizationName}/settings/vcs-connections`);
   const [repositorySearch, setRepositorySearch] = useState('');
@@ -108,7 +109,7 @@ export function VcsRepoBranchPicker({ organizationName, browser, disabled = fals
       {/* Repository Selector */}
       {manualRepository && (
         <ManualVcsRepository connection={manualRepository} repository={browser.repository}
-          branch={browser.branch} onRepositoryChange={browser.selectRepository} onBranchChange={browser.selectBranch} disabled={disabled} />
+          branch={showBranch ? browser.branch : undefined} onRepositoryChange={browser.selectRepository} onBranchChange={showBranch ? browser.selectBranch : undefined} disabled={disabled} />
       )}
       {!!browser.connection && !manualRepository && (
         <div className="space-y-2">
@@ -118,9 +119,11 @@ export function VcsRepoBranchPicker({ organizationName, browser, disabled = fals
               <Loader2 className="h-4 w-4 animate-spin" />
               Loading repositories...
             </div>
+          ) : browser.reposError ? (
+            <p role="alert" className="text-sm text-destructive">{browser.reposError.message}</p>
           ) : browser.repositories.length === 0 ? (
             <div className="text-sm text-muted-foreground space-y-2">
-              <p>No repositories found for this installation.</p>
+              <p>No repositories found for this connection.</p>
               {(() => {
                 const conn = browser.connection;
                 const manageUrl = getVcsManageUrl(conn?.provider ?? '', conn?.installation_id ?? '', conn?.account_name ?? '', conn?.account_type ?? '');
@@ -190,7 +193,7 @@ export function VcsRepoBranchPicker({ organizationName, browser, disabled = fals
       )}
 
       {/* Branch Selector */}
-      {!!browser.connection && browser.repository && !manualRepository && (
+      {showBranch && !!browser.connection && browser.repository && !manualRepository && (
         <div className="space-y-2">
           <Label htmlFor="vcsrepobranchpicker-branch">Branch *</Label>
           {browser.loadingBranches ? (
@@ -198,6 +201,8 @@ export function VcsRepoBranchPicker({ organizationName, browser, disabled = fals
               <Loader2 className="h-4 w-4 animate-spin" />
               Loading branches...
             </div>
+          ) : browser.branchesError ? (
+            <p role="alert" className="text-sm text-destructive">{browser.branchesError.message}</p>
           ) : (
             <Select value={browser.branch} onValueChange={browser.selectBranch}>
               <SelectTrigger id="vcsrepobranchpicker-branch">

@@ -30,6 +30,7 @@ import type {
   AnsibleInventorySource,
   AnsibleSchedule,
   AnsibleWorkflow,
+  EffectiveVariablesPreview,
   PlaybookFileEntry,
   InventoryType,
   CredentialType,
@@ -86,7 +87,51 @@ interface InventorySyncWarningAttributes {
 
 /** What JSON.parse and JSON offer beyond their types here: the text a number was written as, and a value written as given. */
 type SourceReviver = (key: string, value: unknown, context?: { source?: string }) => unknown;
-const rawJSON = (JSON as { rawJSON?: (text: string) => unknown }).rawJSON;
+const rawJSON = (JSON as { rawJSON?: (text: string) => { readonly rawJSON: string } }).rawJSON;
+
+/** A scalar in the query cache, emitted as a JSON number when serialized. */
+export class ExactNumber {
+  readonly token: string;
+
+  constructor(token: string) {
+    this.token = token;
+  }
+
+  toJSON() {
+    return rawJSON?.(this.token);
+  }
+}
+
+/** Leave ordinary numbers as primitives and keep tokens that JSON.stringify would change. */
+export function exactNumber(value: number, token: string): number | ExactNumber {
+  return rawJSON && JSON.stringify(value) !== token ? new ExactNumber(token) : value;
+}
+
+export function parseExactNumbers(text: string): unknown {
+  const asWritten: SourceReviver = (_, value, context) =>
+    typeof value === 'number' && context?.source ? exactNumber(value, context.source) : value;
+  return JSON.parse(text, asWritten);
+}
+
+/** Restore the exact values only in the extra-vars fields of Ansible API resources. */
+export function parseExtraVarsDocument(text: string): unknown {
+  return parseAnsibleDocument(text, false);
+}
+
+/** The template preview puts extra vars beside entries from other sources. */
+export function parseEffectiveVariablesDocument(text: string): unknown {
+  type Document = { meta?: { 'effective-variables'?: EffectiveVariablesPreview } } | null;
+  const entriesFrom = (doc: Document) => doc?.meta?.['effective-variables']?.entries ?? [];
+  const doc = JSON.parse(text) as Document;
+  const entries = entriesFrom(doc);
+  if (!rawJSON || !entries.some((entry) => entry.source === 'template-extra-vars')) return doc;
+
+  const exact = entriesFrom(parseExactNumbers(text) as Document);
+  for (const [index, entry] of entries.entries()) {
+    if (entry.source === 'template-extra-vars') entry.value = exact[index].value;
+  }
+  return doc;
+}
 
 /**
  * Parses the document of one job. JSON.parse rounds a large integer, so what the job's play published is
@@ -94,14 +139,32 @@ const rawJSON = (JSON as { rawJSON?: (text: string) => unknown }).rawJSON;
  * leaves that out.
  */
 export function parseJobDocument(text: string): unknown {
-  type JobDocument = { data?: { attributes?: Record<string, unknown> } } | null;
-  const doc = JSON.parse(text) as JobDocument;
-  const attributes = doc?.data?.attributes;
-  if (!rawJSON || !attributes?.artifacts) return doc;
-  const asWritten: SourceReviver = (_, value, context) =>
-    typeof value === 'number' && context?.source ? rawJSON(context.source) : value;
-  const exact = JSON.parse(text, asWritten) as JobDocument;
-  attributes['artifacts-text'] = JSON.stringify(exact?.data?.attributes?.artifacts, null, 2);
+  return parseAnsibleDocument(text, true);
+}
+
+function parseAnsibleDocument(text: string, showArtifacts: boolean): unknown {
+  type Attributes = Record<string, unknown> & { config?: Record<string, unknown> };
+  type Resource = { attributes?: Attributes };
+  type Document = { data?: Resource | Resource[]; included?: Resource[] } | null;
+  const resources = (doc: Document) => [
+    ...(Array.isArray(doc?.data) ? doc.data : doc?.data ? [doc.data] : []),
+    ...(doc?.included ?? []),
+  ];
+  const doc = JSON.parse(text) as Document;
+  const items = resources(doc);
+  const objectExtraVars = (attrs: Attributes | undefined) =>
+    attrs?.['extra-vars'] !== null && typeof attrs?.['extra-vars'] === 'object';
+  if (!rawJSON || !items.some(({ attributes: attrs }) =>
+    objectExtraVars(attrs) || attrs?.config?.extra_vars || (showArtifacts && attrs?.artifacts))) return doc;
+
+  const exact = resources(parseExactNumbers(text) as Document);
+  for (const [index, { attributes }] of items.entries()) {
+    const source = exact[index]?.attributes;
+    if (!attributes || !source) continue;
+    if (objectExtraVars(attributes)) attributes['extra-vars'] = source['extra-vars'];
+    if (attributes.config?.extra_vars && source.config) attributes.config.extra_vars = source.config.extra_vars;
+    if (showArtifacts && attributes.artifacts) attributes['artifacts-text'] = JSON.stringify(source.artifacts, null, 2);
+  }
   return doc;
 }
 
@@ -207,6 +270,9 @@ export function getAnsiblePlaybookFromJsonApi(resource: JsonApiResource): Ansibl
     description: getAttribute<string>(resource, 'description'),
     vcs_connection_id: getRelationship(resource, 'vcs-connection')?.id,
     vcs_repository: getAttribute<string>(resource, 'vcs-repository'),
+    vcs_repository_id: getAttribute<string>(resource, 'vcs-repository-id'),
+    vcs_repository_current: getAttribute<string>(resource, 'vcs-repository-current'),
+    vcs_status: getAttribute<AnsiblePlaybook['vcs_status']>(resource, 'vcs-status'),
     vcs_branch: getAttribute<string>(resource, 'vcs-branch'),
     vcs_provider: getAttribute<string>(resource, 'vcs-provider'),
     vcs_account_name: getAttribute<string>(resource, 'vcs-account-name'),
@@ -257,8 +323,15 @@ export function getAnsibleInventoryFromJsonApi(resource: JsonApiResource): Ansib
     type: type as InventoryType,
     variables: getAttribute<Record<string, unknown>>(resource, 'variables'),
     synced_variables: getAttribute<Record<string, unknown>>(resource, 'synced-variables'),
-    vcs_connection_id: getAttribute<string>(resource, 'vcs-connection-id'),
+    variables_display: presentAttribute<Record<string, string>>(resource, 'variables-display'),
+    synced_variables_display: presentAttribute<Record<string, string>>(resource, 'synced-variables-display'),
+    vcs_connection_id: getRelationship(resource, 'vcs-connection')?.id ?? getAttribute<string>(resource, 'vcs-connection-id'),
+    vcs_provider: getAttribute<string>(resource, 'vcs-provider'),
+    vcs_account_name: getAttribute<string>(resource, 'vcs-account-name'),
     vcs_repository: getAttribute<string>(resource, 'vcs-repository'),
+    vcs_repository_id: getAttribute<string>(resource, 'vcs-repository-id'),
+    vcs_repository_current: getAttribute<string>(resource, 'vcs-repository-current'),
+    vcs_status: getAttribute<AnsiblePlaybook['vcs_status']>(resource, 'vcs-status'),
     vcs_branch: getAttribute<string>(resource, 'vcs-branch'),
     inventory_path: getAttribute<string>(resource, 'inventory-path'),
     identity_binding_id: getAttribute<string | null>(resource, 'identity-binding-id') ?? null,
@@ -389,6 +462,7 @@ export function getAnsibleHostFromJsonApi(resource: JsonApiResource): AnsibleInv
     hostname: getAttribute<string>(resource, 'hostname'),
     port: getAttribute<number | null>(resource, 'port', null) ?? null,
     variables: getAttribute<Record<string, unknown>>(resource, 'variables'),
+    variables_display: presentAttribute<Record<string, string>>(resource, 'variables-display'),
     enabled: getAttribute<boolean>(resource, 'enabled') ?? true,
     enabled_by_source_id: resource.relationships && 'enabled-by-source' in resource.relationships
       ? getRelationship(resource, 'enabled-by-source')?.id ?? null
@@ -410,6 +484,8 @@ export function getAnsibleGroupFromJsonApi(resource: JsonApiResource): AnsibleIn
     description: getAttribute<string>(resource, 'description'),
     variables: getAttribute<Record<string, unknown>>(resource, 'variables'),
     synced_variables: getAttribute<Record<string, unknown>>(resource, 'synced-variables'),
+    variables_display: presentAttribute<Record<string, string>>(resource, 'variables-display'),
+    synced_variables_display: presentAttribute<Record<string, string>>(resource, 'synced-variables-display'),
     created_at: getAttribute<string>(resource, 'created-at', '') || '',
     updated_at: getAttribute<string>(resource, 'updated-at', '') || '',
   };

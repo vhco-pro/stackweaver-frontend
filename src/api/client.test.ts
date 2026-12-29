@@ -163,7 +163,12 @@ describe('error messages', () => {
 
     stubErrorResponse(500, JSON.stringify({ error: 'x' }));
     await expect(
-      registryApi.providers.publishPlatform('acme', 'private', 'acme', 'widget', '1.0.0', 'linux', 'amd64', file),
+      registryApi.providers.publishPlatform('acme', 'private', 'acme', 'widget', '1.0.0', 'linux', 'amd64', file, {
+        keyId: '1234ABCD1234ABCD',
+        shasums: new File([], 'SHA256SUMS'),
+        signature: new File([], 'SHA256SUMS.sig'),
+        protocols: '5.0',
+      }),
     ).rejects.toThrow('HTTP error! status: 500');
 
     stubErrorResponse(413, JSON.stringify({ errors: [{ status: '413', title: 'Request Entity Too Large', detail: 'request body too large' }] }));
@@ -707,7 +712,7 @@ describe('platform documents (Phase 3)', () => {
 
   it('lists every provider version with its size and deletes by version on the composite path', async () => {
     const first = { id: 'v1', type: 'registry-provider-versions', attributes: {
-      version: '1.0.0', 'size-bytes': 2048, permissions: { 'can-delete': true }, 'created-at': '2026-06-01T00:00:00Z',
+      version: '1.0.0', protocols: ['5.0', '6.0'], 'size-bytes': 2048, permissions: { 'can-delete': true }, 'created-at': '2026-06-01T00:00:00Z',
     } };
     const second = { id: 'v2', type: first.type, attributes: {
       ...first.attributes, version: '2.0.0', 'size-bytes': 512, permissions: { 'can-delete': false },
@@ -720,7 +725,7 @@ describe('platform documents (Phase 3)', () => {
 
     const versions = await registryProvidersApi.listVersions('acme', 'public', 'vendor', 'cloud');
     expect(versions).toMatchObject([
-      { id: 'v1', version: '1.0.0', size_bytes: 2048, can_delete: true },
+      { id: 'v1', version: '1.0.0', protocols: ['5.0', '6.0'], size_bytes: 2048, can_delete: true },
       { id: 'v2', version: '2.0.0', size_bytes: 512, can_delete: false },
     ]);
     await registryProvidersApi.deleteVersion('acme', 'public', 'vendor', 'cloud', '2.0.0+build');
@@ -904,7 +909,7 @@ describe('platform documents (Phase 3)', () => {
   it('listAllRepositories follows next-page and maps vcs-repositories back onto Repository', async () => {
     const sent = stubResponses(
       { body: { data: Array.from({ length: 100 }, (_, i) => repositoryResource(i + 1)), meta: providerBlock(1, 100, 2) } },
-      { body: { data: [repositoryResource(101)], meta: providerBlock(2, 100, null) } },
+      { body: { data: [{ ...repositoryResource(101), id: "7f02dd6a-33ee-441f-8fd5-d76da526be32" }], meta: providerBlock(2, 100, null) } },
     );
 
     const repos = await vcsConnectionsApi.listAllRepositories('vc-1', 'Platform');
@@ -914,8 +919,9 @@ describe('platform documents (Phase 3)', () => {
     expect(new URL(requests[0].url, 'http://x').searchParams.get('page[size]')).toBe('100');
     expect(new URL(requests[0].url, 'http://x').searchParams.get('project')).toBe('Platform');
     expect(repos).toHaveLength(101);
+    expect(repos[0].id).toBe('1');
     expect(repos[100]).toEqual({
-      id: 101,
+      id: '7f02dd6a-33ee-441f-8fd5-d76da526be32',
       name: 'repo-101',
       full_name: 'acme/repo-101',
       description: 'd',
@@ -924,6 +930,29 @@ describe('platform documents (Phase 3)', () => {
       url: 'https://github.com/acme/repo-101',
       clone_url: 'https://github.com/acme/repo-101.git',
       ssh_url: 'git@github.com:acme/repo-101.git',
+    });
+  });
+
+  it('relinks a registry module and decodes the identity in the answer', async () => {
+    const sent = stubResponses({ body: { data: {
+      id: 'module-1', type: 'registry-modules',
+      attributes: {
+        name: 'network', provider: 'azurerm', vcs_repository: 'project/infra',
+        'vcs-repository-id': '42', 'vcs-repository-current': 'project/renamed', 'vcs-status': 'connected',
+      },
+    } } });
+
+    await expect(registryApi.modules.update('acme', 'network', 'azurerm', {
+      vcs_connection_id: 'vc-1', vcs_repository: 'project/infra', vcs_repository_id: '42',
+    })).resolves.toMatchObject({
+      id: 'module-1', vcs_repository: 'project/infra', vcs_repository_id: '42',
+      vcs_repository_current: 'project/renamed', vcs_status: 'connected',
+    });
+    expect(sent()[0]).toMatchObject({
+      method: 'PATCH',
+      body: { data: { type: 'registry-modules', attributes: {
+        vcs_connection_id: 'vc-1', vcs_repository: 'project/infra', 'vcs-repository-id': '42',
+      } } },
     });
   });
 

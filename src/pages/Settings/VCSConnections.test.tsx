@@ -6,7 +6,7 @@
 // reach agent pools, and a member who may not manage the organization sees it disabled with a note.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -153,6 +153,37 @@ describe('the Allow stored VCS credentials on agent pools switch', () => {
     const toggle = await screen.findByRole('switch', { name: LABEL });
     await waitFor(() => { expect(toggle).toBeChecked(); });
   });
+});
+
+
+it('shows live resource counts and the saved attach outcome for the matching connection', async () => {
+  vi.mocked(organizationsApi.get).mockResolvedValue(org());
+  vi.mocked(permissionsApi.getEffective).mockResolvedValue(permissions(true));
+  const common = { organization_id: 'acme', provider: 'github', account_type: 'organization', created_at: '', updated_at: '' } as const;
+  vi.mocked(vcsConnectionsApi.listWithSupport).mockResolvedValueOnce({
+    supportedProviders: ['github'],
+    connections: [
+      {
+        ...common,
+        id: 'one',
+        account_name: 'infra',
+        'resource-count': 6,
+        'last-reattach': { at: '2026-12-27T12:00:00Z', counts: { workspaces: { attached: 1, 'not-attached': 2 } } },
+      },
+      { ...common, id: 'two', account_name: 'platform', 'resource-count': 0 },
+    ],
+  });
+
+  renderPage();
+
+  const first = within(await screen.findByRole('row', { name: /infra/ }));
+  expect(first.getByText('6')).toBeInTheDocument();
+  await userEvent.click(first.getByText('Last attach: 1 attached, 2 still detached'));
+  expect(first.getByText('Workspaces: 1 attached, 2 still detached')).toBeVisible();
+  const second = within(screen.getByRole('row', { name: /platform/ }));
+  expect(second.getByRole('cell', { name: '0' })).toBeInTheDocument();
+  expect(second.queryByText(/Last attach/)).not.toBeInTheDocument();
+
 });
 
 describe('project scope', () => {

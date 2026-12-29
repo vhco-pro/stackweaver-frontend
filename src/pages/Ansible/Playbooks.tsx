@@ -161,6 +161,7 @@ export default function Playbooks() {
     description: '',
     vcs_connection_id: '',
     vcs_repository: '',
+    vcs_repository_id: '',
     vcs_branch: '',
     playbook_path: 'site.yml',
     source_mode: 'cached',
@@ -215,52 +216,32 @@ export default function Playbooks() {
   const manualRepository = selectedConnection && !vcsCanBrowse(selectedConnection, 'repository-listing') ? selectedConnection : undefined;
 
 
-  const { data: repositories = [], isLoading: loadingRepos } = useQuery({
+  const { data: repositories = [], isLoading: loadingRepos, error: reposError } = useQuery({
     queryKey: ['pb-create-repos', createForm.vcs_connection_id, selectedVcsProject],
-    queryFn: async () => {
-      try {
-        return (await vcsConnectionsApi.listAllRepositories(createForm.vcs_connection_id, selectedVcsProject || undefined)) || [];
-      } catch (err) {
-        console.error('Failed to load repositories:', err);
-        toast.error('Failed to load repositories');
-        return [];
-      }
-    },
+    queryFn: () => vcsConnectionsApi.listAllRepositories(createForm.vcs_connection_id, selectedVcsProject || undefined),
     enabled: createDialogOpen && connectionAvailable && !manualRepository,
   });
 
-  const { data: branches = [], isLoading: loadingBranches } = useQuery({
-    queryKey: ['pb-create-branches', createForm.vcs_connection_id, createForm.vcs_repository],
-    queryFn: async () => {
-      try {
-        return (await vcsConnectionsApi.listBranches(createForm.vcs_connection_id, pbOwner, pbRepo)) || [];
-      } catch (err) {
-        console.error('Failed to load branches:', err);
-        toast.error('Failed to load branches');
-        return [];
-      }
-    },
+  const { data: branches = [], isLoading: loadingBranches, error: branchesError } = useQuery({
+    queryKey: ['pb-create-branches', createForm.vcs_connection_id, createForm.vcs_repository, createForm.vcs_repository_id],
+    queryFn: () => vcsConnectionsApi.listBranches(createForm.vcs_connection_id, pbOwner, pbRepo, undefined, undefined, createForm.vcs_repository_id || undefined),
     enabled: createDialogOpen && connectionAvailable && !manualRepository && !!pbOwner && !!pbRepo,
   });
 
-  const { data: playbookFiles = [], isLoading: loadingPlaybookFiles } = useQuery({
-    queryKey: ['pb-create-playbook-files', selectedOrg, projectFilter, createForm.vcs_connection_id, createForm.vcs_repository, createForm.vcs_branch],
+  const { data: playbookFiles = [], isLoading: loadingPlaybookFiles, error: filesError } = useQuery({
+    queryKey: ['pb-create-playbook-files', selectedOrg, projectFilter, createForm.vcs_connection_id, createForm.vcs_repository, createForm.vcs_repository_id, createForm.vcs_branch],
     queryFn: async () => {
-      try {
-        // Playbook candidates only: the discovery endpoint drops roles, vars,
-        // inventories and tooling files (the same filter as the import wizard).
-        const res = await ansiblePlaybooksApi.listVcsFiles(selectedOrg, {
-          vcs_connection_id: createForm.vcs_connection_id,
-          repository: createForm.vcs_repository,
-          branch: createForm.vcs_branch,
-          project_id: projectFilter === 'none' ? undefined : projectFilter,
-        });
-        // Each file resource's id is its path.
-        return (res.data || []).map((file) => file.id);
-      } catch (err) {
-        console.error('Failed to load playbook files:', err);
-        return [];
-      }
+      // Playbook candidates only: the discovery endpoint drops roles, vars,
+      // inventories and tooling files (the same filter as the import wizard).
+      const res = await ansiblePlaybooksApi.listVcsFiles(selectedOrg, {
+        vcs_connection_id: createForm.vcs_connection_id,
+        repository: createForm.vcs_repository,
+        repository_id: createForm.vcs_repository_id || undefined,
+        branch: createForm.vcs_branch,
+        project_id: projectFilter === 'none' ? undefined : projectFilter,
+      });
+      // Each file resource's id is its path.
+      return (res.data || []).map((file) => file.id);
     },
     enabled: vcsCanBrowse(selectedConnection, 'file-browsing') && createDialogOpen && connectionAvailable && !!createForm.vcs_repository && !!createForm.vcs_branch && !!selectedOrg && !!pbOwner && !!pbRepo,
   });
@@ -416,6 +397,7 @@ export default function Playbooks() {
         name: createForm.name,
         description: createForm.description || undefined,
         vcs_connection_id: createForm.vcs_connection_id,
+        vcs_repository_id: createForm.vcs_repository_id || undefined,
         vcs_repository: createForm.vcs_repository,
         vcs_branch: createForm.vcs_branch,
         playbook_path: createForm.playbook_path || 'site.yml',
@@ -442,6 +424,7 @@ export default function Playbooks() {
       description: '',
       vcs_connection_id: '',
       vcs_repository: '',
+      vcs_repository_id: '',
       vcs_branch: '',
       playbook_path: 'site.yml',
       source_mode: 'cached',
@@ -845,6 +828,7 @@ export default function Playbooks() {
                       ...createForm,
                       vcs_connection_id: id || '',
                       vcs_repository: '',
+                      vcs_repository_id: '',
                       vcs_branch: '',
                     });
                   }}
@@ -864,6 +848,7 @@ export default function Playbooks() {
                           ...createForm,
                           vcs_connection_id: newValue,
                           vcs_repository: '',
+                          vcs_repository_id: '',
                           vcs_branch: '',
                         });
                       }}
@@ -891,7 +876,7 @@ export default function Playbooks() {
                 value={selectedVcsProject}
                 onChange={(project) => {
                   setSelectedVcsProject(project);
-                  setCreateForm(prev => ({ ...prev, vcs_repository: '', vcs_branch: '' }));
+                  setCreateForm(prev => ({ ...prev, vcs_repository: '', vcs_repository_id: '', vcs_branch: '' }));
                 }}
               />
             )}
@@ -899,7 +884,7 @@ export default function Playbooks() {
             {/* Repository Selector */}
             {manualRepository && (
               <ManualVcsRepository connection={manualRepository} repository={createForm.vcs_repository} branch={createForm.vcs_branch}
-                onRepositoryChange={value => setCreateForm({ ...createForm, vcs_repository: value, vcs_branch: '', playbook_path: '' })}
+                onRepositoryChange={value => setCreateForm({ ...createForm, vcs_repository: value, vcs_repository_id: '', vcs_branch: '', playbook_path: '' })}
                 onBranchChange={value => setCreateForm({ ...createForm, vcs_branch: value, playbook_path: '' })} />
             )}
             {createForm.vcs_connection_id && !manualRepository && (
@@ -910,9 +895,11 @@ export default function Playbooks() {
                     <Loader2 className="h-4 w-4 animate-spin" />
                     Loading repositories...
                   </div>
+                ) : reposError ? (
+                  <p role="alert" className="text-sm text-destructive">{reposError.message}</p>
                 ) : repositories.length === 0 ? (
                   <div className="text-sm text-muted-foreground space-y-2">
-                    <p>No repositories found for this installation.</p>
+                    <p>No repositories found for this connection.</p>
                     {(() => {
                       const conn = vcsConnections.find(c => c.id === createForm.vcs_connection_id);
                       const manageUrl = getVcsManageUrl(conn?.provider ?? '', conn?.installation_id ?? '', conn?.account_name ?? '', conn?.account_type ?? '');
@@ -932,7 +919,7 @@ export default function Playbooks() {
                   <Select
                     value={createForm.vcs_repository}
                     onValueChange={(value) => {
-                      setCreateForm({ ...createForm, vcs_repository: value, vcs_branch: '' });
+                      setCreateForm({ ...createForm, vcs_repository: value, vcs_repository_id: repositories.find(repo => repo.full_name === value)?.id ?? '', vcs_branch: '' });
                     }}
                     open={repositorySelectOpen}
                     onOpenChange={setRepositorySelectOpen}
@@ -998,6 +985,8 @@ export default function Playbooks() {
                     <Loader2 className="h-4 w-4 animate-spin" />
                     Loading branches...
                   </div>
+                ) : branchesError ? (
+                  <p role="alert" className="text-sm text-destructive">{branchesError.message}</p>
                 ) : (
                   <Select
                     value={createForm.vcs_branch}
@@ -1023,19 +1012,20 @@ export default function Playbooks() {
               <>
               <div className="space-y-2">
                 <Label htmlFor="playbook_path">Playbook Path</Label>
+                {filesError && <p role="alert" className="text-sm text-destructive">{filesError.message}</p>}
                 {loadingPlaybookFiles ? (
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
                     <Loader2 className="h-4 w-4 animate-spin" />
                     Loading playbook files...
                   </div>
-                ) : playbookFiles.length > 0 ? (
+                ) : !filesError && playbookFiles.length > 0 ? (
                   <Select
                     value={createForm.playbook_path}
                     onValueChange={(value) => setCreateForm({ ...createForm, playbook_path: value })}
                     open={playbookPathSelectOpen}
                     onOpenChange={setPlaybookPathSelectOpen}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger id="playbook_path">
                       <SelectValue placeholder="Select a playbook file" />
                     </SelectTrigger>
                     <SelectContent className="max-h-[300px]">
@@ -1084,7 +1074,7 @@ export default function Playbooks() {
                   />
                 )}
                 <FieldHint size="sm">
-                  {playbookFiles.length > 0
+                  {!filesError && playbookFiles.length > 0
                     ? `Select a playbook file from the repository (${playbookFiles.length} found)`
                     : 'Path to the main playbook file within the repository (e.g., site.yml, playbooks/deploy.yml)'}
                 </FieldHint>

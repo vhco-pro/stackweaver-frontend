@@ -12,11 +12,11 @@ import Playbooks from './Playbooks';
 
 vi.mock('@/api/client', () => ({
   projectsApi: { get: vi.fn() },
-  vcsConnectionsApi: { list: vi.fn() },
+  vcsConnectionsApi: { list: vi.fn(), listAllRepositories: vi.fn(), listBranches: vi.fn(), listInventoryFiles: vi.fn() },
 }));
 vi.mock('@/api/ansible', () => ({
   ansibleInventoriesApi: { list: vi.fn() },
-  ansiblePlaybooksApi: { listByOrganization: vi.fn() },
+  ansiblePlaybooksApi: { listByOrganization: vi.fn(), listVcsFiles: vi.fn() },
 }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ currentOrg: { name: 'acme' } }) }));
 vi.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ canManageInventories: true, canManagePlaybooks: true }) }));
@@ -60,4 +60,103 @@ it.each([
   });
   await user.click(dialog.getByRole('button', { name: 'Retry' }));
   await waitFor(() => { expect(vcsConnectionsApi.list).toHaveBeenCalledWith('acme', 'proj-default'); });
+});
+
+function mockVcsSource() {
+  vi.mocked(ansibleInventoriesApi.list).mockResolvedValue({ data: [] });
+  vi.mocked(ansiblePlaybooksApi.listByOrganization).mockResolvedValue({ data: [] });
+  vi.mocked(projectsApi.get).mockResolvedValue({
+    id: 'proj-default', name: 'default', organization_id: 'acme', created_at: '', updated_at: '',
+  });
+  vi.mocked(vcsConnectionsApi.list).mockResolvedValue([{
+    id: 'token-1', provider: 'github', account_name: 'acme', account_type: 'user',
+    organization_id: 'acme', created_at: '', updated_at: '',
+    capabilities: ['repository-listing', 'file-browsing'],
+  }]);
+  vi.mocked(vcsConnectionsApi.listAllRepositories).mockResolvedValue([{
+    id: '1', name: 'infra', full_name: 'acme/infra', private: true, default_branch: 'main',
+    description: '', url: '', clone_url: '', ssh_url: '',
+  }]);
+  vi.mocked(vcsConnectionsApi.listBranches).mockResolvedValue([{ name: 'main', protected: false, commit: { sha: '', url: '' } }]);
+}
+
+it('keeps the repository refusal visible in New Playbook', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+  const reason = 'GitHub rejected the personal access token. It may have expired or been revoked.';
+  mockVcsSource();
+  vi.mocked(vcsConnectionsApi.listAllRepositories).mockRejectedValue(Object.assign(new Error(reason), { status: 403 }));
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <Playbooks />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await user.click(await screen.findByRole('button', { name: 'New Playbook' }));
+  let dialog = within(screen.getByRole('dialog'));
+  expect(await dialog.findByRole('alert')).toHaveTextContent(reason);
+  expect(dialog.queryByText(/No repositories found/)).not.toBeInTheDocument();
+
+  await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+  await user.click(screen.getByRole('button', { name: 'New Playbook' }));
+  dialog = within(screen.getByRole('dialog'));
+  expect(await dialog.findByRole('alert')).toHaveTextContent(reason);
+});
+
+it.each([
+  { Page: Playbooks, button: 'New Playbook', placeholder: 'site.yml or playbooks/main.yml', path: 'deploy.yml' },
+  { Page: Playbooks, button: 'Import from repository', placeholder: 'playbooks/site.yml', path: 'deploy.yml' },
+  { Page: Inventories, button: 'New Inventory', placeholder: 'inventory.ini or inventories/production.yml', path: 'hosts.ini' },
+])('offers a manual path in $button when the connection cannot list files', async ({ Page, button, placeholder, path }) => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const reason = 'This VCS connection does not support browsing repository files.';
+  mockVcsSource();
+  vi.mocked(ansiblePlaybooksApi.listVcsFiles).mockRejectedValue(Object.assign(new Error(reason), { status: 422 }));
+  vi.mocked(vcsConnectionsApi.listInventoryFiles).mockRejectedValue(Object.assign(new Error(reason), { status: 422 }));
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <Page />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await user.click(await screen.findByRole('button', { name: button }));
+  const dialog = within(screen.getByRole('dialog'));
+  if (Page === Inventories) {
+    await user.click(dialog.getByRole('combobox', { name: /Type/ }));
+    await user.click(await screen.findByRole('option', { name: 'VCS' }));
+  }
+  await user.click(await dialog.findByRole('combobox', { name: /Repository/ }));
+  await user.click(await screen.findByRole('option', { name: /acme\/infra/ }));
+  if (Page === Inventories) {
+    await user.click(await dialog.findByRole('combobox', { name: /Branch/ }));
+    await user.click(await screen.findByRole('option', { name: 'main' }));
+  }
+  expect(await dialog.findByRole('alert')).toHaveTextContent(reason);
+  const input = dialog.getByPlaceholderText(placeholder);
+  await user.clear(input);
+  await user.type(input, path);
+  expect(input).toHaveValue(path);
+});
+
+it('names the playbook file selector and lists the files of the connection', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  mockVcsSource();
+  vi.mocked(ansiblePlaybooksApi.listVcsFiles).mockResolvedValue({ data: [{ id: 'deploy.yml' }] } as Awaited<ReturnType<typeof ansiblePlaybooksApi.listVcsFiles>>);
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <Playbooks />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await user.click(await screen.findByRole('button', { name: 'New Playbook' }));
+  const dialog = within(screen.getByRole('dialog'));
+  await user.click(await dialog.findByRole('combobox', { name: /Repository/ }));
+  await user.click(await screen.findByRole('option', { name: /acme\/infra/ }));
+  await user.click(await dialog.findByRole('combobox', { name: 'Playbook Path' }));
+  expect(await screen.findByRole('option', { name: 'deploy.yml' })).toBeInTheDocument();
 });

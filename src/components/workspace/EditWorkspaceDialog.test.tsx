@@ -65,6 +65,7 @@ function setup(
   tofuVersion: EffectiveTofuVersion = { value: '1.13.1', level: 'deployment' },
   connections: VCSConnection[] = [],
   agentPool?: EffectiveSetting<string | null>,
+  reselectRepository = false,
 ) {
   vi.mocked(vcsConnectionsApi.list).mockResolvedValue(connections);
   vi.mocked(agentPoolsApi.list).mockResolvedValue(
@@ -91,7 +92,7 @@ function setup(
   const editor = (open: boolean, currentWorkspace: Workspace) => (
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/app/acme/workspaces/network-prod']}>
-        <EditWorkspaceDialog open={open} onOpenChange={onOpenChange} orgName="acme" workspace={currentWorkspace} onUpdated={onUpdated} />
+        <EditWorkspaceDialog open={open} onOpenChange={onOpenChange} orgName="acme" workspace={currentWorkspace} onUpdated={onUpdated} reselectRepository={reselectRepository} />
       </MemoryRouter>
     </QueryClientProvider>
   );
@@ -480,15 +481,31 @@ describe('EditWorkspaceDialog: the connection of a connected workspace', () => {
     auto_apply: true, auto_queue_runs: true,
   };
 
-  function setupConnected(workspace: Workspace) {
+  function setupConnected(workspace: Workspace, reselectRepository = false) {
     const connections = ['a', 'b'].map((name) => ({
       id: `conn-${name}`, provider: 'github', account_name: `account-${name}`, account_type: 'organization', installation_id: name,
     }) as VCSConnection);
     vi.mocked(vcsConnectionsApi.listAllRepositories).mockResolvedValue([]);
     vi.mocked(vcsConnectionsApi.listBranches).mockResolvedValue([]);
     vi.mocked(vcsConnectionsApi.listProjects).mockResolvedValue([]);
-    return setup(workspace, undefined, connections);
+    return setup(workspace, undefined, connections, undefined, reselectRepository);
   }
+
+  it.each(['acme/network', 'acme/renamed', 'Acme/Network'])('keeps the branch when confirming %s', async (fullName) => {
+    const { user } = setupConnected({ ...connected, vcs_repository_current: 'acme/renamed' }, true);
+    vi.mocked(vcsConnectionsApi.listAllRepositories).mockResolvedValue(
+      [{ id: '42', name: 'network', full_name: fullName, private: false, default_branch: 'trunk' }] as Awaited<ReturnType<typeof vcsConnectionsApi.listAllRepositories>>,
+    );
+    await user.click(await dialog().findByRole('combobox', { name: 'Repository *' }));
+    await user.click(await screen.findByRole('option', { name: fullName }));
+    await waitFor(() => {
+      expect(dialog().getByRole('combobox', { name: 'Branch *' })).toHaveTextContent('release');
+    });
+    const [, , data] = await save(user);
+
+    expect(data).toMatchObject({ vcs_repository: fullName, vcs_repository_id: '42' });
+    expect(data.vcs_branch).toBe(fullName === connected.vcs_repository ? undefined : 'release');
+  });
 
   it('sends no repository settings when editing the description', async () => {
     const { user } = setupConnected(connected);
@@ -536,7 +553,7 @@ describe('EditWorkspaceDialog: the connection of a connected workspace', () => {
   ])('sends a new connection and the queue choice only on the first link ($workspace.vcs_repository)', async ({ workspace, autoQueueRuns }) => {
     const { user } = setupConnected(workspace);
     vi.mocked(vcsConnectionsApi.listAllRepositories).mockResolvedValue(
-      [{ id: 1, name: 'edge', full_name: 'acme/edge', private: false, default_branch: 'trunk' }] as unknown as Awaited<ReturnType<typeof vcsConnectionsApi.listAllRepositories>>,
+      [{ id: '1', name: 'edge', full_name: 'acme/edge', private: false, default_branch: 'trunk' }] as unknown as Awaited<ReturnType<typeof vcsConnectionsApi.listAllRepositories>>,
     );
     vi.mocked(vcsConnectionsApi.listBranches).mockResolvedValue(
       [{ name: 'main' }] as unknown as Awaited<ReturnType<typeof vcsConnectionsApi.listBranches>>,
@@ -561,7 +578,7 @@ describe('EditWorkspaceDialog: the connection of a connected workspace', () => {
   ])('saves the branch selection %s', async (option, branch) => {
     const { user } = setupConnected(connected);
     vi.mocked(vcsConnectionsApi.listAllRepositories).mockResolvedValue(
-      [{ id: 1, name: 'network', full_name: 'acme/network', private: false, default_branch: 'trunk' }] as Awaited<ReturnType<typeof vcsConnectionsApi.listAllRepositories>>,
+      [{ id: '1', name: 'network', full_name: 'acme/network', private: false, default_branch: 'trunk' }] as Awaited<ReturnType<typeof vcsConnectionsApi.listAllRepositories>>,
     );
     vi.mocked(vcsConnectionsApi.listBranches).mockResolvedValue(
       [{ name: 'trunk' }, { name: 'feature' }] as Awaited<ReturnType<typeof vcsConnectionsApi.listBranches>>,

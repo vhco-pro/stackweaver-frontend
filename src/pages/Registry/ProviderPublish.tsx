@@ -8,16 +8,17 @@ import { GradientButton } from '@/components/ui/gradient-button';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge } from '@/components/ui/badge';
-import { organizationsApi, registryApi, registryProvidersApi } from '@/api/client';
+import { organizationsApi, registryApi, registryGPGKeysApi, registryProvidersApi } from '@/api/client';
 import { toast } from '@/lib/toast';
 import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
-import { Field } from '@/components/ui/field';
+import { Field, FieldError } from '@/components/ui/field';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Surface } from '@/components/ui/surface';
+import { Textarea } from '@/components/ui/textarea';
 import { formatBytes } from '@/lib/runPlacement';
 import {
   Select,
@@ -34,6 +35,42 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+
+type Archive = {
+  file: File;
+  os: string;
+  arch: string;
+  stored?: boolean;
+  error?: string;
+  conflict?: boolean;
+};
+
+type ProtocolDraft = { value: string; version?: string; published?: string };
+const protocolPattern = /^ *[0-9]+\.[0-9]+( *, *[0-9]+\.[0-9]+)* *$/;
+
+function normalizeVersion(version: string) {
+  return version.trim().replace(/^v/, '');
+}
+
+async function checkArchives(shasums: File, archives: Archive[]) {
+  const entries = new Map<string, Set<string>>();
+  for (const line of (await shasums.text()).split('\n')) {
+    const fields = line.trim().split(/\s+/);
+    if (fields.length < 2 || !/^[a-f0-9]{64}$/i.test(fields[0])) continue;
+    const name = fields[fields.length - 1].replace(/^\*/, '');
+    const hashes = entries.get(name) ?? new Set<string>();
+    hashes.add(fields[0].toLowerCase());
+    entries.set(name, hashes);
+  }
+  if (!crypto.subtle) throw new Error('Open Stackweaver over HTTPS to check archive checksums.');
+  for (const { file } of archives) {
+    const expected = entries.get(file.name);
+    if (!expected) throw new Error(`${file.name} is missing from SHA256SUMS.`);
+    const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
+    const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
+    if (!expected.has(hex)) throw new Error(`Checksum mismatch for ${file.name}. Choose the archive listed in SHA256SUMS.`);
+  }
+}
 
 export default function ProviderPublish() {
   // A provider is addressed by the composite (registry_name, namespace, name): the same name can
@@ -55,16 +92,29 @@ function ProviderPage(
 ) {
   const [versionToDelete, setVersionToDelete] = useState<string>();
   const [retryingOrganization, setRetryingOrganization] = useState(false);
-  const [uploading, setUploading] = useState(false);
   const [version, setVersion] = useState('');
-  const [os, setOs] = useState('');
-  const [arch, setArch] = useState('');
-  const [file, setFile] = useState<File | null>(null);
-  const fileInput = useRef<HTMLInputElement>(null);
+  const [protocolDraft, setProtocolDraft] = useState<ProtocolDraft>();
+  const [keyId, setKeyId] = useState('');
+  const [shasums, setShasums] = useState<File>();
+  const [signature, setSignature] = useState<File>();
+  const [archives, setArchives] = useState<Archive[]>([]);
+  const [uploadStatus, setUploadStatus] = useState('');
+  const [uploadError, setUploadError] = useState('');
+  const [addKeyOpen, setAddKeyOpen] = useState(false);
+  const [publicKey, setPublicKey] = useState('');
+  const formRef = useRef<HTMLFormElement>(null);
+  const archiveInputRef = useRef<HTMLInputElement>(null);
+  const release = version.trim();
+  const normalizedRelease = normalizeVersion(version);
+  const uploading = uploadStatus !== '';
+  const hasStored = archives.some(({ stored }) => stored);
+  const hasOutstanding = archives.some(({ stored }) => !stored);
+  const hasRefusals = archives.some(({ error }) => error);
   const queryClient = useQueryClient();
   const providerKey = ['provider', orgName, registryName, namespace, providerName];
   const versionsKey = ['provider-versions', orgName, registryName, namespace, providerName];
   const storageKey = ['registry-storage', orgName];
+  const signingKeysKey = ['registry-signing-keys', orgName];
 
   const { data: provider = null, isLoading: loading } = useQuery({
     queryKey: providerKey,
@@ -84,13 +134,61 @@ function ProviderPage(
   const versions = useQuery({
     queryKey: versionsKey,
     queryFn: () => registryProvidersApi.listVersions(orgName!, registryName!, namespace!, providerName!),
-    enabled: showVersions && !!provider,
+    enabled: !!provider && (showVersions || (provider.registry_name === 'private' && !!release)),
   });
+  const protocolsForRelease = (items: typeof versions.data) =>
+    items?.find((item) => item.version === normalizedRelease)?.protocols.map((protocol) => protocol.trim()).join(',') || undefined;
+  const publishedProtocols = protocolsForRelease(versions.data);
+  // An edit for a published version applies to the value shown when it was made.
+  const canUseDraft = !publishedProtocols ||
+    (protocolDraft?.version === normalizedRelease && protocolDraft.published === publishedProtocols);
+  const protocols = (canUseDraft ? protocolDraft?.value : undefined) ?? publishedProtocols ?? '5.0';
+  const versionsUnavailable = !versions.data || versions.isError;
+  const signingKeys = useQuery({
+    queryKey: signingKeysKey,
+    queryFn: () => registryGPGKeysApi.list(orgName!),
+    enabled: !!orgName && provider?.registry_name === 'private',
+  });
+  const addKey = useMutation({
+    mutationFn: (armor: string) => {
+      if (!/^-----BEGIN PGP PUBLIC KEY BLOCK-----\s[\s\S]+\s-----END PGP PUBLIC KEY BLOCK-----$/.test(armor) ||
+        armor.includes('PRIVATE KEY BLOCK')) {
+        throw new Error('Paste an ASCII-armored GPG public key.');
+      }
+      return registryGPGKeysApi.create(orgName!, armor);
+    },
+    onSuccess: (id) => {
+      queryClient.setQueryData<string[]>(signingKeysKey, (keys = []) => [...keys, id]);
+      setKeyId(id);
+      setPublicKey('');
+      setAddKeyOpen(false);
+    },
+  });
+
+  const clearDraft = () => {
+    formRef.current?.reset();
+    setVersion('');
+    setProtocolDraft(undefined);
+    setKeyId('');
+    setShasums(undefined);
+    setSignature(undefined);
+    setArchives([]);
+    setUploadError('');
+  };
 
   const removeVersion = useMutation({
     mutationFn: (selectedVersion: string) =>
       registryProvidersApi.deleteVersion(orgName!, registryName!, namespace!, providerName!, selectedVersion),
-    onSuccess: async () => {
+    onSuccess: async (_, deletedVersion) => {
+      if (normalizeVersion(deletedVersion) === normalizedRelease) {
+        if (hasStored) {
+          clearDraft();
+        } else {
+          setProtocolDraft({ value: protocols });
+          setArchives((current) => current.map((archive) => ({ ...archive, error: undefined, conflict: false })));
+          setUploadError('');
+        }
+      }
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: versionsKey }),
         queryClient.invalidateQueries({ queryKey: storageKey, refetchType: 'all' }),
@@ -99,6 +197,9 @@ function ProviderPage(
       toast.success('Provider version deleted');
     },
   });
+  const publishLocked = uploading || removeVersion.isPending;
+  const canUpload = !publishLocked && !!release && !versionsUnavailable && !!protocols.trim() &&
+    signingKeys.data?.includes(keyId) === true && !!shasums && !!signature && hasOutstanding;
 
   const retryOrganization = async () => {
     if (retryingOrganization) return;
@@ -112,36 +213,89 @@ function ProviderPage(
 
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
-
-    if (!version.trim() || !os || !arch || !file) {
-      toast.error('Version, OS, architecture, and file are required');
+    if (!canUpload || !shasums || !signature || !orgName || !registryName || !namespace || !providerName) return;
+    if (!protocolPattern.test(protocols)) {
+      setUploadError('Enter plugin protocols in MAJOR.MINOR format, for example 5.0,6.0.');
+      return;
+    }
+    const uploadProtocols = protocols.replaceAll(' ', '');
+    const platforms = archives.map(({ os, arch }) => `${os}/${arch}`);
+    if (new Set(platforms).size !== platforms.length) {
+      setUploadError('Choose only one archive for each operating system and architecture.');
       return;
     }
 
-    if (!orgName || !registryName || !namespace || !providerName) return;
-
-    setUploading(true);
+    setUploadError('');
+    let storedAny = false;
+    let sawConflict = false;
+    const refusals: string[] = [];
     try {
-      await registryApi.providers.publishPlatform(
-        orgName, registryName, namespace, providerName, version, os, arch, file,
-      );
-      toast.success('Provider binary uploaded successfully');
-      setVersion('');
-      setOs('');
-      setArch('');
-      setFile(null);
-      if (fileInput.current) fileInput.current.value = '';
-      void queryClient.invalidateQueries({ queryKey: providerKey, exact: true });
-      void queryClient.invalidateQueries({ queryKey: versionsKey });
-      void queryClient.invalidateQueries({ queryKey: storageKey });
-    } catch (err: unknown) {
-      console.error('Failed to upload provider binary:', err);
-      const errorMessage = err && typeof err === 'object' && 'message' in err
-        ? String((err).message)
-        : 'Failed to upload provider binary';
-      toast.error(errorMessage);
+      setUploadStatus('Checking archive checksums');
+      try {
+        await checkArchives(shasums, archives.filter(({ stored }) => !stored));
+      } catch (error: unknown) {
+        const description = error instanceof Error ? error.message : 'Check the selected files and try again.';
+        setUploadError(description);
+        toast.error('Checking archive checksums failed', { description });
+        return;
+      }
+
+      setUploadStatus('Checking published protocols');
+      let latestProtocols: string | undefined;
+      try {
+        const { data } = await versions.refetch({ throwOnError: true });
+        latestProtocols = protocolsForRelease(data);
+      } catch (error: unknown) {
+        const description = error instanceof Error ? error.message : 'Reload published versions and try again.';
+        toast.error('Checking published protocols failed', { description });
+        return;
+      }
+      if (latestProtocols && latestProtocols !== publishedProtocols && latestProtocols !== uploadProtocols) {
+        const description = 'The published plugin protocols changed. Review the updated value and upload again.';
+        setProtocolDraft(undefined);
+        setUploadError(description);
+        toast.error('Upload paused', { description });
+        return;
+      }
+
+      for (const [index, archive] of archives.entries()) {
+        if (archive.stored) continue;
+        const { os, arch, file } = archive;
+        const platform = platforms[index];
+        let error: string | undefined;
+        let conflict = false;
+        setUploadStatus(`Uploading ${platform}`);
+        try {
+          await registryApi.providers.publishPlatform(
+            orgName, registryName, namespace, providerName, release, os, arch, file,
+            { keyId, shasums, signature, protocols: uploadProtocols },
+            (seconds) => setUploadStatus(seconds === null
+              ? `Uploading ${platform}`
+              : `Waiting ${seconds} ${seconds === 1 ? 'second' : 'seconds'} to retry ${platform}`),
+          );
+          storedAny = true;
+        } catch (refusal: unknown) {
+          error = refusal instanceof Error ? refusal.message : 'Uploading the archive failed.';
+          conflict = refusal instanceof Error && 'status' in refusal && refusal.status === 409;
+          if (conflict) sawConflict = true;
+          refusals.push(`${platform}: ${error}`);
+        }
+        setArchives((current) => current.map((item, row) => row === index ? { ...item, stored: error === undefined, error, conflict } : item));
+      }
+      if (refusals.length) {
+        if (storedAny) setProtocolDraft({ value: uploadProtocols, version: normalizedRelease, published: latestProtocols });
+        toast.error('Provider archives refused', { description: refusals.join(' | ') });
+      } else {
+        clearDraft();
+        toast.success('Provider archives published');
+      }
     } finally {
-      setUploading(false);
+      if (storedAny || sawConflict) {
+        void queryClient.invalidateQueries({ queryKey: providerKey, exact: true });
+        void queryClient.invalidateQueries({ queryKey: versionsKey });
+        void queryClient.invalidateQueries({ queryKey: storageKey, refetchType: 'all' });
+      }
+      setUploadStatus('');
     }
   };
 
@@ -184,64 +338,162 @@ function ProviderPage(
         }
       />
 
-      {/* Upload Form */}
-      <div className="border rounded-lg p-4 sm:p-6 space-y-6">
-        <h2 className="text-xl font-semibold">Publish Provider Binary</h2>
-        <form onSubmit={(e) => { void handleUpload(e); }} className="space-y-4">
-          <div className="grid gap-4 sm:grid-cols-3">
-            <Field label="Version *" hint="Semantic version (MAJOR.MINOR.PATCH)" hintSize="sm">
-              <Input
-                id="version"
-                value={version}
-                onChange={(e) => setVersion(e.target.value)}
-                placeholder="e.g., 1.0.0"
-                required
-              />
-            </Field>
-            <div>
-              <Label htmlFor="os">Operating System *</Label>
-              <Select value={os} onValueChange={setOs} required>
-                <SelectTrigger id="os">
-                  <SelectValue placeholder="Select OS" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="linux">Linux</SelectItem>
-                  <SelectItem value="darwin">macOS</SelectItem>
-                  <SelectItem value="windows">Windows</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div>
-              <Label htmlFor="arch">Architecture *</Label>
-              <Select value={arch} onValueChange={setArch} required>
-                <SelectTrigger id="arch">
-                  <SelectValue placeholder="Select Arch" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="amd64">amd64</SelectItem>
-                  <SelectItem value="arm64">arm64</SelectItem>
-                  <SelectItem value="386">386</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <Field label="Provider Binary (ZIP) *" hint="Upload the provider binary as a ZIP file" hintSize="sm">
-            <Input
-              ref={fileInput}
-              id="file"
-              type="file"
-              accept=".zip"
-              onChange={(e) => setFile(e.target.files?.[0] || null)}
-              required
-            />
-          </Field>
-          <GradientButton ramp="app" className="w-auto" type="submit" disabled={uploading || !version || !os || !arch || !file}>
-            {uploading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-            <Upload className="h-4 w-4 mr-2" />
-            Upload Binary
-          </GradientButton>
-        </form>
-      </div>
+      {provider.registry_name === 'private' && (
+        <Surface variant="glass" className="space-y-4 p-4 sm:p-6">
+          <h2 className="text-xl font-semibold">Publish Provider Binary</h2>
+          <Dialog open={addKeyOpen} onOpenChange={(open) => {
+            if (addKey.isPending) return;
+            addKey.reset();
+            setPublicKey('');
+            setAddKeyOpen(open);
+          }}>
+            <form ref={formRef} onSubmit={(e) => { void handleUpload(e); }} className="space-y-4">
+              <fieldset disabled={publishLocked} className="min-w-0 space-y-4">
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  <Field label="Version *" hint="Semantic version (MAJOR.MINOR.PATCH)" hintSize="sm">
+                    <Input value={version} onChange={(e) => {
+                      const nextVersion = e.target.value;
+                      if (normalizeVersion(nextVersion) !== normalizedRelease) {
+                        setProtocolDraft((draft) => draft && { value: draft.value });
+                      }
+                      setVersion(nextVersion);
+                    }} placeholder="e.g., 1.0.0" required disabled={hasStored} />
+                  </Field>
+                  <div className="space-y-2">
+                    <Field label="Plugin protocols *" hint="Enter MAJOR.MINOR values separated by commas, for example 5.0,6.0." hintSize="sm">
+                      <Input
+                        value={protocols}
+                        onChange={(e) => setProtocolDraft({ value: e.target.value, version: normalizedRelease, published: publishedProtocols })}
+                        pattern={protocolPattern.source}
+                        required
+                        disabled={hasStored || !release || versionsUnavailable}
+                      />
+                    </Field>
+                    {!!release && versions.isError && !showVersions && (
+                      <>
+                        <FieldError>{versions.error.message}</FieldError>
+                        <Button type="button" variant="outline" onClick={() => { void versions.refetch(); }}>Retry loading versions</Button>
+                      </>
+                    )}
+                    {!!release && versions.isPending && (
+                      <p role="status" className="text-sm text-muted-foreground">Loading published protocols</p>
+                    )}
+                  </div>
+                  {signingKeys.isPending ? (
+                    <div role="status" aria-label="Loading signing keys"><Skeleton className="h-10 w-full" /></div>
+                  ) : signingKeys.isError ? (
+                    <div className="space-y-2">
+                      <FieldError>{signingKeys.error.message}</FieldError>
+                      <Button type="button" variant="outline" onClick={() => { void signingKeys.refetch(); }}>Retry loading signing keys</Button>
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      {signingKeys.data.length === 0 ? (
+                        <p className="text-sm text-muted-foreground">This organization has no registered GPG keys.</p>
+                      ) : (
+                        <Field label="Signing key *" htmlFor="provider-signing-key" hint="Choose the key that signed SHA256SUMS." hintSize="sm">
+                          <Select value={keyId} onValueChange={setKeyId} required disabled={publishLocked || hasStored}>
+                            <SelectTrigger id="provider-signing-key">
+                              <SelectValue placeholder="Select a GPG key" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {signingKeys.data.map((id) => <SelectItem key={id} value={id}>{id}</SelectItem>)}
+                            </SelectContent>
+                          </Select>
+                        </Field>
+                      )}
+                      <DialogTrigger asChild>
+                        <Button type="button" variant="link" className="px-0" disabled={hasStored}>Add a GPG public key</Button>
+                      </DialogTrigger>
+                    </div>
+                  )}
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <Field label="SHA256SUMS *" hint="Include every platform for this version, including any already published." hintSize="sm">
+                    <Input type="file" required disabled={hasStored} onChange={(e) => setShasums(e.target.files?.[0])} />
+                  </Field>
+                  <Field label="SHA256SUMS signature *" hint="Choose the detached signature you created offline." hintSize="sm">
+                    <Input type="file" required disabled={hasStored} onChange={(e) => setSignature(e.target.files?.[0])} />
+                  </Field>
+                </div>
+                <Field label="Platform archives (ZIP) *" hint="Choose one ZIP per platform, using the filenames in SHA256SUMS." hintSize="sm">
+                  <Input ref={archiveInputRef} type="file" accept=".zip" multiple required={!archives.length} disabled={hasStored} onChange={(e) => {
+                    setUploadError('');
+                    setArchives(Array.from(e.target.files ?? [], (file) => {
+                      const match = /_([a-z0-9]+)_([a-z0-9]+)\.zip$/.exec(file.name);
+                      return { file, os: match?.[1] ?? '', arch: match?.[2] ?? '' };
+                    }));
+                  }} />
+                </Field>
+                {archives.length > 0 && (
+                  <ul className="space-y-3">
+                    {archives.map(({ file, os, arch, stored, error, conflict }, index) => (
+                      <li key={`${index}:${file.name}`} className="space-y-2">
+                        <p id={`provider-archive-${index}`} className="break-all text-sm font-medium">{file.name}</p>
+                        {stored ? <p className="text-sm text-muted-foreground">{os}/{arch} stored</p> : (
+                          <div role="group" aria-labelledby={`provider-archive-${index}`} className="grid gap-3 sm:grid-cols-2">
+                            <Field label="Operating system *">
+                              <Input value={os} placeholder="e.g., linux" pattern="[a-z0-9_]+" required onChange={(e) => {
+                                const os = e.target.value;
+                                setArchives((current) => current.map((item, row) => row === index ? { ...item, os, error: undefined, conflict: false } : item));
+                              }} />
+                            </Field>
+                            <Field label="Architecture *">
+                              <Input value={arch} placeholder="e.g., amd64" pattern="[a-z0-9_]+" required onChange={(e) => {
+                                const arch = e.target.value;
+                                setArchives((current) => current.map((item, row) => row === index ? { ...item, arch, error: undefined, conflict: false } : item));
+                              }} />
+                            </Field>
+                          </div>
+                        )}
+                        {error && <FieldError>{error}</FieldError>}
+                        {conflict && (
+                          <Button type="button" variant="outline" onClick={() => {
+                            if (archiveInputRef.current) archiveInputRef.current.value = '';
+                            setArchives((current) => current.filter((_, row) => row !== index));
+                            setUploadError('');
+                          }}>
+                            Remove {os}/{arch} archive
+                          </Button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </fieldset>
+              {uploadError && <FieldError>{uploadError}</FieldError>}
+              <p role="status" className={uploading ? 'text-sm text-muted-foreground' : 'sr-only'}>{uploadStatus}</p>
+              <div className="flex flex-wrap gap-3">
+                <GradientButton ramp="app" className="w-auto" type="submit" disabled={!canUpload}>
+                  {uploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
+                  {hasRefusals ? 'Retry remaining archives' : 'Upload archives'}
+                </GradientButton>
+                {hasStored && <Button variant="outline" type="button" disabled={publishLocked} onClick={clearDraft}>Clear publish form</Button>}
+              </div>
+            </form>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Add a GPG public key</DialogTitle>
+                <DialogDescription>Register the public key for the organization. Keep the private key in your signing environment.</DialogDescription>
+              </DialogHeader>
+              <form className="space-y-4" onSubmit={(e) => {
+                e.preventDefault();
+                if (!addKey.isPending) addKey.mutate(publicKey.trim());
+              }}>
+                <Field label="GPG public key">
+                  <Textarea value={publicKey} onChange={(e) => setPublicKey(e.target.value)} required disabled={addKey.isPending} />
+                </Field>
+                {addKey.error && <FieldError>{addKey.error.message}</FieldError>}
+                <DialogFooter>
+                  <GradientButton ramp="app" className="w-auto" type="submit" disabled={!publicKey.trim() || addKey.isPending}>
+                    {addKey.isPending ? 'Adding key...' : 'Add key'}
+                  </GradientButton>
+                </DialogFooter>
+              </form>
+            </DialogContent>
+          </Dialog>
+        </Surface>
+      )}
 
       {(showVersions || showOrganizationRetry) && (
         <Surface variant="glass" className="space-y-4 p-4 sm:p-6">
@@ -297,7 +549,7 @@ function ProviderPage(
                       {published.can_delete && (
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" aria-label={`Actions for version ${published.version}`}>
+                            <Button variant="ghost" size="icon" aria-label={`Actions for version ${published.version}`} disabled={uploading}>
                               <MoreVertical className="h-4 w-4" />
                             </Button>
                           </DropdownMenuTrigger>
@@ -332,7 +584,7 @@ function ProviderPage(
         loading={removeVersion.isPending}
         error={removeVersion.error?.message}
         onConfirm={() => {
-          if (versionToDelete !== undefined) removeVersion.mutate(versionToDelete);
+          if (!uploading && versionToDelete !== undefined) removeVersion.mutate(versionToDelete);
         }}
       />
     </Page>

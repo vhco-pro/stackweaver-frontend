@@ -1,5 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
+import { EditRepositoryDialog } from '@/components/vcs/EditRepositoryDialog';
+import { RepositoryRename, RepositoryStatusNotice } from '@/components/vcs/RepositoryStatusNotice';
 import { ReadError } from '@/components/layout/ReadError';
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import { Package, Upload, Tag, Download, ExternalLink, Clock, Settings, Code, Copy, CheckCircle2, Trash2, AlertTriangle } from 'lucide-react';
@@ -31,7 +33,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
-import { getVcsProviderIcon, getVcsRepoUrl } from '@/lib/vcs';
+import { currentRepository, linkedRepository, getVcsProviderIcon, getVcsRepoUrl } from '@/lib/vcs';
 // eslint-disable-next-line no-restricted-imports -- legitimate dependency-based effect
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -291,6 +293,7 @@ function ModulePage({ orgName, moduleName, provider }: { orgName?: string; modul
   const [copyConfigFailed, setCopyConfigFailed] = useState(false);
   const [failedDefaultId, setFailedDefaultId] = useState<string | null>(null);
   const [copiedDefaultId, setCopiedDefaultId] = useState<string | null>(null);
+  const [editRepositoryOpen, setEditRepositoryOpen] = useState(false);
   const [manageDialogOpen, setManageDialogOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState<{ kind: ConfirmKind; version?: string } | null>(null);
@@ -511,25 +514,40 @@ function ModulePage({ orgName, moduleName, provider }: { orgName?: string; modul
                   </>
                 )}
                 {module.vcs_repository && (() => {
-                  const repoUrl = getVcsRepoUrl(module.vcs_provider ?? '', module.vcs_repository ?? '', module.vcs_account_name);
+                  const repoUrl = getVcsRepoUrl(module.vcs_provider ?? '', linkedRepository(module), module.vcs_account_name);
                   return repoUrl ? (
                     <a href={repoUrl} target="_blank" rel="noopener noreferrer"
                       className="flex items-center gap-1.5 hover:underline max-sm:min-h-11">
                       {getVcsProviderIcon(module.vcs_provider ?? '', 'h-3.5 w-3.5 dark:text-white')}
-                      <span>{module.vcs_repository}</span>
+                      <span>{currentRepository(module)}</span>
                       <ExternalLink className="h-3 w-3" />
                     </a>
                   ) : (
                     <span className="flex items-center gap-1.5">
                       {getVcsProviderIcon(module.vcs_provider ?? '', 'h-3.5 w-3.5 dark:text-white')}
-                      <span>{module.vcs_repository}</span>
+                      <span>{currentRepository(module)}</span>
                     </span>
                   );
                 })()}
+                <RepositoryRename configured={module.vcs_repository} current={module.vcs_repository_current} />
               </div>
             </>
           }
         />
+
+        <div className="mb-6 empty:hidden">
+          <RepositoryStatusNotice status={module.vcs_status} account={module.vcs_account_name}
+            organization={orgName ?? ''} onChooseRepository={() => { setEditRepositoryOpen(true); }} />
+        </div>
+        {editRepositoryOpen && orgName && moduleName && provider && (
+          <EditRepositoryDialog organization={orgName} connectionId={module.vcs_connection_id}
+            onClose={() => { setEditRepositoryOpen(false); }}
+            onSave={async source => {
+              await registryApi.modules.update(orgName, moduleName, provider, source);
+              await moduleQuery.refetch();
+              toast.success('Repository updated');
+            }} />
+        )}
 
         <div className="flex flex-col gap-6 lg:flex-row">
           {/* Main Content */}
@@ -992,6 +1010,12 @@ function ModulePage({ orgName, moduleName, provider }: { orgName?: string; modul
               Manage versions and delete options for this module.
             </DialogDescription>
           </DialogHeader>
+          {module.vcs_status && (
+            <Button variant="outline" onClick={() => { setManageDialogOpen(false); setEditRepositoryOpen(true); }}>
+              Change repository
+            </Button>
+          )}
+
           <div className="space-y-4">
             {/* Delete Selected Version - Only show if a version is selected */}
             {selectedVersion && (

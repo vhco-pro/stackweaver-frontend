@@ -64,7 +64,7 @@ export function PlaybookSourcePicker({ organizationName, projectId, playbooks, o
     projectId ?? 'none',
   );
 
-  const manualFile = !vcsCanBrowse(browser.connection, 'file-browsing');
+  const manualFile = !!browser.filesError || !vcsCanBrowse(browser.connection, 'file-browsing');
   const picker = manualFile ? {
     ...browser,
     selectConnection: (id: string) => { browser.selectConnection(id); onChange(null); },
@@ -88,7 +88,7 @@ export function PlaybookSourcePicker({ organizationName, projectId, playbooks, o
 
   const handleFilePick = (path: string) => {
     setPickedPath(path);
-    const playbookId = registeredId(browser.files.find((f) => f.path === path));
+    const playbookId = manualFile ? undefined : registeredId(browser.files.find((f) => f.path === path));
     if (playbookId) {
       // Already registered: behave exactly like picking it from the dropdown.
       onChange({ kind: 'registered', playbookId });
@@ -97,6 +97,7 @@ export function PlaybookSourcePicker({ organizationName, projectId, playbooks, o
         kind: 'file',
         connectionId: browser.connectionId,
         repository: browser.repository,
+        ...(browser.repositoryId && { repositoryId: browser.repositoryId }),
         branch: browser.branch,
         path,
       });
@@ -144,6 +145,7 @@ export function PlaybookSourcePicker({ organizationName, projectId, playbooks, o
           {browser.connectionId && browser.repository && browser.branch && (
             <div className="space-y-2">
               <Label htmlFor="playbooksourcepicker-playbook-file">Playbook File *</Label>
+              {browser.filesError && <p role="alert" className="text-sm text-destructive">{browser.filesError.message}</p>}
               {manualFile ? (
                 <Input id="playbooksourcepicker-playbook-file" placeholder="playbooks/site.yml" disabled={disabled}
                   value={value?.kind === 'file' && value.connectionId === browser.connectionId &&

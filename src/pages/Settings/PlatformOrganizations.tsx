@@ -1,26 +1,21 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { Fragment, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { Building2, MoreVertical, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { Field } from '@/components/ui/field';
-import { GradientButton } from '@/components/ui/gradient-button';
-import { Input } from '@/components/ui/input';
 import { SearchField } from '@/components/ui/search-field';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Page, PageDialogContent } from '@/components/layout/Page';
+import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { RecentlyDeletedOrganizations } from '@/components/settings/RecentlyDeleted';
+import { OrganizationLimitsDialog } from '@/components/platform/OrganizationLimitsDialog';
 import { PlatformNotFound } from '@/components/platform/PlatformNotFound';
 import { isNotFound, retryUnlessNotFound } from '@/components/platform/notFound';
 import { adminOrganizationsApi, adminUsageApi, organizationsApi, type AdminOrganization } from '@/api/client';
-import { parseRegistryStorageLimit } from '@/lib/runPlacement';
-import { toast } from '@/lib/toast';
 import { glassDivider } from '@/lib/surfaces';
 import { Surface } from '@/components/ui/surface';
 import { UsageLoadError, UsageLoading, UsageSummaryPanel } from '@/components/usage/UsageSummaryPanel';
@@ -40,61 +35,6 @@ function OrganizationUsage({ id }: { id: string }) {
   if (isError) return <UsageLoadError retry={() => { void refetch(); }} />;
   if (!data) return <UsageLoading />;
   return <UsageSummaryPanel current={data} scope="platform" organization={id} />;
-}
-
-function StorageLimitDialog({ name, limit, onClose }: { name: string; limit: number; onClose: () => void }) {
-  const client = useQueryClient();
-  const [value, setValue] = useState(limit > 0 ? String(limit / 1024 ** 3) : '');
-  const { bytes, error: validation } = parseRegistryStorageLimit(value);
-  const save = useMutation({
-    mutationFn: (bytes: number) => adminOrganizationsApi.update(name, { registryStorageLimit: bytes }),
-    onSuccess: async () => {
-      await Promise.all([
-        client.invalidateQueries({ queryKey: ['platform-organizations'] }),
-        client.invalidateQueries({ queryKey: ['orgSettings', name] }),
-        client.invalidateQueries({ queryKey: ['organization', name] }),
-        client.invalidateQueries({ queryKey: ['registry-storage', name] }),
-      ]);
-      onClose();
-      toast.success('Registry storage limit saved');
-    },
-  });
-  const canSave = bytes !== undefined && bytes !== limit && !save.isPending;
-
-  return (
-    <Dialog open onOpenChange={(open) => { if (!open && !save.isPending) onClose(); }}>
-      <PageDialogContent>
-        <form
-          className="space-y-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (canSave) save.mutate(bytes);
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>Registry storage limit for {name}</DialogTitle>
-            <DialogDescription>Set how much storage this organization can use for registry files.</DialogDescription>
-          </DialogHeader>
-          <Field
-            label="Storage limit (GiB)"
-            hint="Leave empty to use the deployment default."
-            error={validation ?? save.error?.message}
-          >
-            <Input
-              inputMode="decimal"
-              value={value}
-              onChange={(event) => { setValue(event.target.value); save.reset(); }}
-              disabled={save.isPending}
-            />
-          </Field>
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={save.isPending}>Cancel</Button>
-            <GradientButton ramp="app" type="submit" className="w-auto" disabled={!canSave}>Save storage limit</GradientButton>
-          </DialogFooter>
-        </form>
-      </PageDialogContent>
-    </Dialog>
-  );
 }
 
 // Settings -> Organizations lists every organization on the installation.
@@ -287,7 +227,7 @@ export default function PlatformOrganizations() {
                                   </DropdownMenuTrigger>
                                   <DropdownMenuContent align="end">
                                     <DropdownMenuItem onSelect={() => { setEditing(org); }}>
-                                      Set registry storage limit
+                                      {org.hosted_placement_group !== undefined ? 'Edit limits' : 'Set registry storage limit'}
                                     </DropdownMenuItem>
                                   </DropdownMenuContent>
                                 </DropdownMenu>
@@ -359,8 +299,8 @@ export default function PlatformOrganizations() {
           </Surface>
         </section>
       )}
-      {editing?.registry_storage_limit !== undefined && (
-        <StorageLimitDialog name={editing.name} limit={editing.registry_storage_limit} onClose={() => { setEditing(undefined); }} />
+      {editing && (
+        <OrganizationLimitsDialog key={editing.name} organization={editing} onClose={() => { setEditing(undefined); }} />
       )}
       {data && <RecentlyDeletedOrganizations onChanged={async () => {
         await Promise.all([

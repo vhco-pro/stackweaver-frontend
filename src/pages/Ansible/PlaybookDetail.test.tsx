@@ -15,8 +15,9 @@ import {
   ansiblePlaybooksApi,
   ansibleSchedulesApi,
 } from '@/api/ansible';
-import { vcsConnectionsApi } from '@/api/client';
+import { vcsConnectionsApi, type Repository } from '@/api/client';
 import { HOST_STATUS_META } from '@/components/ansible/hostStatus';
+import { toast } from '@/lib/toast';
 import type { JsonApiResource } from '@/utils/jsonapi';
 import PlaybookDetail from './PlaybookDetail';
 
@@ -63,6 +64,14 @@ const SHA = '4f2c9e1a7b3d5e8f0a1b2c3d4e5f6a7b8c9d0e1f';
 const HOUR_AGO = new Date(Date.now() - 3_600_000).toISOString();
 
 type Attrs = Record<string, unknown>;
+
+function repositoryOption(id: string, fullName: string): Repository {
+  const url = `https://github.com/${fullName}`;
+  return {
+    id, full_name: fullName, name: fullName.split('/')[1], private: false, default_branch: 'main',
+    description: '', url, clone_url: `${url}.git`, ssh_url: `git@github.com:${fullName}.git`,
+  };
+}
 
 function playbookResource(attrs: Attrs = {}, vcs = true): JsonApiResource {
   return {
@@ -198,6 +207,54 @@ describe('landing', () => {
     await loaded();
     expect(screen.getByTestId('source-card')).toHaveTextContent('No repository: this playbook is not connected to version control');
     expect(screen.getByRole('button', { name: /Sync now/ })).toBeDisabled();
+  });
+
+  it('shows the renamed repository and opens the current path', async () => {
+    serve(playbookResource({ 'vcs-repository-current': 'acme/renamed', 'vcs-status': 'connected' }));
+    renderPage();
+    await loaded();
+    const card = within(screen.getByTestId('source-card'));
+    expect(card.getByText('Renamed from acme/infra')).toBeInTheDocument();
+    expect(card.getByRole('link', { name: 'acme/renamed' })).toHaveAttribute('href', 'https://github.com/acme/renamed');
+  });
+
+  it('opens the repository picker to confirm a name with no stored ID', async () => {
+    serve(playbookResource({ 'vcs-status': 'confirm-repository' }));
+    renderPage();
+    await loaded();
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm repository' }));
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+  });
+
+  it.each(['acme/infra', 'acme/renamed'])('keeps the branch and path when confirming %s', async (repository) => {
+    serve(playbookResource({ 'vcs-status': 'confirm-repository', 'vcs-repository-current': 'acme/renamed' }));
+    vi.mocked(vcsConnectionsApi.listAllRepositories).mockResolvedValueOnce([repositoryOption('42', repository)]);
+    vi.mocked(vcsConnectionsApi.listBranches).mockResolvedValueOnce([{ name: 'stable', protected: false, commit: { sha: SHA, url: '' } }]);
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm repository' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await userEvent.click(await dialog.findByRole('combobox', { name: 'Repository *' }));
+    await userEvent.click(await screen.findByRole('option', { name: repository }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Save Changes' }));
+    expect(ansiblePlaybooksApi.update).toHaveBeenCalledWith('pb-1', expect.objectContaining({
+      vcs_repository: repository,
+      vcs_repository_id: '42',
+      vcs_branch: 'stable',
+      playbook_path: 'playbooks/patching/site.yml',
+    }));
+  });
+
+  it('requires a branch when changing the repository', async () => {
+    serve(playbookResource({ 'vcs-status': 'confirm-repository' }));
+    vi.mocked(vcsConnectionsApi.listAllRepositories).mockResolvedValueOnce([repositoryOption('43', 'acme/other')]);
+    renderPage();
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm repository' }));
+    const dialog = within(screen.getByRole('dialog'));
+    await userEvent.click(await dialog.findByRole('combobox', { name: 'Repository *' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'acme/other' }));
+    await userEvent.click(dialog.getByRole('button', { name: 'Save Changes' }));
+    expect(toast.error).toHaveBeenCalledWith('Choose a branch');
+    expect(ansiblePlaybooksApi.update).not.toHaveBeenCalled();
   });
 
   it('links the repository and the file at the snapshot commit', async () => {
@@ -424,7 +481,7 @@ describe('against an API without the additions', () => {
     // No P5: Source reads the file live at the cached commit, not the branch head.
     await user.click(screen.getByRole('tab', { name: /Source/ }));
     await waitFor(() => { expect(screen.getByTestId('source-origin')).toHaveTextContent(`at ${SHA.slice(0, 7)}`); });
-    expect(vcsConnectionsApi.getFileContent).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), expect.anything(), SHA);
+    expect(vcsConnectionsApi.getFileContent).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), expect.anything(), SHA, undefined);
     expect(errors).not.toHaveBeenCalled();
   });
 });
@@ -450,10 +507,10 @@ describe('edit dialog', () => {
     vi.mocked(vcsConnectionsApi.listProjects).mockResolvedValueOnce([
       { id: 'ops', name: 'Operations' }, { id: 'other', name: 'Other project' },
     ]);
-    const repository = { id: 1, description: '', private: false, default_branch: 'stable', url: '', clone_url: '', ssh_url: '' };
+    const repository = { id: '1', description: '', private: false, default_branch: 'stable', url: '', clone_url: '', ssh_url: '' };
     vi.mocked(vcsConnectionsApi.listAllRepositories)
       .mockResolvedValueOnce([{ ...repository, name: 'infra', full_name: 'acme/infra' }])
-      .mockResolvedValueOnce([{ ...repository, id: 2, name: 'other', full_name: 'acme/other' }]);
+      .mockResolvedValueOnce([{ ...repository, id: '2', name: 'other', full_name: 'acme/other' }]);
     const user = userEvent.setup();
     serve(playbookResource());
     renderPage();

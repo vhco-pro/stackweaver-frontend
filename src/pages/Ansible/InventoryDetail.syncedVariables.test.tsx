@@ -131,4 +131,19 @@ describe('InventoryDetail synced variables', () => {
     expect(screen.getByText('hand')).toBeInTheDocument();
     expect(screen.getByText('ops')).toBeInTheDocument();
   });
+
+  it('shows the text the API gives for each variable, with every digit of a number', async () => {
+    const attributes = {
+      variables: { account: 1 },
+      'variables-display': { account: '9007199254740993' },
+      'synced-variables': { rack: 2 },
+      'synced-variables-display': { rack: '9007199254740995' },
+    };
+    mockInventory(attributes, attributes);
+    await openGroups();
+    for (const level of ['All hosts', 'web']) {
+      expect(within(screen.getByRole('region', { name: `${level}: variables` })).getByText('9007199254740993')).toBeInTheDocument();
+      expect(within(screen.getByRole('region', { name: `${level}: variables from sync` })).getByText('9007199254740995')).toBeInTheDocument();
+    }
+  });
 });

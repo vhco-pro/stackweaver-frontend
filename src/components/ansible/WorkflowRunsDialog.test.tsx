@@ -181,6 +181,23 @@ describe('WorkflowRunsDialog', () => {
     expect(screen.queryByText('Queued')).toBeNull();
   });
 
+  it('shows the API reason under the failed step that reported it', async () => {
+    const reason = "the node's verbosity differs from the job template's. Set the node's verbosity to 0 to inherit the template's verbosity";
+    steps = [step('build', 'failed', { 'status-reason': reason }), step('deploy', 'failed')];
+    open(RUN);
+
+    const build = within(await screen.findByTestId('workflow-step-build'));
+    expect(build.getByText('Failed')).toBeInTheDocument();
+    expect(build.getByText(reason)).toBeInTheDocument();
+    expect(screen.getByTestId('workflow-step-deploy')).toHaveTextContent(/^deployjob_templateFailed$/);
+  });
+
+  it.each(['canceled', 'skipped'])('shows the API reason under a %s step', async (status) => {
+    steps = [step('build', status, { 'status-reason': 'the launcher did not confirm the stop' })];
+    open(RUN);
+    expect(within(await screen.findByTestId('workflow-step-build')).getByText('the launcher did not confirm the stop')).toBeInTheDocument();
+  });
+
   // The published job values spec (#1629, AC-14).
   describe('values from earlier nodes', () => {
     const names = (received: string[], withheld: { name: string; reason: string }[] = [], hidden = 0, omitted = 0) =>

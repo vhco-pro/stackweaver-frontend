@@ -18,10 +18,12 @@ export function useVcsRepoBrowser(
   enabled: boolean,
   initial?: { connectionId?: string; repository?: string; branch?: string },
   projectFilter = 'none',
+  options?: { branches?: boolean; files?: boolean },
 ) {
   const [chosenConnectionId, setChosenConnectionId] = useState(initial?.connectionId || undefined);
   const [vcsProject, setVcsProject] = useState('');
   const [repository, setRepository] = useState(initial?.repository ?? '');
+  const [repositoryId, setRepositoryId] = useState<string>();
   const [branch, setBranch] = useState(initial?.branch ?? '');
 
   const { data: connections = [], isLoading: loadingConnections,
@@ -47,40 +49,42 @@ export function useVcsRepoBrowser(
 
   const connectionUnavailable = loadedConnections && !!connectionId && !connection;
 
-  const { data: repositories = [], isLoading: loadingRepos } = useQuery({
+  const { data: repositories = [], isLoading: loadingRepos, error: reposError } = useQuery({
     queryKey: ['vcsRepoBrowserRepos', connectionId, vcsProject],
     queryFn: () => vcsConnectionsApi.listAllRepositories(connectionId, vcsProject || undefined),
     enabled: enabled && !!connection && vcsCanBrowse(connection, 'repository-listing'),
   });
 
-  const { data: branches = [], isLoading: loadingBranches } = useQuery({
-    queryKey: ['vcsRepoBrowserBranches', connectionId, repository],
+  const { data: branches = [], isLoading: loadingBranches, error: branchesError } = useQuery({
+    queryKey: ['vcsRepoBrowserBranches', connectionId, repository, repositoryId],
     queryFn: async () => {
       const [owner, repo] = repository.split('/');
-      const res = await vcsConnectionsApi.listBranches(connectionId, owner, repo);
+      const res = await vcsConnectionsApi.listBranches(connectionId, owner, repo, undefined, undefined, repositoryId);
       return res || [];
     },
-    enabled: enabled && !!connection && vcsCanBrowse(connection, 'repository-listing') && repository.includes('/'),
+    enabled: enabled && options?.branches !== false && !!connection && vcsCanBrowse(connection, 'repository-listing') && repository.includes('/'),
   });
 
-  const { data: files = [], isLoading: loadingFiles } = useQuery({
-    queryKey: ['vcsRepoBrowserFiles', organizationName, projectFilter, connectionId, repository, branch],
+  const { data: files = [], isLoading: loadingFiles, error: filesError } = useQuery({
+    queryKey: ['vcsRepoBrowserFiles', organizationName, projectFilter, connectionId, repository, repositoryId, branch],
     queryFn: async () => {
       const res = await ansiblePlaybooksApi.listVcsFiles(organizationName, {
         vcs_connection_id: connectionId,
         repository,
+        ...(repositoryId && { repository_id: repositoryId }),
         branch,
         project_id: projectFilter === 'none' ? undefined : projectFilter,
       });
       return (res.data || []).map(getPlaybookFileFromJsonApi);
     },
-    enabled: enabled && !!connection && vcsCanBrowse(connection, 'file-browsing') && repository.includes('/') && !!branch,
+    enabled: enabled && options?.files !== false && !!connection && vcsCanBrowse(connection, 'file-browsing') && repository.includes('/') && !!branch,
   });
 
   const selectConnection = (id: string) => {
     setChosenConnectionId(id);
     setVcsProject('');
     setRepository('');
+    setRepositoryId(undefined);
     setBranch('');
   };
 
@@ -89,6 +93,7 @@ export function useVcsRepoBrowser(
     setChosenConnectionId(connectionId);
     setVcsProject(project);
     setRepository('');
+    setRepositoryId(undefined);
     setBranch('');
   };
 
@@ -96,6 +101,7 @@ export function useVcsRepoBrowser(
     setChosenConnectionId(connectionId);
     setRepository(fullName);
     const repo = repositories.find((r) => r.full_name === fullName);
+    setRepositoryId(repo?.id || undefined);
     setBranch(repo?.default_branch || '');
   };
 
@@ -105,9 +111,9 @@ export function useVcsRepoBrowser(
   };
 
   return {
-    connectionId, vcsProject, repository, branch,
+    connectionId, vcsProject, repository, repositoryId, branch,
     connection, connections, repositories, branches, files, connectionUnavailable, projectFilter,
-    loadingConnections, connectionsError, refetchConnections, loadingRepos, loadingBranches, loadingFiles,
+    loadingConnections, connectionsError, refetchConnections, loadingRepos, reposError, loadingBranches, branchesError, loadingFiles, filesError,
     selectConnection, selectVcsProject, selectRepository, selectBranch,
   };
 }

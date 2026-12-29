@@ -20,6 +20,7 @@ import { ProviderLockPanel } from '@/components/runs/ProviderLockPanel';
 import { PlacementRecord, QueueReasonNotice } from '@/components/runners/PlacementRecord';
 import { hasPlacement } from '@/lib/placement';
 import { ErrorDisplay } from '@/components/runs/ErrorDisplay';
+import { KeptStateNotice } from '@/components/runs/KeptStates';
 import { LostApplyRequeue } from '@/components/runs/LostApplyRequeue';
 import { isLostApply } from '@/lib/lostApply';
 import { WarningDisplay } from '@/components/runs/WarningDisplay';
@@ -618,6 +619,10 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
 
         <QueueReasonNotice placement={placement} />
 
+        {/* A plan never writes state, so only a run that applies can have one kept. */}
+        {!run.plan_only && run.operation !== 'plan-only' && run.workspace_id && (
+          <KeptStateNotice runId={run.id} workspaceId={run.workspace_id} settled={runSettled} />
+        )}
         {(showStatusDetail || planDeadline) && (
           <Surface className="space-y-1 px-4 py-3 text-sm" role="status">
             {showStatusDetail && <p>{run.status_detail}</p>}
