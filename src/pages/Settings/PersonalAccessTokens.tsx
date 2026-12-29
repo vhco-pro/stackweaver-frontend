@@ -18,6 +18,7 @@ import { cn } from '@/lib/utils';
 import { dangerGhostIcon } from '@/lib/surfaces';
 import { tokensApi, type CreateUserTokenResponse } from '@/api/client';
 import { usePlatformAdmin } from '@/hooks/usePlatformAdmin';
+import { endOfLocalDay, todayLocalDate } from '@/lib/expiryDate';
 import { toast } from '@/lib/toast';
 
 // Personal (user-bound) access tokens. These act as the user across every
@@ -68,11 +69,7 @@ export default function PersonalAccessTokens() {
       if (isSiteAdmin && newTokenPlatformAdmin) {
         data.platform_admin = true;
       }
-      if (newTokenExpiry) {
-        const selectedDate = new Date(newTokenExpiry);
-        selectedDate.setHours(23, 59, 59, 999);
-        data.expires_at = selectedDate.toISOString();
-      }
+      if (newTokenExpiry) data.expires_at = endOfLocalDay(newTokenExpiry);
 
       const response = await tokensApi.create(data);
       setNewlyCreatedToken(response);
@@ -237,7 +234,7 @@ export default function PersonalAccessTokens() {
               <DateInput
                 id="token-expiry"
                 value={newTokenExpiry}
-                min={new Date().toISOString().split('T')[0]}
+                min={todayLocalDate()}
                 disabled={creatingToken}
                 onValueChange={setNewTokenExpiry}
               />

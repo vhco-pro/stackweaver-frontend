@@ -32,7 +32,7 @@ export function TeamPicker({ org, excludedIds, selected, onSelect, disabled }: {
     queryKey: ['teams', org, 'picker', q],
     queryFn: ({ pageParam }) => teamsApi.list(org, { q, page: pageParam, pageSize: 100 }),
     initialPageParam: 1,
-    getNextPageParam: page => page.meta?.pagination['next-page'] ?? undefined,
+    getNextPageParam: page => page.meta?.pagination?.['next-page'] ?? undefined,
     enabled: open && !searching,
     retry: false,
   });

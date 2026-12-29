@@ -94,3 +94,51 @@ describe('PersonalAccessTokens: platform admin tokens', () => {
     });
   });
 });
+
+describe('PersonalAccessTokens: the expiry date', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    platform.isSiteAdmin = false;
+    vi.mocked(tokensApi.list).mockResolvedValue([]);
+    vi.mocked(tokensApi.create).mockResolvedValue({ id: 't-9', token: 'tfe-x', description: 'CI', created_at: '2026-10-24T00:00:00Z', platform_admin: false });
+  });
+
+  const openForm = async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click((await screen.findAllByRole('button', { name: /Create Token/ }))[0]);
+    await user.type(screen.getByLabelText('Description'), 'CI');
+    return { user, expiry: screen.getByLabelText('Expiry Date (Optional)') };
+  };
+
+  it('is sent when the form is submitted with Enter from the date field', async () => {
+    const { user, expiry } = await openForm();
+    await user.type(expiry, '2099-01-31{Enter}');
+    await waitFor(() => { expect(tokensApi.create).toHaveBeenCalledTimes(1); });
+    // The end of that day where the person is.
+    expect(vi.mocked(tokensApi.create).mock.calls[0][0].expires_at).toBe(new Date(2099, 0, 31, 23, 59, 59, 999).toISOString());
+  });
+
+  it.each([
+    ['a date it cannot read', '2099/01/31x'],
+    ['a date in the past', '2020-01-31'],
+  ])('creates no token for %s', async (_what, typed) => {
+    const { user, expiry } = await openForm();
+    await user.type(expiry, typed);
+    const form = expiry.closest('form') as HTMLFormElement;
+    await user.click(within(form).getByRole('button', { name: 'Create Token' }));
+    expect(tokensApi.create).not.toHaveBeenCalled();
+    // The typed text stays, marked, rather than reading as "no expiry".
+    expect(expiry).toHaveValue(typed);
+    expect(expiry).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('creates a token without an expiry when the date is cleared again', async () => {
+    const { user, expiry } = await openForm();
+    await user.type(expiry, '2099-01-31');
+    await user.clear(expiry);
+    await user.keyboard('{Enter}');
+    await waitFor(() => { expect(tokensApi.create).toHaveBeenCalledWith({ description: 'CI' }); });
+  });
+});

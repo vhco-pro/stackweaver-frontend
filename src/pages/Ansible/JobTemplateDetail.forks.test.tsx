@@ -130,7 +130,7 @@ describe('JobTemplateDetail forks (#1607)', () => {
     vi.mocked(ansibleSchedulesApi.list).mockResolvedValue({ data: [] });
     vi.mocked(agentPoolsApi.list).mockResolvedValue({
       data: [],
-      meta: { pagination: { 'current-page': 1, 'page-size': 20, 'total-count': 0 } },
+      meta: { pagination: { 'current-page': 1, 'page-size': 20, 'total-count': 0, 'prev-page': null, 'next-page': null, 'total-pages': 1 } },
     });
     vi.mocked(effectiveSettingsApi.get).mockResolvedValue({
       run_timeout: { value: 7200, level: 'deployment' },

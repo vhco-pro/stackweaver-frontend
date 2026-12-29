@@ -111,6 +111,8 @@ import {
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 
+const PASSWORD_TYPES: ReadonlySet<CredentialType> = new Set(['machine-ssh', 'registry', 'vmware']);
+
 const CREDENTIAL_TYPES: { value: CredentialType; label: string; description: string }[] = [
   { value: 'ssh', label: 'SSH', description: 'SSH private key authentication' },
   { value: 'machine-ssh', label: 'Machine SSH', description: 'Username/password for SSH' },
@@ -292,6 +294,7 @@ export default function Credentials() {
 
   // Filter credentials
   const filteredCredentials = credentials.filter((cred) =>
+    (!listedType || cred.type === listedType) &&
     (!customFilter || cred.credential_type_id === customFilter) &&
     (cred.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
     cred.description?.toLowerCase().includes(searchQuery.toLowerCase()))
@@ -388,9 +391,8 @@ export default function Credentials() {
       return;
     }
 
-    // A registry credential is a username and a password or token, edited like Machine SSH.
-    const isMachineSsh = credentialToEdit.type === 'machine-ssh' || credentialToEdit.type === 'registry';
-    if (isMachineSsh && editForm.newPassword !== '') {
+    const editsPassword = PASSWORD_TYPES.has(credentialToEdit.type);
+    if (editsPassword && editForm.newPassword !== '') {
       if (editForm.newPassword !== editForm.confirmPassword) {
         toast.error('New password and confirm password do not match');
         return;
@@ -409,17 +411,17 @@ export default function Credentials() {
     setSaving(true);
     try {
       const payload: Parameters<typeof ansibleCredentialsApi.update>[1] = {
-        name: editForm.name,
-        description: editForm.description || undefined,
+        ...(editForm.name !== credentialToEdit.name && { name: editForm.name }),
+        ...(editForm.description !== (credentialToEdit.description ?? '') && { description: editForm.description }),
       };
       if (editForm.projectId !== credentialToEdit.project_id) {
         payload.project_id = editForm.projectId;
       }
-      const isSshOrMachineSsh = credentialToEdit.type === 'ssh' || isMachineSsh;
-      if (isSshOrMachineSsh && editForm.username !== undefined) {
+      const editsUsername = credentialToEdit.type === 'ssh' || editsPassword;
+      if (editsUsername && editForm.username !== (credentialToEdit.username ?? '')) {
         payload.username = editForm.username;
       }
-      if (isMachineSsh && editForm.newPassword !== '') {
+      if (editsPassword && editForm.newPassword !== '') {
         payload.password = editForm.newPassword;
       }
       // Sent only when changed, so another edit cannot put back a value someone has replaced meanwhile.
@@ -777,15 +779,6 @@ export default function Credentials() {
         return (
           <>
             <div className="space-y-2">
-              <Label htmlFor="gcp_project">Project ID</Label>
-              <Input
-                id="gcp_project"
-                placeholder="my-gcp-project"
-                value={formData.gcp_project || ''}
-                onChange={(e) => setFormData({ ...formData, gcp_project: e.target.value })}
-              />
-            </div>
-            <div className="space-y-2">
               <Label htmlFor="gcp_service_account">Service Account JSON</Label>
               <Textarea
                 id="gcp_service_account"
@@ -802,21 +795,12 @@ export default function Credentials() {
         return (
           <>
             <div className="space-y-2">
-              <Label htmlFor="vmware_host">vCenter Host</Label>
-              <Input
-                id="vmware_host"
-                placeholder="vcenter.example.com"
-                value={formData.vmware_host || ''}
-                onChange={(e) => setFormData({ ...formData, vmware_host: e.target.value })}
-              />
-            </div>
-            <div className="space-y-2">
               <Label htmlFor="vmware_username">Username</Label>
               <Input
                 id="vmware_username"
                 placeholder="administrator@vsphere.local"
-                value={formData.vmware_username || ''}
-                onChange={(e) => setFormData({ ...formData, vmware_username: e.target.value })}
+                value={formData.username || ''}
+                onChange={(e) => setFormData({ ...formData, username: e.target.value })}
               />
             </div>
             <div className="space-y-2">
@@ -825,8 +809,8 @@ export default function Credentials() {
                 id="vmware_password"
                 type={showPassword ? 'text' : 'password'}
                 placeholder="••••••••"
-                value={formData.vmware_password || ''}
-                onChange={(e) => setFormData({ ...formData, vmware_password: e.target.value })}
+                value={formData.password || ''}
+                onChange={(e) => setFormData({ ...formData, password: e.target.value })}
                 trailing={
                   <InputAction
                     onClick={() => setShowPassword(!showPassword)}
@@ -1183,7 +1167,7 @@ export default function Credentials() {
                 onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
               />
             </div>
-            {(credentialToEdit?.type === 'machine-ssh' || credentialToEdit?.type === 'ssh' || credentialToEdit?.type === 'registry') && (
+            {(credentialToEdit && (credentialToEdit.type === 'ssh' || PASSWORD_TYPES.has(credentialToEdit.type))) && (
               <div className="space-y-2">
                 <Label htmlFor="edit-username">Username</Label>
                 <Input
@@ -1214,7 +1198,7 @@ export default function Credentials() {
                 </p>
               </div>
             )}
-            {(credentialToEdit?.type === 'machine-ssh' || credentialToEdit?.type === 'registry') && (
+            {(credentialToEdit && PASSWORD_TYPES.has(credentialToEdit.type)) && (
               <>
                 <div className="space-y-2">
                   <Label htmlFor="edit-new-password">New password (leave blank to keep current)</Label>

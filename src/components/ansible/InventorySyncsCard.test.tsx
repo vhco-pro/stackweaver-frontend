@@ -53,7 +53,7 @@ describe('InventorySyncsCard', () => {
         <InventorySyncsCard inventoryId="inv-1" />
       </QueryClientProvider>,
     );
-    expect(await screen.findByText('canceled')).toBeInTheDocument();
+    expect(await screen.findByText('Canceled')).toBeInTheDocument();
     expect(screen.getByText('deleted-cloud')).toBeInTheDocument();
     expect(screen.getByText('Inventory file')).toBeInTheDocument();
   });
@@ -91,6 +91,6 @@ it('shows the queued image pull beside the attempt that ended', async () => {
     </QueryClientProvider>,
   );
 
-  expect(await screen.findByText('failed')).toBeVisible();
+  expect(await screen.findByText('Failed')).toBeVisible();
   expect(screen.getByText(wait)).toBeVisible();
 });

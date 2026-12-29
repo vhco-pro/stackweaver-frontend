@@ -66,6 +66,16 @@ describe('the Upcoming rows', () => {
     expect(items.findIndex((i) => i.kind === 'change')).toBe(3);
   });
 
+  it('describes the real interval when the next run has an earlier wall time', () => {
+    const elapsed = parseUpcoming({
+      timezone: 'Europe/Brussels', rule: 'elapsed',
+      runs: [run('2027-10-31T00:45:00Z', 7200, 'CEST'), run('2027-10-31T01:00:00Z', 3600, 'CET')],
+    });
+    const rows = upcomingItems({ ...elapsed, clockChanges: fall.clockChanges }, Date.parse('2027-10-31T00:40:00Z'));
+    const next = rows.find((item) => item.kind === 'run' && item.local === '02:00');
+    expect(next?.kind === 'run' && next.note?.text).toBe('15 min after the previous run. The local time is 45 min earlier after the clock change.');
+  });
+
   it('places a half-hour change in the zone\'s own times', () => {
     const items = upcomingItems(lordHowe, Date.parse('2027-10-01T12:00:00Z'));
     const change = items.find((i) => i.kind === 'change');

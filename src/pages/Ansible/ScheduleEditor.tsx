@@ -8,11 +8,12 @@
  * unsaved values (S3). It is built only from the form-field primitives in components/ui.
  */
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CalendarRange, CircleDot, Globe, Pencil, Repeat, SlidersHorizontal, Sun, TriangleAlert } from 'lucide-react';
 import { refusalsAt } from '@/lib/attributeRefusal';
+import { fetchAllPages } from '@/lib/pagination';
 import { toast } from '@/lib/toast';
 import {
   ansibleInventorySourcesApi,
@@ -132,6 +133,7 @@ function builderFrom(cron: string): Builder {
  * entered, which the builder keeps as entered, so an interval being retyped cannot move it.
  */
 function lastRunOf(last: string, first: string, every: number): string {
+  if (!last) return '';
   const [lh] = hm(last);
   const [fh, fm] = hm(first);
   // While the interval is being typed (empty or zero), the hour entered stands.
@@ -144,19 +146,23 @@ function cronOf(b: Builder): string {
     case 'minutes':
       return buildRecurrence({ mode: 'minutes', every: b.minutes });
     case 'hours': {
+      if (!b.hoursFrom || !b.hoursTo) return '';
       const [fh, fm] = hm(b.hoursFrom);
       const [th] = hm(b.hoursTo);
       return buildRecurrence({ mode: 'hours', every: b.hoursEvery, minute: fm, from: fh, to: th, days });
     }
     case 'days': {
+      if (!b.at) return '';
       const [h, m] = hm(b.at);
       return buildRecurrence({ mode: 'days', hour: h, minute: m });
     }
     case 'weeks': {
+      if (!b.at) return '';
       const [h, m] = hm(b.at);
       return buildRecurrence({ mode: 'weeks', hour: h, minute: m, days: b.days.map(Number) });
     }
     case 'months': {
+      if (!b.at) return '';
       const [h, m] = hm(b.at);
       return buildRecurrence({ mode: 'months', day: b.dayOfMonth, hour: h, minute: m });
     }
@@ -226,7 +232,7 @@ function graceChoices(stored: number | undefined): ComboboxOption[] {
   return [{ value: String(stored), label }, ...GRACE_CHOICES];
 }
 
-type FieldKey = 'name' | 'target' | 'cron' | 'timezone' | 'grace' | 'window' | LaunchValueKey | 'form';
+type FieldKey = 'name' | 'target' | 'cron' | 'timezone' | 'grace' | 'window' | 'windowEnd' | LaunchValueKey | 'form';
 
 /** Which field a server 400 is about, from its sentence, when the API does not point at one. */
 function fieldOf(message: string): FieldKey {
@@ -369,10 +375,20 @@ export default function ScheduleEditor() {
       takesGrace={(editing ? capabilities.data?.patchesGrace : capabilities.data?.createsGrace) ?? false}
       catalogue={catalogue.data}
       now={now}
-      onSaved={(id) => {
-        void queryClient.invalidateQueries({ queryKey: ['schedules', orgName] });
+      onSaved={async (id) => {
+        const list = { queryKey: ['schedules', orgName] };
+        const listForecast = { queryKey: ['schedules-upcoming', orgName] };
+        const detailForecast = { queryKey: ['schedule-upcoming', id] };
+        // A refresh that started before the save can mark stale list data or forecasts fresh.
+        await Promise.all([
+          queryClient.cancelQueries(list),
+          queryClient.cancelQueries(listForecast),
+          queryClient.cancelQueries(detailForecast),
+        ]);
+        void queryClient.invalidateQueries(list);
+        void queryClient.invalidateQueries(listForecast);
         void queryClient.invalidateQueries({ queryKey: ['schedule', id] });
-        void queryClient.invalidateQueries({ queryKey: ['schedule-upcoming', id] });
+        void queryClient.invalidateQueries(detailForecast);
         void navigate(`/app/${orgName}/ansible/schedules/${id}`);
       }}
     />
@@ -396,7 +412,7 @@ interface EditorFormProps {
   takesGrace: boolean;
   catalogue: ReturnType<typeof useTargetCatalogue>['data'];
   now: number;
-  onSaved: (id: string) => void;
+  onSaved: (id: string) => Promise<void>;
 }
 
 function targetOfSchedule(s: AnsibleSchedule): string {
@@ -458,9 +474,15 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
     queries: (type === 'inventory_source' ? inventories : []).map((inv) => ({
       queryKey: ['inventory-sources', inv.id],
       staleTime: 60_000,
-      queryFn: async () => ((await ansibleInventorySourcesApi.list(inv.id, { page: 1, pageSize: 100 })).data ?? []).map(getAnsibleInventorySourceFromJsonApi),
+      queryFn: async () => {
+        const { items } = await fetchAllPages((page, pageSize) => ansibleInventorySourcesApi.list(inv.id, { page, pageSize }));
+        return items.map(getAnsibleInventorySourceFromJsonApi);
+      },
     })),
   });
+  const failedSourceLists = sourceLists.filter((query) => query.isError);
+  const sourceLoadError = failedSourceLists.length > 0;
+  const sourcesLoading = sourceLists.some((query) => query.isPending);
 
   const schedulableInventories = inventories.filter((i) => i.type === 'vcs' && (i.syncSchedulable ?? true));
   const options: ComboboxOption[] = (() => {
@@ -499,6 +521,23 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
   const footnote = preview.data ? upcomingFootnote(preview.data, now) : null;
   const perPeriod = runsPerPeriod(builder);
 
+  const fields = useRef<HTMLDivElement>(null);
+  const recurrenceFields = useRef<HTMLElement>(null);
+  const changeMode = (mode: Mode) => {
+    if (mode === builder.mode) return;
+    if (mode !== 'cron') {
+      setB({ mode });
+      return;
+    }
+    const timeInputs = recurrenceFields.current?.querySelectorAll<HTMLInputElement>('input[required]') ?? [];
+    const invalidTime = Array.from(timeInputs).find((input) => !input.validity.valid);
+    if (!cron || invalidTime) {
+      setErrors((previous) => ({ ...previous, cron: invalidTime?.validationMessage || 'Enter a time.' }));
+      return;
+    }
+    setErrors((previous) => ({ ...previous, cron: undefined }));
+    setB({ mode, cron });
+  };
   const save = async () => {
     const next: Partial<Record<FieldKey, string>> = {};
     if (!name.trim()) next.name = 'Give the schedule a name.';
@@ -511,6 +550,11 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
       } catch {
         next.extra_vars = 'Extra vars must be a YAML mapping of names to values.';
       }
+    }
+    for (const input of fields.current?.querySelectorAll('input') ?? []) {
+      if (input.disabled || !(input.validity.customError || input.validity.badInput || input.validity.valueMissing)) continue;
+      const key = input.id === idOf('start') ? 'window' : input.id === idOf('end') ? 'windowEnd' : 'cron';
+      next[key] ??= input.validationMessage;
     }
     setErrors(next);
     if (Object.keys(next).length) return;
@@ -566,7 +610,7 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
         id = getAnsibleScheduleFromJsonApi((await ansibleSchedulesApi.create(orgName, input)).data).id;
       }
       toast.success(editing ? 'Schedule saved' : 'Schedule created');
-      onSaved(id);
+      await onSaved(id);
     } catch (err: unknown) {
       const { fields, summary } = refusalsAt(err, REFUSAL_PLACES, 'The schedule could not be saved');
       setErrors(summary ? { [fieldOf(summary)]: summary, ...fields } : fields);
@@ -582,7 +626,7 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
         subtitle={editing ? initial?.name : undefined}
         backTo={{ to: editing && initial ? `/app/${orgName}/ansible/schedules/${initial.id}` : `/app/${orgName}/ansible/schedules`, label: editing ? 'Back to the schedule' : 'Back to schedules' }}
       />
-      <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
+      <div ref={fields} className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
         <Card className="p-0">
           {errors.form && (
             <div role="alert" className={cn('m-4 mb-0 flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/[0.06] px-3.5 py-2.5', textScale.control)}>
@@ -640,17 +684,27 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
                     onValueChange={setTarget}
                     placeholder={`Pick a ${targetLabel.toLowerCase()}`}
                     searchPlaceholder={`Search ${targetLabel.toLowerCase()}s`}
-                    emptyMessage="Nothing matches"
+                    emptyMessage={sourcesLoading ? 'Loading inventory sources…' : sourceLoadError ? 'Some inventory sources are unavailable' : 'Nothing matches'}
                   />
+                  {sourceLoadError && (
+                    <div className={cn('flex flex-wrap items-center gap-x-2', textScale.label)}>
+                      <p role="alert" className="text-red-600 dark:text-red-400">Some inventory sources could not be loaded.</p>
+                      <Button type="button" variant="link" size="sm" className={cn(inlineLink, textScale.label)} onClick={() => {
+                        failedSourceLists.forEach((query) => { void query.refetch(); });
+                      }}>
+                        Retry loading inventory sources
+                      </Button>
+                    </div>
+                  )}
                 </Field>
               </div>
             )}
           </section>
 
-          <section className="border-b border-slate-200 p-[18px] dark:border-white/10" aria-labelledby="sec-when">
+          <section ref={recurrenceFields} className="border-b border-slate-200 p-[18px] dark:border-white/10" aria-labelledby="sec-when">
             <h2 id="sec-when" className={sectionTitle}><Repeat aria-hidden="true" className="h-4 w-4" />When</h2>
             <div className="space-y-3.5">
-              <SegmentedControl aria-label="Repeat" options={MODES} value={builder.mode} onValueChange={(mode) => { setB(mode === 'cron' ? { mode, cron } : { mode }); }} />
+              <SegmentedControl aria-label="Repeat" options={MODES} value={builder.mode} onValueChange={changeMode} />
               {builder.mode === 'minutes' && (
                 <div className={cn('flex flex-wrap items-center gap-2.5', textScale.control)}>
                   <span>Every</span>
@@ -664,9 +718,9 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
                     <span>Every</span>
                     <span className="block w-20"><Input aria-label="Hours between runs" type="number" min={1} max={23} value={builder.hoursEvery} onChange={(e) => { setB({ hoursEvery: Number(e.target.value) }); }} /></span>
                     <span>hours from</span>
-                    <span className="block w-28"><TimeInput aria-label="First run" value={builder.hoursFrom} onValueChange={(v) => { setB({ hoursFrom: v }); }} /></span>
+                    <span className="block w-28"><TimeInput required aria-label="First run" value={builder.hoursFrom} onValueChange={(v) => { setB({ hoursFrom: v }); }} /></span>
                     <span>to</span>
-                    <span className="block w-28"><TimeInput aria-label="Last run" value={lastRunOf(builder.hoursTo, builder.hoursFrom, builder.hoursEvery)} onValueChange={(v) => { setB({ hoursTo: v }); }} /></span>
+                    <span className="block w-28"><TimeInput required aria-label="Last run" value={lastRunOf(builder.hoursTo, builder.hoursFrom, builder.hoursEvery)} onValueChange={(v) => { setB({ hoursTo: v }); }} /></span>
                   </div>
                   <Field label="On">
                     <ToggleChips multiple aria-label="On days" options={DAYS} value={builder.days} onValueChange={(days) => { setB({ days }); }} />
@@ -682,7 +736,7 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
                     </>
                   )}
                   <span>At</span>
-                  <span className="block w-28"><TimeInput aria-label="Run time" value={builder.at} onValueChange={(v) => { setB({ at: v }); }} /></span>
+                  <span className="block w-28"><TimeInput required aria-label="Run time" value={builder.at} onValueChange={(v) => { setB({ at: v }); }} /></span>
                 </div>
               )}
               {builder.mode === 'weeks' && (
@@ -701,8 +755,8 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
               {builder.mode !== 'cron' && (
                 <div className={cn('flex flex-wrap items-center gap-2 text-muted-foreground', textScale.label)}>
                   <span>Cron</span>
-                  <code className={cn('rounded-md border border-slate-200 bg-slate-900/[0.03] px-1.5 py-0.5 font-mono text-foreground dark:border-white/10 dark:bg-white/5', textScale.mono)}>{cron}</code>
-                  <Button variant="link" size="sm" className={cn(inlineLink, textScale.label)} onClick={() => { setB({ mode: 'cron', cron }); }}>Edit as cron</Button>
+                  {cron && <code className={cn('rounded-md border border-slate-200 bg-slate-900/[0.03] px-1.5 py-0.5 font-mono text-foreground dark:border-white/10 dark:bg-white/5', textScale.mono)}>{cron}</code>}
+                  <Button variant="link" size="sm" className={cn(inlineLink, textScale.label)} onClick={() => { changeMode('cron'); }}>Edit as cron</Button>
                 </div>
               )}
               {errors.cron && builder.mode !== 'cron' && <p role="alert" className={cn('text-red-600 dark:text-red-400', textScale.label)}>{errors.cron}</p>}
@@ -724,7 +778,7 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
               <Field label="Starts" htmlFor={idOf('start')} error={errors.window}>
                 <DateTimeInput id={idOf('start')} value={start} disabled={!windowEditable} onValueChange={setStart} placeholder="Now" />
               </Field>
-              <Field label="Ends" htmlFor={idOf('end')}>
+              <Field label="Ends" htmlFor={idOf('end')} error={errors.windowEnd}>
                 <DateTimeInput id={idOf('end')} value={end} disabled={!windowEditable} onValueChange={setEnd} placeholder="Never" />
               </Field>
             </div>
@@ -762,10 +816,10 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
 
         <Card className="p-0 lg:sticky lg:top-4" aria-label="Preview" data-testid="schedule-preview">
           <div className="border-b border-slate-200 px-[18px] py-3.5 dark:border-white/10">
-            <div className={cn('font-[650]', textScale.value)}>{describeRecurrence(cron)}, {timezone}</div>
-            <div className={cn('text-muted-foreground', textScale.meta)}>{perPeriod ? `${perPeriod} · next five below` : 'Next five below'}</div>
+            <div className={cn('font-[650]', textScale.value)}>{cron ? `${describeRecurrence(cron)}, ${timezone}` : 'Enter a recurrence to preview it.'}</div>
+            {cron && <div className={cn('text-muted-foreground', textScale.meta)}>{perPeriod ? `${perPeriod} · next five below` : 'Next five below'}</div>}
           </div>
-          {preview.isError ? (
+          {!cron ? null : preview.isError ? (
             <div className={cn('px-[18px] py-4', textScale.control)}>
               <span className="text-red-600 dark:text-red-400">{preview.error instanceof Error ? preview.error.message : 'The preview could not be computed.'}</span>
             </div>
@@ -794,7 +848,7 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
               )}
             </ul>
           )}
-          {footnote && (
+          {cron && footnote && (
             <div className={cn('flex items-start gap-2 px-[18px] py-3 text-muted-foreground', textScale.meta)}>
               <Sun aria-hidden="true" className="mt-px h-3.5 w-3.5 shrink-0" />{footnote}
             </div>

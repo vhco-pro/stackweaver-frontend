@@ -231,10 +231,6 @@ export interface CreateCredentialInput {
   azure_client_id?: string;
   azure_client_secret?: string;
   gcp_service_account?: string;
-  gcp_project?: string;
-  vmware_host?: string;
-  vmware_username?: string;
-  vmware_password?: string;
   /** The type of a custom credential. An update cannot change it. */
   credential_type_id?: string;
   /** Values of a custom credential's fields, by field ID. A field left out is kept, and null clears one. */
@@ -2594,6 +2590,7 @@ export interface AnsibleConfig {
   project_id?: string;
   workspace_id?: string;
   content: string;
+  masked: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -2605,6 +2602,7 @@ interface AnsibleConfigResponse {
     attributes: {
       scope: string;
       'config-content': string;
+      masked?: boolean;
       'created-at': string;
       'updated-at': string;
     };

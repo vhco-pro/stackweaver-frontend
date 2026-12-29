@@ -14,6 +14,7 @@ import { CreateModuleDialog } from '@/components/registry/CreateModuleDialog';
 import { Badge } from '@/components/ui/badge';
 import { Loader2 } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
+import { formatDate, readDateFormat } from '@/lib/timeFormat';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioOption } from '@/components/ui/radio-group';
 import { SearchField } from '@/components/ui/search-field';
@@ -267,10 +268,6 @@ export default function Registry() {
                               <GitBranch className="h-3 w-3 mr-1" />
                               Git Tag based module
                             </Badge>
-                            <Badge variant="outline" className="text-muted-foreground">
-                              <Clock className="h-3 w-3 mr-1" />
-                              a minute ago
-                            </Badge>
                           </>
                         )}
                       </div>
@@ -280,10 +277,20 @@ export default function Registry() {
                         </p>
                       )}
                       <div className="flex items-center gap-4 text-xs text-muted-foreground">
-                        <div className="flex items-center gap-1">
-                          <Download className="h-3 w-3" />
-                          <span>&lt; 100</span>
-                        </div>
+                        {module.latest_version && module.published_at && (
+                          <div className="flex items-center gap-1" title="Latest version published">
+                            <Clock className="h-3 w-3" aria-hidden="true" />
+                            <span className="sr-only">Latest version published</span>
+                            <span>{formatDate(module.published_at.slice(0, 10), readDateFormat())}</span>
+                          </div>
+                        )}
+                        {module.latest_version && module.downloads != null && (
+                          <div className="flex items-center gap-1" title="Downloads of the latest version">
+                            <Download className="h-3 w-3" aria-hidden="true" />
+                            <span className="sr-only">Downloads of the latest version</span>
+                            <span>{module.downloads}</span>
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>

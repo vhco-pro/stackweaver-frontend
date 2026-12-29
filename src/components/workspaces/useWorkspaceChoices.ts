@@ -22,7 +22,7 @@ export function useWorkspaceChoices(org: string, q = '', enabled = true) {
       return { ...result, data, meta: { ...result.meta, pagination: legacy.meta.pagination } };
     },
     initialPageParam: 1,
-    getNextPageParam: page => page.meta['fleet-search'] ? page.meta.pagination['next-page'] ?? undefined : undefined,
+    getNextPageParam: page => page.meta['fleet-search'] ? page.meta.pagination?.['next-page'] ?? undefined : undefined,
     enabled: !!org && enabled,
   });
 }

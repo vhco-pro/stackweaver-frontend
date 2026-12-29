@@ -124,6 +124,7 @@ describe('InventoryDetail refresh requirement', () => {
     const toggle = within(dialog).getByRole('switch', { name: NAME });
     await user.click(toggle);
     await user.click(toggle);
+    await user.type(within(dialog).getByLabelText('Description'), 'fleet');
     expect(await savedAttributes(user, dialog)).not.toHaveProperty('require-refresh');
   });
 
@@ -131,6 +132,7 @@ describe('InventoryDetail refresh requirement', () => {
     mockInventory({});
     const { user, dialog } = await openEditForm();
     expect(within(dialog).queryByRole('switch', { name: NAME })).not.toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText('Description'), 'fleet');
     expect(await savedAttributes(user, dialog)).not.toHaveProperty('require-refresh');
   });
 

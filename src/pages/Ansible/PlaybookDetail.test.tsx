@@ -525,6 +525,35 @@ describe('edit dialog', () => {
     expect(await edit.findByDisplayValue('playbooks/patching/site.yml')).toBeInTheDocument();
   });
 
+  it('clears the description without sending the saved repository fields again', async () => {
+    const resource = playbookResource();
+    serve(resource);
+    vi.mocked(ansiblePlaybooksApi.update).mockResolvedValue({ data: resource });
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.click(screen.getByRole('button', { name: /^Edit$/ }));
+    const edit = within(screen.getByRole('dialog', { name: 'Edit Playbook' }));
+    await user.clear(edit.getByLabelText('Description'));
+    await user.click(edit.getByRole('button', { name: /save/i }));
+    await waitFor(() => {
+      expect(ansiblePlaybooksApi.update).toHaveBeenCalledWith('pb-1', { description: '' });
+    });
+  });
+
+  it('saves a path edit without resending the repository or branch', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansiblePlaybooksApi.update).mockResolvedValue({ data: playbookResource() });
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: /^Edit$/ }));
+    const edit = within(screen.getByRole('dialog', { name: 'Edit Playbook' }));
+    const path = await edit.findByRole('textbox', { name: 'Playbook Path' });
+    await user.clear(path);
+    await user.type(path, 'patch.yml');
+    await user.click(edit.getByRole('button', { name: 'Save Changes' }));
+    expect(ansiblePlaybooksApi.update).toHaveBeenCalledWith('pb-1', { playbook_path: 'patch.yml' });
+  });
+
   it('restores the saved repository after cancelling an Azure project change', async () => {
     vi.mocked(vcsConnectionsApi.list).mockResolvedValueOnce([{
       id: 'vcs-1', organization_id: 'acme', provider: 'azure_devops',

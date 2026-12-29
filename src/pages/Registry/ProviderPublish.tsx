@@ -35,6 +35,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { StatusPill } from '@/components/ui/status-pill';
 
 type Archive = {
   file: File;
@@ -346,7 +347,7 @@ function ProviderPage(
             {provider.registry_name === 'public' ? (
               <Badge variant="secondary">Public</Badge>
             ) : (
-              <Badge variant="default" className="bg-blue-500">Private</Badge>
+              <StatusPill tone="run">Private</StatusPill>
             )}
             {/* The address a practitioner puts in a required_providers block. */}
             <span className="text-lg font-mono">

@@ -15,9 +15,11 @@ import {
 } from '@/components/ui/dialog';
 import { QueueReasonNotice } from '@/components/runners/PlacementRecord';
 import { placementFromAttributes } from '@/lib/placement';
+import { SyncStatusBadge } from '@/components/ansible/SyncStatusBadge';
+import { CodeBlock } from '@/components/code/CodeBlock';
 import { CaptureContentDetails } from '@/components/vcs/CaptureContentDetails';
 import { captureContentOf } from '@/lib/captureContent';
-import { Ban, CheckCircle2, Clock, FileText, Loader2, RefreshCw, XCircle } from 'lucide-react';
+import { FileText, Loader2, RefreshCw } from 'lucide-react';
 
 interface SyncRun {
   id: string;
@@ -34,41 +36,6 @@ interface SyncRun {
 
 interface InventorySyncsCardProps {
   inventoryId: string;
-}
-
-function statusBadge(status: string) {
-  switch (status) {
-    case 'successful':
-      return (
-        <Badge variant="outline" className="text-green-600 dark:text-green-400 border-green-500/40 gap-1">
-          <CheckCircle2 className="h-3 w-3" /> successful
-        </Badge>
-      );
-    case 'failed':
-      return (
-        <Badge variant="outline" className="text-red-600 dark:text-red-400 border-red-500/40 gap-1">
-          <XCircle className="h-3 w-3" /> failed
-        </Badge>
-      );
-    case 'canceled':
-      return (
-        <Badge variant="outline" className="text-amber-600 dark:text-amber-400 border-amber-500/40 gap-1">
-          <Ban className="h-3 w-3" /> canceled
-        </Badge>
-      );
-    case 'running':
-      return (
-        <Badge variant="outline" className="text-blue-600 dark:text-blue-400 border-blue-500/40 gap-1">
-          <Loader2 className="h-3 w-3 animate-spin" /> running
-        </Badge>
-      );
-    default:
-      return (
-        <Badge variant="outline" className="gap-1">
-          <Clock className="h-3 w-3" /> {status}
-        </Badge>
-      );
-  }
 }
 
 function formatDuration(startedAt?: string, finishedAt?: string): string {
@@ -166,7 +133,7 @@ export function InventorySyncsCard({ inventoryId }: InventorySyncsCardProps) {
                   onClick={() => { setSelectedSyncId(sync.id); }}
                 >
                   <div className="flex items-center gap-3 min-w-0">
-                    {statusBadge(sync.status)}
+                    <SyncStatusBadge status={sync.status} />
                     <span className="truncate font-medium">{sync.sourceName || 'Inventory file'}</span>
                     <Badge variant="secondary" className="shrink-0">{sync.triggeredBy}</Badge>
                   </div>
@@ -204,12 +171,15 @@ export function InventorySyncsCard({ inventoryId }: InventorySyncsCardProps) {
                 <CaptureContentDetails content={selectedSync.content} />
               </div>
             )}
-            <div className="flex-1 min-h-0 overflow-auto rounded-md bg-slate-950 p-4">
-              <pre className="text-xs text-slate-200 whitespace-pre-wrap wrap-anywhere font-mono">
-                {selectedSync?.output || (selectedSync?.status === 'running' ? 'Sync is running - waiting for output…' : 'No output captured.')}
-                {selectedSync?.error ? `\n\nError: ${selectedSync.error}` : ''}
-              </pre>
-            </div>
+            <CodeBlock
+              language="ansible-inventory"
+              label="Sync output"
+              maxHeight="55vh"
+              code={
+                (selectedSync?.output || (selectedSync?.status === 'running' ? 'Sync is running - waiting for output…' : 'No output captured.')) +
+                (selectedSync?.error ? `\n\nError: ${selectedSync.error}` : '')
+              }
+            />
             </>
           )}
           <div className="flex justify-end">

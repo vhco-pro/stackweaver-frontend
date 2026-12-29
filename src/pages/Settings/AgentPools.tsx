@@ -321,7 +321,7 @@ export default function AgentPools() {
       {orgName && <HostedCapacity orgName={orgName} />}
 
       {/* tfe_organization_default_settings: which pool workspaces default to, beside the pools. */}
-      {orgName && <OrgDefaultExecution orgName={orgName} pools={pools} />}
+      {orgName && <OrgDefaultExecution key={orgName} orgName={orgName} pools={pools} />}
 
       {loadFailed && (
         <ReadError message="Could not load agent pools" retry={() => { void refetchPools(); }} fetching={fetchingPools} />

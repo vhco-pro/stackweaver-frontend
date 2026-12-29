@@ -74,6 +74,31 @@ ssh_args = -o ControlMaster=auto -o ControlPersist=60s
 const refusalOf = (err: unknown): string | null =>
   err instanceof Error && (err as { status?: number }).status === 422 ? err.message : null;
 
+type ConfigResponse = Awaited<ReturnType<typeof ansibleConfigApi.getByOrganization>>;
+
+async function loadConfig(request: Promise<ConfigResponse>, parse: (response: ConfigResponse) => AnsibleConfig) {
+  try {
+    const config = parse(await request);
+    return { config, canWrite: !config.masked };
+  } catch (error) {
+    const missing = error instanceof Error ? error as Error & { status?: number; meta?: { 'can-write'?: unknown } } : null;
+    const canWrite = missing?.meta?.['can-write'];
+    if (missing?.status === 404 && typeof canWrite === 'boolean') {
+      return { config: null, canWrite };
+    }
+    throw error;
+  }
+}
+
+function ConfigLoadError({ error, retry }: { error: Error; retry: () => void }) {
+  return (
+    <div className="space-y-2">
+      <FieldError>{error.message}</FieldError>
+      <Button variant="outline" onClick={retry}>Retry</Button>
+    </div>
+  );
+}
+
 /** The organization's Ansible settings as the two inputs on this page show them. */
 interface OrgAnsibleSettings {
   retentionDays: string;
@@ -180,43 +205,34 @@ export default function AnsibleConfiguration() {
 
   // JSON:API resource (#608): content under attributes['config-content'],
   // scope parents under relationships rather than flat *-id attributes.
-  const parseOrgConfig = (response: { data: { id: string; type: string; attributes: { 'config-content': string; 'created-at': string; 'updated-at': string }; relationships?: { organization?: { data: { id: string } } } } }): AnsibleConfig => ({
+  const parseOrgConfig = (response: Awaited<ReturnType<typeof ansibleConfigApi.getByOrganization>>): AnsibleConfig => ({
     id: response.data.id,
     organization_id: response.data.relationships?.organization?.data.id,
     content: response.data.attributes['config-content'],
+    masked: response.data.attributes.masked === true,
     created_at: response.data.attributes['created-at'],
     updated_at: response.data.attributes['updated-at'],
   });
 
-  const parseProjectConfig = (response: { data: { id: string; type: string; attributes: { 'config-content': string; 'created-at': string; 'updated-at': string }; relationships?: { project?: { data: { id: string } } } } }): AnsibleConfig => ({
+  const parseProjectConfig = (response: Awaited<ReturnType<typeof ansibleConfigApi.getByProject>>): AnsibleConfig => ({
     id: response.data.id,
     project_id: response.data.relationships?.project?.data.id,
     content: response.data.attributes['config-content'],
+    masked: response.data.attributes.masked === true,
     created_at: response.data.attributes['created-at'],
     updated_at: response.data.attributes['updated-at'],
   });
 
-  const { data: orgConfig = null, isLoading: loading, refetch: refetchOrgConfig } = useQuery({
+  const { data: orgRead, error: orgLoadError, isLoading: loading, refetch: refetchOrgConfig } = useQuery({
     queryKey: ['ansibleOrgConfig', orgName],
-    queryFn: async (): Promise<AnsibleConfig | null> => {
-      try {
-        const response = await ansibleConfigApi.getByOrganization(orgName!);
-        if (response.data) {
-          return parseOrgConfig(response);
-        }
-        return null;
-      } catch (err) {
-        if ((err as { status?: number }).status !== 404) {
-          console.error('Failed to load org ansible config:', err);
-        }
-        return null;
-      }
-    },
+    queryFn: () => loadConfig(ansibleConfigApi.getByOrganization(orgName!), parseOrgConfig),
     enabled: !!orgName,
   });
+  const orgConfig = orgRead?.config ?? null;
+  const canWriteOrg = !orgLoadError && orgRead?.canWrite === true;
 
   // Sync orgContent from server data when it changes (adjusting state during render)
-  const orgDataKey = orgConfig ? `${orgConfig.id}:${orgConfig.updated_at}` : 'none';
+  const orgDataKey = orgConfig ? `${orgConfig.id}:${orgConfig.updated_at}:${orgConfig.masked}` : 'none';
   if (orgDataKey !== lastSyncedOrgDataKey) {
     setLastSyncedOrgDataKey(orgDataKey);
     setOrgContent(orgConfig?.content ?? '');
@@ -233,27 +249,16 @@ export default function AnsibleConfiguration() {
     enabled: !!orgName,
   });
 
-  const { data: projectConfig = null, isLoading: projectLoading, refetch: refetchProjectConfig } = useQuery({
+  const { data: projectRead, error: projectLoadError, isLoading: projectLoading, refetch: refetchProjectConfig } = useQuery({
     queryKey: ['ansibleProjectConfig', selectedProjectId],
-    queryFn: async (): Promise<AnsibleConfig | null> => {
-      try {
-        const response = await ansibleConfigApi.getByProject(selectedProjectId);
-        if (response.data) {
-          return parseProjectConfig(response);
-        }
-        return null;
-      } catch (err) {
-        if ((err as { status?: number }).status !== 404) {
-          console.error('Failed to load project ansible config:', err);
-        }
-        return null;
-      }
-    },
+    queryFn: () => loadConfig(ansibleConfigApi.getByProject(selectedProjectId), parseProjectConfig),
     enabled: !!selectedProjectId,
   });
+  const projectConfig = projectRead?.config ?? null;
+  const canWriteProject = !projectLoadError && projectRead?.canWrite === true;
 
   // Sync projectContent from server data when it changes (adjusting state during render)
-  const projectDataKey = projectConfig ? `${projectConfig.id}:${projectConfig.updated_at}` : `none:${selectedProjectId}`;
+  const projectDataKey = projectConfig ? `${projectConfig.id}:${projectConfig.updated_at}:${projectConfig.masked}` : `none:${selectedProjectId}`;
   if (projectDataKey !== lastSyncedProjectDataKey) {
     setLastSyncedProjectDataKey(projectDataKey);
     setProjectContent(projectConfig?.content ?? '');
@@ -262,7 +267,7 @@ export default function AnsibleConfiguration() {
   }
 
   const handleSaveOrg = async () => {
-    if (!orgName) return;
+    if (!orgName || !canWriteOrg) return;
     setSaving(true);
     try {
       await ansibleConfigApi.upsertByOrganization(orgName, orgContent);
@@ -280,8 +285,10 @@ export default function AnsibleConfiguration() {
     }
   };
 
+  const organizationTemplate = canWriteOrg ? orgContent : '';
+
   const handleSaveProject = async () => {
-    if (!selectedProjectId) return;
+    if (!selectedProjectId || !canWriteProject) return;
     setSaving(true);
     try {
       await ansibleConfigApi.upsertByProject(selectedProjectId, projectContent);
@@ -302,11 +309,11 @@ export default function AnsibleConfiguration() {
     if (!deleteScope) return;
     setDeleting(true);
     try {
-      if (deleteScope === 'org' && orgName) {
+      if (deleteScope === 'org' && orgName && canWriteOrg) {
         await ansibleConfigApi.deleteByOrganization(orgName);
         await refetchOrgConfig();
         toast.success('Organization Ansible configuration deleted');
-      } else if (deleteScope === 'project' && selectedProjectId) {
+      } else if (deleteScope === 'project' && selectedProjectId && canWriteProject) {
         await ansibleConfigApi.deleteByProject(selectedProjectId);
         await refetchProjectConfig();
         toast.success('Project Ansible configuration deleted');
@@ -386,72 +393,80 @@ export default function AnsibleConfiguration() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="org-ansible-cfg">ansible.cfg content</Label>
-                  {!orgConfig && !orgContent && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={() => {
-                        setOrgContent(DEFAULT_ANSIBLE_CFG);
+              {orgLoadError ? (
+                <ConfigLoadError error={orgLoadError} retry={() => { void refetchOrgConfig(); }} />
+              ) : (
+                <>
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <Label htmlFor="org-ansible-cfg">ansible.cfg content</Label>
+                      {canWriteOrg && !orgConfig && !orgContent && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => {
+                            setOrgContent(DEFAULT_ANSIBLE_CFG);
+                            setOrgDirty(true);
+                          }}
+                        >
+                          Use Default Template
+                        </Button>
+                      )}
+                    </div>
+                    <Textarea
+                      id="org-ansible-cfg"
+                      readOnly={!canWriteOrg}
+                      value={orgContent}
+                      onChange={(e) => {
+                        setOrgContent(e.target.value);
                         setOrgDirty(true);
+                        setOrgRefusal(null);
                       }}
-                    >
-                      Use Default Template
-                    </Button>
-                  )}
-                </div>
-                <Textarea
-                  id="org-ansible-cfg"
-                  value={orgContent}
-                  onChange={(e) => {
-                    setOrgContent(e.target.value);
-                    setOrgDirty(true);
-                    setOrgRefusal(null);
-                  }}
-                  placeholder="# Enter ansible.cfg content here..."
-                  mono
-                  className="min-h-[400px]"
-                  aria-invalid={!!orgRefusal}
-                  aria-describedby={orgRefusal ? 'org-ansible-cfg-error' : undefined}
-                />
-                {orgRefusal && <FieldError id="org-ansible-cfg-error">{orgRefusal}</FieldError>}
-              </div>
-              <div className="flex items-center justify-between">
-                <div className="text-sm text-muted-foreground">
-                  {orgConfig ? (
-                    <>Last updated: {new Date(orgConfig.updated_at).toLocaleString()}</>
-                  ) : (
-                    'No configuration saved yet'
-                  )}
-                </div>
-                <div className="flex items-center gap-2">
-                  {orgConfig && (
-                    <Button
-                      variant="outline"
-                      onClick={() => openDeleteDialog('org')}
-                      className={dangerOutline}
-                    >
-                      <Trash2 className="h-4 w-4 mr-2" />
-                      Delete
-                    </Button>
-                  )}
-                  <GradientButton
-                    ramp="app" emphasis="secondary"
-                    className="w-auto"
-                    onClick={() => { void handleSaveOrg(); }}
-                    disabled={saving || !orgDirty || !orgContent.trim()}
-                  >
-                    {saving ? (
-                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    ) : (
-                      <Save className="h-4 w-4 mr-2" />
-                    )}
-                    Save
-                  </GradientButton>
-                </div>
-              </div>
+                      placeholder="# Enter ansible.cfg content here..."
+                      mono
+                      className="min-h-[400px]"
+                      aria-invalid={!!orgRefusal}
+                      aria-describedby={orgRefusal ? 'org-ansible-cfg-error' : undefined}
+                    />
+                    {orgConfig?.masked && <FieldHint>Read-only. Some values are hidden.</FieldHint>}
+                    {orgRefusal && <FieldError id="org-ansible-cfg-error">{orgRefusal}</FieldError>}
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <div className="text-sm text-muted-foreground">
+                      {orgConfig ? (
+                        <>Last updated: {new Date(orgConfig.updated_at).toLocaleString()}</>
+                      ) : (
+                        'No configuration saved yet'
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      {orgConfig && canWriteOrg && (
+                        <Button
+                          variant="outline"
+                          onClick={() => openDeleteDialog('org')}
+                          className={dangerOutline}
+                        >
+                          <Trash2 className="h-4 w-4 mr-2" />
+                          Delete
+                        </Button>
+                      )}
+                      <GradientButton
+                        ramp="app" emphasis="secondary"
+                        className="w-auto"
+                        onClick={() => { void handleSaveOrg(); }}
+                        disabled={!canWriteOrg || saving || !orgDirty || !orgContent.trim()}
+                      >
+                        {saving ? (
+                          <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                        ) : (
+                          <Save className="h-4 w-4 mr-2" />
+                        )}
+                        Save
+                      </GradientButton>
+                    </div>
+                  </div>
+                </>
+              )}
             </CardContent>
           </Card>
 
@@ -576,26 +591,29 @@ export default function AnsibleConfiguration() {
                   <div className="flex items-center justify-center py-8">
                     <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
                   </div>
+                ) : projectLoadError ? (
+                  <ConfigLoadError error={projectLoadError} retry={() => { void refetchProjectConfig(); }} />
                 ) : (
                   <>
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
                         <Label htmlFor="project-ansible-cfg">ansible.cfg content</Label>
-                        {!projectConfig && !projectContent && (
+                        {canWriteProject && !projectConfig && !projectContent && (
                           <Button
                             variant="outline"
                             size="sm"
                             onClick={() => {
-                              setProjectContent(orgContent || DEFAULT_ANSIBLE_CFG);
+                              setProjectContent(organizationTemplate || DEFAULT_ANSIBLE_CFG);
                               setProjectDirty(true);
                             }}
                           >
-                            {orgContent ? 'Copy from Organization' : 'Use Default Template'}
+                            {organizationTemplate ? 'Copy from Organization' : 'Use Default Template'}
                           </Button>
                         )}
                       </div>
                       <Textarea
                         id="project-ansible-cfg"
+                        readOnly={!canWriteProject}
                         value={projectContent}
                         onChange={(e) => {
                           setProjectContent(e.target.value);
@@ -608,6 +626,7 @@ export default function AnsibleConfiguration() {
                         aria-invalid={!!projectRefusal}
                         aria-describedby={projectRefusal ? 'project-ansible-cfg-error' : undefined}
                       />
+                      {projectConfig?.masked && <FieldHint>Read-only. Some values are hidden.</FieldHint>}
                       {projectRefusal && <FieldError id="project-ansible-cfg-error">{projectRefusal}</FieldError>}
                     </div>
                     <div className="flex items-center justify-between">
@@ -619,7 +638,7 @@ export default function AnsibleConfiguration() {
                         )}
                       </div>
                       <div className="flex items-center gap-2">
-                        {projectConfig && (
+                        {projectConfig && canWriteProject && (
                           <Button
                             variant="outline"
                             onClick={() => openDeleteDialog('project')}
@@ -633,7 +652,7 @@ export default function AnsibleConfiguration() {
                           ramp="app" emphasis="secondary"
                           className="w-auto"
                           onClick={() => { void handleSaveProject(); }}
-                          disabled={saving || !projectDirty || !projectContent.trim()}
+                          disabled={!canWriteProject || saving || !projectDirty || !projectContent.trim()}
                         >
                           {saving ? (
                             <Loader2 className="h-4 w-4 mr-2 animate-spin" />

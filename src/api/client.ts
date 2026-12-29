@@ -905,33 +905,30 @@ function orgTokenFromJsonApi(item: JsonApiResource): OrgToken {
   };
 }
 
+/** Read a collection and retain the resources included on each page. */
+async function readCollection<T extends JsonApiResource = JsonApiResource>(path: string, params = new URLSearchParams()) {
+  const included = new Map<string, JsonApiResource>();
+  let meta: JsonApiListResponse<T>['meta'];
+  const { items } = await fetchAllPages(async (page, size) => {
+    params.set('page[number]', String(page));
+    params.set('page[size]', String(size));
+    const result = await apiClient.get<JsonApiListResponse<T>>(`${path}?${params}`);
+    if (page === 1) meta = result.meta;
+    for (const resource of result.included ?? []) included.set(`${resource.type}:${resource.id}`, resource);
+    return result;
+  });
+  return { data: items, included: [...included.values()], meta };
+}
+
 export const projectsApi = {
   list: (organizationName: string) =>
-    apiClient.get<{ data: JsonApiResource[]; meta: { pagination: { 'current-page': number; 'page-size': number; 'prev-page': number | null; 'next-page': number | null; 'total-pages': number; 'total-count': number } } }>(`/organizations/${encodeURIComponent(organizationName)}/projects`).then(res => {
-      // Parse JSON:API format to flat Project objects
-      return {
-        data: (res.data || []).map((item: JsonApiResource) => {
-          const orgRel = getRelationship(item, 'organization');
-          const project: Project = {
-            id: item.id,
-            organization_id: orgRel?.id || '',
-            name: item.attributes?.name || '',
-            description: item.attributes?.description,
-            created_at: item.attributes?.['created-at'] || '',
-            updated_at: item.attributes?.['updated-at'] || '',
-          };
-          return project;
-        }),
-        meta: res.meta,
-      };
-    }),
+    readCollection(`/organizations/${encodeURIComponent(organizationName)}/projects`).then(({ data, meta }) => ({
+      data: data.map(projectFromJsonApi),
+      meta,
+    })),
   /** Every project the caller may read, across all pages. */
-  listAll: async (organizationName: string): Promise<Project[]> => {
-    const { items } = await fetchAllPages((page, pageSize) =>
-      apiClient.get<JsonApiListResponse<JsonApiResource>>(
-        `/organizations/${encodeURIComponent(organizationName)}/projects?page[number]=${page}&page[size]=${pageSize}`));
-    return items.map(projectFromJsonApi);
-  },
+  listAll: async (organizationName: string): Promise<Project[]> =>
+    (await projectsApi.list(organizationName)).data,
   listAdministered: async (organizationName: string): Promise<Project[]> => {
     const { items } = await fetchAllPages((page, pageSize) =>
       apiClient.get<JsonApiListResponse>(
@@ -1200,11 +1197,29 @@ function workspacePageParams({ q = '', page = 1, pageSize = 20 }: WorkspacePageO
 export const workspacesApi = {
   // TFE-compatible endpoints - always JSON:API format. Request effective tags so the list can offer a
   // tag filter (own + project-inherited tags per workspace).
-  list: (organizationName: string, page = 1) =>
-    apiClient.get<WorkspaceListDocument>(`/organizations/${encodeURIComponent(organizationName)}/workspaces?include=effective_tag_bindings&page%5Bsize%5D=100${page > 1 ? `&page%5Bnumber%5D=${page}` : ''}`).then(res => ({
-      data: (res.data || []).map((item: JsonApiResource) => workspaceFromJsonApi(item, res.included)),
-      meta: res.meta,
-    })),
+  list: (organizationName: string, page?: number) : Promise<{ data: Workspace[]; meta: WorkspaceListDocument['meta'] }> => {
+    const path = `/organizations/${encodeURIComponent(organizationName)}/workspaces`;
+    const params = new URLSearchParams({ include: 'effective_tag_bindings', 'page[size]': '100' });
+    if (page !== undefined) params.set('page[number]', String(page));
+    const list = page === undefined
+      ? readCollection(path, params)
+      : apiClient.get<WorkspaceListDocument>(`${path}?${params}`);
+    return list.then(res => {
+      const pagination = res.meta?.pagination;
+      const data = (res.data ?? []).map(item => workspaceFromJsonApi(item, res.included));
+      return {
+        data,
+        meta: { pagination: {
+          'current-page': pagination?.['current-page'] ?? page ?? 1,
+          'page-size': pagination?.['page-size'] ?? 100,
+          'prev-page': pagination?.['prev-page'] ?? null,
+          'next-page': pagination?.['next-page'] ?? null,
+          'total-pages': pagination?.['total-pages'] ?? 1,
+          'total-count': pagination?.['total-count'] ?? data.length,
+        } },
+      };
+    });
+  },
   search: async (organizationName: string, options: WorkspaceSearchOptions = {}) => {
     const params = workspacePageParams(options);
     if (options.statusGroup) params.set('filter[status-group]', options.statusGroup);
@@ -1477,14 +1492,15 @@ function changeRequestFromJsonApi(item: JsonApiResource): ChangeRequest {
 export const changeRequestsApi = {
   /** A workspace's change requests. Open only unless includeArchived. */
   list: (workspaceId: string, includeArchived = false) =>
-    apiClient.get<{ data: JsonApiResource[] }>(
-      `/workspaces/${encodeURIComponent(workspaceId)}/change-requests${includeArchived ? '?filter[archived]=true' : ''}`,
-    ).then(res => (res.data || []).map(changeRequestFromJsonApi)),
+    readCollection(
+      `/workspaces/${encodeURIComponent(workspaceId)}/change-requests`,
+      new URLSearchParams(includeArchived ? { 'filter[archived]': 'true' } : {}),
+    ).then(({ data }) => data.map(changeRequestFromJsonApi)),
 
-  /** Every open change request in the org, for the triage view. Not a TFE endpoint. */
+  /** Every open change request in the org, for the triage view. */
   listByOrg: (orgName: string) =>
-    apiClient.get<{ data: JsonApiResource[] }>(`/organizations/${encodeURIComponent(orgName)}/change-requests?page[size]=100`)
-      .then(res => (res.data || []).map(changeRequestFromJsonApi)),
+    readCollection(`/organizations/${encodeURIComponent(orgName)}/change-requests`)
+      .then(({ data }) => data.map(changeRequestFromJsonApi)),
 
   /**
    * Files one request against N workspaces. This is TFE's only documented create path: an Explorer
@@ -1602,15 +1618,14 @@ export const agentPoolsApi = {
     if (opts?.pageSize != null) params.append('page[size]', String(opts.pageSize));
     if (opts?.q) params.append('q', opts.q);
     if (opts?.sort) params.append('sort', opts.sort);
-    const query = params.toString() ? `?${params.toString()}` : '';
-    return apiClient
-      .get<{ data: JsonApiResource[]; meta: { pagination: { 'current-page': number; 'page-size': number; 'total-count': number } } }>(
-        `/organizations/${encodeURIComponent(organizationName)}/agent-pools${query}`
-      )
-      .then(res => ({
-        data: (res.data || []).map((item: JsonApiResource) => agentPoolFromJsonApi(item)),
-        meta: res.meta,
-      }));
+    const path = `/organizations/${encodeURIComponent(organizationName)}/agent-pools`;
+    const list = opts?.page != null || opts?.pageSize != null
+      ? apiClient.get<JsonApiListResponse>(`${path}?${params}`)
+      : readCollection(path, params);
+    return list.then(res => ({
+      data: (res.data ?? []).map(agentPoolFromJsonApi),
+      meta: res.meta,
+    }));
   },
   create: (
     organizationName: string,
@@ -2126,15 +2141,14 @@ export const runnersApi = {
     if (opts?.sort) params.append('sort', opts.sort);
     if (opts?.agentPoolId) params.append('filter[agent_pool_id]', opts.agentPoolId);
     if (opts?.status) params.append('filter[status]', opts.status);
-    const query = params.toString() ? `?${params.toString()}` : '';
-    return apiClient
-      .get<{ data: JsonApiResource[]; meta: { pagination: { 'current-page': number; 'page-size': number; 'total-count': number; 'total-pages': number } } }>(
-        `/organizations/${encodeURIComponent(organizationName)}/runners${query}`
-      )
-      .then(res => ({
-        data: (res.data || []).map((item: JsonApiResource) => runnerFromJsonApi(item)),
-        meta: res.meta,
-      }));
+    const path = `/organizations/${encodeURIComponent(organizationName)}/runners`;
+    const list = opts?.page != null || opts?.pageSize != null
+      ? apiClient.get<JsonApiListResponse>(`${path}?${params}`)
+      : readCollection(path, params);
+    return list.then(res => ({
+      data: (res.data ?? []).map(runnerFromJsonApi),
+      meta: res.meta,
+    }));
   },
   get: (id: string) =>
     apiClient.get<{ data: JsonApiResource }>(`/runners/${id}`).then(res => runnerFromJsonApi(res.data)),
@@ -2791,9 +2805,9 @@ export const runsApi = {
   },
   // TFE-compatible: List runs by workspace ID
   // Returns JSON:API format directly - pages should use helper functions
-  list: (workspaceId: string) =>
-    apiClient.get<JsonApiResponse<JsonApiResource[]>>(
-      `/workspaces/${workspaceId}/runs?filter%5Boperation%5D=${ALL_RUN_OPERATIONS}`,
+  list: (workspaceId: string, page = 1) =>
+    apiClient.get<JsonApiListResponse>(
+      `/workspaces/${workspaceId}/runs?filter%5Boperation%5D=${ALL_RUN_OPERATIONS}&page%5Bnumber%5D=${page}&page%5Bsize%5D=20`,
     ),
   
   // TFE-compatible: Get run by ID (not workspace-scoped)
@@ -3043,9 +3057,10 @@ function emptyStateIfMissing(error: unknown): [] {
 }
 
 export const stateVersionsApi = {
-  list: (workspaceId: string) =>
-    apiClient.get<{ data: StateVersionDocument[] }>(`/workspaces/${workspaceId}/state-versions`)
-      .then(res => (res.data || []).map(stateVersionFromResource)),
+  list: (workspaceId: string, page = 1, pageSize = 20) =>
+    apiClient.get<{ data: StateVersionDocument[]; meta?: JsonApiListResponse['meta'] }>(
+      `/workspaces/${workspaceId}/state-versions?page[number]=${page}&page[size]=${pageSize}`,
+    ).then(res => ({ data: (res.data ?? []).map(stateVersionFromResource), pagination: res.meta?.pagination })),
   get: (id: string) =>
     apiClient.get<{ data: StateVersionDocument }>(`/state-versions/${id}`).then(res => stateVersionFromResource(res.data)),
   // Removing a resource writes a new state version, which the server answers with.
@@ -3757,6 +3772,12 @@ export interface Team {
   visibility: 'organization' | 'secret';
   'allow-member-token-management'?: boolean;
   'sso-team-id'?: string | null;
+  /**
+   * The Zitadel identity provider whose sign-ins manage the team's members. The API returns the key
+   * on every team, null when unset; an API from before the attribute returns no key, and the key is
+   * then absent here too. Its presence is how the page knows the API has the attribute.
+   */
+  'sso-provider-id'?: string | null;
   'organization-access'?: Record<string, boolean>;
   'users-count'?: number;
   permissions?: Record<string, boolean>;
@@ -4799,11 +4820,9 @@ export const registryApi = {
   // Module Management
   modules: {
     list: (organizationName: string) =>
-      apiClient.get<{ data: Array<{ id: string; type: string; attributes: Omit<Module, 'id'> }> }>(
+      readCollection<JsonApiResource & { attributes: Omit<Module, 'id'> & RepositoryIdentityAttributes }>(
         `/organizations/${encodeURIComponent(organizationName)}/registry/modules`
-      ).then(res => {
-        return (res.data || []).map(moduleFromResource);
-      }),
+      ).then(({ data }) => data.map(moduleFromResource)),
     get: (organizationName: string, moduleName: string, provider: string) =>
       apiClient.get<{ data: { id: string; type: string; attributes: Omit<Module, 'id'> } }>(
         `/organizations/${encodeURIComponent(organizationName)}/registry/modules/${moduleName}/${provider}`
@@ -5000,7 +5019,7 @@ export const organizationInvitationsApi = {
 // Organization Memberships API (TFE-compatible)
 export const organizationMembershipsApi = {
   list: (organizationName: string) =>
-    apiClient.get<{ data: JsonApiResource[]; included?: JsonApiResource[]; meta?: { pagination: { 'current-page': number; 'page-size': number; 'prev-page': number | null; 'next-page': number | null; 'total-pages': number; 'total-count': number } } }>(`/organizations/${encodeURIComponent(organizationName)}/organization-memberships`).then(res => {
+    readCollection(`/organizations/${encodeURIComponent(organizationName)}/organization-memberships`).then(res => {
       // Parse JSON:API format - match user data from included array
       const userMap = new Map<string, JsonApiResource>();
       if (res.included) {
@@ -5146,6 +5165,15 @@ export const organizationMembershipsApi = {
   delete: (id: string) => apiClient.delete(`/organization-memberships/${id}`),
 };
 
+// ssoProviderOf copies a team resource's sso-provider-id only when the response carries the key, so
+// an absent key stays absent and a present null stays null.
+function ssoProviderOf(item: JsonApiResource): { 'sso-provider-id'?: string | null } {
+  const attributes: Record<string, unknown> = item.attributes ?? {};
+  if (!('sso-provider-id' in attributes)) return {};
+  const value = attributes['sso-provider-id'];
+  return { 'sso-provider-id': typeof value === 'string' ? value : null };
+}
+
 // Teams API (TFE-compatible)
 export const teamsApi = {
   list: (organizationName: string, options?: { q?: string; page?: number; pageSize?: number }) => {
@@ -5153,8 +5181,11 @@ export const teamsApi = {
     if (options?.q) params.set('q', options.q);
     if (options?.page !== undefined) params.set('page[number]', String(options.page));
     if (options?.pageSize !== undefined) params.set('page[size]', String(options.pageSize));
-    const query = params.size > 0 ? '?' + params.toString() : '';
-    return apiClient.get<{ data: JsonApiResource[]; meta?: { pagination: { 'current-page': number; 'page-size': number; 'prev-page': number | null; 'next-page': number | null; 'total-pages': number; 'total-count': number } } }>(`/organizations/${encodeURIComponent(organizationName)}/teams${query}`).then(res => {
+    const path = `/organizations/${encodeURIComponent(organizationName)}/teams`;
+    const list = options?.page !== undefined || options?.pageSize !== undefined
+      ? apiClient.get<JsonApiListResponse>(`${path}?${params}`)
+      : readCollection(path, params);
+    return list.then(res => {
       // Parse JSON:API format to flat Team objects
       return {
         data: (res.data || []).map((item: JsonApiResource) => {
@@ -5165,6 +5196,7 @@ export const teamsApi = {
             visibility: item.attributes?.visibility || 'secret',
             'allow-member-token-management': item.attributes?.['allow-member-token-management'],
             'sso-team-id': item.attributes?.['sso-team-id'],
+            ...ssoProviderOf(item),
             'organization-access': item.attributes?.['organization-access'],
             'users-count': item.attributes?.['users-count'],
             permissions: item.attributes?.permissions,
@@ -5188,6 +5220,7 @@ export const teamsApi = {
         visibility: item.attributes?.visibility || 'secret',
         'allow-member-token-management': item.attributes?.['allow-member-token-management'],
         'sso-team-id': item.attributes?.['sso-team-id'],
+        ...ssoProviderOf(item),
         'organization-access': item.attributes?.['organization-access'],
         'users-count': item.attributes?.['users-count'],
         permissions: item.attributes?.permissions,
@@ -5235,6 +5268,7 @@ export const teamsApi = {
     visibility?: 'organization' | 'secret';
     'allow-member-token-management'?: boolean;
     'sso-team-id'?: string | null;
+    'sso-provider-id'?: string;
     'organization-access'?: Record<string, boolean>;
   }) =>
     apiClient.post<{ data: JsonApiResource }>(`/organizations/${encodeURIComponent(organizationName)}/teams`, {
@@ -5245,6 +5279,7 @@ export const teamsApi = {
           visibility: data.visibility || 'secret',
           ...(data['allow-member-token-management'] !== undefined && { 'allow-member-token-management': data['allow-member-token-management'] }),
           ...(data['sso-team-id'] !== undefined && { 'sso-team-id': data['sso-team-id'] }),
+          ...(data['sso-provider-id'] !== undefined && { 'sso-provider-id': data['sso-provider-id'] }),
           ...(data['organization-access'] !== undefined && { 'organization-access': data['organization-access'] }),
         },
       },
@@ -5257,6 +5292,7 @@ export const teamsApi = {
         visibility: item.attributes?.visibility || 'secret',
         'allow-member-token-management': item.attributes?.['allow-member-token-management'],
         'sso-team-id': item.attributes?.['sso-team-id'],
+        ...ssoProviderOf(item),
         'organization-access': item.attributes?.['organization-access'],
         created_at: item.attributes?.['created-at'] || '',
         updated_at: item.attributes?.['updated-at'] || '',
@@ -5267,6 +5303,7 @@ export const teamsApi = {
     visibility?: 'organization' | 'secret';
     'allow-member-token-management'?: boolean;
     'sso-team-id'?: string | null;
+    'sso-provider-id'?: string;
     'organization-access'?: Record<string, boolean>;
   }) =>
     apiClient.patch<{ data: JsonApiResource }>(`/teams/${id}`, {
@@ -5278,6 +5315,7 @@ export const teamsApi = {
           ...(data.visibility !== undefined && { visibility: data.visibility }),
           ...(data['allow-member-token-management'] !== undefined && { 'allow-member-token-management': data['allow-member-token-management'] }),
           ...(data['sso-team-id'] !== undefined && { 'sso-team-id': data['sso-team-id'] }),
+          ...(data['sso-provider-id'] !== undefined && { 'sso-provider-id': data['sso-provider-id'] }),
           ...(data['organization-access'] !== undefined && { 'organization-access': data['organization-access'] }),
         },
       },
@@ -5290,6 +5328,7 @@ export const teamsApi = {
         visibility: item.attributes?.visibility || 'secret',
         'allow-member-token-management': item.attributes?.['allow-member-token-management'],
         'sso-team-id': item.attributes?.['sso-team-id'],
+        ...ssoProviderOf(item),
         'organization-access': item.attributes?.['organization-access'],
         created_at: item.attributes?.['created-at'] || '',
         updated_at: item.attributes?.['updated-at'] || '',

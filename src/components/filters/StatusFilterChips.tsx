@@ -76,7 +76,7 @@ export function StatusFilterChip({
   icon: LucideIcon;
   iconClassName?: string;
   label: string;
-  count: number;
+  count?: number;
   tone: StatusTone;
   active: boolean;
   onClick: () => void;
@@ -87,7 +87,7 @@ export function StatusFilterChip({
       type="button"
       onClick={onClick}
       aria-pressed={active}
-      aria-label={`${label}: ${count}`}
+      aria-label={count === undefined ? label : `${label}: ${count}`}
       title={label}
       className={cn(
         'flex min-h-9 max-sm:min-h-11 items-center whitespace-nowrap rounded-md py-1.5 text-sm font-medium transition-colors',
@@ -98,7 +98,7 @@ export function StatusFilterChip({
     >
       <Icon className={cn('h-4 w-4 shrink-0', iconClassName)} aria-hidden="true" />
       {!compact && <span>{label}</span>}
-      <span className="tabular-nums">{count}</span>
+      {count !== undefined && <span className="tabular-nums">{count}</span>}
     </button>
   );
 }

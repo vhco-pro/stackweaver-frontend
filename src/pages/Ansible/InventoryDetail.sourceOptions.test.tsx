@@ -217,6 +217,21 @@ describe('InventoryDetail source address and grouping options', () => {
     })));
   });
 
+  it('requires an Azure credential on create or lets the user choose a keyless mode', async () => {
+    const user = userEvent.setup();
+    const dialog = await openCreate(user, 'Azure VMs');
+    await user.type(within(dialog).getByRole('textbox', { name: 'Name *' }), 'fleet');
+    const add = within(dialog).getByRole('button', { name: 'Add Source' });
+    await user.click(add);
+    expect(ansibleInventorySourcesApi.create).not.toHaveBeenCalled();
+
+    await choose(user, dialog, 'Authentication Method', 'Managed Identity');
+    await user.click(add);
+    expect(ansibleInventorySourcesApi.create).toHaveBeenCalledWith('inv-1', expect.objectContaining({
+      type: 'azure', config: { auth_method: 'managed_identity' }, credential_id: undefined,
+    }));
+  });
+
   it('sends the chosen options of a new source', async () => {
     const user = userEvent.setup();
     const dialog = await openCreate(user);
@@ -245,9 +260,7 @@ describe('InventoryDetail source address and grouping options', () => {
     await user.click(within(dialog).getByRole('checkbox', { name: 'Group by region' }));
     mockSources(source('aws', { 'group-by-region': true, 'group-by-instance-id': true, 'group-by-tag': 'Role' }));
     await user.click(within(dialog).getByRole('button', { name: /Save/ }));
-    await waitFor(() => expect(ansibleInventorySourcesApi.update).toHaveBeenCalledWith('src-1', expect.objectContaining({
-      hostname_var: 'auto', group_by_region: true, group_by_instance_id: true, group_by_tag: 'Role',
-    })));
+    await waitFor(() => expect(ansibleInventorySourcesApi.update).toHaveBeenCalledWith('src-1', { hostname_var: 'auto', group_by_region: true }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
     dialog = await openEdit(user);
@@ -441,6 +454,7 @@ describe('InventoryDetail source enabled state', () => {
     vi.mocked(ansibleInventorySourcesApi.create).mockRejectedValueOnce(refusal('enabled-var', 'enabled-var must not contain white space or control characters'));
     await openSources(user);
     let dialog = await openEdit(user);
+    await user.type(valueOf(dialog), 'running');
     await save(user, dialog);
     await waitFor(() => expect(valueOf(dialog)).toHaveAccessibleDescription('enabled-value must not contain control characters'));
     expect(valueOf(dialog)).toBeInvalid();
@@ -502,6 +516,7 @@ describe('InventoryDetail source enabled state', () => {
     const dialog = await openEdit(user);
     expect(within(dialog).queryByText('Enabled state')).not.toBeInTheDocument();
     expect(within(dialog).queryByLabelText('Enabled variable')).not.toBeInTheDocument();
+    await user.type(within(dialog).getByRole('textbox', { name: 'Name *' }), ' edited');
     await save(user, dialog);
     await waitFor(() => expect(ansibleInventorySourcesApi.update).toHaveBeenCalled());
     expect(sent().enabled_var).toBeUndefined();
@@ -558,8 +573,7 @@ describe('InventoryDetail Azure source authentication on edit', () => {
     expect(within(dialog).getByRole('combobox', { name: 'Authentication Method' })).toHaveTextContent('Cloud Credential');
     await renameAndSave(user, dialog);
     expect(sent().name).toBe('renamed');
-    expect(sent().config).toEqual({ include_vm_resource_groups: ['rg-a'] });
-    expect(sent().credential_id).toBe('cred-1');
+    expect(sent()).toEqual({ name: 'renamed' });
   });
 
   it('stores the method the user picks', async () => {
@@ -573,13 +587,12 @@ describe('InventoryDetail Azure source authentication on edit', () => {
     expect(sent().credential_id).toBe('');
   });
 
-  it('keeps sending the method of a source that has one', async () => {
+  it('preserves the method when only the name changes', async () => {
     const user = userEvent.setup();
     mockSources(azureSource({ auth_method: 'credential' }));
     await openSources(user);
     const dialog = await openEdit(user);
     await renameAndSave(user, dialog);
-    expect(sent().config).toEqual({ auth_method: 'credential' });
-    expect(sent().credential_id).toBe('cred-1');
+    expect(sent()).toEqual({ name: 'renamed' });
   });
 });

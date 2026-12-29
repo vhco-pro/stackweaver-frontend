@@ -73,19 +73,62 @@ describe('Profile', () => {
       expect(requestsTo(sent(), 'GET /account/details')).toHaveLength(2);
     });
     const [update] = requestsTo(sent(), 'PATCH /account/update');
-    // Every field is sent; the cleared one as "" so the server clears it.
-    expect(update.body).toEqual({
-      data: {
-        type: 'users',
-        attributes: {
-          name: 'Ada Lovelace',
-          email: 'ada@example.com',
-          username: 'ada',
-          bio: 'Mathematician',
-          company: '',
-          location: 'London',
-        },
+    expect(update.body).toEqual({ data: { type: 'users', attributes: { company: '' } } });
+  });
+
+  it('offers no form after a failed load, and loads again on retry', async () => {
+    let fail = true;
+    sent = stubJsonApiFetch({
+      'GET /account/details': () =>
+        fail
+          ? { status: 403, body: { errors: [{ status: '403', title: 'Forbidden', detail: 'details refused' }] } }
+          : { body: userDocument },
+      'PATCH /account/update': { body: userDocument },
+    });
+    const user = userEvent.setup();
+    render(<MemoryRouter><Profile /></MemoryRouter>);
+
+    // An empty form here would save the empty fields over the stored profile.
+    expect(await screen.findByText('details refused')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /save/i })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Full Name')).not.toBeInTheDocument();
+
+    fail = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByDisplayValue('Ada Lovelace')).toBeInTheDocument();
+  });
+
+  it('keeps the edits when a save is refused', async () => {
+    sent = stubJsonApiFetch({
+      'GET /account/details': { body: userDocument },
+      'PATCH /account/update': {
+        status: 422, body: { errors: [{ status: '422', title: 'Unprocessable Entity', detail: 'save refused' }] },
       },
     });
+    const user = userEvent.setup();
+    render(<MemoryRouter><Profile /></MemoryRouter>);
+
+    const company = await screen.findByDisplayValue('Analytical Engines');
+    await user.clear(company);
+    await user.type(company, 'Difference Engines');
+    await user.click(screen.getByRole('button', { name: /save/i }));
+
+    expect(await screen.findByText('save refused')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Difference Engines')).toBeInTheDocument();
+  });
+
+  it('shows the saved dates for account creation and the last update', async () => {
+    localStorage.clear();
+    const attributes = {
+      ...userDocument.data.attributes,
+      'created-at': '2025-03-04T10:00:00Z',
+      'updated-at': '2026-06-07T10:00:00Z',
+    };
+    stubJsonApiFetch({ 'GET /account/details': { body: { data: { ...userDocument.data, attributes } } } });
+
+    render(<MemoryRouter><Profile /></MemoryRouter>);
+
+    expect(await screen.findByText('2025-03-04')).toBeInTheDocument();
+    expect(screen.getByText('2026-06-07')).toBeInTheDocument();
   });
 });

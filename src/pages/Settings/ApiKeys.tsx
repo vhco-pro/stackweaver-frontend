@@ -19,6 +19,7 @@ import { cn } from '@/lib/utils';
 import { Surface } from '@/components/ui/surface';
 import { dangerGhostIcon } from '@/lib/surfaces';
 import { settingsApi, organizationsApi, projectsApi, type CreateApiKeyResponse } from '@/api/client';
+import { endOfLocalDay, todayLocalDate } from '@/lib/expiryDate';
 import { toast } from '@/lib/toast';
 import { FieldHint } from '@/components/ui/field';
 
@@ -174,24 +175,7 @@ export default function ApiKeysSettings() {
         scopes,
       };
       
-      if (newKeyExpiry) {
-        // Convert date to ISO 8601 format
-        const selectedDate = new Date(newKeyExpiry);
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const selectedDateOnly = new Date(selectedDate);
-        selectedDateOnly.setHours(0, 0, 0, 0);
-        
-        // If selected date is today, set expiration to end of day (23:59:59)
-        if (selectedDateOnly.getTime() === today.getTime()) {
-          selectedDate.setHours(23, 59, 59, 999);
-        } else {
-          // For future dates, set to end of that day
-          selectedDate.setHours(23, 59, 59, 999);
-        }
-        
-        data.expires_at = selectedDate.toISOString();
-      }
+      if (newKeyExpiry) data.expires_at = endOfLocalDay(newKeyExpiry);
 
       const response = await settingsApi.createApiKey(data);
       setNewlyCreatedKey(response);
@@ -360,7 +344,7 @@ export default function ApiKeysSettings() {
               <DateInput
                 id="key-expiry"
                 value={newKeyExpiry}
-                min={new Date().toISOString().split('T')[0]}
+                min={todayLocalDate()}
                 disabled={creating}
                 onValueChange={setNewKeyExpiry}
               />

@@ -54,7 +54,9 @@ export function upcomingItems(upcoming: Upcoming, now: number): UpcomingItem[] {
     } else if (previous) {
       const elapsed = Math.round((Date.parse(run.at) - Date.parse(previous.at)) / 60_000);
       const wall = wallMinutes(run) - wallMinutes(previous);
-      if (elapsed !== wall) {
+      if (wall < 0) {
+        note = { tone: 'info', text: `${span(elapsed)} after the previous run. The local time is ${span(-wall)} earlier after the clock change.` };
+      } else if (elapsed !== wall) {
         note = { tone: 'info', text: `${span(elapsed)} after the previous run, not ${span(wall)}, because of the clock change.` };
       }
     }

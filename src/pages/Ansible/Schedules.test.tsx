@@ -6,9 +6,9 @@
 // addition read as absent against an older API, a refused launch, and the delete confirmation.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   ansibleSchedulesApi,
@@ -19,10 +19,11 @@ import {
   ansibleInventorySourcesApi,
 } from '@/api/ansible';
 import type { JsonApiResource } from '@/utils/jsonapi';
+import ScheduleEditor from './ScheduleEditor';
 import Schedules from './Schedules';
 
 vi.mock('@/api/ansible', () => ({
-  ansibleSchedulesApi: { list: vi.fn(), enable: vi.fn(), disable: vi.fn(), runNow: vi.fn(), delete: vi.fn() },
+  ansibleSchedulesApi: { list: vi.fn(), get: vi.fn(), update: vi.fn(), enable: vi.fn(), disable: vi.fn(), runNow: vi.fn(), delete: vi.fn() },
   ansibleJobTemplatesApi: { listByOrganization: vi.fn() },
   ansiblePlaybooksApi: { listByOrganization: vi.fn() },
   ansibleWorkflowsApi: { list: vi.fn() },
@@ -81,17 +82,20 @@ function Location() {
   return <output data-testid="location">{location.search}</output>;
 }
 
-function renderPage(url = '/app/acme/ansible/schedules') {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+function renderPage(url = '/app/acme/ansible/schedules', staleTime = 0) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime } } });
+  const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[url]}>
         <Routes>
           <Route path="/app/:orgName/ansible/schedules" element={<><Schedules /><Location /></>} />
+          <Route path="/app/:orgName/ansible/schedules/:scheduleId/edit" element={<ScheduleEditor />} />
+          <Route path="/app/:orgName/ansible/schedules/:scheduleId" element={<Link to="/app/acme/ansible/schedules">Back to schedules</Link>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return { ...view, client };
 }
 
 beforeEach(() => {
@@ -118,6 +122,7 @@ beforeEach(() => {
     data: { id: 'src-1', type: 'inventory-sources', attributes: { name: 'vmware-eu', enabled: true }, relationships: { inventory: { data: { id: 'inv-1', type: 'ansible-inventories' } } } },
   });
   get.mockImplementation((url: string) => {
+    if (url.includes('/preview?')) return Promise.resolve({ meta: { 'upcoming-runs': { timezone: 'Europe/Brussels', rule: 'wall-clock', runs: [] } } });
     if (upcoming === 'absent') return Promise.reject(Object.assign(new Error('Not Found'), { status: 404 }));
     const ids = decodeURIComponent(url.split('filter[schedule-id]=')[1].split('&')[0]).split(',');
     return Promise.resolve({ meta: { 'upcoming-runs': upcoming(ids) } });
@@ -127,6 +132,68 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe('Schedules list', () => {
+  it.each([
+    { refreshInFlight: false, scenario: 'with a cached forecast' },
+    { refreshInFlight: true, scenario: 'with old list and forecast responses arriving after save' },
+  ])('refreshes the recurrence and forecast when returning after a timing edit $scenario', async ({ refreshInFlight }) => {
+    const user = userEvent.setup();
+    const id = 'web-baseline-check';
+    schedules = [schedule(id, { 'cron-expression': '0 12 * * *', config: {} })];
+    upcoming = (ids) => upcomingFor(ids, { runs: [cet('2027-03-27T11:00:00Z')] });
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue({ data: schedules[0] });
+    vi.mocked(ansibleSchedulesApi.update).mockImplementation((_id, input) => {
+      expect(input.cron).toBe('0 16 * * *');
+      schedules = [schedule(id, { 'cron-expression': '0 16 * * *', 'next-run-at': '2027-03-27T15:00:00Z' })];
+      upcoming = (ids) => upcomingFor(ids, { runs: [cet('2027-03-27T15:00:00Z')] });
+      return Promise.resolve({ data: schedules[0] });
+    });
+
+    const { client } = renderPage('/app/acme/ansible/schedules', 30_000);
+    expect(await screen.findByRole('cell', { name: /Every day at 12:00/ })).toBeInTheDocument();
+    expect(await screen.findByRole('cell', { name: /^12:00 CET/ })).toBeInTheDocument();
+    expect(await screen.findByTitle('12:00 CET, next')).toBeInTheDocument();
+    let finishOldList: (() => void) | undefined;
+    let finishOldRefresh: (() => void) | undefined;
+    let refreshes: Promise<void[]> | undefined;
+    if (refreshInFlight) {
+      const oldList = { data: schedules };
+      const oldResponse = { meta: { 'upcoming-runs': upcoming([id]) } };
+      vi.mocked(ansibleSchedulesApi.list).mockImplementationOnce(() => new Promise((resolve) => {
+        finishOldList = () => { resolve(oldList); };
+      }));
+      get.mockImplementationOnce(() => new Promise((resolve) => {
+        finishOldRefresh = () => { resolve(oldResponse); };
+      }));
+      act(() => {
+        refreshes = Promise.all([
+          client.refetchQueries({ queryKey: ['schedules', 'acme'] }),
+          client.refetchQueries({ queryKey: ['schedules-upcoming', 'acme', [id]] }),
+        ]);
+      });
+      expect(finishOldList).toBeDefined();
+      expect(finishOldRefresh).toBeDefined();
+    }
+    await user.click(screen.getByRole('button', { name: `Actions for ${id}` }));
+    await user.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    await user.click(await screen.findByRole('button', { name: 'Cron' }));
+    const expression = screen.getByLabelText('Cron expression');
+    fireEvent.change(expression, { target: { value: '0 16 * * *' } });
+    await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+    const back = await screen.findByRole('link', { name: 'Back to schedules' });
+    await act(async () => {
+      finishOldList?.();
+      finishOldRefresh?.();
+      await refreshes;
+    });
+    await user.click(back);
+
+    expect(await screen.findByTitle('16:00 CET, next')).toBeInTheDocument();
+    expect(await screen.findByRole('cell', { name: /^16:00 CET/ })).toBeInTheDocument();
+    expect(await screen.findByRole('cell', { name: /Every day at 16:00/ })).toBeInTheDocument();
+    expect(screen.queryByRole('cell', { name: /Every day at 12:00/ })).not.toBeInTheDocument();
+    expect(screen.queryByTitle('12:00 CET, next')).not.toBeInTheDocument();
+  }, 15_000);
+
   it("stands a skipped occurrence at its due time on today's lane, apart from the runs", async () => {
     upcoming = 'absent';
     schedules = [schedule('nightly', {

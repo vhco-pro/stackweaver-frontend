@@ -60,6 +60,10 @@ function renderPage(client: QueryClient) {
 
 const retention = () => screen.findByLabelText('Retention (days)');
 const allowlist = () => screen.findByLabelText('Allowed modules');
+const missingConfig = (canWrite: boolean) => Object.assign(new Error('Ansible config not found'), {
+  status: 404,
+  meta: { 'can-write': canWrite },
+});
 
 beforeEach(() => {
   serverOrg = { ansible_job_retention_days: 30, ansible_adhoc_modules: 'ping,setup' };
@@ -76,7 +80,7 @@ beforeEach(() => {
     return Promise.resolve({ id: 'org-1', name: 'acme', ...serverOrg } as Organization);
   });
   vi.mocked(projectsApi.list).mockResolvedValue({ data: [] } as unknown as Awaited<ReturnType<typeof projectsApi.list>>);
-  vi.mocked(ansibleConfigApi.getByOrganization).mockRejectedValue(Object.assign(new Error('not found'), { status: 404 }));
+  vi.mocked(ansibleConfigApi.getByOrganization).mockRejectedValue(missingConfig(true));
 });
 
 describe('AnsibleConfig: a return inside the stale window', () => {
@@ -172,7 +176,7 @@ describe('AnsibleConfig: a save the API refuses', () => {
     vi.mocked(projectsApi.list).mockResolvedValue({
       data: [{ id: 'prj-1', name: 'alpha' }, { id: 'prj-2', name: 'beta' }],
     } as unknown as Awaited<ReturnType<typeof projectsApi.list>>);
-    vi.mocked(ansibleConfigApi.getByProject).mockRejectedValue(Object.assign(new Error('not found'), { status: 404 }));
+    vi.mocked(ansibleConfigApi.getByProject).mockRejectedValue(missingConfig(true));
   });
 
   it("shows the section, line and rule at the organization's editor until it is edited", async () => {
@@ -221,4 +225,79 @@ describe('AnsibleConfig: what a stored file is for', () => {
     await user.click(screen.getByRole('tab', { name: /project/i }));
     expect(await screen.findByText(rule)).toHaveTextContent('ansible.cfg of one project');
   });
+});
+
+it('shows a masked configuration as read-only and keeps it out of the project editor', async () => {
+  const content = '[defaults]\nforks = 10\nremote_user = ********\n';
+  const attributes = {
+    scope: 'organization',
+    'config-content': content,
+    'created-at': '2026-12-29T00:00:00Z',
+    'updated-at': '2026-12-29T00:00:00Z',
+    masked: true,
+  };
+  vi.mocked(ansibleConfigApi.getByOrganization).mockResolvedValue({
+    data: { id: 'cfg-1', type: 'ansible-configs', attributes },
+  });
+  vi.mocked(projectsApi.list).mockResolvedValue({
+    data: [{ id: 'prj-1', name: 'alpha' }, { id: 'prj-2', name: 'beta' }],
+  } as unknown as Awaited<ReturnType<typeof projectsApi.list>>);
+  vi.mocked(ansibleConfigApi.getByProject)
+    .mockResolvedValueOnce({ data: { id: 'cfg-2', type: 'ansible-configs', attributes: { ...attributes, scope: 'project' } } })
+    .mockRejectedValue(missingConfig(true));
+
+  const user = userEvent.setup();
+  renderPage(cachingClient());
+  const editor = await screen.findByLabelText('ansible.cfg content');
+  expect(editor).toHaveValue(content);
+  expect(editor).toHaveAttribute('readonly');
+  expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument();
+
+  await user.click(screen.getByRole('tab', { name: 'Project' }));
+  await user.click(screen.getByRole('combobox', { name: 'Select Project' }));
+  await user.click(await screen.findByRole('option', { name: 'alpha' }));
+  expect(await screen.findByLabelText('ansible.cfg content')).toHaveAttribute('readonly');
+  await user.click(screen.getByRole('combobox', { name: 'Select Project' }));
+  await user.click(await screen.findByRole('option', { name: 'beta' }));
+  expect(await screen.findByRole('button', { name: 'Use Default Template' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Copy from Organization' })).not.toBeInTheDocument();
+});
+
+it('offers a new file only in a scope where the caller can write', async () => {
+  vi.mocked(ansibleConfigApi.getByOrganization).mockRejectedValue(missingConfig(false));
+  vi.mocked(projectsApi.list).mockResolvedValue({
+    data: [{ id: 'prj-1', name: 'alpha' }, { id: 'prj-2', name: 'beta' }],
+  } as unknown as Awaited<ReturnType<typeof projectsApi.list>>);
+  vi.mocked(ansibleConfigApi.getByProject).mockImplementation((id) =>
+    Promise.reject(missingConfig(id === 'prj-1')));
+
+  const user = userEvent.setup();
+  renderPage(cachingClient());
+  expect(await screen.findByLabelText('ansible.cfg content')).toHaveAttribute('readonly');
+  expect(screen.queryByRole('button', { name: 'Use Default Template' })).not.toBeInTheDocument();
+  expect(screen.getAllByRole('button', { name: 'Save' })[0]).toBeDisabled();
+
+  await user.click(screen.getByRole('tab', { name: 'Project' }));
+  await user.click(screen.getByRole('combobox', { name: 'Select Project' }));
+  await user.click(await screen.findByRole('option', { name: 'alpha' }));
+  await user.click(await screen.findByRole('button', { name: 'Use Default Template' }));
+  expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+
+  await user.click(screen.getByRole('combobox', { name: 'Select Project' }));
+  await user.click(await screen.findByRole('option', { name: 'beta' }));
+  expect(await screen.findByLabelText('ansible.cfg content')).toHaveAttribute('readonly');
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+});
+
+it.each([403, 500])('shows a configuration load error (%s) and offers a retry', async (status) => {
+  vi.mocked(ansibleConfigApi.getByOrganization).mockRejectedValue(Object.assign(new Error('Reading Ansible configuration'), { status }));
+  const user = userEvent.setup();
+  renderPage(cachingClient());
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Reading Ansible configuration');
+  expect(screen.queryByLabelText('ansible.cfg content')).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Use Default Template' })).not.toBeInTheDocument();
+  vi.mocked(ansibleConfigApi.getByOrganization).mockRejectedValue(missingConfig(true));
+  await user.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByRole('button', { name: 'Use Default Template' })).toBeEnabled();
 });

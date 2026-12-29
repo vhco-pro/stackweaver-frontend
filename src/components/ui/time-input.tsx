@@ -2,6 +2,7 @@
 
 import * as React from "react"
 import { Input, type InputProps } from "@/components/ui/input"
+import { useFieldValidity } from "@/hooks/useFieldValidity"
 import { formatClock, parseClock, readTimeFormat } from "@/lib/timeFormat"
 
 export interface TimeInputProps extends Omit<InputProps, "type" | "value" | "defaultValue" | "onChange"> {
@@ -16,33 +17,37 @@ export interface TimeInputProps extends Omit<InputProps, "type" | "value" | "def
  * "17:00" or "5:00 PM". It accepts either clock when typed and reports "HH:MM".
  */
 export const TimeInput = React.forwardRef<HTMLInputElement, TimeInputProps>(
-  ({ value, onValueChange, onBlur, onFocus, ...props }, ref) => {
+  ({ value, onValueChange, onBlur, onFocus, required, ...props }, ref) => {
     const format = readTimeFormat()
     const [draft, setDraft] = React.useState<string | null>(null)
-    const invalid = draft !== null && draft.trim() !== "" && parseClock(draft) === null
+    const hint = format === "24h" ? "HH:MM" : "h:mm AM"
+    const text = (draft ?? value).trim()
+    const message = text === "" ? (required ? "Enter a time." : "") : parseClock(text) === null ? `Enter the time as ${hint}.` : ""
+    const fieldRef = useFieldValidity(message, ref)
     return (
       <Input
-        ref={ref}
+        ref={fieldRef}
         type="text"
         inputMode="text"
         autoComplete="off"
         spellCheck={false}
-        placeholder={format === "24h" ? "HH:MM" : "h:mm AM"}
+        placeholder={hint}
         {...props}
-        aria-invalid={invalid || props["aria-invalid"]}
+        required={required}
+        aria-invalid={!!message || props["aria-invalid"]}
         value={draft ?? formatClock(value, format)}
         onFocus={(event) => {
-          setDraft(formatClock(value, format))
+          setDraft((current) => current ?? formatClock(value, format))
           onFocus?.(event)
         }}
-        onChange={(event) => { setDraft(event.target.value) }}
-        onBlur={(event) => {
-          const text = draft ?? ""
+        onChange={(event) => {
+          const text = event.target.value
+          setDraft(text)
           const parsed = text.trim() === "" ? "" : parseClock(text)
-          if (parsed !== null) {
-            if (parsed !== value) onValueChange(parsed)
-            setDraft(null)
-          }
+          if (parsed !== null && parsed !== value) onValueChange(parsed)
+        }}
+        onBlur={(event) => {
+          if (!message) setDraft(null)
           onBlur?.(event)
         }}
       />

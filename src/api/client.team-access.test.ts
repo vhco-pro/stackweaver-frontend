@@ -32,7 +32,7 @@ it('searches and pages the organization teams', async () => {
   const url = new URL(requestPath(fetch.mock.calls[0]?.[0]), 'http://localhost');
   expect(url.pathname).toMatch(/\/organizations\/team%2Forg\/teams$/);
   expect(Object.fromEntries(url.searchParams)).toEqual({ q: 'net & ops', 'page[number]': '2', 'page[size]': '100' });
-  expect(result.meta?.pagination['next-page']).toBe(3);
+  expect(result.meta?.pagination?.['next-page']).toBe(3);
 });
 
 it.each(['workspaces', 'projects'] as const)('reads effective grants and the manage flag for %s', async scope => {

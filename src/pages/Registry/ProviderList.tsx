@@ -32,6 +32,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { SearchField } from '@/components/ui/search-field';
 import { Loader2 } from 'lucide-react';
+import { StatusPill } from '@/components/ui/status-pill';
 
 export default function ProviderList() {
   const params = useParams<{ orgName: string }>();
@@ -181,7 +182,7 @@ export default function ProviderList() {
                     {provider.registry_name === 'public' ? (
                       <Badge variant="secondary">Public</Badge>
                     ) : (
-                      <Badge variant="default" className="bg-blue-500">Private</Badge>
+                      <StatusPill tone="run">Private</StatusPill>
                     )}
                   </TableCell>
                   <TableCell>

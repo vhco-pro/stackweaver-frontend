@@ -43,6 +43,7 @@ import {
 } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 import { dangerOutline } from '@/lib/surfaces';
+import { StatusPill } from '@/components/ui/status-pill';
 
 const reattachLabels: Record<string, string> = {
   workspaces: 'Workspaces',
@@ -411,10 +412,7 @@ export default function VCSConnections() {
                       {conn.provider === 'git' && !conn['verified-at'] ? (
                         <Badge variant="outline" className="text-muted-foreground">Not verified</Badge>
                       ) : (
-                        <Badge variant="default" className="bg-green-500">
-                          <CheckCircle2 className="h-3 w-3 mr-1" aria-hidden="true" />
-                          Connected
-                        </Badge>
+                        <StatusPill tone="ok" icon={CheckCircle2}>Connected</StatusPill>
                       )}
                       {conn['health-status'] && <ConnectionHealthBadge status={conn['health-status']} />}
                     </div>

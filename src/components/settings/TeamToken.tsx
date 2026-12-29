@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { ReadError } from '@/components/layout/ReadError';
+import { useMountEffect } from '@/hooks/useMountEffect';
+import { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { teamsApi, type TeamToken as TeamTokenModel } from '@/api/client';
 import { Button } from '@/components/ui/button';
@@ -17,13 +19,24 @@ import { toast } from '@/lib/toast';
  * show-once pattern of OrganizationToken. Only the legacy (descriptionless) single-token-per-team path
  * is supported.
  */
-export function TeamToken({ teamId }: { teamId: string }) {
+type TeamTokenProps = { teamId: string };
+
+export function TeamToken(props: TeamTokenProps) {
+  return <TeamTokenCard key={props.teamId} {...props} />;
+}
+
+function TeamTokenCard({ teamId }: TeamTokenProps) {
+  const mounted = useRef(false);
+  useMountEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  });
   const queryClient = useQueryClient();
   const [revealed, setRevealed] = useState<TeamTokenModel | null>(null);
   // The action waiting on its confirmation dialog.
   const [confirming, setConfirming] = useState<'regenerate' | 'revoke' | null>(null);
 
-  const { data: token, isLoading } = useQuery({
+  const { data: token, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ['teamToken', teamId],
     queryFn: () => teamsApi.getToken(teamId),
     enabled: !!teamId,
@@ -33,6 +46,7 @@ export function TeamToken({ teamId }: { teamId: string }) {
     mutationFn: () => teamsApi.createToken(teamId),
     onSuccess: (created) => {
       setRevealed(created);
+      queryClient.setQueryData(['teamToken', teamId], { ...created, token: undefined });
       void queryClient.invalidateQueries({ queryKey: ['teamToken', teamId] });
     },
     onError: (err: unknown) => {
@@ -61,13 +75,16 @@ export function TeamToken({ teamId }: { teamId: string }) {
     }
   };
 
-  // Replacing an existing token asks first; the mutation then runs only from the dialog.
-  const regenerate = () => {
-    if (token) {
+  const generate = async () => {
+    const latest = await refetch();
+    if (!mounted.current) return;
+    if (latest.isError) {
+      toast.error('Could not check for an existing token. Nothing was generated.');
+    } else if (latest.data) {
       setConfirming('regenerate');
-      return;
+    } else if (latest.data === null) {
+      createMutation.mutate();
     }
-    createMutation.mutate();
   };
 
   const revoke = () => {
@@ -113,6 +130,8 @@ export function TeamToken({ teamId }: { teamId: string }) {
       {/* Current token state */}
       {isLoading ? (
         <div className="flex items-center gap-2 text-muted-foreground text-sm"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</div>
+      ) : isError ? (
+        <ReadError message="Could not load the team token" fetching={isFetching} retry={() => { void refetch(); }} />
       ) : token ? (
         <Surface variant="panel" glow="blue" className="p-6">
           <div className="flex items-start justify-between gap-4">
@@ -130,7 +149,7 @@ export function TeamToken({ teamId }: { teamId: string }) {
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" onClick={regenerate} disabled={createMutation.isPending} className="gap-2">
+              <Button variant="outline" size="sm" onClick={() => { setConfirming('regenerate'); }} disabled={createMutation.isPending} className="gap-2">
                 {createMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
                 Regenerate
               </Button>
@@ -147,7 +166,7 @@ export function TeamToken({ teamId }: { teamId: string }) {
             <AlertTriangle className="h-4 w-4 text-muted-foreground" />
             No team token yet.
           </div>
-          <GradientButton ramp="app" onClick={() => { createMutation.mutate(); }} disabled={createMutation.isPending}
+          <GradientButton ramp="app" onClick={() => { void generate(); }} disabled={createMutation.isPending || isFetching || token !== null}
             className="w-auto px-4 py-2 gap-2">
             {createMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
             Generate token

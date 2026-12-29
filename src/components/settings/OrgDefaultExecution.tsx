@@ -2,10 +2,11 @@
 
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { organizationsApi, type AgentPool } from '@/api/client';
+import { organizationsApi, type AgentPool, type Organization } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Label } from '@/components/ui/label';
+import { ReadError } from '@/components/layout/ReadError';
 import { FieldHint } from '@/components/ui/field';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Cpu, Loader2 } from 'lucide-react';
@@ -13,6 +14,17 @@ import { Surface } from '@/components/ui/surface';
 import { toast } from '@/lib/toast';
 
 type Mode = 'remote' | 'agent' | 'local';
+type Settings = { mode: Mode; poolId: string | null };
+
+function executionSettings(org?: Organization): Settings {
+  return { mode: org?.default_execution_mode ?? 'remote', poolId: org?.default_agent_pool_id ?? null };
+}
+
+function settingsDiffer(a: Settings, b: Settings) {
+  return a.mode !== b.mode || a.poolId !== b.poolId;
+}
+
+const SETTINGS_CHANGED = 'Default execution settings changed while you were editing. Discard this draft to edit the current settings.';
 
 const MODES: { value: Mode; label: string; hint: string }[] = [
   { value: 'remote', label: 'Remote', hint: 'Runs execute on Stackweaver-managed infrastructure.' },
@@ -32,27 +44,40 @@ const MODES: { value: Mode; label: string; hint: string }[] = [
  */
 export function OrgDefaultExecution({ orgName, pools }: { orgName: string; pools: AgentPool[] }) {
   const queryClient = useQueryClient();
-  const [dirty, setDirty] = useState<{ mode: Mode; poolId: string | null } | null>(null);
+  const [draft, setDraft] = useState<{ original: Settings; values: Settings } | null>(null);
 
-  const { data: org, isLoading } = useQuery({
-    queryKey: ['organization', orgName],
+  const organizationKey = ['organization', orgName];
+  const { data: org, isLoading, isFetching, isError, fetchStatus, refetch } = useQuery({
+    queryKey: organizationKey,
     queryFn: () => organizationsApi.get(orgName),
     enabled: !!orgName,
   });
 
-  const saved: { mode: Mode; poolId: string | null } = {
-    mode: org?.default_execution_mode ?? 'remote',
-    poolId: org?.default_agent_pool_id ?? null,
+  const saved = executionSettings(org);
+  const current = draft?.values ?? saved;
+  const edit = (values: Settings) => {
+    setDraft((previous) => {
+      const original = previous?.original ?? saved;
+      return settingsDiffer(values, original) ? { original, values } : null;
+    });
   };
-  const current = dirty ?? saved;
 
   const save = useMutation({
-    mutationFn: () => organizationsApi.updateDefaultSettings(orgName, current.mode, current.poolId),
+    mutationFn: () => {
+      const read = queryClient.getQueryState<Organization>(organizationKey);
+      if (read?.status !== 'success' || read.fetchStatus !== 'idle' || !read.data) {
+        throw new Error('Load the current default execution settings before saving');
+      }
+      if (!draft || settingsDiffer(draft.original, executionSettings(read.data))) {
+        throw new Error(SETTINGS_CHANGED);
+      }
+      return organizationsApi.updateDefaultSettings(orgName, draft.values.mode, draft.values.poolId);
+    },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['organization', orgName] });
+      void queryClient.invalidateQueries({ queryKey: organizationKey });
       void queryClient.invalidateQueries({ queryKey: ['effectiveSettings'] });
       void queryClient.invalidateQueries({ queryKey: ['ansibleLaunchPools'] });
-      setDirty(null);
+      setDraft(null);
       toast.success('Default execution settings saved');
     },
     onError: (e: unknown) => { toast.error(e instanceof Error ? e.message : 'Failed to save default execution settings'); },
@@ -60,7 +85,8 @@ export function OrgDefaultExecution({ orgName, pools }: { orgName: string; pools
 
   // The server rejects agent mode without a pool, so do not offer to send it.
   const needsPool = current.mode === 'agent' && !current.poolId;
-  const changed = dirty !== null && (dirty.mode !== saved.mode || dirty.poolId !== saved.poolId);
+  const changed = draft !== null;
+  const settingsChanged = draft !== null && settingsDiffer(draft.original, saved);
 
   return (
     <Surface variant="glass" className="p-6 space-y-4">
@@ -79,6 +105,13 @@ export function OrgDefaultExecution({ orgName, pools }: { orgName: string; pools
         <div className="flex items-center gap-2 text-muted-foreground text-sm">
           <Loader2 className="h-4 w-4 animate-spin" /> Loading…
         </div>
+      ) : isError || !org ? (
+        <ReadError message="Could not load the default execution settings" fetching={isFetching} retry={() => { void refetch(); }} />
+      ) : settingsChanged ? (
+        <div role="alert" className="flex flex-wrap items-center gap-3 p-3 text-sm text-destructive">
+          <span>{SETTINGS_CHANGED}</span>
+          <Button type="button" variant="outline" size="sm" onClick={() => { setDraft(null); }}>Discard draft</Button>
+        </div>
       ) : (
         <>
           <div className="grid gap-4 sm:grid-cols-2">
@@ -89,7 +122,7 @@ export function OrgDefaultExecution({ orgName, pools }: { orgName: string; pools
                 onValueChange={(v) => {
                   const mode = v as Mode;
                   // Leaving agent mode drops the pool, mirroring the server.
-                  setDirty({ mode, poolId: mode === 'agent' ? current.poolId : null });
+                  edit({ mode, poolId: mode === 'agent' ? current.poolId : null });
                 }}
               >
                 <SelectTrigger id="orgdefaultexecution-execution-mode"><SelectValue /></SelectTrigger>
@@ -105,7 +138,7 @@ export function OrgDefaultExecution({ orgName, pools }: { orgName: string; pools
                 <Label htmlFor="orgdefaultexecution-default-agent-pool">Default agent pool</Label>
                 <Select
                   value={current.poolId ?? ''}
-                  onValueChange={(v) => { setDirty({ mode: current.mode, poolId: v }); }}
+                  onValueChange={(v) => { edit({ mode: current.mode, poolId: v }); }}
                 >
                   <SelectTrigger id="orgdefaultexecution-default-agent-pool"><SelectValue placeholder="Select an agent pool" /></SelectTrigger>
                   <SelectContent>
@@ -121,13 +154,13 @@ export function OrgDefaultExecution({ orgName, pools }: { orgName: string; pools
 
           <div className="flex items-center justify-end gap-2">
             {changed && (
-              <Button variant="ghost" size="sm" onClick={() => { setDirty(null); }}>Cancel</Button>
+              <Button variant="ghost" size="sm" onClick={() => { setDraft(null); }}>Cancel</Button>
             )}
             <GradientButton
               ramp="app" emphasis="secondary"
               size="sm"
               className="w-auto gap-1.5"
-              disabled={!changed || needsPool || save.isPending}
+              disabled={!changed || needsPool || fetchStatus !== 'idle' || save.isPending}
               onClick={() => { save.mutate(); }}
             >
               {save.isPending && <Loader2 className="h-4 w-4 animate-spin" />}

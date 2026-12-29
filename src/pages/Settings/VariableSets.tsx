@@ -23,6 +23,7 @@ import {
   projectsApi,
   type VariableSet,
 } from '@/api/client';
+import { changedFields } from '@/lib/changedFields';
 import { toast } from '@/lib/toast';
 import { Loader2 } from 'lucide-react';
 import {
@@ -290,6 +291,8 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
     setInitialVariables(initialVariables.filter((_, i) => i !== index));
   };
 
+  const [savedSettings, setSavedSettings] = useState<Parameters<typeof variableSetsApi.update>[2]>({});
+
   const handleSaveVariableSet = async () => {
     if (!orgName || !selectedVariableSet) return;
 
@@ -326,14 +329,17 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
         ...added('projects').map(id => ({ list: 'projects' as const, id, assigned: true, sent: variableSetsApi.assignProject(orgName, setId, id) })),
         ...added('workspaces').map(id => ({ list: 'workspaces' as const, id, assigned: true, sent: variableSetsApi.assignWorkspace(orgName, setId, id) })),
       ]);
-      // Note: Parent cannot be changed in TFE - it's inferred from creation context
-      await variableSetsApi.update(orgName, setId, {
+      const settings: typeof savedSettings = {
         name: variableSetForm.name.trim(),
-        description: variableSetForm.description.trim() || undefined,
-        scope: variableSetForm.global ? 'organization' : 'workspace', // AUD-150: maps to global flag; 'workspace' = non-global (scoped to specific projects/workspaces), still org-owned via parent
+        description: variableSetForm.description.trim(),
+        scope: variableSetForm.global ? 'organization' : 'workspace',
         priority: variableSetForm.priority,
-        // Don't send parent - it cannot be changed after creation
-      });
+      };
+      const changes = changedFields(savedSettings, settings);
+      if (Object.keys(changes).length > 0) {
+        await variableSetsApi.update(orgName, setId, changes);
+        setSavedSettings(settings);
+      }
       await settle([
         ...removed('projects').map(id => ({ list: 'projects' as const, id, assigned: false, sent: variableSetsApi.unassignProject(orgName, setId, id) })),
         ...removed('workspaces').map(id => ({ list: 'workspaces' as const, id, assigned: false, sent: variableSetsApi.unassignWorkspace(orgName, setId, id) })),
@@ -392,6 +398,12 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
         selectedWorkspaces: assignments.workspaces,
       });
 
+      setSavedSettings({
+        name: fullSet.name.trim(),
+        description: fullSet.description?.trim() ?? '',
+        scope: fullSet.scope === 'organization' ? 'organization' : 'workspace',
+        priority: fullSet.priority ?? false,
+      });
       setSavedAssignments(assignments);
       setAssignedProjects(assignments.projects);
       setAssignedWorkspaces(assignments.workspaces);

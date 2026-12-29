@@ -43,9 +43,10 @@ function show() {
   return userEvent.setup();
 }
 
-async function swapAlphaForBeta() {
+async function swapAlphaForBeta(rename = false) {
   const user = show();
   await user.click(await screen.findByRole('button', { name: /manage/i }));
+  if (rename) await user.type(await screen.findByLabelText(/^Name/), ' renamed');
   await user.click(await screen.findByRole('tab', { name: /assignment/i }));
   await user.click(await screen.findByRole('button', { name: /Alpha/ }));
   await user.click(await screen.findByRole('menuitemcheckbox', { name: 'Beta' }));
@@ -74,7 +75,7 @@ describe('Variable Sets', () => {
       meta: { pagination: { 'current-page': 1, 'page-size': 100, 'prev-page': null, 'next-page': null, 'total-pages': 0, 'total-count': 0 } },
     });
     vi.mocked(workspacesApi.list).mockResolvedValue({ data: [], meta: { pagination: {} } } as never);
-    vi.mocked(variableSetsApi.update).mockImplementation(() => { calls.push('update'); return Promise.resolve(set); });
+    vi.mocked(variableSetsApi.update).mockReset().mockImplementation(() => { calls.push('update'); return Promise.resolve(set); });
     vi.mocked(variableSetsApi.unassignProject).mockImplementation((_org, _set, id) => { calls.push(`leave ${id}`); return Promise.resolve({} as never); });
   });
 
@@ -155,7 +156,7 @@ describe('Variable Sets', () => {
     });
     await swapAlphaForBeta();
     await waitFor(() => { expect(toast.success).toHaveBeenCalled(); });
-    expect(calls).toEqual(['apply prj-b', 'update', 'leave prj-a']);
+    expect(calls).toEqual(['apply prj-b', 'leave prj-a']);
   });
 
   it('keeps the set on its old project when the new one is refused', async () => {
@@ -188,7 +189,7 @@ describe('Variable Sets', () => {
 
     it('does not repeat the addition when the settings were refused', async () => {
       vi.mocked(variableSetsApi.update).mockRejectedValueOnce(new Error('name taken'));
-      await swapAlphaForBeta();
+      await swapAlphaForBeta(true);
       await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('name taken'); });
       expect(calls).toEqual(['apply prj-b']);
       await saveAgain();
@@ -197,7 +198,7 @@ describe('Variable Sets', () => {
 
     it('takes the set off a new project that was unchecked again', async () => {
       vi.mocked(variableSetsApi.update).mockRejectedValueOnce(new Error('name taken'));
-      await swapAlphaForBeta();
+      await swapAlphaForBeta(true);
       await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('name taken'); });
       const user = userEvent.setup();
       await user.click(await screen.findByRole('button', { name: /Beta/ }));
@@ -231,7 +232,7 @@ describe('Variable Sets', () => {
       await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('refused'); });
       refuse = false;
       await saveAgain();
-      expect(calls).toEqual(['apply prj-b', 'update']);
+      expect(calls).toEqual(['apply prj-b']);
     });
 
     it('does not repeat a removal that succeeded', async () => {
@@ -246,8 +247,16 @@ describe('Variable Sets', () => {
       await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('refused'); });
       expect(calls).toEqual(['update', 'leave prj-a']);
       await saveAgain();
-      expect(calls).toEqual(['update', 'leave ws-1']);
+      expect(calls).toEqual(['leave ws-1']);
     });
+  });
+
+  it('clears only the description when it is emptied', async () => {
+    vi.mocked(variableSetsApi.get).mockResolvedValue({ ...set, description: 'Stored description' });
+    const user = await openManage();
+    await user.clear(screen.getByLabelText('Description'));
+    await saveAgain();
+    expect(variableSetsApi.update).toHaveBeenCalledWith('acme', set.id, { description: '' });
   });
 
   it('keeps an assignment somebody else made while the dialog was open', async () => {
@@ -259,7 +268,7 @@ describe('Variable Sets', () => {
     await user.click(screen.getByRole('button', { name: /Add Variable/ }));
     await waitFor(() => { expect(variableSetsApi.get).toHaveBeenCalledTimes(2); });
     await saveAgain();
-    expect(calls).toEqual(['update']);
+    expect(calls).toEqual([]);
   });
 
   it('keeps a global set global when it still has an assignment', async () => {
@@ -268,7 +277,7 @@ describe('Variable Sets', () => {
     await user.type(await screen.findByLabelText('Description'), 'new text');
     await save(user);
     await waitFor(() => { expect(toast.success).toHaveBeenCalled(); });
-    expect(variableSetsApi.update).toHaveBeenCalledWith('acme', 'varset-1', expect.objectContaining({ scope: 'organization' }));
+    expect(variableSetsApi.update).toHaveBeenCalledWith('acme', 'varset-1', { description: 'new text' });
   });
 
   it('lists a global set as applied to all, whatever is still assigned', async () => {
@@ -308,6 +317,7 @@ describe('Variable Sets', () => {
     let answer = () => {};
     vi.mocked(variableSetsApi.update).mockImplementation(() => new Promise((resolve) => { answer = () => { resolve(set); }; }));
     const user = await openManage();
+    await user.type(await screen.findByLabelText('Description'), 'New text');
     await user.click(await screen.findByRole('tab', { name: /variables/i }));
     await user.type(await screen.findByLabelText(/^Key/), 'half');
     await save(user);

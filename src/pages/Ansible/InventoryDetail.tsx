@@ -32,6 +32,8 @@ import {
 } from '@/utils/ansible-jsonapi';
 import { nextSyncOf } from '@/lib/schedules/status';
 import { getRelationships, type JsonApiResource } from '@/utils/jsonapi';
+import { changedFields } from '@/lib/changedFields';
+import { ReadError } from '@/components/layout/ReadError';
 import { fetchAllPages } from '@/lib/pagination';
 import { Pager } from '@/components/ui/pager';
 import { Button } from '@/components/ui/button';
@@ -40,6 +42,7 @@ import { Page } from '@/components/layout/Page';
 import { SectionSelectorBar, SectionSelectorTrigger } from '@/components/layout/SectionSelectorBar';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Input, InputAction } from '@/components/ui/input';
+import { SyncStatusBadge } from '@/components/ansible/SyncStatusBadge';
 import { Badge } from '@/components/ui/badge';
 import {
   Card,
@@ -84,7 +87,6 @@ import {
   Check,
   AlertCircle,
   CalendarClock,
-  Clock,
   Info,
   FileText,
   ExternalLink,
@@ -127,7 +129,6 @@ import { effectiveSettingsApi } from '@/api/runPlacement';
 import { IdentityBindingSelect, InheritedBindingHint, InheritedHint, RunImageSelect } from '@/components/settings/RunPlacementFields';
 import { useIdentityBindingOptions, useRunImages } from '@/hooks/useRunPlacement';
 import { useDefaultExecutionPool } from '@/hooks/useDefaultExecutionPool';
-import { ReadError } from '@/components/layout/ReadError';
 import { bindingLabel, formatSeconds, runImageLabel } from '@/lib/runPlacement';
 import { dangerOutline, type NoticeTone } from '@/lib/surfaces';
 import { detectDynamicInventoryPlugin, type CloudProvider, type DynamicInventoryPlugin } from '@/utils/dynamic-inventory';
@@ -140,6 +141,7 @@ import {
 } from '@/components/ui/select';
 import { Field, FieldHint } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
+import { StatusPill } from '@/components/ui/status-pill';
 
 /** A card's actions, shown while the card is hovered, an action has keyboard focus or its menu is open. */
 const REVEALED_ON_HOVER = 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 data-[state=open]:opacity-100';
@@ -161,6 +163,7 @@ interface InventoryDetailData {
   /** The optional settings the API's sources have, from the list's meta. */
   sourceSupports: string[];
   credentials: AnsibleCredential[];
+  credentialsFailed: boolean;
   // The credentials an ad hoc command may use in the project it runs in.
   commandCredentials: AnsibleCredential[];
   hasAzureOIDC: boolean;
@@ -190,6 +193,18 @@ const AZURE_AUTH_OPTIONS: ReadonlyArray<{
   { value: 'oidc', label: 'OIDC Federation', hint: 'Keyless from anywhere (needs org OIDC config)', needsOIDC: true },
   { value: 'credential', label: 'Cloud Credential', hint: 'Client ID + secret' },
 ];
+
+// The edit dialog's fields as an inventory holds them.
+function editFormFor(inventory: InventoryDetailData['inventory']) {
+  return {
+    name: inventory.name,
+    description: inventory.description || '',
+    source_vars: inventory.source_vars || '',
+    constructed_limit: inventory.constructed_limit || '',
+    input_inventory_ids: (inventory.input_inventories || []).map((input) => input.id),
+    identity_binding_id: inventory.identity_binding_id || '',
+  };
+}
 
 /**
  * Collapsible amber card showing a sync's stderr warnings, rendered at the top
@@ -291,6 +306,9 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editForm, setEditForm] = useState({ name: '', description: '', source_vars: '', constructed_limit: '', input_inventory_ids: [] as string[], identity_binding_id: '' });
+  // The values the dialog opened with: a save sends only what differs from them, so a stale tab
+  // does not write back what another one replaced.
+  const [openedForm, setOpenedForm] = useState(editForm);
   // Update on launch in the edit form; null while the inventory offers no such setting.
   const [updateOnLaunch, setUpdateOnLaunch] = useState<InventoryUpdateOnLaunch | null>(null);
   // The settings as they were when the edit form opened: a save sends only what the user changed.
@@ -429,6 +447,11 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
     enabled: true,
   });
 
+  const [openedSourceForm, setOpenedSourceForm] = useState(editSourceForm);
+  const [openedSourceProjects, setOpenedSourceProjects] = useState('');
+  const creatingAzureWithCredential = sourceForm.type === 'azure' && azureAuthMethod === 'credential';
+  const editingAzureWithCredential = editSourceForm.type === 'azure' && editAzureAuthMethod === 'credential';
+
   // Fetch inventory details. Polls while a sync/rebuild is in flight so
   // statuses, host counts, and the last-sync bar update without a manual
   // page refresh (syncs can be triggered here, by schedules, or by launches).
@@ -443,7 +466,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
     return azureOIDCConfigApi.list(orgName!).catch(() => none);
   };
   const inventoryDetailKey = ['inventoryDetail', inventoryId, orgName];
-  const { isLoading: loading, data: queryData, refetch } = useQuery({
+  const { isLoading: loading, data: queryData, refetch, error: loadError, isFetching: loadFetching } = useQuery({
     queryKey: inventoryDetailKey,
     refetchInterval: (query) => {
       const data = query.state.data;
@@ -466,10 +489,8 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
         ),
         vcsConnectionsApi.list(orgName ?? '', inv.project_id || 'none').catch(() => [] as VCSConnection[]),
         listAzureOIDCConfigsIfReadable(),
-        ansibleCredentialsApi.list(orgName!).catch((err: unknown) => {
-          console.warn('Failed to load credentials:', err);
-          return { data: [] as JsonApiResource[] };
-        }),
+        fetchAllPages((page, pageSize) => ansibleCredentialsApi.list(orgName!, undefined, { page, pageSize }))
+          .catch(() => null),
       ]);
 
       const hostsData = hostsAll.items.map(getAnsibleHostFromJsonApi);
@@ -488,7 +509,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
       const hasOIDC = azureOIDCData.length > 0;
       const oidcConfig = hasOIDC ? azureOIDCData[0] : null;
 
-      const orgCreds = (credsResult.data || []).map(getAnsibleCredentialFromJsonApi);
+      const orgCreds = (credsResult?.items ?? []).map(getAnsibleCredentialFromJsonApi);
       const allCreds = credentialsForProject(orgCreds, inv.project_id || undefined);
       const filteredCreds = allCreds.filter(c => ['aws', 'azure', 'gcp', 'vmware'].includes(c.type));
 
@@ -502,6 +523,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
         sources: sourcesData,
         sourceSupports,
         credentials: filteredCreds,
+        credentialsFailed: credsResult === null,
         commandCredentials: orgCreds,
         hasAzureOIDC: hasOIDC,
         azureOIDCConfig: oidcConfig,
@@ -511,7 +533,16 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
   });
 
   // Derive server data from query result
+  const credentialsFailed = queryData?.credentialsFailed ?? false;
   const inventory = queryData?.inventory ?? null;
+  const inputInventories = new Map(
+    allInventories.filter((inv) => inv.type !== 'constructed' && inv.id !== inventory?.id)
+      .map(({ id, name }) => [id, name]),
+  );
+  // An existing input can be removed even when it is absent from the caller's inventory list.
+  for (const { id, name } of inventory?.input_inventories ?? []) {
+    if (!inputInventories.has(id)) inputInventories.set(id, name);
+  }
   const repository = currentRepository(inventory);
   const sourcePool = useDefaultExecutionPool(orgName || '', inventory?.project_id ?? null, editSourceDialogOpen && !!inventory);
   const vcsConnections = queryData?.vcsConnections ?? [];
@@ -621,7 +652,9 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
   // effect.
   if (inventory && !activeTabInitialized) {
     setActiveTabInitialized(true);
-    setEditForm({ name: inventory.name, description: inventory.description || '', source_vars: inventory.source_vars || '', constructed_limit: inventory.constructed_limit || '', input_inventory_ids: (inventory.input_inventories || []).map((i) => i.id), identity_binding_id: inventory.identity_binding_id || '' });
+    const form = editFormFor(inventory);
+    setEditForm(form);
+    setOpenedForm(form);
     setInlineDescription(inventory.description || '');
     if (inventory.type === 'dynamic') {
       setActiveTab('sources');
@@ -664,30 +697,52 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
 
     setSaving(true);
     try {
-      const saved = await ansibleInventoriesApi.update(inventory.id, {
-        name: editForm.name,
-        description: editForm.description || undefined,
+      const attributes = (form: typeof editForm) => ({
+        name: form.name,
+        description: form.description,
         ...(inventory.type === 'constructed' ? {
-          source_vars: editForm.source_vars,
-          constructed_limit: editForm.constructed_limit,
-          input_inventory_ids: editForm.input_inventory_ids,
+          source_vars: form.source_vars,
+          constructed_limit: form.constructed_limit,
+          input_inventory_ids: form.input_inventory_ids,
         } : {}),
-        ...(inventory.type === 'vcs' ? { identity_binding_id: editForm.identity_binding_id } : {}),
+        ...(inventory.type === 'vcs' ? { identity_binding_id: form.identity_binding_id } : {}),
+      });
+      const changes = {
+        ...changedFields(attributes(openedForm), attributes(editForm)),
         ...(updateOnLaunch && updateOnLaunch.update_on_launch !== openedUpdateOnLaunch?.update_on_launch
           ? { update_on_launch: updateOnLaunch.update_on_launch } : {}),
         ...(updateOnLaunch && updateOnLaunch.update_cache_timeout !== openedUpdateOnLaunch?.update_cache_timeout
           ? { update_cache_timeout: updateOnLaunch.update_cache_timeout } : {}),
         ...(requireRefresh && requireRefresh.value !== requireRefresh.stored ? { require_refresh: requireRefresh.value } : {}),
         ...(credentialId !== openedCredentialId ? { credential_id: credentialId || null } : {}),
-      });
+      };
+      if (Object.keys(changes).length === 0) {
+        setEditDialogOpen(false);
+        return;
+      }
+      // Input order is precedence, so a reorder is a change too.
+      const inputsChanged = 'input_inventory_ids' in changes;
+      const saved = await ansibleInventoriesApi.update(inventory.id, changes);
       // A refetch that fails does not throw and leaves the old page data, which the form would open with.
-      const { update_on_launch, update_cache_timeout, require_refresh, identity_binding_id, credential_id, credential_name } = getAnsibleInventoryFromJsonApi(saved.data);
+      const {
+        name, description, source_vars, constructed_limit,
+        update_on_launch, update_cache_timeout, require_refresh, identity_binding_id, credential_id, credential_name,
+      } = getAnsibleInventoryFromJsonApi(saved.data);
       queryClient.setQueryData<InventoryDetailData>(inventoryDetailKey, (data) => data && {
         ...data,
         inventory: {
           ...data.inventory,
+          name,
+          description,
           ...(update_on_launch !== undefined ? { update_on_launch, update_cache_timeout, require_refresh } : {}),
           ...(credential_id !== undefined ? { identity_binding_id, credential_id, credential_name } : {}),
+          ...(inventory.type === 'constructed' ? { source_vars, constructed_limit } : {}),
+          ...(inputsChanged ? {
+            input_inventories: editForm.input_inventory_ids.map((id) => ({
+              id,
+              name: inputInventories.get(id) ?? id,
+            })),
+          } : {}),
         },
       });
       await refetch();
@@ -710,8 +765,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
     setSavingDescription(true);
     try {
       await ansibleInventoriesApi.update(inventory.id, {
-        name: inventory.name,
-        description: inlineDescription.trim() || undefined,
+        description: inlineDescription.trim(),
       });
       await refetch();
       restoreDescriptionFocus.current = true;
@@ -1103,13 +1157,17 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
     return {
       ...form,
       config,
-      credential_id: method === 'credential' ? (form.credential_id || undefined) : clearValue,
+      credential_id: method === 'credential' ? (form.credential_id || clearValue) : clearValue,
     };
   };
 
   const handleAddSource = async () => {
     if (!inventoryId || !sourceForm.name.trim()) {
       toast.error('Source name is required');
+      return;
+    }
+    if (creatingAzureWithCredential && !sourceForm.credential_id) {
+      toast.error('Choose an Azure credential');
       return;
     }
 
@@ -1285,8 +1343,10 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
   const handleOpenEditSource = (source: AnsibleInventorySource) => {
     setSourceToEdit(source);
     const projects = source.config?.projects;
-    setEditSourceProjects(Array.isArray(projects) ? projects.filter((project) => typeof project === 'string').join('\n') : '');
-    setEditSourceForm({
+    const projectText = Array.isArray(projects) ? projects.filter((project) => typeof project === 'string').join('\n') : '';
+    setEditSourceProjects(projectText);
+    setOpenedSourceProjects(projectText);
+    const opened: CreateInventorySourceInput = {
       name: source.name,
       description: source.description || '',
       type: source.type,
@@ -1309,7 +1369,9 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
       enabled_var: source.enabled_var,
       enabled_value: source.enabled_value,
       enabled: source.enabled,
-    });
+    };
+    setOpenedSourceForm(opened);
+    setEditSourceForm(opened);
     // Auth method is persisted in the config; fall back to inferring from credential presence for
     // sources created before auth_method existed.
     const storedMethod = (source.config?.auth_method as AzureAuthMethod | undefined);
@@ -1331,6 +1393,13 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
       return;
     }
 
+    // Sources without a stored method keep their automatic auth unless the user picks a method.
+    const keepsNoMethod = editSourceForm.type === 'azure' && !sourceToEdit.config?.auth_method && !editAzureAuthChosen;
+    if (editingAzureWithCredential && !keepsNoMethod && !editSourceForm.credential_id) {
+      toast.error('Choose an Azure credential');
+      return;
+    }
+
     const refusal = enabledRuleTooLong(editSourceForm);
     setEditSourceRefusal(refusal);
     if (refusal) {
@@ -1341,18 +1410,16 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
     setEditingSource(true);
     try {
       // Persist auth_method into config and clear the credential for keyless modes ('' = clear).
-      // A source stored without a method keeps none until the user picks one: without a method a
-      // sync tries the organization's OIDC configuration before the credential, which is not what
-      // any single method does.
-      const keepsNoMethod = editSourceForm.type === 'azure' && !sourceToEdit.config?.auth_method && !editAzureAuthChosen;
       const updateData = keepsNoMethod
         ? editSourceForm
         : withAzureAuth(editSourceForm, editAzureAuthMethod, '');
       // Only a changed timeout is sent: one stored above a maximum that was lowered since would be
       // refused, and with it whatever else is saved.
-      const { sync_timeout, ...others } = withGCPProjects(updateData, editSourceProjects);
-      const changedTimeout = sync_timeout === sourceToEdit.sync_timeout ? {} : { sync_timeout };
-      await ansibleInventorySourcesApi.update(sourceToEdit.id, { ...others, ...changedTimeout });
+      const { config, ...attributes } = withGCPProjects(updateData, editSourceProjects);
+      const baseline = withGCPProjects(openedSourceForm, openedSourceProjects);
+      const changes = changedFields<CreateInventorySourceInput>(baseline, attributes);
+      if (JSON.stringify(config) !== JSON.stringify(baseline.config)) changes.config = config;
+      if (Object.keys(changes).length > 0) await ansibleInventorySourcesApi.update(sourceToEdit.id, changes);
       await refetch();
       setEditSourceDialogOpen(false);
       setSourceToEdit(null);
@@ -1391,21 +1458,6 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
 
   const getSourceIconBg = (type: InventorySourceType) => {
     return sourceTypeIconMap[type]?.bg || 'bg-primary/10';
-  };
-
-  const getSourceStatusBadge = (status: string) => {
-    switch (status) {
-      case 'successful':
-        return <Badge variant="default" className="bg-green-600"><Check className="h-3 w-3 mr-1" />Synced</Badge>;
-      case 'syncing':
-        return <Badge variant="secondary"><Loader2 className="h-3 w-3 mr-1 animate-spin" />Syncing</Badge>;
-      case 'failed':
-        return <Badge variant="destructive"><AlertCircle className="h-3 w-3 mr-1" />Failed</Badge>;
-      case 'canceled':
-        return <Badge variant="outline" className="text-amber-600 dark:text-amber-400 border-amber-500/40"><Ban className="h-3 w-3 mr-1" />Canceled</Badge>;
-      default:
-        return <Badge variant="outline"><Clock className="h-3 w-3 mr-1" />Never Synced</Badge>;
-    }
   };
 
   // Load file content when switching to content tab
@@ -1468,6 +1520,10 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
         <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
       </div>
     );
+  }
+
+  if (!inventory && loadError && (loadError as { status?: number }).status !== 404) {
+    return <ReadError message="Could not load the inventory" retry={() => { void refetch(); }} fetching={loadFetching} />;
   }
 
   if (!inventory) {
@@ -1612,7 +1668,9 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
             )}
             <Dialog open={editDialogOpen} onOpenChange={(open) => {
                 if (open && inventory) {
-                  setEditForm({ name: inventory.name, description: inventory.description || '', source_vars: inventory.source_vars || '', constructed_limit: inventory.constructed_limit || '', input_inventory_ids: (inventory.input_inventories || []).map((i) => i.id), identity_binding_id: inventory.identity_binding_id || '' });
+                  const form = editFormFor(inventory);
+                  setEditForm(form);
+                  setOpenedForm(form);
                   const settings = inventory.type === 'vcs' && inventory.update_on_launch !== undefined
                     ? { update_on_launch: inventory.update_on_launch, update_cache_timeout: inventory.update_cache_timeout ?? 0 }
                     : null;
@@ -1662,22 +1720,22 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                       <div className="space-y-2">
                         <Label id="inventory-edit-inputs-label">Input inventories (in order)</Label>
                         <div role="group" aria-labelledby="inventory-edit-inputs-label" className="max-h-40 overflow-y-auto rounded-md border divide-y">
-                          {allInventories.filter((inv) => inv.type !== 'constructed' && inv.id !== inventory.id).map((inv) => {
-                            const idx = editForm.input_inventory_ids.indexOf(inv.id);
+                          {Array.from(inputInventories, ([id, name]) => {
+                            const idx = editForm.input_inventory_ids.indexOf(id);
                             return (
-                              <label key={inv.id} className="flex items-center gap-2 px-3 py-2 text-sm cursor-pointer hover:bg-muted/50">
+                              <label key={id} className="flex items-center gap-2 px-3 py-2 text-sm cursor-pointer hover:bg-muted/50">
                                 <Checkbox classicLook="native"
                                   checked={idx >= 0}
                                   onCheckedChange={(v) => {
                                     setEditForm({
                                       ...editForm,
                                       input_inventory_ids: v === true
-                                        ? [...editForm.input_inventory_ids, inv.id]
-                                        : editForm.input_inventory_ids.filter((id) => id !== inv.id),
+                                        ? [...editForm.input_inventory_ids, id]
+                                        : editForm.input_inventory_ids.filter((inputId) => inputId !== id),
                                     });
                                   }}
                                 />
-                                <span className="flex-1 truncate">{inv.name}</span>
+                                <span className="flex-1 truncate">{name}</span>
                                 {idx >= 0 && <Badge variant="secondary">#{idx + 1}</Badge>}
                               </label>
                             );
@@ -2436,9 +2494,9 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                             }}
                             className="touch-target cursor-pointer"
                           >
-                            <Badge variant={host.enabled !== false ? 'default' : 'secondary'} className="text-xs">
+                            <StatusPill tone={host.enabled !== false ? 'ok' : 'idle'}>
                               {host.enabled !== false ? 'Enabled' : 'Disabled'}
-                            </Badge>
+                            </StatusPill>
                           </button>
                         )}
                         {/* Only show edit/delete for static inventories */}
@@ -2862,6 +2920,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                         onValueChange={(value: InventorySourceType) => setSourceForm({
                           ...sourceForm,
                           type: value,
+                          credential_id: undefined,
                           // Only a cloud source has the automatic address; left out, each type gets its default.
                           hostname_var: sourceForm.hostname_var === 'auto' ? undefined : sourceForm.hostname_var,
                           // A custom source has no enabled variable.
@@ -2947,15 +3006,15 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                     {!(sourceForm.type === 'azure' && azureAuthMethod !== 'credential') && (
                       <div className="space-y-2">
                         <Label htmlFor="source-credential">Cloud Credential</Label>
-                        <Select 
-                          value={sourceForm.credential_id || 'none'} 
+                        <Select disabled={credentialsFailed}
+                          value={sourceForm.credential_id || (creatingAzureWithCredential ? '' : 'none')}
                           onValueChange={(value) => setSourceForm({ ...sourceForm, credential_id: value === 'none' ? undefined : value })}
                         >
                           <SelectTrigger id="source-credential">
-                            <SelectValue placeholder="Select credential (optional)" />
+                            <SelectValue placeholder={creatingAzureWithCredential ? 'Select an Azure credential' : 'Select credential (optional)'} />
                           </SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="none">None (use environment)</SelectItem>
+                            {!creatingAzureWithCredential && <SelectItem value="none">None (use environment)</SelectItem>}
                             {credentials
                               .filter(c => c.type === sourceForm.type || 
                                 (sourceForm.type === 'aws' && c.type === 'aws') ||
@@ -2969,9 +3028,12 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                               ))}
                           </SelectContent>
                         </Select>
-                        <FieldHint size="sm">
-                          Select a cloud credential or leave empty to use environment variables.
-                        </FieldHint>
+                        {credentialsFailed && (
+                          <ReadError message="Cloud credentials could not be loaded" retry={() => { void refetch(); }} />
+                        )}
+                        {!creatingAzureWithCredential && (
+                          <FieldHint size="sm">Select a cloud credential or leave empty to use environment variables.</FieldHint>
+                        )}
                       </div>
                     )}
                     <SourceAddressAndGroups
@@ -3090,7 +3152,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                 {sources.map((source) => (
                   <Card key={source.id} className="group" data-source-row>
                     <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4">
-                      <div className="flex min-w-0 items-center gap-3 max-sm:basis-full">
+                      <div className="flex min-w-0 items-center gap-3 max-sm:basis-full sm:flex-1">
                         <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${getSourceIconBg(source.type)}`}>
                           {getSourceTypeIcon(source.type)}
                         </div>
@@ -3133,7 +3195,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                         </div>
                       </div>
                       <div className="flex items-center gap-2 max-sm:ml-auto">
-                        {getSourceStatusBadge(source.status)}
+                        <SyncStatusBadge status={source.status} />
                         <Button
                           variant="outline"
                           size="sm"
@@ -3440,15 +3502,15 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
             {!(editSourceForm.type === 'azure' && editAzureAuthMethod !== 'credential') && (
               <div className="space-y-2">
                 <Label htmlFor="edit-source-credential">Cloud Credential</Label>
-                <Select
-                  value={editSourceForm.credential_id || 'none'}
-                  onValueChange={(value) => setEditSourceForm({ ...editSourceForm, credential_id: value === 'none' ? undefined : value })}
+                <Select disabled={credentialsFailed}
+                  value={editSourceForm.credential_id || (editingAzureWithCredential ? '' : 'none')}
+                  onValueChange={(value) => setEditSourceForm({ ...editSourceForm, credential_id: value === 'none' ? '' : value })}
                 >
                   <SelectTrigger id="edit-source-credential">
-                    <SelectValue placeholder="Select credential (optional)" />
+                    <SelectValue placeholder={editingAzureWithCredential ? 'Select an Azure credential' : 'Select credential (optional)'} />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="none">None (use environment)</SelectItem>
+                    {!editingAzureWithCredential && <SelectItem value="none">None (use environment)</SelectItem>}
                     {credentials
                       .filter(c => c.type === editSourceForm.type ||
                         (editSourceForm.type === 'aws' && c.type === 'aws') ||
@@ -3462,6 +3524,9 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                       ))}
                   </SelectContent>
                 </Select>
+                {credentialsFailed && (
+                  <ReadError message="Cloud credentials could not be loaded" retry={() => { void refetch(); }} />
+                )}
               </div>
             )}
 

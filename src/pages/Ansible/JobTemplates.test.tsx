@@ -252,7 +252,7 @@ beforeEach(() => {
       allowed_workspace_ids: [], allowed_project_ids: [], excluded_workspace_ids: [],
       kind: 'customer', keep_failed_jobs_for: 0, cpu_limit: '', memory_limit: '', limits_required: false, local_readthrough: true,
     }],
-    meta: { pagination: { 'current-page': 1, 'page-size': 20, 'total-count': 1 } },
+    meta: { pagination: { 'current-page': 1, 'page-size': 20, 'total-count': 1, 'prev-page': null, 'next-page': null, 'total-pages': 1 } },
   });
 });
 
@@ -1055,4 +1055,20 @@ describe('JobTemplates: launch prompts', () => {
     expect(dialog.getByRole('alert')).toHaveTextContent(/whole number/i);
     expect(ansibleJobTemplatesApi.create).not.toHaveBeenCalled();
   });
+});
+
+it('displays the latest aggregated run and hides history when the API withholds it', async () => {
+  const withRun = template('summary', 'Sliced deploy');
+  withRun.attributes['recent-runs'] = [{ id: 'first-slice', status: 'failed', 'created-at': '2026-03-01T10:00:00Z', 'job-count': 2 }];
+  const hidden = template('hidden', 'Restricted deploy');
+  hidden.attributes['recent-runs'] = null;
+  vi.mocked(ansibleJobTemplatesApi.listByOrganization).mockResolvedValue({ data: [withRun, hidden] });
+  vi.mocked(ansibleJobsApi.listByOrganization).mockClear().mockResolvedValue({
+    data: [job('last-slice', 'summary', 'successful')],
+  });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  renderPage(client);
+  expect(await screen.findByRole('link', { name: /failed/i })).toHaveAttribute('href', '/app/acme/ansible/jobs/first-slice');
+  expect(screen.getByText('Run history unavailable')).toBeVisible();
+  expect(ansibleJobsApi.listByOrganization).not.toHaveBeenCalled();
 });

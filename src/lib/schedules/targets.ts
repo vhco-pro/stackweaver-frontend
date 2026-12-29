@@ -79,7 +79,7 @@ export function useTargetCatalogue(orgName: string) {
       const [templates, playbooks, workflows, inventories] = await Promise.all([
         fetchAllPages((page, pageSize) => ansibleJobTemplatesApi.listByOrganization(orgName, { page, pageSize })),
         fetchAllPages((page, pageSize) => ansiblePlaybooksApi.listByOrganization(orgName, { page, pageSize })),
-        ansibleWorkflowsApi.list(orgName, { page: 1, pageSize: 100 }),
+        fetchAllPages((page, pageSize) => ansibleWorkflowsApi.list(orgName, { page, pageSize })),
         fetchAllPages((page, pageSize) => ansibleInventoriesApi.list(orgName, { page, pageSize })),
       ]);
       return {
@@ -87,7 +87,7 @@ export function useTargetCatalogue(orgName: string) {
           id: t.id, name: t.name, enabled: t.enabled !== false, prompts: hasLaunchPrompts(t) ? launchPromptsOf(t) : undefined,
         })),
         playbooks: playbooks.items.map(getAnsiblePlaybookFromJsonApi).map((p) => ({ id: p.id, name: p.name })),
-        workflows: (workflows.data || []).map((w) => ({ id: w.id, name: typeof w.attributes?.name === 'string' ? w.attributes.name : '' })),
+        workflows: workflows.items.map((w) => ({ id: w.id, name: typeof w.attributes?.name === 'string' ? w.attributes.name : '' })),
         inventories: inventories.items.map(getAnsibleInventoryFromJsonApi).map((i) => ({ id: i.id, name: i.name, type: i.type, syncSchedulable: i.sync_schedulable })),
       };
     },

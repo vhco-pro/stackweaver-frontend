@@ -1326,7 +1326,7 @@ describe('state versions (Phase 5)', () => {
 
   it('maps the state-versions projection onto the model the pages read', async () => {
     stubResponses({ body: { data: [resource], meta: { pagination: {} } } });
-    const [v] = await stateVersionsApi.list('ws-1');
+    const { data: [v] } = await stateVersionsApi.list('ws-1');
     expect(v).toEqual({
       id: 'sv-1', workspace_id: 'ws-1', run_id: 'run-1', version: 3, serial: 2, lineage: 'l-1',
       commit_hash: 'abc1234def', committer: 'ada@example.com', created_at: '2026-10-16T12:00:00Z',

@@ -96,6 +96,7 @@ import {
   RefreshCw,
   Trash2,
 } from 'lucide-react';
+import { changedFields } from '@/lib/changedFields';
 import { toast } from '@/lib/toast';
 import { FieldHint } from '@/components/ui/field';
 import { useControlStyle } from '@/contexts/ControlStyleContext';
@@ -162,6 +163,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
     vcs_branch: '',
     playbook_path: '',
   });
+  const [openedForm, setOpenedForm] = useState(editForm);
   
   // Delete playbook state
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -389,15 +391,17 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
   const openEditDialog = (reselectRepository = false) => {
     if (!playbook) return;
     setReselectRepository(reselectRepository);
-    setEditForm({
+    const opened = {
       name: playbook.name,
       description: playbook.description || '',
       vcs_connection_id: playbook.vcs_connection_id || '',
-      vcs_repository: reselectRepository ? '' : playbook.vcs_repository || '',
+      vcs_repository: playbook.vcs_repository || '',
       vcs_repository_id: '',
       vcs_branch: playbook.vcs_branch || 'main',
       playbook_path: playbook.playbook_path || 'site.yml',
-    });
+    };
+    setOpenedForm(opened);
+    setEditForm(reselectRepository ? { ...opened, vcs_repository: '' } : opened);
     setSelectedVcsProject('');
     setRepositorySearch('');
     setPlaybookPathSearch('');
@@ -423,15 +427,22 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
     }
     setSaving(true);
     try {
-      await ansiblePlaybooksApi.update(playbook.id, {
-        name: editForm.name,
-        description: editForm.description || undefined,
-        vcs_connection_id: editForm.vcs_connection_id || undefined,
-        vcs_repository_id: editForm.vcs_repository_id || undefined,
-        vcs_repository: editForm.vcs_repository || undefined,
-        vcs_branch: editForm.vcs_branch || undefined,
-        playbook_path: editForm.playbook_path || undefined,
-      });
+      const changes = changedFields(openedForm, editForm);
+      if (changes.vcs_connection_id !== undefined || changes.vcs_repository !== undefined || changes.vcs_repository_id !== undefined) {
+        if (!editForm.vcs_connection_id || !editForm.vcs_repository || !editForm.vcs_branch.trim()) {
+          toast.error('Choose a VCS connection, repository and branch');
+          return;
+        }
+        changes.vcs_connection_id = editForm.vcs_connection_id;
+        changes.vcs_repository_id = editForm.vcs_repository_id || undefined;
+        changes.vcs_repository = editForm.vcs_repository;
+        changes.vcs_branch = editForm.vcs_branch;
+        // An empty path selects the API's default in the new repository.
+        changes.playbook_path = editForm.playbook_path;
+      }
+      if (Object.keys(changes).length > 0) {
+        await ansiblePlaybooksApi.update(playbook.id, changes);
+      }
       closeEditDialog();
       toast.success('Playbook updated successfully');
       void refetchPlaybook();

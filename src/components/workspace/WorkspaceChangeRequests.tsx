@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { changeRequestsApi, type ChangeRequest } from '@/api/client';
+import { ReadError } from '@/components/layout/ReadError';
 import { usePermissions } from '@/hooks/usePermissions';
 import { Button } from '@/components/ui/button';
 import { ClipboardList, Check, Loader2, Archive, ChevronDown, ChevronRight } from 'lucide-react';
@@ -79,7 +80,7 @@ export function WorkspaceChangeRequests({ workspaceId, orgName }: { workspaceId:
 
   // One query for everything (the API returns archived only when asked), split client-side. Keeps the
   // archived toggle instant instead of round-tripping.
-  const { data: all = [], isLoading } = useQuery({
+  const { data: all = [], isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ['changeRequests', workspaceId],
     queryFn: () => changeRequestsApi.list(workspaceId, true),
     enabled: !!workspaceId,
@@ -114,6 +115,8 @@ export function WorkspaceChangeRequests({ workspaceId, orgName }: { workspaceId:
         <div className="flex items-center gap-2 text-muted-foreground text-sm">
           <Loader2 className="h-4 w-4 animate-spin" /> Loading…
         </div>
+      ) : isError ? (
+        <ReadError message="Could not load change requests" fetching={isFetching} retry={() => { void refetch(); }} />
       ) : (
         <>
           {open.length === 0 ? (

@@ -1,5 +1,6 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
+import { fetchAllPages } from '@/lib/pagination';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
@@ -131,8 +132,8 @@ export default function Workflows() {
   const { data: workflows = [], isLoading: loading, isError: loadFailed, refetch: refetchWorkflows } = useQuery({
     queryKey: ['workflows', selectedOrg],
     queryFn: async () => {
-      const res = await ansibleWorkflowsApi.list(selectedOrg);
-      return (res.data || []).map(getWorkflowFromJsonApi);
+      const { items } = await fetchAllPages((page, pageSize) => ansibleWorkflowsApi.list(selectedOrg, { page, pageSize }));
+      return items.map(getWorkflowFromJsonApi);
     },
     enabled: !!selectedOrg,
   });

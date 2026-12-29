@@ -148,3 +148,19 @@ describe('Registry organization cache', () => {
     expect(registryApi.modules.list).not.toHaveBeenCalled();
   });
 });
+
+describe('Registry: a module row', () => {
+  it('shows when the latest version was published and its downloads, as the API reports them', async () => {
+    vi.mocked(organizationsApi.list).mockResolvedValue(responseFor());
+    vi.mocked(registryApi.modules.list).mockResolvedValue([
+      { ...moduleFor('alpha'), auto_publish_tags: true, latest_version: '1.2.0', published_at: '2020-02-03T10:00:00Z', downloads: 1234 },
+      { ...moduleFor('bravo'), auto_publish_tags: true, latest_version: '', published_at: '0001-01-01T00:00:00Z', downloads: 0 },
+    ]);
+    renderRegistry(newClient(), ['/app/alpha/registry']);
+    expect(await screen.findByText('2020-02-03')).toBeInTheDocument();
+    expect(screen.getByText('1234')).toBeInTheDocument();
+    // A module with no version was never published.
+    expect(screen.queryByText(/0001/)).not.toBeInTheDocument();
+    expect(screen.queryByText('a minute ago')).not.toBeInTheDocument();
+  });
+});

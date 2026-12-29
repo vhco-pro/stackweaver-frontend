@@ -107,3 +107,34 @@ describe('OrgRunDefaults run timeout', () => {
     expect(organizationsApi.update).not.toHaveBeenCalled();
   });
 });
+
+const storedOrg = { id: 'org-1', name: 'acme', created_at: '', updated_at: '', run_timeout: 3600, cache_size_limit: 10_000_000_000 } as Organization;
+
+async function saveStored(edit: (user: ReturnType<typeof userEvent.setup>) => Promise<void>) {
+  vi.mocked(organizationsApi.update).mockClear().mockResolvedValue(storedOrg);
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <OrgRunDefaults orgName="acme" org={storedOrg} />
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await edit(user);
+  await user.click(screen.getByRole('button', { name: /Save/ }));
+  await waitFor(() => { expect(organizationsApi.update).toHaveBeenCalledTimes(1); });
+  return (vi.mocked(organizationsApi.update).mock.calls[0][1] as { data: { attributes: Record<string, unknown> } }).data.attributes;
+}
+
+it('leaves the cache limit out when only the timeout changed', async () => {
+  const attributes = await saveStored(async (user) => {
+    await user.clear(screen.getByLabelText('Run timeout (minutes)'));
+    await user.type(screen.getByLabelText('Run timeout (minutes)'), '90');
+  });
+  expect(attributes).toEqual({ 'run-timeout': 5400 });
+});
+
+it('sends an edited cache limit alone', async () => {
+  expect(await saveStored(async (user) => {
+    await user.clear(screen.getByLabelText(/cache/i));
+    await user.type(screen.getByLabelText(/cache/i), '5');
+  })).toEqual({ 'cache-size-limit': 5 * 1024 ** 3 });
+});

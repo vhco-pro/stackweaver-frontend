@@ -96,6 +96,7 @@ import {
   Clock,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { StatusPill } from '@/components/ui/status-pill';
 
 // Simple relative time formatter
 function formatRelativeTime(dateString: string): string {
@@ -211,19 +212,21 @@ export default function JobTemplates() {
     queryFn: async (): Promise<JobTemplatesListData> => {
       let promptsSupported = false;
       let sourceModeSupported = false;
-      const [templatesRes, jobsRes] = await Promise.all([
-        fetchAllPages(
-          (page, pageSize) => ansibleJobTemplatesApi.listByOrganization(selectedOrg, { page, pageSize }),
-          (meta) => {
-            promptsSupported = listSupportsLaunchPrompts(meta);
-            sourceModeSupported = listSupportsLaunchSourceMode(meta);
-          },
-        ),
-        fetchAllPages((page, pageSize) => ansibleJobsApi.listByOrganization(selectedOrg, { page, pageSize })),
-      ]);
+      const templatesRes = await fetchAllPages(
+        (page, pageSize) => ansibleJobTemplatesApi.listByOrganization(selectedOrg, { page, pageSize }),
+        (meta) => {
+          promptsSupported = listSupportsLaunchPrompts(meta);
+          sourceModeSupported = listSupportsLaunchSourceMode(meta);
+        },
+      );
+      const templates = templatesRes.items.map(getAnsibleJobTemplateFromJsonApi);
+      const jobs = templates.some((template) => template.recent_runs === undefined)
+        ? (await fetchAllPages((page, pageSize) => ansibleJobsApi.listByOrganization(selectedOrg, { page, pageSize }))).items
+            .map(getAnsibleJobFromJsonApi)
+        : [];
       return {
-        templates: templatesRes.items.map(getAnsibleJobTemplateFromJsonApi),
-        jobs: jobsRes.items.map(getAnsibleJobFromJsonApi),
+        templates,
+        jobs,
         promptsSupported,
         sourceModeSupported,
       };
@@ -729,9 +732,7 @@ export default function JobTemplates() {
 
                   {/* Become */}
                   {template.become && (
-                    <Badge variant="destructive" className="gap-1">
-                      Privilege Escalation
-                    </Badge>
+                    <StatusPill tone="warn">Privilege Escalation</StatusPill>
                   )}
 
                   {/* Limit */}
@@ -750,28 +751,26 @@ export default function JobTemplates() {
 
                   {/* Last Run - right aligned */}
                   <div className="ml-auto flex items-center gap-3">
-                    {lastJobByTemplate.get(template.id) ? (
-                      <Link 
-                        to={`/app/${selectedOrg}/ansible/jobs/${lastJobByTemplate.get(template.id)!.id}`}
-                        className="touch-target relative z-10 flex items-center gap-1.5 text-sm hover:underline"
-                      >
-                        {(() => {
-                          const job = lastJobByTemplate.get(template.id)!;
-                          const { icon, className } = getStatusStyles(job.status);
-                          return (
-                            <>
-                              <span className={className}>{icon}</span>
-                              <span className={`capitalize ${className}`}>{job.status}</span>
-                              <span className="text-muted-foreground">
-                                {formatRelativeTime(job.created_at)}
-                              </span>
-                            </>
-                          );
-                        })()}
-                      </Link>
-                    ) : (
-                      <span className="text-muted-foreground text-sm">Never run</span>
-                    )}
+                    {(() => {
+                      if (template.recent_runs === null) {
+                        return <span className="text-muted-foreground text-sm">Run history unavailable</span>;
+                      }
+                      const run = template.recent_runs === undefined
+                        ? lastJobByTemplate.get(template.id)
+                        : template.recent_runs[0];
+                      if (!run) return <span className="text-muted-foreground text-sm">Never run</span>;
+                      const { icon, className } = getStatusStyles(run.status);
+                      return (
+                        <Link
+                          to={`/app/${selectedOrg}/ansible/jobs/${run.id}`}
+                          className="touch-target relative z-10 flex items-center gap-1.5 text-sm hover:underline"
+                        >
+                          <span className={className}>{icon}</span>
+                          <span className={`capitalize ${className}`}>{run.status}</span>
+                          <span className="text-muted-foreground">{formatRelativeTime(run.created_at)}</span>
+                        </Link>
+                      );
+                    })()}
                   </div>
                 </div>
               </CardContent>
