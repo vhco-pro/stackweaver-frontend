@@ -60,12 +60,15 @@ import {
 import { toast } from '@/lib/toast';
 import { EditWorkflowDialog, LaunchWorkflowDialog, WorkflowSettingsFields, type WorkflowSettings } from '@/components/ansible/WorkflowDialogs';
 import { WorkflowRunsDialog } from '@/components/ansible/WorkflowRunsDialog';
+import { parseExtraVars } from '@/components/ansible/launch-prompts';
 import type { JsonApiResource } from '@/utils/jsonapi';
 
 // Parse workflow from JSON:API response
 function getWorkflowFromJsonApi(resource: JsonApiResource): AnsibleWorkflow {
   const attrs = (resource.attributes || {}) as Record<string, unknown>;
   const rels = resource.relationships || {};
+  // Existing workflow rows can contain JSON null, which the API returns as text.
+  const extraVars = attrs['extra-vars'] === 'null' ? undefined : attrs['extra-vars'];
   
   const getRelationshipId = (rel: { data?: { id: string } | Array<{ id: string }> } | undefined): string | undefined => {
     if (!rel?.data) return undefined;
@@ -83,8 +86,9 @@ function getWorkflowFromJsonApi(resource: JsonApiResource): AnsibleWorkflow {
     ask_variables_on_launch: (typeof attrs['ask-variables-on-launch'] === 'boolean' ? attrs['ask-variables-on-launch'] : false) || false,
     ask_inventory_on_launch: (typeof attrs['ask-inventory-on-launch'] === 'boolean' ? attrs['ask-inventory-on-launch'] : false) || false,
     ask_limit_on_launch: (typeof attrs['ask-limit-on-launch'] === 'boolean' ? attrs['ask-limit-on-launch'] : false) || false,
-    extra_vars: attrs['extra-vars'] ? (typeof attrs['extra-vars'] === 'string' && attrs['extra-vars'] ? (JSON.parse(attrs['extra-vars']) as Record<string, unknown>) : (typeof attrs['extra-vars'] === 'object' ? attrs['extra-vars'] as Record<string, unknown> : undefined)) : undefined,
-    extra_vars_text: typeof attrs['extra-vars'] === 'string' ? attrs['extra-vars'] : undefined,
+    extra_vars: typeof extraVars === 'string' ? parseExtraVars(extraVars)
+      : extraVars && typeof extraVars === 'object' ? extraVars as Record<string, unknown> : undefined,
+    extra_vars_text: typeof extraVars === 'string' ? extraVars : undefined,
     limit: (typeof attrs.limit === 'string' ? attrs.limit : '') || '',
     survey_enabled: (typeof attrs['survey-enabled'] === 'boolean' ? attrs['survey-enabled'] : false) || false,
     survey_spec: (typeof attrs['survey-spec'] === 'object' ? attrs['survey-spec'] as Record<string, unknown> : undefined),

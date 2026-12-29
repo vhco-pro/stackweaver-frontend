@@ -56,6 +56,7 @@ export function CreateModuleDialog({
   const [vcsConnectionId, setVcsConnectionId] = useState<string>('');
   const [selectedVcsProject, setSelectedVcsProject] = useState<string>('');
   const [selectedRepository, setSelectedRepository] = useState<string>('');
+  const [pickedRepositoryId, setPickedRepositoryId] = useState<string>();
   const [repositorySearch, setRepositorySearch] = useState<string>('');
   const [autoPublishTags, setAutoPublishTags] = useState(true);
   const [publishMethod, setPublishMethod] = useState<'vcs' | 'manual'>('vcs');
@@ -79,7 +80,7 @@ export function CreateModuleDialog({
   const manualRepository = selectedConnection && !vcsCanBrowse(selectedConnection, 'repository-listing') ? selectedConnection : undefined;
 
   // Load repositories when VCS connection is selected
-  const { data: repositories = [], isLoading: loadingRepos } = useQuery({
+  const { data: repositories = [], isLoading: loadingRepos, error: reposError } = useQuery({
     queryKey: ['vcs-repositories', vcsConnectionId, selectedVcsProject],
     queryFn: async () => {
       const repos = await vcsConnectionsApi.listAllRepositories(vcsConnectionId, selectedVcsProject || undefined);
@@ -114,6 +115,7 @@ export function CreateModuleDialog({
   // event rather than in an effect, per "you don't need an effect for user events".
   const handleRepositorySelect = (value: string) => {
     setSelectedRepository(value);
+    setPickedRepositoryId(repositories.find(repo => repo.full_name === value)?.id || undefined);
     if (publishMethod !== 'vcs') return;
     const parsed = parseModuleName(value);
     if (parsed) {
@@ -143,7 +145,7 @@ export function CreateModuleDialog({
       setDescription('');
       setVcsConnectionId('');
       setSelectedVcsProject('');
-      setSelectedRepository('');
+      setSelectedRepository(''); setPickedRepositoryId(undefined);
       setRepositorySearch('');
       setAutoPublishTags(true);
       setPublishMethod('vcs');
@@ -175,6 +177,7 @@ export function CreateModuleDialog({
         provider: provider.trim(),
         description: description.trim() || undefined,
         vcs_connection_id: publishMethod === 'vcs' && vcsConnectionId ? vcsConnectionId : undefined,
+        vcs_repository_id: publishMethod === 'vcs' ? pickedRepositoryId : undefined,
         vcs_repository: publishMethod === 'vcs' && selectedRepository ? selectedRepository : undefined,
         auto_publish_tags: publishMethod === 'vcs' ? autoPublishTags : false,
       });
@@ -266,7 +269,7 @@ export function CreateModuleDialog({
                   orgName={orgName}
                   projectFilter="none"
                   selectedConnectionId={undefined}
-                  onConnectionSelect={(id) => { setVcsConnectionId(id || ''); setSelectedVcsProject(''); setSelectedRepository(''); }}
+                  onConnectionSelect={(id) => { setVcsConnectionId(id || ''); setSelectedVcsProject(''); setSelectedRepository(''); setPickedRepositoryId(undefined); }}
                   showConfigureOption={false}
                 />
               ) : (
@@ -276,7 +279,7 @@ export function CreateModuleDialog({
                       key={conn.id}
                       connection={conn}
                       selected={vcsConnectionId === conn.id}
-                      onToggle={() => { const newValue = vcsConnectionId === conn.id ? '' : conn.id; setVcsConnectionId(newValue); setSelectedVcsProject(''); setSelectedRepository(''); }}
+                      onToggle={() => { const newValue = vcsConnectionId === conn.id ? '' : conn.id; setVcsConnectionId(newValue); setSelectedVcsProject(''); setSelectedRepository(''); setPickedRepositoryId(undefined); }}
                       showAccountType={false}
                     />
                   ))}
@@ -298,11 +301,11 @@ export function CreateModuleDialog({
                   connectionId={vcsConnectionId}
                   provider={vcsConnections.find(c => c.id === vcsConnectionId)?.provider}
                   value={selectedVcsProject}
-                  onChange={(project) => { setSelectedVcsProject(project); setSelectedRepository(''); }}
+                  onChange={(project) => { setSelectedVcsProject(project); setSelectedRepository(''); setPickedRepositoryId(undefined); }}
                 />
               )}
 
-              {manualRepository && <ManualVcsRepository connection={manualRepository} repository={selectedRepository} onRepositoryChange={setSelectedRepository} />}
+              {manualRepository && <ManualVcsRepository connection={manualRepository} repository={selectedRepository} onRepositoryChange={value => { setSelectedRepository(value); setPickedRepositoryId(undefined); }} />}
               {vcsConnectionId && !manualRepository && (
                 <div>
                   <Label htmlFor="createmoduledialog-repository">Repository</Label>
@@ -311,6 +314,8 @@ export function CreateModuleDialog({
                       <Loader2 className="h-4 w-4 animate-spin" />
                       Loading repositories...
                     </div>
+                  ) : reposError ? (
+                    <p role="alert" className="mt-2 text-sm text-destructive">{reposError.message}</p>
                   ) : repositories.length === 0 ? (
                     <div className="text-sm text-muted-foreground p-4 border rounded-lg mt-2">
                       No repositories found. Please ensure the VCS connection has access to repositories.

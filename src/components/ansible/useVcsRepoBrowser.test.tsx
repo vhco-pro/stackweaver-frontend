@@ -23,7 +23,7 @@ const connection = (id: string, account = id): VCSConnection => ({
 const first = connection('connection-a');
 const second = connection('connection-b');
 const repository: Repository = {
-  id: 1, name: 'playbooks', full_name: 'fixture/playbooks', description: '',
+  id: '1', name: 'playbooks', full_name: 'fixture/playbooks', description: '',
   private: true, default_branch: 'main', url: '', clone_url: '', ssh_url: '',
 };
 const connectionsKey = ['vcsConnections', 'fixture', 'none'];
@@ -98,7 +98,7 @@ describe('useVcsRepoBrowser connection selection', () => {
       connectionId: second.id, repository: repository.full_name, branch: 'release',
     }), { wrapper: wrapperFor(clientWith([first, second])) });
     expect(result.current).toMatchObject({ connectionId: second.id, repository: repository.full_name, branch: 'release' });
-    await waitFor(() => { expect(vcsConnectionsApi.listBranches).toHaveBeenCalledWith(second.id, 'fixture', 'playbooks'); });
+    await waitFor(() => { expect(vcsConnectionsApi.listBranches).toHaveBeenCalledWith(second.id, 'fixture', 'playbooks', undefined, undefined, undefined); });
     await waitFor(() => { expect(ansiblePlaybooksApi.listVcsFiles).toHaveBeenCalledWith('fixture', {
       vcs_connection_id: second.id, repository: repository.full_name, branch: 'release',
     }); });
@@ -164,7 +164,7 @@ describe('useVcsRepoBrowser connection selection', () => {
     expect(result.current).toMatchObject({ connectionId: first.id, vcsProject: 'Project A', repository: '', branch: '' });
     await waitFor(() => { expect(result.current.repositories).toEqual([repository]); });
     act(() => { result.current.selectRepository(repository.full_name); });
-    expect(result.current).toMatchObject({ repository: repository.full_name, branch: 'main' });
+    expect(result.current).toMatchObject({ repository: repository.full_name, repositoryId: repository.id, branch: 'main' });
     act(() => { result.current.selectBranch('feature'); });
     expect(result.current).toMatchObject({ vcsProject: 'Project A', repository: repository.full_name, branch: 'feature' });
     act(() => { result.current.selectVcsProject('Project B'); });
@@ -216,6 +216,6 @@ describe('useVcsRepoBrowser connection selection', () => {
     await waitFor(() => { expect(result.current.connections).toEqual([second]); });
     expect(result.current).toMatchObject({ connectionId: first.id, vcsProject: '', repository: repository.full_name, branch: 'feature' });
     expect(vcsConnectionsApi.listAllRepositories).not.toHaveBeenCalledWith(second.id, expect.anything());
-    expect(vcsConnectionsApi.listBranches).not.toHaveBeenCalledWith(second.id, 'fixture', 'playbooks');
+    expect(vcsConnectionsApi.listBranches).not.toHaveBeenCalledWith(second.id, 'fixture', 'playbooks', undefined, undefined, undefined);
   });
 });

@@ -21,7 +21,7 @@ export function registeredPlaybookLabel(playbooks: AnsiblePlaybook[], playbookId
  */
 export type PlaybookSelection =
   | { kind: 'registered'; playbookId: string }
-  | { kind: 'file'; connectionId: string; repository: string; branch: string; path: string }
+  | { kind: 'file'; connectionId: string; repository: string; repositoryId?: string; branch: string; path: string }
   | null;
 
 /**
@@ -44,6 +44,7 @@ export async function resolvePlaybookSelection(
     project_id: projectId,
     vcs_connection_id: selection.connectionId,
     repository: selection.repository,
+    ...(selection.repositoryId && { repository_id: selection.repositoryId }),
     branch: selection.branch,
     path: selection.path,
   });

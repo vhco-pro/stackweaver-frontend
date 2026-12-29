@@ -8,7 +8,8 @@ import { metaChipActionClass, metaChipClass, metaIconTone } from '@/lib/metaChip
 
 /**
  * "Waiting for hosted capacity (3 of 5 slots in use)" for work that waits on its organization's
- * hosted pool (#933, D9, AC56). Renders nothing for work that is not waiting on it.
+ * hosted pool (#933, D9, AC56), or that a run waits for its workspace's unlock (#1450). Renders
+ * nothing for work that waits for neither.
  */
 export function QueueReasonNotice({ placement, className }: { placement: Placement | undefined; className?: string }) {
   const text = queueReasonText(placement);

@@ -1,5 +1,6 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
+import { RepositoryRename, RepositoryStatusNotice } from '@/components/vcs/RepositoryStatusNotice';
 import { useCallback, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
@@ -44,6 +45,7 @@ import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { KeptStateList } from '@/components/runs/KeptStates';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge } from '@/components/ui/badge';
@@ -89,7 +91,7 @@ import {
 import { StatusFilterChip, StatusFilterChips } from '@/components/filters/StatusFilterChips';
 import { cn } from '@/lib/utils';
 import { dangerGhostIcon, dangerOutline } from '@/lib/surfaces';
-import { getVcsProviderIcon, getVcsRepoUrl, getVcsCommitUrl } from '@/lib/vcs';
+import { currentRepository, linkedRepository, getVcsProviderIcon, getVcsRepoUrl, getVcsCommitUrl } from '@/lib/vcs';
 import { toast } from '@/lib/toast';
 import { effectiveSettingsApi } from '@/api/runPlacement';
 import {
@@ -200,6 +202,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
   const [variableToDelete, setVariableToDelete] = useState<Variable | null>(null);
   const [deletingVariable, setDeletingVariable] = useState(false);
   const [editWorkspaceDialogOpen, setEditWorkspaceDialogOpen] = useState(false);
+  const [reselectRepository, setReselectRepository] = useState(false);
   const [resourceFilter, setResourceFilter] = useState('');
   const [deleteResourceDialogOpen, setDeleteResourceDialogOpen] = useState(false);
   const [resourceToDelete, setResourceToDelete] = useState<string | null>(null);
@@ -228,7 +231,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
   const getCommitUrl = (hash: string): string | null =>
     getVcsCommitUrl(
       workspace?.vcs_provider ?? '',
-      workspace?.vcs_repository ?? '',
+      workspace ? linkedRepository(workspace) : '',
       hash,
       workspace?.vcs_account_name,
     );
@@ -422,6 +425,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
 
   // Derive fetched data from the query result
   const workspace = workspaceData?.workspace ?? null;
+  const repository = currentRepository(workspace);
   const { data: project } = useQuery({
     queryKey: ['workspace-project', workspace?.project_id],
     queryFn: () => projectsApi.getById(workspace?.project_id ?? ''),
@@ -448,9 +452,9 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
 
   // Fetch README from VCS repository
   const { data: readmeContent, isLoading: readmeLoading } = useQuery({
-    queryKey: ['workspace-readme', workspace?.vcs_connection_id, workspace?.vcs_repository, workspace?.vcs_branch, workspace?.working_directory],
+    queryKey: ['workspace-readme', workspace?.vcs_connection_id, repository, workspace?.vcs_repository_id, workspace?.vcs_branch, workspace?.working_directory],
     queryFn: async () => {
-      const parts = workspace!.vcs_repository!.split('/');
+      const parts = repository.split('/');
       if (parts.length !== 2) return null;
       const [owner, repo] = parts;
       const dir = workspace!.working_directory ? `${workspace!.working_directory}/` : '';
@@ -463,6 +467,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
             repo,
             filepath,
             workspace!.vcs_branch || undefined,
+            workspace!.vcs_repository_id,
           );
           return result.content;
         } catch {
@@ -471,7 +476,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
       }
       return null;
     },
-    enabled: !!workspace?.vcs_connection_id && !!workspace?.vcs_repository,
+    enabled: !!workspace?.vcs_connection_id && !!repository && workspace.vcs_status !== 'repository-not-found',
   });
 
   // Fetch plan output for latest run
@@ -529,7 +534,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
       .catch((err: unknown) => {
         console.error('Failed to create run:', err);
         // The API client puts the response's error detail in the message, so a refusal such as
-        // a locked workspace reads as what it is. The dialog stays open on the step it was on.
+        // a disallowed destroy plan reads as what it is. The dialog stays open on the step it was on.
         toast.error(err instanceof Error && err.message ? err.message : 'Failed to create run');
       })
       .finally(() => {
@@ -821,7 +826,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
     enabled: !!workspace?.id,
   });
   const currentOutputs = useQuery({
-    queryKey: ['current-state-outputs', workspace?.id],
+    queryKey: ['current-state-outputs', workspace?.id, latestStateVersionSummary?.id],
     retry: false,
     queryFn: () => stateVersionsApi.currentOutputs(workspace!.id),
     enabled: !!workspace?.id,
@@ -829,6 +834,9 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
   const managedResources = (currentResources.data ?? []).filter(r => r.mode === 'managed');
   const dataSources = (currentResources.data ?? []).filter(r => r.mode === 'data');
   const stateOutputs = currentOutputs.data ?? [];
+  const outputsError = currentOutputs.error;
+  const outputsErrorDetail = outputsError instanceof Error && 'status' in outputsError &&
+    (outputsError.status === 403 || outputsError.status === 422) ? outputsError.message : null;
   const stateCreatedAt = latestStateVersion?.created_at;
 
   function refreshAfterMove(workspaceId: string) {
@@ -1020,7 +1028,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
             <Button
               variant="outline"
               size="sm"
-              onClick={() => { setEditWorkspaceDialogOpen(true); }}
+              onClick={() => { setReselectRepository(false); setEditWorkspaceDialogOpen(true); }}
               disabled={!workspace}
             >
               <Edit className="mr-2 h-4 w-4" />
@@ -1107,6 +1115,13 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
           </GradientButton>
         }
       />
+      <RepositoryStatusNotice
+        status={workspace.vcs_status}
+        account={workspace.vcs_account_name}
+        organization={orgName ?? ''}
+        onChooseRepository={() => { setReselectRepository(true); setEditWorkspaceDialogOpen(true); }}
+      />
+
 
       {moveDialogOpen && orgName && (
         <MoveWorkspaceDialog key={workspace.id} orgName={orgName} workspaceId={workspace.id} projectId={workspace.project_id}
@@ -1440,10 +1455,12 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
                 <div className="border rounded-lg overflow-hidden">
                   {currentOutputs.isError ? (
                     <div className="p-8 text-center" role="alert">
-                      <p>Could not load outputs.</p>
-                      <Button variant="outline" className="mt-2" onClick={() => { void currentOutputs.refetch(); }}>
-                        Retry outputs
-                      </Button>
+                      <p>{outputsErrorDetail ?? 'Could not load outputs.'}</p>
+                      {outputsErrorDetail === null && (
+                        <Button variant="outline" className="mt-2" onClick={() => { void currentOutputs.refetch(); }}>
+                          Retry outputs
+                        </Button>
+                      )}
                     </div>
                   ) : currentOutputs.isPending ? (
                     <p className="p-8 text-center text-muted-foreground">Loading outputs...</p>
@@ -1592,7 +1609,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
               {workspace.vcs_repository ? (() => {
                 const repoUrl = getVcsRepoUrl(
                   workspace.vcs_provider ?? '',
-                  workspace.vcs_repository,
+                  linkedRepository(workspace),
                   workspace.vcs_account_name,
                 );
                 return (
@@ -1606,14 +1623,15 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
                         className="flex items-center gap-1.5 text-blue-600 dark:text-blue-400 hover:underline max-sm:min-h-11"
                       >
                         {getVcsProviderIcon(workspace.vcs_provider ?? '', 'h-3.5 w-3.5')}
-                        <span>{workspace.vcs_repository}</span>
+                        <span>{repository}</span>
                       </a>
                     ) : (
                       <span className="flex items-center gap-1.5 text-foreground">
                         {getVcsProviderIcon(workspace.vcs_provider ?? '', 'h-3.5 w-3.5')}
-                        <span>{workspace.vcs_repository}</span>
+                        <span>{repository}</span>
                       </span>
                     )}
+                    <RepositoryRename configured={workspace.vcs_repository} current={repository} />
                     <div className="mt-1 text-xs text-muted-foreground">{workspace.vcs_branch || 'Default branch'}</div>
                   </div>
                 );
@@ -1808,6 +1826,10 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
                 </Link>
               ))}
             </div>
+          )}
+
+          {workspace?.id && (
+            <KeptStateList workspaceId={workspace.id} runsPath={`/app/${orgName}/workspaces/${workspaceName}/runs`} />
           )}
         </TabsContent>
 
@@ -2430,7 +2452,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
           <DialogHeader>
             <DialogTitle>Lock Workspace</DialogTitle>
             <DialogDescription>
-              Locking this workspace will prevent any runs from being queued until it is unlocked.
+              New runs that can apply wait until the workspace is unlocked. Plan-only runs still run.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 py-4">
@@ -2490,6 +2512,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
       {orgName && workspaceName && (
         <EditWorkspaceDialog
           open={editWorkspaceDialogOpen}
+          reselectRepository={reselectRepository}
           onOpenChange={setEditWorkspaceDialogOpen}
           orgName={orgName}
           workspace={workspace}

@@ -8,12 +8,13 @@
  * (owner decision of 2026-12-13).
  */
 
+import { RepositoryRename, RepositoryStatusNotice } from '@/components/vcs/RepositoryStatusNotice';
 import { CheckCircle2, ChevronRight, CircleX, FolderGit2, GitBranch, GitCommitHorizontal, Loader2, RefreshCw } from 'lucide-react';
 import type { AnsiblePlaybook } from '@/api/ansible';
 import { Card } from '@/components/ui/card';
 import { LFSPointerNotice, SubmoduleList } from '@/components/vcs/CaptureContentDetails';
 import type { CaptureContent } from '@/lib/captureContent';
-import { getVcsBranchUrl, getVcsCommitUrl, getVcsFileUrl, getVcsProviderIcon, getVcsRepoUrl } from '@/lib/vcs';
+import { currentRepository, linkedRepository, getVcsBranchUrl, getVcsCommitUrl, getVcsFileUrl, getVcsProviderIcon, getVcsRepoUrl } from '@/lib/vcs';
 import { cn } from '@/lib/utils';
 import { commitRunText, formatBytes, formatRelativeTime, isFreshMode, shortSha } from './model';
 import { pillBase, pillPlain, pillTone } from './pillStyle';
@@ -96,15 +97,27 @@ function SnapshotContent({ content }: { content: CaptureContent }) {
 interface SourceCardProps {
   playbook: AnsiblePlaybook;
   syncing: boolean;
+  organization: string;
+  onChooseRepository: () => void;
   /** What the published snapshot holds beside the repository's own files. */
   content?: CaptureContent | null;
 }
 
-export function SourceCard({ playbook, syncing, content }: SourceCardProps) {
+export function SourceCard({ playbook, syncing, content, organization, onChooseRepository }: SourceCardProps) {
+  const notice = (
+    <RepositoryStatusNotice status={playbook.vcs_status} account={playbook.vcs_account_name}
+      organization={organization} onChooseRepository={onChooseRepository} />
+  );
   if (!playbook.vcs_connection_id || !playbook.vcs_repository) {
     return (
       <Card className={`px-4 py-3 ${pageText.control} text-muted-foreground`} data-testid="source-card">
-        No repository: this playbook is not connected to version control.
+        {playbook.vcs_status === 'detached' ? (
+          <>
+            {notice}
+            <p className="mt-2 text-foreground">{currentRepository(playbook)}</p>
+            <RepositoryRename configured={playbook.vcs_repository} current={playbook.vcs_repository_current} />
+          </>
+        ) : 'No repository: this playbook is not connected to version control.'}
         {playbook.playbook_path && <span className={`ml-1 font-mono ${pageText.mono} text-foreground`}>{playbook.playbook_path}</span>}
       </Card>
     );
@@ -112,13 +125,14 @@ export function SourceCard({ playbook, syncing, content }: SourceCardProps) {
 
   const provider = playbook.vcs_provider ?? '';
   const account = playbook.vcs_account_name;
-  const repo = playbook.vcs_repository;
+  const repo = currentRepository(playbook);
+  const linkName = linkedRepository(playbook);
   const branch = playbook.vcs_branch || 'main';
   const commit = playbook.cached_commit ?? '';
-  const repoUrl = getVcsRepoUrl(provider, repo, account);
-  const branchUrl = getVcsBranchUrl(provider, repo, branch, account);
-  const fileUrl = getVcsFileUrl(provider, repo, branch, playbook.playbook_path, account, commit || null);
-  const commitUrl = commit ? getVcsCommitUrl(provider, repo, commit, account) : null;
+  const repoUrl = getVcsRepoUrl(provider, linkName, account);
+  const branchUrl = getVcsBranchUrl(provider, linkName, branch, account);
+  const fileUrl = getVcsFileUrl(provider, linkName, branch, playbook.playbook_path, account, commit || null);
+  const commitUrl = commit ? getVcsCommitUrl(provider, linkName, commit, account) : null;
   const cut = playbook.playbook_path.lastIndexOf('/') + 1;
   const dir = playbook.playbook_path.slice(0, cut);
   const file = playbook.playbook_path.slice(cut);
@@ -134,6 +148,7 @@ export function SourceCard({ playbook, syncing, content }: SourceCardProps) {
 
   return (
     <Card className="overflow-hidden" data-testid="source-card">
+      {notice}
       <div className={`flex flex-wrap items-center gap-x-3.5 gap-y-2 px-4 py-3 ${pageText.control} max-sm:flex-col max-sm:flex-nowrap max-sm:items-stretch max-sm:px-3.5`}>
         <div className="flex min-w-0 flex-wrap items-center gap-1.5 max-sm:flex-col max-sm:flex-nowrap max-sm:items-stretch max-sm:gap-0.5" title={`${repo}/${playbook.playbook_path}`}>
           <span className="flex min-w-0 max-w-full items-center gap-1.5">
@@ -158,6 +173,7 @@ export function SourceCard({ playbook, syncing, content }: SourceCardProps) {
             <span className="shrink-0" data-testid="source-file-name">{file}</span>
           </a>
         </div>
+        <RepositoryRename configured={playbook.vcs_repository} current={repo} />
         <div className="flex min-w-0 max-w-full flex-nowrap items-center gap-2 sm:ml-auto" data-testid="source-meta">
           {branchUrl ? (
             <a href={branchUrl} target="_blank" rel="noopener noreferrer" className={cn(branchChip, 'hover:border-slate-400 dark:hover:border-white/25')} title={`Branch ${branch}`}>

@@ -105,14 +105,15 @@ const emptyList = { data: [], meta: { pagination: { 'current-page': 1, 'next-pag
 
 /** Serves the page's reads: the template given, and the launch pools or a 404 for an older API. */
 function serve(
-  template: ReturnType<typeof templateResource>,
+  template: ReturnType<typeof templateResource> | string,
   launchPools: 'present' | 'absent' | 'retry' | 'refresh-error',
   effective: Attributes = {},
 ) {
+  const templateBody = typeof template === 'string' ? template : JSON.stringify({ data: template });
   let poolReads = 0;
-  http.get.mockImplementation((endpoint: string) => {
+  http.get.mockImplementation((endpoint: string, parse: (text: string) => unknown = JSON.parse) => {
     const path = endpoint.split('?')[0];
-    if (path === '/ansible/job-templates/tpl-1') return Promise.resolve({ data: template });
+    if (path === '/ansible/job-templates/tpl-1') return Promise.resolve(parse(templateBody));
     if (path === '/ansible/job-templates/tpl-1/effective-settings') {
       return Promise.resolve({ data: { id: 'tpl-1', type: 'effective-settings', attributes: effective } });
     }
@@ -199,8 +200,7 @@ describe('JobTemplateDetail against an API with job types and launch pools', () 
       },
     };
     serve(storedTemplate, 'present', {
-      'agent-pool-id': { value: 'pool-revoked', level: 'job-template' },
-      'agent-pool-name': 'restricted-agents',
+      'agent-pool-id': { value: 'pool-revoked', level: 'job-template', name: 'restricted-agents' },
     });
     renderPage();
 
@@ -363,6 +363,38 @@ describe('JobTemplateDetail against an API with job types and launch pools', () 
       'job-type': 'run',
       'diff-mode': false,
     }));
+  });
+
+  it.each(['untouched prefill', 'adjacent integer edit'] as const)('launches with exact extra vars after %s', async (edit) => {
+    const user = userEvent.setup();
+    const stored = '{"nested":{"values":[9007199254740993,1.0,0.1234567890123456789,0.00001230,"9007199254740993",null,true]}}';
+    const template = templateResource({
+      ...jobTypeAttributes('run', false, false, false),
+      'ask-variables-on-launch': true,
+      'extra-vars': 'template extra vars fixture',
+    });
+    serve(JSON.stringify({ data: template }).replace('"template extra vars fixture"', stored), 'present');
+    renderPage();
+
+    const dialog = await openDialog(user, 'Launch');
+    const variables = dialog.getByRole<HTMLTextAreaElement>('textbox', { name: /^Extra Variables/ });
+    expect(variables.value.replace(/\s/g, '')).toBe(stored);
+    const edited = stored.replace('[9007199254740993', '[9007199254740992');
+    if (edit === 'adjacent integer edit') {
+      await user.clear(variables);
+      await user.paste(edited);
+    }
+    await user.click(dialog.getByRole('button', { name: 'Launch Job' }));
+    await screen.findByRole('heading', { name: 'Job page' });
+
+    const launch = http.post.mock.calls.find(([url]) => url === '/ansible/job-templates/tpl-1/launch');
+    expect(launch).toBeDefined();
+    const body = JSON.stringify(launch?.[1]);
+    if (edit === 'adjacent integer edit') {
+      expect(body).toContain(`"extra-vars":${edited}`);
+    } else {
+      expect(body).not.toContain('"extra-vars"');
+    }
   });
 });
 

@@ -27,10 +27,9 @@ import {
 import { Checkbox } from '@/components/ui/checkbox';
 import { toast } from '@/lib/toast';
 import { Loader2, GitBranch, Plus, AlertTriangle } from 'lucide-react';
-import { getVcsManageUrl } from '@/lib/vcs';
+import { getVcsManageUrl, matchesRepositoryName, vcsCanBrowse } from '@/lib/vcs';
 import { workspacesApi, vcsConnectionsApi, agentPoolsApi, terraformVersionsApi, type AutoApplyPolicy, type Workspace } from '@/api/client';
 import { ManualVcsRepository } from '@/components/vcs/ManualVcsRepository';
-import { vcsCanBrowse } from '@/lib/vcs';
 import { VcsConnectionLoadError } from '@/components/vcs/VcsConnectionLoadError';
 import { VCSProviderSelector } from '@/components/vcs/VCSProviderSelector';
 import { VCSProjectSelect } from '@/components/vcs/VCSProjectSelect';
@@ -58,13 +57,7 @@ interface EditWorkspaceDialogProps {
   orgName: string;
   workspace: Workspace | null;
   onUpdated?: () => void;
-}
-
-/** Extract an HTTP status code from an unknown API error, if present. */
-function errorStatus(error: unknown): number | null {
-  return error && typeof error === 'object' && 'response' in error
-    ? (error as { response?: { status?: number } }).response?.status ?? null
-    : null;
+  reselectRepository?: boolean;
 }
 
 export function EditWorkspaceDialog({
@@ -73,6 +66,7 @@ export function EditWorkspaceDialog({
   orgName,
   workspace,
   onUpdated,
+  reselectRepository,
 }: EditWorkspaceDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -95,6 +89,7 @@ export function EditWorkspaceDialog({
             workspace={workspace}
             onOpenChange={onOpenChange}
             onUpdated={onUpdated}
+            reselectRepository={reselectRepository}
           />
         )}
       </DialogContent>
@@ -107,6 +102,7 @@ interface EditWorkspaceFormBodyProps {
   workspace: Workspace;
   onOpenChange: (open: boolean) => void;
   onUpdated?: () => void;
+  reselectRepository?: boolean;
 }
 
 function EditWorkspaceFormBody({
@@ -114,6 +110,7 @@ function EditWorkspaceFormBody({
   workspace,
   onOpenChange,
   onUpdated,
+  reselectRepository,
 }: EditWorkspaceFormBodyProps) {
   const vcsConnectionsHref = useHref(`/app/${orgName}/settings/vcs-connections`);
   const queryClient = useQueryClient();
@@ -126,6 +123,7 @@ function EditWorkspaceFormBody({
   const [originalVcs] = useState(() => ({
     vcsConnectionId: workspace.vcs_connection_id ? String(workspace.vcs_connection_id) : '',
     selectedRepository: workspace.vcs_repository ?? '',
+    repositoryId: workspace.vcs_repository_id,
     branch: workspace.vcs_branch ?? '',
     ingressSubmodules: workspace.ingress_submodules ?? false,
   }));
@@ -133,7 +131,8 @@ function EditWorkspaceFormBody({
   const [description, setDescription] = useState(workspace.description || '');
   const [vcsConnectionId, setVcsConnectionId] = useState(originalVcs.vcsConnectionId);
   const [selectedVcsProject, setSelectedVcsProject] = useState<string>('');
-  const [selectedRepository, setSelectedRepository] = useState(originalVcs.selectedRepository);
+  const [selectedRepository, setSelectedRepository] = useState(reselectRepository ? '' : originalVcs.selectedRepository);
+  const [pickedRepositoryId, setPickedRepositoryId] = useState<string>();
   const [selectedBranch, setSelectedBranch] = useState(originalVcs.branch);
   const [workingDirectory, setWorkingDirectory] = useState(workspace.working_directory || '');
   // Null until the user edits the version. An unrelated save leaves the stored setting alone.
@@ -217,48 +216,38 @@ function EditWorkspaceFormBody({
   const selectedConnection = vcsConnections.find(conn => conn.id === vcsConnectionId);
   const manualRepository = selectedConnection && !vcsCanBrowse(selectedConnection, 'repository-listing') ? selectedConnection : undefined;
   const genericGit = selectedConnection?.provider === 'git';
-  const currentVcs = { vcsConnectionId, selectedRepository, branch: selectedBranch, ingressSubmodules: !genericGit && ingressSubmodules };
+  const currentVcs = { vcsConnectionId, selectedRepository, repositoryId: pickedRepositoryId, branch: selectedBranch, ingressSubmodules: !genericGit && ingressSubmodules };
 
   const connectionReady = !loadingVCS && vcsConnections.length > 0;
   const repoConnectionValid = connectionReady && vcsConnectionExists(vcsConnections, vcsConnectionId);
 
   // Repositories for the selected connection (+ optional Azure DevOps project).
-  const { data: repositories = [], isLoading: loadingRepos } = useQuery({
+  const { data: repositories = [], isLoading: loadingRepos, error: reposError } = useQuery({
     queryKey: ['edit-workspace-repos', vcsConnectionId, selectedVcsProject, orgName],
     queryFn: async () => {
-      try {
-        const repos = await vcsConnectionsApi.listAllRepositories(
-          vcsConnectionId,
-          selectedVcsProject || undefined,
-        );
-        return Array.isArray(repos) ? repos : [];
-      } catch (error) {
-        console.error('Failed to load repositories:', error);
-        if (errorStatus(error) !== 404) toast.error('Failed to load repositories');
-        return [];
-      }
+      const repos = await vcsConnectionsApi.listAllRepositories(vcsConnectionId, selectedVcsProject || undefined);
+      return Array.isArray(repos) ? repos : [];
     },
     enabled: repoConnectionValid && !manualRepository,
   });
 
   // Branches for the selected repository.
-  const [repoOwner, repoName] = selectedRepository.split('/');
-  const { data: branches = [], isLoading: loadingBranches } = useQuery({
-    queryKey: ['edit-workspace-branches', vcsConnectionId, selectedRepository, orgName],
+  const savedSelection = !pickedRepositoryId && vcsConnectionId === originalVcsConnectionId && selectedRepository === originalRepository;
+  const branchRepository = (savedSelection && workspace.vcs_repository_current) || selectedRepository;
+  const branchRepositoryId = pickedRepositoryId ?? (savedSelection ? workspace.vcs_repository_id : undefined);
+  const [repoOwner, repoName] = branchRepository.split('/');
+  const { data: branches = [], isLoading: loadingBranches, error: branchesError } = useQuery({
+    queryKey: ['edit-workspace-branches', vcsConnectionId, branchRepository, orgName, branchRepositoryId],
     queryFn: async () => {
-      try {
-        const list = await vcsConnectionsApi.listBranches(vcsConnectionId, repoOwner, repoName);
-        return Array.isArray(list) ? list : [];
-      } catch (error) {
-        console.error('Failed to load branches:', error);
-        if (errorStatus(error) !== 404) toast.error('Failed to load branches');
-        return [];
-      }
+      const list = await vcsConnectionsApi.listBranches(vcsConnectionId, repoOwner, repoName, undefined, undefined, branchRepositoryId);
+      return Array.isArray(list) ? list : [];
     },
     enabled: repoConnectionValid && !manualRepository && !!repoOwner && !!repoName,
   });
 
-  const repositoryDefaultBranch = repositories.find(r => r.full_name === selectedRepository)?.default_branch;
+  const repositoryDefaultBranch = repositories.find(repo =>
+    branchRepositoryId ? repo.id === branchRepositoryId : repo.full_name === branchRepository,
+  )?.default_branch;
 
   // Auto-focus the repository search input when the select opens.
   useEffect(() => {
@@ -273,10 +262,11 @@ function EditWorkspaceFormBody({
   // Choosing the saved connection again restores its repository and branch.
   const handleVcsConnectionChange = (newId: string) => {
     if (newId === vcsConnectionId || (!newId && originalVcsConnectionId)) return;
-    const back = !!newId && newId === originalVcsConnectionId;
+    const back = !reselectRepository && !!newId && newId === originalVcsConnectionId;
     setVcsConnectionId(newId);
     setSelectedVcsProject('');
     setSelectedRepository(back ? originalRepository : '');
+    setPickedRepositoryId(undefined);
     setSelectedBranch(back ? originalBranch : '');
   };
 
@@ -314,7 +304,7 @@ function EditWorkspaceFormBody({
       return;
     }
 
-    if (vcsConnectionId && !selectedRepository) {
+    if ((reselectRepository || vcsConnectionId) && !selectedRepository) {
       toast.error('Choose a repository for this connection');
       return;
     }
@@ -491,7 +481,7 @@ function EditWorkspaceFormBody({
             value={selectedVcsProject}
             onChange={(project) => {
               setSelectedVcsProject(project);
-              setSelectedRepository('');
+              setSelectedRepository(''); setPickedRepositoryId(undefined);
               setSelectedBranch('');
             }}
           />
@@ -500,7 +490,7 @@ function EditWorkspaceFormBody({
         {/* Repository (conditional on VCS connection) */}
         {manualRepository && (
           <ManualVcsRepository connection={manualRepository} repository={selectedRepository} branch={selectedBranch}
-            onRepositoryChange={value => { setSelectedRepository(value); setSelectedBranch(''); }} onBranchChange={setSelectedBranch} />
+            onRepositoryChange={value => { setSelectedRepository(value); setPickedRepositoryId(undefined); setSelectedBranch(''); }} onBranchChange={setSelectedBranch} />
         )}
         {repoConnectionValid && !manualRepository && (
           <div className="space-y-2">
@@ -510,9 +500,11 @@ function EditWorkspaceFormBody({
                 <Loader2 className="h-4 w-4 animate-spin" />
                 Loading repositories...
               </div>
+            ) : reposError ? (
+              <p role="alert" className="text-sm text-destructive">{reposError.message}</p>
             ) : repositories.length === 0 ? (
               <div className="text-sm text-muted-foreground space-y-2">
-                <p>No repositories found for this installation.</p>
+                <p>No repositories found for this connection.</p>
                 {(() => {
                   const conn = vcsConnections.find(c => c.id === vcsConnectionId);
                   const manageUrl = conn
@@ -532,10 +524,14 @@ function EditWorkspaceFormBody({
               </div>
             ) : (
               <Select
-                value={selectedRepository}
+                value={branchRepository}
                 onValueChange={(value) => {
                   setSelectedRepository(value);
-                  setSelectedBranch('');
+                  setPickedRepositoryId(repositories.find(repo => repo.full_name === value)?.id || undefined);
+                  const sameRepository = vcsConnectionId === originalVcsConnectionId
+                    && (matchesRepositoryName(selectedConnection?.provider, value, originalRepository)
+                      || matchesRepositoryName(selectedConnection?.provider, value, workspace.vcs_repository_current));
+                  setSelectedBranch(sameRepository ? originalBranch : '');
                 }}
                 open={repositorySelectOpen}
                 onOpenChange={setRepositorySelectOpen}
@@ -596,6 +592,8 @@ function EditWorkspaceFormBody({
                 <Loader2 className="h-4 w-4 animate-spin" />
                 Loading branches...
               </div>
+            ) : branchesError ? (
+              <p role="alert" className="text-sm text-destructive">{branchesError.message}</p>
             ) : (
               <Select
                 value={selectedBranch || defaultBranchOption}

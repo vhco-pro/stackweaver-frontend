@@ -4,6 +4,21 @@
 // All provider-specific logic lives here; consuming components just call these functions.
 
 import { GitBranch } from 'lucide-react';
+import type { RepositoryIdentity } from '@/api/client';
+
+export function currentRepository(resource?: (RepositoryIdentity & { vcs_repository?: string }) | null): string {
+  return resource?.vcs_repository_current || resource?.vcs_repository || '';
+}
+
+export function matchesRepositoryName(provider: VcsProvider | undefined, selected: string, saved?: string): boolean {
+  return selected === saved || (provider === 'github' && selected.toLowerCase() === saved?.toLowerCase());
+}
+
+export function linkedRepository(resource: RepositoryIdentity & { vcs_repository?: string }): string {
+  return resource.vcs_status === 'detached' || resource.vcs_status === 'repository-not-found'
+    ? ''
+    : currentRepository(resource);
+}
 
 // ─── Public icon / label helpers ─────────────────────────────────────────────
 

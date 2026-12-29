@@ -152,7 +152,7 @@ export const fieldRecipes = {
   modern: {
     /** .inp: 36px, 44px on phone layouts, 11px inset. */
     // A number field is a plain box, as in the lab (no stepper arrows).
-    input: ['flex h-9 max-sm:h-11 w-full px-[11px] py-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none', fieldBox, fieldHover, fieldPlaceholder, fieldDisabled, fieldInvalid, labFocus, 'file:border-0 file:bg-transparent file:text-[13.5px] file:font-medium file:text-foreground'].join(' '),
+    input: ['flex h-9 max-sm:h-11 w-full px-[11px] py-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none', fieldBox, fieldHover, fieldPlaceholder, fieldDisabled, fieldInvalid, labFocus, 'file:h-full file:border-0 file:bg-transparent file:text-[13.5px] file:font-medium file:text-foreground'].join(' '),
     /** The compact field (the lab's .btn.sm height). */
     inputSm: 'h-8 max-sm:h-11 text-[14px]',
     /** A one-time code: large centred digits. */

@@ -80,6 +80,11 @@ describe('queueReasonText', () => {
     expect(queueReasonText(p)).toBe('Waiting for hosted capacity (no hosted launcher is online)');
   });
 
+  it('names the workspace lock, not capacity, for a run a lock holds back', () => {
+    const p = placementFromAttributes({ 'queue-reason': 'workspace_locked', 'queue-cap': 5, 'queue-in-flight': 0, 'queue-position': 1 });
+    expect(queueReasonText(p)).toBe('Waiting for the workspace to be unlocked');
+  });
+
   it('is empty when the work is not waiting on hosted capacity', () => {
     expect(queueReasonText(placementFromAttributes({ 'queue-reason': '' }))).toBe('');
     expect(queueReasonText(undefined)).toBe('');

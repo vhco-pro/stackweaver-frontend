@@ -1,0 +1,127 @@
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
+
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
+import PlatformOrganizations from '@/pages/Settings/PlatformOrganizations';
+
+const gib = 1024 ** 3;
+const capacity = {
+  'in-flight': 1, queued: 2, 'launchers-online': 3,
+  'pool-id': 'pool', 'max-concurrent-jobs': 5, 'placement-group': 'blue',
+};
+const settings = { 'hosted-max-concurrent-jobs': 5, 'hosted-placement-group': 'blue', 'cache-size-limit': 2 * gib };
+
+function setup(attributes: Record<string, unknown>, counts = () => Response.json({ data: { attributes: capacity } }), refusal?: string) {
+  const org = { data: { id: 'target', type: 'organizations', attributes: { 'registry-storage-limit': gib, ...attributes } } };
+  const writes: unknown[] = [];
+  const readCounts = vi.fn(counts);
+  const respond = (input: string, init?: RequestInit) => {
+    const path = new URL(input, 'https://stackweaver.test').pathname;
+    if (path.endsWith('/admin/organizations')) return Response.json({ data: [org.data] });
+    if (path.endsWith('/admin/organizations/target/hosted-capacity')) return readCounts();
+    if (path.endsWith('/admin/organizations/target') && init?.method === 'PATCH') {
+      if (typeof init.body !== 'string') throw new Error('Expected a JSON request body');
+      writes.push(JSON.parse(init.body));
+      if (refusal) return Response.json({ errors: [{ status: '422', detail: refusal }] }, { status: 422 });
+      return Response.json(org);
+    }
+    if (path.endsWith('/platform/settings')) {
+      return Response.json({ data: { attributes: { deployment: { 'hosted-default-max-concurrent-jobs': 4, 'cache-size-limit': 3 * gib } } } });
+    }
+    return Response.json({ data: [] });
+  };
+  vi.stubGlobal('fetch', vi.fn((input: string, init?: RequestInit) => Promise.resolve(respond(input, init))));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><MemoryRouter><PlatformOrganizations /></MemoryRouter></QueryClientProvider>);
+  return { writes, readCounts };
+}
+
+async function openDialog() {
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Actions for target' }));
+  await user.click(await screen.findByRole('menuitem', { name: /storage limit|edit limits/i }));
+  return { user, dialog: within(await screen.findByRole('dialog')) };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('Organization limits dialog', () => {
+  it('sends only edited fields, with null for an emptied hosted limit', async () => {
+    const { writes } = setup(settings);
+    const { user, dialog } = await openDialog();
+    const limit = dialog.getByRole('spinbutton', { name: 'Concurrent job limit' });
+    expect(limit).toHaveValue(5);
+    expect(await dialog.findByPlaceholderText('4')).toBe(limit);
+    expect(await dialog.findByPlaceholderText('3')).toBe(dialog.getByLabelText('Cache size limit (GiB)'));
+    await user.clear(limit);
+    await user.type(dialog.getByLabelText('Placement group'), '-east');
+    await user.click(dialog.getByRole('button', { name: 'Save limits' }));
+    await waitFor(() => {
+      expect(writes).toEqual([{ data: { type: 'organizations', attributes: {
+        'hosted-max-concurrent-jobs': null, 'hosted-placement-group': 'blue-east',
+      } } }]);
+    });
+  });
+
+  it('shows the reason the API refused an edit', async () => {
+    const refusal = 'The placement group is reserved.';
+    setup(settings, undefined, refusal);
+    const { user, dialog } = await openDialog();
+    await user.type(dialog.getByLabelText('Placement group'), '-east');
+    await user.click(dialog.getByRole('button', { name: 'Save limits' }));
+    expect(await dialog.findByText(refusal)).toBeVisible();
+  });
+
+  it('retries the live counts', async () => {
+    const counts = vi.fn(() => Response.json({ data: { attributes: capacity } }))
+      .mockReturnValueOnce(new Response(null, { status: 400 }));
+    setup(settings, counts);
+    const { user, dialog } = await openDialog();
+    expect(await dialog.findByText('Could not load hosted capacity.')).toBeVisible();
+    await user.click(dialog.getByRole('button', { name: 'Retry' }));
+    expect(await dialog.findByText('Launchers online')).toBeVisible();
+    expect(counts).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves the fields editable when there is no hosted pool', async () => {
+    const { writes } = setup(settings, () => new Response(null, { status: 404 }));
+    const { user, dialog } = await openDialog();
+    expect(await dialog.findByText('No hosted work yet')).toBeVisible();
+    const cache = dialog.getByLabelText('Cache size limit (GiB)');
+    await user.clear(cache);
+    await user.click(dialog.getByRole('button', { name: 'Save limits' }));
+    await waitFor(() => {
+      expect(writes).toEqual([{ data: { type: 'organizations', attributes: { 'cache-size-limit': 0 } } }]);
+    });
+  });
+
+  it.each([1, 1024 ** 2, 1.5 * gib])('preserves %s bytes when the cache field is untouched', async (bytes) => {
+    const { writes } = setup({ ...settings, 'cache-size-limit': bytes });
+    const { user, dialog } = await openDialog();
+    const cache = dialog.getByLabelText('Cache size limit (GiB)');
+    if (bytes < 0.001 * gib) {
+      expect(cache).toHaveValue('');
+      expect(dialog.getByText(new RegExp(`\\b${bytes.toLocaleString('en-US')} bytes?`))).toBeVisible();
+    } else {
+      expect(cache).toHaveValue('1.5');
+    }
+    await user.type(dialog.getByLabelText('Placement group'), '-east');
+    await user.click(dialog.getByRole('button', { name: 'Save limits' }));
+    await waitFor(() => {
+      expect(writes).toEqual([{ data: { type: 'organizations', attributes: { 'hosted-placement-group': 'blue-east' } } }]);
+    });
+  });
+
+  it('keeps the registry-only dialog when the response omits hosted placement group', async () => {
+    const { readCounts } = setup({});
+    const { dialog } = await openDialog();
+    expect(dialog.getByRole('heading', { name: 'Registry storage limit for target' })).toBeVisible();
+    expect(dialog.getByLabelText('Storage limit (GiB)')).toBeVisible();
+    expect(dialog.queryByText('Hosted capacity')).not.toBeInTheDocument();
+    expect(dialog.queryByLabelText('Cache size limit (GiB)')).not.toBeInTheDocument();
+    expect(readCounts).not.toHaveBeenCalled();
+  });
+});

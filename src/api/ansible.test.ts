@@ -5,6 +5,7 @@
 // arguments it was called with, and what the client makes of the answer.
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { QueryClient } from '@tanstack/react-query';
 import {
   ansibleAdHocApi,
   ansibleCredentialsApi,
@@ -17,6 +18,7 @@ import {
   ansibleWorkflowsApi,
 } from './ansible';
 import { getAnsibleCredentialFromJsonApi } from '../utils/ansible-jsonapi';
+import { changedExtraVars, parseExtraVars } from '../components/ansible/launch-prompts';
 
 
 interface Captured {
@@ -116,6 +118,88 @@ describe('ansibleJobTemplatesApi.launch', () => {
   });
 });
 
+describe('Ansible extra vars on the wire', () => {
+  const vars = '{"nested":{"values":[9007199254740993,1.0,0.1234567890123456789,1.230e-5,"9007199254740993",null,true]}}';
+  const edited = vars.replace('[9007199254740993', '[9007199254740992');
+  const document = (type: string, attributes: string) =>
+    `{"data":{"type":"${type}","id":"one","attributes":${attributes}}}`;
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('keeps template prefill exact and sends only the edited launch value', async () => {
+    captureRequest(document('ansible-job-templates', `{"extra-vars":${vars}}`));
+    const template = await ansibleJobTemplatesApi.get('one');
+    const stored = template.data.attributes?.['extra-vars'] as Record<string, unknown>;
+    expect(JSON.stringify(stored)).toBe(vars);
+    expect(changedExtraVars(stored, parseExtraVars(JSON.stringify(stored)))).toBeUndefined();
+
+    const sent = captureRequest();
+    await ansibleJobTemplatesApi.launch('one', { extra_vars: changedExtraVars(stored, parseExtraVars(edited)) });
+    expect(sent().rawBody).toContain(`"extra-vars":${edited}`);
+  });
+
+  it('keeps the numbers on the job Details page without changing other job attributes', async () => {
+    captureRequest(document('ansible-jobs', `{"extra-vars":${vars},"verbosity":1.0}`));
+    const job = await ansibleJobsApi.get('one');
+    expect(JSON.stringify(job.data.attributes?.['extra-vars'])).toBe(vars);
+    expect(job.data.attributes?.verbosity).toBe(1);
+  });
+
+  it('keeps exact extra vars in the canceled job returned to the Details page', async () => {
+    captureRequest(document('ansible-jobs', `{"status":"canceled","extra-vars":${vars},"verbosity":1.0}`));
+    const job = await ansibleJobsApi.cancel('one');
+    expect(job.data.attributes?.status).toBe('canceled');
+    expect(JSON.stringify(job.data.attributes?.['extra-vars'])).toBe(vars);
+    expect(job.data.attributes?.verbosity).toBe(1);
+  });
+
+  it('keeps extra vars exact in the template preview', async () => {
+    captureRequest(`{"meta":{"effective-variables":{"entries":[{"source":"template-extra-vars","value":${vars}},{"source":"variable-set","value":1.0}]}}}`);
+    const preview = await ansibleJobTemplatesApi.effectiveVariables('one');
+    const entries = preview.meta?.['effective-variables']?.entries;
+    expect(JSON.stringify(entries?.[0].value)).toBe(vars);
+    expect(entries?.[1].value).toBe(1);
+  });
+
+  it('keeps stored schedule vars when a different launch value is edited', async () => {
+    captureRequest(document('schedules', `{"config":{"extra_vars":${vars},"limit":"web","other":1.0}}`));
+    const schedule = await ansibleSchedulesApi.get('one');
+    const config = schedule.data.attributes?.config as Record<string, unknown>;
+    expect(config.other).toBe(1);
+    const sent = captureRequest();
+    await ansibleSchedulesApi.update('one', { config: { ...config, limit: 'db' } });
+    expect(sent().rawBody).toContain(`"extra_vars":${vars},"limit":"db","other":1`);
+  });
+
+  it('keeps an updated number when the query cache merges successive reads', async () => {
+    const key = ['schedule', 'one'];
+    const cache = new QueryClient();
+    for (const fixture of [vars, vars.replace('1.0', '1.00')]) {
+      captureRequest(document('schedules', `{"config":{"extra_vars":${fixture}}}`));
+      cache.setQueryData(key, (await ansibleSchedulesApi.get('one')).data);
+    }
+    expect(JSON.stringify(cache.getQueryData(key))).toContain(`"extra_vars":${vars.replace('1.0', '1.00')}`);
+  });
+
+  it('sends workflow launch vars as exact JSON numbers', async () => {
+    const sent = captureRequest();
+    await ansibleWorkflowsApi.launch('one', parseExtraVars(vars));
+    expect(sent().rawBody).toContain(`"extra-vars":${vars}`);
+  });
+
+  it.each([
+    ['workflow', ansibleWorkflowsApi.update],
+    ['node', ansibleWorkflowsApi.updateNode],
+  ] as const)('leaves the %s variables in a JSON string', async (_, update) => {
+    const sent = captureRequest();
+    await update('one', { extra_vars: vars });
+    expect(sent().rawBody).toContain(`"extra-vars":${JSON.stringify(vars)}`);
+  });
+});
+
 describe('Ansible request documents', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -187,7 +271,7 @@ describe('Ansible request documents', () => {
 
     expect(body(sent())).toEqual({
       data: {
-        type: 'inventories',
+        type: 'ansible-inventories',
         attributes: {
           name: 'cloud', description: '', 'inventory-type': 'vcs', variables: {},
           'vcs-repository': 'acme/inventory', 'vcs-branch': 'main', 'inventory-path': 'hosts.yml',
@@ -195,6 +279,15 @@ describe('Ansible request documents', () => {
         relationships: { 'vcs-connection': { data: { id: 'conn-1', type: 'vcs-connections' } } },
       },
     });
+  });
+
+  it.each([
+    ['create', () => ansibleCredentialsApi.create('acme', { name: 'machine', type: 'ssh' })],
+    ['update', () => ansibleCredentialsApi.update('cred-1', { name: 'machine' })],
+  ])('sends ansible-credentials on %s', async (_operation, write) => {
+    const sent = captureRequest();
+    await write();
+    expect(body(sent())).toMatchObject({ data: { type: 'ansible-credentials' } });
   });
 
   it('creates a notification template as a document', async () => {
@@ -477,8 +570,40 @@ describe('ansibleAdHocApi.runCommand', () => {
   ])('given %o sends the modes %o', async (modes, expected) => {
     const sent = captureRequest();
     await ansibleAdHocApi.runCommand('inv-1', { module: 'ping', ...modes });
-    const body = JSON.parse(sent().rawBody ?? '') as { data: { attributes: Record<string, unknown> } };
+    const body = JSON.parse(sent().rawBody ?? '') as { data: { type: string; attributes: Record<string, unknown> } };
+    expect(body.data.type).toBe('ansible-jobs');
     const { 'check-mode': check, 'diff-mode': diff } = body.data.attributes;
     expect({ ...(check === undefined ? {} : { 'check-mode': check }), ...(diff === undefined ? {} : { 'diff-mode': diff }) }).toEqual(expected);
+  });
+});
+
+
+describe('Ansible inventory repository update', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('sends the selected repository identity and connection', async () => {
+    const sent = captureRequest();
+    const id = '7f02dd6a-33ee-441f-8fd5-d76da526be32';
+
+    await ansibleInventoriesApi.update('inv-1', {
+      vcs_connection_id: 'conn-2',
+      vcs_repository: 'project/infra',
+      vcs_repository_id: id,
+      vcs_branch: 'main',
+      inventory_path: 'hosts.yml',
+    });
+
+    expect(JSON.parse(sent().rawBody ?? 'null')).toEqual({
+      data: {
+        type: 'ansible-inventories',
+        attributes: {
+          'vcs-repository': 'project/infra',
+          'vcs-repository-id': id,
+          'vcs-branch': 'main',
+          'inventory-path': 'hosts.yml',
+        },
+        relationships: { 'vcs-connection': { data: { id: 'conn-2', type: 'vcs-connections' } } },
+      },
+    });
   });
 });

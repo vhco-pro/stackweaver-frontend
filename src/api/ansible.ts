@@ -1,7 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
-import { apiClient } from './client';
-import { parseJobDocument, parseJobEvents } from '@/utils/ansible-jsonapi';
+import { apiClient, type RepositoryIdentity } from './client';
+import { parseEffectiveVariablesDocument, parseExtraVarsDocument, parseJobDocument, parseJobEvents } from '@/utils/ansible-jsonapi';
 import type { JsonApiResource, JsonApiResponse, JsonApiListResponse } from '@/utils/jsonapi';
 import type { CaptureContentAttributes } from '@/lib/captureContent';
 import type { Placement } from '@/lib/placement';
@@ -89,7 +89,7 @@ export type AnsibleTemplateJobType = 'run' | 'check';
 export type AnsibleAgentPoolSource = 'job' | 'template' | 'project' | 'organization' | 'hosted' | '';
 
 // Flat interface types (for use after JSON:API parsing)
-export interface AnsibleInventory {
+export interface AnsibleInventory extends RepositoryIdentity {
   id: string;
   organization_id: string;
   project_id?: string;
@@ -99,7 +99,12 @@ export interface AnsibleInventory {
   variables?: Record<string, unknown>;
   /** What the inventory's syncs set on every host, read-only; undefined from an API without it (#1478). */
   synced_variables?: Record<string, unknown>;
+  /** The variables as text, with every digit of a number; undefined from an API without it. */
+  readonly variables_display?: Record<string, string>;
+  readonly synced_variables_display?: Record<string, string>;
   vcs_connection_id?: string;
+  vcs_provider?: string;
+  vcs_account_name?: string;
   vcs_repository?: string;
   vcs_branch?: string;
   inventory_path?: string;
@@ -139,6 +144,7 @@ export interface AnsibleInventoryHost {
   hostname?: string;
   port?: number | null;
   variables?: Record<string, unknown>;
+  readonly variables_display?: Record<string, string>;
   enabled: boolean;
   /**
    * The source whose enabled variable last set `enabled` (#1627): null when none did, undefined
@@ -158,6 +164,9 @@ export interface AnsibleInventoryGroup {
   variables?: Record<string, unknown>;
   /** What the inventory's syncs set on the group, read-only; undefined from an API without it (#1478). */
   synced_variables?: Record<string, unknown>;
+  /** The variables as text, with every digit of a number; undefined from an API without it. */
+  readonly variables_display?: Record<string, string>;
+  readonly synced_variables_display?: Record<string, string>;
   created_at: string;
   updated_at: string;
 }
@@ -236,7 +245,7 @@ export interface CreateCredentialInput {
 
 export type UpdateCredentialInput = Partial<CreateCredentialInput>;
 
-export interface AnsiblePlaybook {
+export interface AnsiblePlaybook extends RepositoryIdentity {
   id: string;
   project_id: string;
   name: string;
@@ -269,6 +278,7 @@ export interface AnsiblePlaybook {
 }
 
 export interface CreatePlaybookInput {
+  vcs_repository_id?: string;
   name: string;
   description?: string;
   vcs_connection_id?: string;
@@ -653,18 +663,19 @@ export const ansibleInventoriesApi = {
       `/ansible/inventories/${id}`
     ),
 
-  create: (organizationName: string, data: { name: string; description?: string; type?: InventoryType; variables?: Record<string, unknown>; vcs_connection_id?: string; vcs_repository?: string; vcs_branch?: string; inventory_path?: string; project_id?: string; source_vars?: string; constructed_limit?: string; constructed_cache_timeout?: number; input_inventory_ids?: string[] }) =>
+  create: (organizationName: string, data: { name: string; description?: string; type?: InventoryType; variables?: Record<string, unknown>; vcs_connection_id?: string; vcs_repository?: string; vcs_repository_id?: string; vcs_branch?: string; inventory_path?: string; project_id?: string; source_vars?: string; constructed_limit?: string; constructed_cache_timeout?: number; input_inventory_ids?: string[] }) =>
     apiClient.post<JsonApiResponse<JsonApiResource>>(
       `/organizations/${organizationName}/ansible/inventories`,
       {
         data: {
-          type: 'inventories',
+          type: 'ansible-inventories',
           attributes: {
             name: data.name,
             description: data.description || '',
             'inventory-type': data.type || 'static',
             variables: data.variables || {},
             'vcs-repository': data.vcs_repository,
+            'vcs-repository-id': data.vcs_repository_id,
             'vcs-branch': data.vcs_branch,
             'inventory-path': data.inventory_path,
             ...(data.type === 'constructed' ? {
@@ -701,10 +712,14 @@ export const ansibleInventoriesApi = {
       `/ansible/inventories/${id}`,
       {
         data: {
-          type: 'inventories',
+          type: 'ansible-inventories',
           attributes: {
             name: data.name,
             description: data.description,
+            'vcs-repository': data.vcs_repository,
+            'vcs-repository-id': data.vcs_repository_id,
+            'vcs-branch': data.vcs_branch,
+            'inventory-path': data.inventory_path,
             'source-vars': data.source_vars,
             'constructed-limit': data.constructed_limit,
             'constructed-cache-timeout': data.constructed_cache_timeout,
@@ -715,7 +730,10 @@ export const ansibleInventoriesApi = {
             'update-cache-timeout': data.update_cache_timeout,
             'require-refresh': data.require_refresh,
           },
-          relationships: data.project_id || data.credential_id !== undefined ? {
+          relationships: data.project_id || data.credential_id !== undefined || data.vcs_connection_id ? {
+            ...(data.vcs_connection_id ? {
+              'vcs-connection': { data: { id: data.vcs_connection_id, type: 'vcs-connections' } },
+            } : {}),
             ...(data.project_id ? {
               project: {
                 data: {
@@ -919,7 +937,7 @@ export const ansibleCredentialsApi = {
       `/organizations/${organizationName}/ansible/credentials`,
       {
         data: {
-          type: 'credentials',
+          type: 'ansible-credentials',
           attributes: {
             name: data.name,
             description: data.description || '',
@@ -983,7 +1001,7 @@ export const ansibleCredentialsApi = {
       `/ansible/credentials/${id}`,
       {
         data: {
-          type: 'credentials',
+          type: 'ansible-credentials',
           attributes,
           relationships: credentialProject(data.project_id),
         },
@@ -1040,6 +1058,7 @@ export const ansiblePlaybooksApi = {
             name: data.name,
             description: data.description || '',
             'vcs-repository': data.vcs_repository || '',
+            'vcs-repository-id': data.vcs_repository_id,
             'vcs-branch': data.vcs_branch || 'main',
             'playbook-path': data.playbook_path || 'site.yml',
             'source-mode': data.source_mode || 'cached',
@@ -1070,6 +1089,7 @@ export const ansiblePlaybooksApi = {
             name: data.name,
             description: data.description,
             'vcs-repository': data.vcs_repository,
+            'vcs-repository-id': data.vcs_repository_id,
             'vcs-branch': data.vcs_branch,
             'playbook-path': data.playbook_path,
             'source-mode': data.source_mode,
@@ -1100,6 +1120,7 @@ export const ansiblePlaybooksApi = {
   listVcsFiles: (organizationName: string, params: {
     vcs_connection_id: string;
     repository: string;
+    repository_id?: string;
     branch?: string;
     path?: string;
     project_id?: string;
@@ -1108,6 +1129,7 @@ export const ansiblePlaybooksApi = {
       vcs_connection_id: params.vcs_connection_id,
       repository: params.repository,
     });
+    if (params.repository_id) query.set('repository-id', params.repository_id);
     if (params.branch) query.set('branch', params.branch);
     if (params.project_id) query.set('project_id', params.project_id);
     if (params.path) query.set('path', params.path);
@@ -1155,6 +1177,7 @@ export interface PlaybookImportSource {
   project_id?: string;
   vcs_connection_id: string;
   repository: string;
+  repository_id?: string;
   branch?: string;
   source_mode?: string;
 }
@@ -1165,6 +1188,7 @@ function playbookImportAttributes(source: PlaybookImportSource) {
     'project-id': source.project_id,
     'vcs-connection-id': source.vcs_connection_id,
     repository: source.repository,
+    'vcs-repository-id': source.repository_id,
     branch: source.branch,
     'source-mode': source.source_mode,
   };
@@ -1195,17 +1219,20 @@ export const ansibleJobTemplatesApi = {
     apiClient.get<JsonApiListResponse<JsonApiResource>>(
       `/organizations/${organizationName}/ansible/job-templates${pageQuery(params, {
         ...(filter?.playbookId && { 'filter[playbook-id]': filter.playbookId }),
-      })}`
+      })}`,
+      parseExtraVarsDocument
     ),
 
   list: (projectId: string, params?: PageParams) =>
     apiClient.get<JsonApiListResponse<JsonApiResource>>(
-      `/projects/${projectId}/ansible/job-templates${pageQuery(params)}`
+      `/projects/${projectId}/ansible/job-templates${pageQuery(params)}`,
+      parseExtraVarsDocument
     ),
 
   get: (id: string) =>
     apiClient.get<JsonApiResponse<JsonApiResource>>(
-      `/ansible/job-templates/${id}`
+      `/ansible/job-templates/${id}`,
+      parseExtraVarsDocument
     ),
 
   create: (organizationName: string, data: CreateJobTemplateInput & { project_id?: string }) =>
@@ -1250,7 +1277,8 @@ export const ansibleJobTemplatesApi = {
             } : {}),
           },
         },
-      }
+      },
+      parseExtraVarsDocument
     ),
 
   // Multi-credential attachment set (AWX-style: one per type, multiple vaults
@@ -1324,7 +1352,8 @@ export const ansibleJobTemplatesApi = {
             },
           } : {}),
         },
-      }
+      },
+      parseExtraVarsDocument
     ),
 
   delete: (id: string) =>
@@ -1336,7 +1365,8 @@ export const ansibleJobTemplatesApi = {
    */
   effectiveVariables: (id: string) =>
     apiClient.get<{ meta?: { 'effective-variables'?: EffectiveVariablesPreview } }>(
-      `/ansible/job-templates/${id}/effective-variables`
+      `/ansible/job-templates/${id}/effective-variables`,
+      parseEffectiveVariablesDocument
     ),
 
   // Template Variables API
@@ -1485,7 +1515,8 @@ export const ansibleJobTemplatesApi = {
               },
             },
           }
-        : undefined
+        : undefined,
+      parseExtraVarsDocument
     ),
 };
 
@@ -1549,7 +1580,8 @@ export const ansibleJobsApi = {
     apiClient.get<JsonApiListResponse<JsonApiResource>>(
       `/projects/${projectId}/ansible/jobs${pageQuery(params, {
         ...(filter?.jobTemplateId && { 'filter[job-template-id]': filter.jobTemplateId }),
-      })}`
+      })}`,
+      parseExtraVarsDocument
     ),
 
   /**
@@ -1559,7 +1591,8 @@ export const ansibleJobsApi = {
    */
   listSliceGroup: (projectId: string, sliceGroupId: string) =>
     apiClient.get<JsonApiListResponse<JsonApiResource>>(
-      `/projects/${projectId}/ansible/jobs?filter[slice-group-id]=${encodeURIComponent(sliceGroupId)}`
+      `/projects/${projectId}/ansible/jobs?filter[slice-group-id]=${encodeURIComponent(sliceGroupId)}`,
+      parseExtraVarsDocument
     ),
 
   /** An organization's jobs, newest first, optionally narrowed to one job template, playbook or schedule. */
@@ -1569,12 +1602,14 @@ export const ansibleJobsApi = {
         ...(filter?.jobTemplateId && { 'filter[job-template-id]': filter.jobTemplateId }),
         ...(filter?.playbookId && { 'filter[playbook-id]': filter.playbookId }),
         ...(filter?.scheduleId && { 'filter[schedule-id]': filter.scheduleId }),
-      })}`
+      })}`,
+      parseExtraVarsDocument
     ),
 
   getQueue: (organizationName: string, params?: PageParams) =>
     apiClient.get<JsonApiListResponse<JsonApiResource>>(
-      `/organizations/${organizationName}/ansible/jobs/queue${pageQuery(params)}`
+      `/organizations/${organizationName}/ansible/jobs/queue${pageQuery(params)}`,
+      parseExtraVarsDocument
     ),
 
   get: (id: string) =>
@@ -1619,17 +1654,20 @@ export const ansibleJobsApi = {
             } : {}),
           },
         },
-      }
+      },
+      parseExtraVarsDocument
     ),
 
   cancel: (id: string) =>
     apiClient.post<JsonApiResponse<JsonApiResource>>(
-      `/ansible/jobs/${id}/actions/cancel`
+      `/ansible/jobs/${id}/actions/cancel`, undefined,
+      parseExtraVarsDocument
     ),
 
   relaunch: (id: string) =>
     apiClient.post<JsonApiResponse<JsonApiResource>>(
-      `/ansible/jobs/${id}/actions/relaunch`
+      `/ansible/jobs/${id}/actions/relaunch`, undefined,
+      parseExtraVarsDocument
     ),
 
   delete: (id: string) =>
@@ -2008,7 +2046,7 @@ export const ansibleAdHocApi = {
       `/ansible/inventories/${inventoryId}/actions/run-command`,
       {
         data: {
-          type: 'adhoc-commands',
+          type: 'ansible-jobs',
           attributes: {
             module: data.module,
             'module-args': data.module_args || '',
@@ -2024,7 +2062,8 @@ export const ansibleAdHocApi = {
             'extra-vars': data.extra_vars || {},
           },
         },
-      }
+      },
+      parseExtraVarsDocument
     ),
 
   listModules: (organizationName: string) =>
@@ -2080,12 +2119,14 @@ export const ansibleSchedulesApi = {
       `/organizations/${organizationName}/ansible/schedules${pageQuery(params, {
         ...(filter?.jobTemplateId && { 'filter[job-template-id]': filter.jobTemplateId }),
         ...(filter?.inventorySourceId && { 'filter[inventory-source-id]': filter.inventorySourceId }),
-      })}`
+      })}`,
+      parseExtraVarsDocument
     ),
 
   get: (id: string) =>
     apiClient.get<JsonApiResponse<JsonApiResource>>(
-      `/ansible/schedules/${id}`
+      `/ansible/schedules/${id}`,
+      parseExtraVarsDocument
     ),
 
   create: (organizationName: string, data: CreateScheduleInput) =>
@@ -2108,7 +2149,8 @@ export const ansibleSchedulesApi = {
             'misfire-grace': data.misfire_grace,
           },
         },
-      }
+      },
+      parseExtraVarsDocument
     ),
 
   // An attribute left undefined is dropped from the body, so the server leaves it as it is.
@@ -2129,7 +2171,8 @@ export const ansibleSchedulesApi = {
             'misfire-grace': data.misfire_grace,
           },
         },
-      }
+      },
+      parseExtraVarsDocument
     ),
 
   delete: (id: string) =>
@@ -2138,17 +2181,20 @@ export const ansibleSchedulesApi = {
   // The three actions take no body and answer the schedule as it is afterwards.
   enable: (id: string) =>
     apiClient.post<JsonApiResponse<JsonApiResource>>(
-      `/ansible/schedules/${id}/actions/enable`
+      `/ansible/schedules/${id}/actions/enable`, undefined,
+      parseExtraVarsDocument
     ),
 
   disable: (id: string) =>
     apiClient.post<JsonApiResponse<JsonApiResource>>(
-      `/ansible/schedules/${id}/actions/disable`
+      `/ansible/schedules/${id}/actions/disable`, undefined,
+      parseExtraVarsDocument
     ),
 
   runNow: (id: string) =>
     apiClient.post<JsonApiResponse<JsonApiResource>>(
-      `/ansible/schedules/${id}/actions/run-now`
+      `/ansible/schedules/${id}/actions/run-now`, undefined,
+      parseExtraVarsDocument
     ),
 };
 
@@ -2349,17 +2395,20 @@ export const ansibleWorkflowsApi = {
       `/ansible/workflows/${id}/launch`,
       extraVars
         ? { data: { type: 'ansible-workflow-jobs', attributes: { 'extra-vars': extraVars } } }
-        : undefined
+        : undefined,
+      parseExtraVarsDocument
     ),
 
   listJobs: (id: string) =>
     apiClient.get<{ data: JsonApiResource[]; meta?: { 'total-count'?: number } }>(
-      `/ansible/workflows/${id}/jobs`
+      `/ansible/workflows/${id}/jobs`,
+      parseExtraVarsDocument
     ),
 
   getJob: (workflowJobId: string) =>
     apiClient.get<{ data: JsonApiResource; included?: JsonApiResource[] }>(
-      `/ansible/workflow-jobs/${workflowJobId}`
+      `/ansible/workflow-jobs/${workflowJobId}`,
+      parseExtraVarsDocument
     ),
 
   // Cancels what has not started and asks what runs to stop; the run is `canceled` once it has.
@@ -2381,13 +2430,15 @@ export const ansibleWorkflowsApi = {
     queryParams.append('page[number]', (params?.page || 1).toString());
     queryParams.append('page[size]', (params?.pageSize || 20).toString());
     return apiClient.get<JsonApiListResponse<JsonApiResource>>(
-      `/organizations/${orgName}/ansible/workflows?${queryParams.toString()}`
+      `/organizations/${orgName}/ansible/workflows?${queryParams.toString()}`,
+      parseExtraVarsDocument
     );
   },
 
   get: (id: string) =>
     apiClient.get<JsonApiResponse<JsonApiResource>>(
-      `/ansible/workflows/${id}`
+      `/ansible/workflows/${id}`,
+      parseExtraVarsDocument
     ),
 
   create: (orgName: string, data: CreateWorkflowInput) =>
@@ -2412,7 +2463,8 @@ export const ansibleWorkflowsApi = {
             inventory: data.inventory_id ? { data: { id: data.inventory_id } } : undefined,
           },
         },
-      }
+      },
+      parseExtraVarsDocument
     ),
 
   update: (id: string, data: Partial<CreateWorkflowInput>) =>
@@ -2433,7 +2485,8 @@ export const ansibleWorkflowsApi = {
             'survey-enabled': data.survey_enabled,
           },
         },
-      }
+      },
+      parseExtraVarsDocument
     ),
 
   delete: (id: string) =>
@@ -2442,7 +2495,8 @@ export const ansibleWorkflowsApi = {
   // Node operations
   listNodes: (workflowId: string) =>
     apiClient.get<JsonApiListResponse<JsonApiResource>>(
-      `/ansible/workflows/${workflowId}/nodes`
+      `/ansible/workflows/${workflowId}/nodes`,
+      parseExtraVarsDocument
     ),
 
   createNode: (workflowId: string, data: CreateWorkflowNodeInput) =>
@@ -2474,7 +2528,8 @@ export const ansibleWorkflowsApi = {
               : undefined,
           },
         },
-      }
+      },
+      parseExtraVarsDocument
     ),
 
   updateNode: (nodeId: string, data: Partial<CreateWorkflowNodeInput>) =>
@@ -2497,7 +2552,8 @@ export const ansibleWorkflowsApi = {
             ? { 'inventory-source': { data: { type: 'inventory-sources', id: data.inventory_source_id } } }
             : undefined,
         },
-      }
+      },
+      parseExtraVarsDocument
     ),
 
   deleteNode: (nodeId: string) =>

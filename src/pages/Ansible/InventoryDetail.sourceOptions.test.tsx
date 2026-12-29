@@ -184,6 +184,39 @@ describe('InventoryDetail source address and grouping options', () => {
     expect(address).toHaveAccessibleDescription(hostName);
   });
 
+  it('requires GCP project IDs and sends them in the source config', async () => {
+    const user = userEvent.setup();
+    const dialog = within(await openCreate(user, 'Google Cloud Compute'));
+    await user.type(dialog.getByRole('textbox', { name: 'Name *' }), 'fleet');
+    const save = dialog.getByRole('button', { name: 'Add Source' });
+    expect(save).toBeDisabled();
+    const projects = dialog.getByRole('textbox', { name: /GCP Project IDs/i });
+    await user.type(projects, '  ');
+    expect(save).toBeDisabled();
+    await user.type(projects, 'example-prod  {Enter}{Enter} example-dev');
+    await user.click(save);
+    await waitFor(() => expect(ansibleInventorySourcesApi.create).toHaveBeenCalledWith('inv-1', expect.objectContaining({
+      type: 'gcp', config: { projects: ['example-prod', 'example-dev'] },
+    })));
+  });
+
+  it('edits the GCP project IDs and preserves other config keys', async () => {
+    const user = userEvent.setup();
+    mockSources(source('gcp', { config: { projects: ['example-prod', 'example-dev'], zones: ['europe-west1-b'] } }));
+    await openSources(user);
+    const dialog = within(await openEdit(user));
+    const projects = dialog.getByRole('textbox', { name: /GCP Project IDs/i });
+    expect(projects).toHaveValue('example-prod\nexample-dev');
+    const save = dialog.getByRole('button', { name: /Save/ });
+    await user.clear(projects);
+    expect(save).toBeDisabled();
+    await user.type(projects, 'example-new');
+    await user.click(save);
+    await waitFor(() => expect(ansibleInventorySourcesApi.update).toHaveBeenCalledWith('src-1', expect.objectContaining({
+      config: { projects: ['example-new'], zones: ['europe-west1-b'] },
+    })));
+  });
+
   it('sends the chosen options of a new source', async () => {
     const user = userEvent.setup();
     const dialog = await openCreate(user);

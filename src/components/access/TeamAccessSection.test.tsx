@@ -46,6 +46,13 @@ async function openEdit(user: ReturnType<typeof userEvent.setup>) {
   return screen.getByRole('dialog', { name: 'Edit team access' });
 }
 
+it('explains what fixed Plan can do and read as the API rolls out', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(grants(workspaceGrant)));
+  show('workspaces');
+  const dialog = within(await openEdit(userEvent.setup()));
+  expect(dialog.getByText('View the workspace and its runs, variables, and state. Also queues plans, which can read the workspace\'s credentials.')).toBeVisible();
+});
+
 it.each(['workspaces', 'projects'] as const)('uses the entries and patches only changed custom values for %s', async scope => {
   const grant = scope === 'workspaces' ? workspaceGrant : projectGrant;
   const stored = structuredClone(grant);
@@ -73,7 +80,8 @@ it.each(['workspaces', 'projects'] as const)('uses the entries and patches only 
     }
   }
 
-  expect(dialog.getByText('apply (stored, no effect)')).toBeVisible();
+  const rolloutLabel = "apply (whoever can plan can read the workspace's variables, credentials and state)";
+  expect(dialog.getByText(rolloutLabel)).toBeVisible();
   const locking = within(dialog.getByRole('radiogroup', { name: 'Workspace locking' }));
   await user.click(locking.getByRole('radio', { name: 'Allowed' }));
   await user.click(dialog.getByRole('button', { name: 'Save' }));
@@ -81,11 +89,24 @@ it.each(['workspaces', 'projects'] as const)('uses the entries and patches only 
   expect(patches).toEqual([scope === 'workspaces' ? { 'workspace-locking': true } : { 'workspace-access': { locking: true } }]);
 
   const reopened = within(await openEdit(user));
-  expect(reopened.getByText('apply (stored, no effect)')).toBeVisible();
+  expect(reopened.getByText(rolloutLabel)).toBeVisible();
   await user.click(within(reopened.getByRole('radiogroup', { name: 'Runs' })).getByRole('radio', { name: 'Read' }));
   await user.click(reopened.getByRole('button', { name: 'Save' }));
   await waitFor(() => { expect(refresh).toHaveBeenCalledTimes(2); });
   expect(patches[1]).toEqual(scope === 'workspaces' ? { runs: 'read' } : { 'workspace-access': { runs: 'read' } });
+});
+
+it.each(['workspaces', 'projects'] as const)('explains stored runs Plan on %s during rollout', async scope => {
+  const grant = scope === 'workspaces'
+    ? { ...workspaceGrant, permissions: { ...workspaceGrant.permissions, runs: 'plan' } }
+    : { ...projectGrant, 'workspace-access': { ...projectGrant['workspace-access'], runs: 'plan' } };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(grants(grant)));
+  show(scope);
+  const label = "plan (whoever can plan can read the workspace's variables, credentials and state)";
+  const table = within(await screen.findByRole('region', { name: 'Granted here' }));
+  expect(await table.findByText(label, { exact: false })).toBeVisible();
+  const dialog = within(await openEdit(userEvent.setup()));
+  expect(dialog.getByText(label)).toBeVisible();
 });
 
 it.each(['workspaces', 'projects'] as const)('shows that stored variables write allows reads for %s', async scope => {

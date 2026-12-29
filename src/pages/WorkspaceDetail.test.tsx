@@ -28,6 +28,7 @@ function renderWorkspace({ seedWorkspace = true, search = '' } = {}) {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 it('lets the workspace policy decide auto-apply for a new run', async () => {
@@ -137,7 +138,7 @@ it('shows rows and counts after retrying failed state requests', async () => {
   vi.spyOn(apiClient, 'get').mockImplementation(path => {
     if (!failed.has(path)) {
       failed.add(path);
-      return Promise.reject(new Error('Unavailable'));
+      return Promise.reject(Object.assign(new Error('Unavailable'), { status: 503 }));
     }
     return Promise.resolve({ data: path.endsWith('outputs')
       ? [{ id: 'out', attributes: { name: 'region', value: 'west' } }]
@@ -152,6 +153,58 @@ it('shows rows and counts after retrying failed state requests', async () => {
   await user.click(await screen.findByRole('button', { name: 'Retry outputs' }));
   expect(await screen.findByText('region')).toBeInTheDocument();
   expect(screen.getByRole('tab', { name: 'Outputs (1)' })).toBeInTheDocument();
+});
+
+it('shows the output size limit without offering a retry', async () => {
+  const detail = 'Output list needs 268701776 bytes, above the 268435456 bytes limit. Download the state to read its outputs.';
+  vi.spyOn(apiClient, 'get').mockImplementation(path => path.endsWith('outputs')
+    ? Promise.reject(Object.assign(new Error(detail), { status: 422 }))
+    : Promise.resolve({ data: [] }));
+  renderWorkspace();
+
+  await userEvent.click(await screen.findByRole('tab', { name: 'Outputs' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(detail);
+  expect(screen.queryByRole('button', { name: 'Retry outputs' })).not.toBeInTheDocument();
+});
+
+it('loads outputs after a workspace refresh observes a new state version', async () => {
+  const detail = 'The output list exceeds the response limit.';
+  let version = 1;
+  vi.spyOn(apiClient, 'get').mockImplementation(path => {
+    const state = { id: `sv-${version}`, type: 'state-versions', attributes: { 'state-version': version } };
+    if (path === '/organizations/acme/workspaces/sample') {
+      return Promise.resolve({ data: { id: 'ws-one', type: 'workspaces', attributes: { name: 'sample' } } });
+    }
+    if (path === '/workspaces/ws-one/state-versions') return Promise.resolve({ data: [state] });
+    if (path === `/state-versions/${state.id}`) return Promise.resolve({ data: state });
+    if (path === '/workspaces/ws-one/current-state-version-outputs') {
+      if (version === 1) return Promise.reject(Object.assign(new Error(detail), { status: 422 }));
+      return Promise.resolve({ data: [{ id: 'out', attributes: { name: 'region', value: 'west' } }] });
+    }
+    return Promise.resolve({ data: [] });
+  });
+  const client = renderWorkspace({ seedWorkspace: false });
+  await userEvent.click(await screen.findByRole('tab', { name: 'Outputs' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(detail);
+
+  version = 2;
+  await act(() => client.refetchQueries({ queryKey: ['workspace-detail', 'acme', 'sample'] }));
+
+  expect(await screen.findByText('region')).toBeInTheDocument();
+  expect(screen.getByRole('tab', { name: 'Outputs (1)' })).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+it('shows the output permission error without offering a retry', async () => {
+  const detail = 'Insufficient permissions to view outputs';
+  vi.spyOn(apiClient, 'get').mockImplementation(path => path.endsWith('outputs')
+    ? Promise.reject(Object.assign(new Error(detail), { status: 403 }))
+    : Promise.resolve({ data: [] }));
+  renderWorkspace();
+
+  await userEvent.click(await screen.findByRole('tab', { name: 'Outputs' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(detail);
+  expect(screen.queryByRole('button', { name: 'Retry outputs' })).not.toBeInTheDocument();
 });
 
 it('shows managed resources, data sources and outputs on the first read', async () => {

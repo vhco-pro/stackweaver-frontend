@@ -81,6 +81,58 @@ describe('InventoryDetail host editor', () => {
     vi.mocked(projectsApi.get).mockResolvedValue({ id: 'prj-default', name: 'default' } as Awaited<ReturnType<typeof projectsApi.get>>);
   });
 
+  it('shows cloud host variables as literal text from the display attribute', async () => {
+    const literal = '<b data-cloud-tag="true">{{ item }}</b>';
+    const vault = { __ansible_vault: '$ANSIBLE_VAULT;1.1;AES256\n6162' };
+    const host = hostResource('10.0.0.5');
+    vi.mocked(ansibleInventoriesApi.get).mockResolvedValue({
+      data: { id: 'inv-1', type: 'ansible-inventories', attributes: { name: 'cloud-inventory', 'inventory-type': 'dynamic' } },
+    });
+    vi.mocked(ansibleHostsApi.list).mockResolvedValue(page([{
+      ...host,
+      attributes: {
+        ...host.attributes,
+        variables: { tag: { __ansible_unsafe: literal }, vault, raw_only: 'hidden legacy value' },
+        'variables-display': { tag: literal, nested: '[{"secret":"Vault-encrypted","id":9007199254740993}]' },
+      },
+    }]) as never);
+
+    renderPage();
+    await userEvent.setup().click(await screen.findByRole('tab', { name: /Hosts/ }));
+    const variables = within(await screen.findByRole('region', { name: 'web1: variables' }));
+    expect(variables.getByText(literal)).toBeInTheDocument();
+    expect(variables.queryByText('{{ item }}', { exact: true })).not.toBeInTheDocument();
+    expect(variables.getByText('[{"secret":"Vault-encrypted","id":9007199254740993}]')).toBeInTheDocument();
+    expect(screen.queryByText(/ANSIBLE_VAULT|hidden legacy value/)).not.toBeInTheDocument();
+  });
+
+  it('shows no variable panel when the display attribute is absent', async () => {
+    const host = hostResource('10.0.0.5');
+    vi.mocked(ansibleHostsApi.list).mockResolvedValue(page([{
+      ...host,
+      attributes: { ...host.attributes, variables: { private: 'legacy value' } },
+    }]) as never);
+
+    renderPage();
+    await screen.findByText('web1');
+    expect(screen.queryByRole('region', { name: 'web1: variables' })).not.toBeInTheDocument();
+    expect(screen.queryByText('legacy value')).not.toBeInTheDocument();
+  });
+
+  it('lets a reader click a host variable without opening the editor', async () => {
+    const user = userEvent.setup();
+    const host = hostResource('10.0.0.5');
+    vi.mocked(ansibleHostsApi.list).mockResolvedValue(page([{
+      ...host,
+      attributes: { ...host.attributes, 'variables-display': { id: '9007199254740993' } },
+    }]) as never);
+
+    renderPage();
+    await user.click(await screen.findByText('9007199254740993'));
+    expect(screen.queryByRole('dialog', { name: 'Edit Host' })).not.toBeInTheDocument();
+    await openEditor(user);
+  });
+
   it('sends only the description when only the description changed', async () => {
     const user = userEvent.setup();
     vi.mocked(ansibleHostsApi.update).mockResolvedValue({ data: hostResource('10.0.0.5') });

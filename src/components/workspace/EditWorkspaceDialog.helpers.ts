@@ -17,6 +17,7 @@ export function vcsConnectionExists(connections: VCSConnection[], id: string): b
 export interface WorkspaceVcsSelection {
   vcsConnectionId: string;
   selectedRepository: string;
+  repositoryId?: string;
   branch: string;
   ingressSubmodules: boolean;
 }
@@ -24,6 +25,7 @@ export interface WorkspaceVcsSelection {
 export function hasStateInvalidatingChanges(current: WorkspaceVcsSelection, original: WorkspaceVcsSelection): boolean {
   return current.vcsConnectionId !== original.vcsConnectionId ||
     current.selectedRepository !== original.selectedRepository ||
+    (!!current.repositoryId && current.repositoryId !== original.repositoryId) ||
     current.branch !== original.branch;
 }
 
@@ -35,8 +37,9 @@ export function workspaceRepositoryUpdate(current: WorkspaceVcsSelection, origin
   return {
     ...(current.vcsConnectionId !== original.vcsConnectionId || submodulesChanged
       ? { vcs_connection_id: current.vcsConnectionId } : {}),
-    ...(current.selectedRepository !== original.selectedRepository
+    ...(current.selectedRepository !== original.selectedRepository || current.repositoryId
       ? { vcs_repository: current.selectedRepository } : {}),
+    ...(current.repositoryId ? { vcs_repository_id: current.repositoryId } : {}),
     // The API reads a new repository without a branch as following its default branch.
     ...(repositoryChanged || current.branch !== original.branch ? { vcs_branch: current.branch } : {}),
     ...(submodulesChanged ? {

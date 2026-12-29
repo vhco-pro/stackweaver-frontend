@@ -201,6 +201,12 @@ const PLACEMENTS: Placement[] = [
     allowed: AGENT_POOLS_PAGE,
   },
   {
+    row: 'Hosted capacity and cache limits in the platform organization dialog',
+    module: 'components/platform/OrganizationLimitsDialog',
+    name: 'OrganizationLimitsDialog',
+    allowed: ['pages/Settings/PlatformOrganizations.tsx'],
+  },
+  {
     row: 'Placement record and queue reason: the run and job detail pages',
     module: 'components/runners/PlacementRecord',
     name: 'PlacementRecord',

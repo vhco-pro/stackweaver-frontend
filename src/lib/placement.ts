@@ -13,7 +13,10 @@ export interface Placement {
   image_level: string;
   identity_binding_id: string | null;
   node: string;
-  /** hosted_capacity_cap or no_hosted_capacity_in_group while waiting on a hosted pool, else empty. */
+  /**
+   * hosted_capacity_cap or no_hosted_capacity_in_group while waiting on a hosted pool,
+   * workspace_locked while a run waits for its workspace's unlock, else empty.
+   */
   queue_reason: string;
   queue_cap: number | null;
   queue_in_flight: number | null;
@@ -64,11 +67,13 @@ export function placementImageRef(p: Placement): string {
   return `${p.image}@${p.image_digest}`;
 }
 
-/** The timeline copy for work waiting on hosted capacity, or '' when it is not waiting on it. */
+/** The timeline copy for work that waits for hosted capacity or an unlock, or '' when it does not. */
 export function queueReasonText(p: Placement | undefined): string {
   if (!p) return '';
   const position = p.queue_position ? `, position ${p.queue_position} in the queue` : '';
   switch (p.queue_reason) {
+    case 'workspace_locked':
+      return 'Waiting for the workspace to be unlocked';
     case 'hosted_capacity_cap':
       return `Waiting for hosted capacity (${p.queue_in_flight ?? 0} of ${p.queue_cap ?? 0} slots in use${position})`;
     case 'no_hosted_capacity_in_group':

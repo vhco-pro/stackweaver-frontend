@@ -61,6 +61,7 @@ interface WorkflowRunDetail {
 interface WorkflowNodeRun {
   id: string;
   status: string;
+  statusReason?: string;
   node_type: string;
   identifier: string;
   job_id?: string;
@@ -168,9 +169,11 @@ export function WorkflowRunsDialog({ open, onOpenChange, workflowId, workflowNam
       const res = await ansibleWorkflowsApi.getJob(selectedRun!);
       const nodes = (res.included || []).map((n): WorkflowNodeRun => {
         const rel = n.relationships?.job as { data?: { id?: string } } | undefined;
+        const statusReason: unknown = n.attributes?.['status-reason'];
         return {
           id: n.id,
           status: (n.attributes?.status as string) || '',
+          statusReason: typeof statusReason === 'string' ? statusReason : undefined,
           node_type: (n.attributes?.['node-type'] as string) || '',
           identifier: (n.attributes?.identifier as string) || '',
           job_id: rel?.data?.id,
@@ -401,6 +404,9 @@ export function WorkflowRunsDialog({ open, onOpenChange, workflowId, workflowNam
                     )}
                   </div>
                 </div>
+                {node.statusReason && (
+                  <p className="mt-1 wrap-anywhere text-xs text-muted-foreground">{node.statusReason}</p>
+                )}
                 <WorkflowNodeArtifacts names={node.artifacts} />
               </div>
             ))}

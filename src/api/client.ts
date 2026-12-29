@@ -72,7 +72,8 @@ class ApiClient {
     options: RequestInit = {},
     // 'text' reads a plain-text success body (the endpoints that are text by design, such as
     // the Ansible job output); errors are still the JSON:API error document either way.
-    responseType: 'json' | 'text' = 'json',
+    // 'blob' reads a file, whose bytes the browser may keep on disk; a file that breaks off is an error.
+    responseType: 'json' | 'text' | 'blob' = 'json',
     parse: (text: string) => unknown = JSON.parse
   ): Promise<T> {
     const url = `${this.baseURL}${endpoint}`;
@@ -148,6 +149,13 @@ class ApiClient {
           return (await response.text()) as T;
         }
 
+        if (responseType === 'blob') {
+          // Not a network error to the retry below: a large file is not fetched again on its own.
+          return (await response.blob().catch(() => {
+            throw new Error('The download broke off before it was complete');
+          })) as T;
+        }
+
         // Handle empty responses
         const contentType = response.headers.get('content-type');
         if (contentType && contentType.includes('application/json')) {
@@ -201,11 +209,16 @@ class ApiClient {
     return this.request<string>(endpoint, { method: 'GET', headers: { Accept: 'text/plain' } }, 'text');
   }
 
-  async post<T>(endpoint: string, data?: unknown): Promise<T> {
+  /** GET a file. The session needs its CSRF header, which a plain link cannot send. */
+  async getBlob(endpoint: string): Promise<Blob> {
+    return this.request<Blob>(endpoint, { method: 'GET', headers: { Accept: '*/*' } }, 'blob');
+  }
+
+  async post<T>(endpoint: string, data?: unknown, parse?: (text: string) => unknown): Promise<T> {
     return this.request<T>(endpoint, {
       method: 'POST',
       body: data ? JSON.stringify(data) : undefined,
-    });
+    }, 'json', parse);
   }
 
   async put<T>(endpoint: string, data?: unknown): Promise<T> {
@@ -215,11 +228,11 @@ class ApiClient {
     });
   }
 
-  async patch<T>(endpoint: string, data?: unknown): Promise<T> {
+  async patch<T>(endpoint: string, data?: unknown, parse?: (text: string) => unknown): Promise<T> {
     return this.request<T>(endpoint, {
       method: 'PATCH',
       body: data ? JSON.stringify(data) : undefined,
-    });
+    }, 'json', parse);
   }
 
   async delete<T>(endpoint: string, data?: unknown): Promise<T> {
@@ -411,7 +424,27 @@ function projectFromJsonApi(item: JsonApiResource): Project {
 
 export type AutoApplyPolicy = 'all-changes' | 'creates-and-updates' | 'creates-only';
 
-export interface Workspace {
+export interface RepositoryIdentity {
+  vcs_repository_id?: string;
+  vcs_repository_current?: string;
+  vcs_status?: 'connected' | 'detached' | 'repository-not-found' | 'confirm-repository';
+}
+
+export interface RepositoryIdentityAttributes {
+  'vcs-repository-id'?: string;
+  'vcs-repository-current'?: string;
+  'vcs-status'?: RepositoryIdentity['vcs_status'];
+}
+
+function repositoryIdentity(attrs: RepositoryIdentityAttributes): RepositoryIdentity {
+  return {
+    vcs_repository_id: attrs['vcs-repository-id'],
+    vcs_repository_current: attrs['vcs-repository-current'],
+    vcs_status: attrs['vcs-status'],
+  };
+}
+
+export interface Workspace extends RepositoryIdentity {
   id: string;
   permissions?: Record<string, boolean>;
   project_id: string;
@@ -472,6 +505,22 @@ export interface Workspace {
   };
 }
 
+export interface VCSReattachOutcome {
+  at: string;
+  counts: Record<string, { attached: number; 'not-attached': number }>;
+}
+
+export interface VCSCompletion {
+  id: string;
+  type: string;
+  attributes: {
+    provider?: VCSConnection['provider'];
+    account_name?: string;
+    'last-reattach'?: VCSReattachOutcome;
+    'reattach-pending'?: boolean;
+  };
+}
+
 export interface VCSConnection {
   id: string;
   organization_id: string;
@@ -484,6 +533,9 @@ export interface VCSConnection {
   updated_at: string;
   /** How the connection's provider calls go; absent from an API without connection health. */
   'health-status'?: string;
+  'resource-count'?: number;
+  'last-reattach'?: VCSReattachOutcome;
+  'reattach-pending'?: boolean;
   'organization-scoped'?: boolean;
   allowedProjectIds?: string[];
   allowedProjectCount?: number;
@@ -960,7 +1012,7 @@ function settingOverwritesAttr(overwritten: boolean | undefined) {
 
 function workspaceFromJsonApi(item: JsonApiResource, included?: JsonApiResource[]): Workspace {
   const attrs = item.attributes || {};
-  const vcsRepo = attrs['vcs-repo'] as { 'service-provider'?: string; identifier?: string; branch?: string; 'ingress-submodules'?: boolean } | null | undefined;
+  const vcsRepo = attrs['vcs-repo'] as { 'service-provider'?: string; identifier?: string; 'display-identifier'?: string; branch?: string; 'ingress-submodules'?: boolean } | null | undefined;
   const projectRel = getRelationship(item, 'project');
   const agentPoolRel = getRelationship(item, 'agent-pool');
   const lockedByRel = getRelationship(item, 'locked-by');
@@ -987,7 +1039,9 @@ function workspaceFromJsonApi(item: JsonApiResource, included?: JsonApiResource[
     description: attrs['description'] ? String(attrs['description']) : undefined,
     vcs_connection_id: attrs['vcs-connection-id'] ? String(attrs['vcs-connection-id']) : undefined,
     vcs_provider: vcsProvider,
-    vcs_repository: vcsRepo ? vcsRepo['identifier'] || '' : undefined,
+    vcs_repository: vcsRepo?.identifier,
+    ...repositoryIdentity(attrs),
+    vcs_repository_current: attrs['vcs-repository-current'] ?? vcsRepo?.['display-identifier'],
     vcs_branch: vcsRepo ? vcsRepo['branch'] || '' : undefined,
     ingress_submodules: vcsRepo?.['ingress-submodules'],
     vcs_account_name: attrs['vcs-account-name'] ? String(attrs['vcs-account-name']) : undefined,
@@ -1204,6 +1258,7 @@ export const workspacesApi = {
     project_id?: string;
     vcs_connection_id?: string;
     vcs_repository?: string;
+    vcs_repository_id?: string;
     vcs_branch?: string;
     ingress_submodules?: boolean;
     working_directory?: string;
@@ -1228,6 +1283,7 @@ export const workspacesApi = {
           'project-id': data.project_id,
           'vcs-connection-id': data.vcs_connection_id,
           'vcs-repository': data.vcs_repository,
+          'vcs-repository-id': data.vcs_repository_id,
           'vcs-branch': data.vcs_branch,
           ...(data.ingress_submodules !== undefined && { 'vcs-repo': { 'ingress-submodules': data.ingress_submodules } }),
           'working-directory': data.working_directory,
@@ -1249,6 +1305,7 @@ export const workspacesApi = {
     description?: string;
     vcs_connection_id?: string | null;
     vcs_repository?: string;
+    vcs_repository_id?: string;
     vcs_branch?: string;
     vcs_repo?: { identifier: string; 'ingress-submodules': boolean };
     working_directory?: string;
@@ -1278,6 +1335,7 @@ export const workspacesApi = {
           ...(data.name !== undefined && { name: data.name }),
           ...(data.description !== undefined && { description: data.description }),
           ...(data.vcs_connection_id !== undefined && { 'vcs-connection-id': data.vcs_connection_id }),
+          'vcs-repository-id': data.vcs_repository_id,
           ...(data.vcs_repository !== undefined && { 'vcs-repository': data.vcs_repository }),
           ...(data.vcs_branch !== undefined && { 'vcs-branch': data.vcs_branch }),
           ...(data.vcs_repo !== undefined && { 'vcs-repo': data.vcs_repo }),
@@ -1519,22 +1577,22 @@ export interface HostedCapacity {
   queue_reason: string;
 }
 
+async function readHostedCapacity(path: string): Promise<HostedCapacity> {
+  const res = await apiClient.get<{ data: JsonApiResource }>(path);
+  const a = res.data?.attributes || {};
+  return {
+    pool_id: String(a['pool-id'] || ''),
+    max_concurrent_jobs: Number(a['max-concurrent-jobs']) || 0,
+    placement_group: String(a['placement-group'] || ''),
+    in_flight: Number(a['in-flight']) || 0,
+    queued: Number(a['queued']) || 0,
+    launchers_online: Number(a['launchers-online']) || 0,
+    queue_reason: String(a['queue-reason'] || ''),
+  };
+}
+
 export const hostedCapacityApi = {
-  get: (organizationName: string): Promise<HostedCapacity> =>
-    apiClient
-      .get<{ data: JsonApiResource }>(`/organizations/${encodeURIComponent(organizationName)}/hosted-capacity`)
-      .then(res => {
-        const a = res.data?.attributes || {};
-        return {
-          pool_id: String(a['pool-id'] || ''),
-          max_concurrent_jobs: Number(a['max-concurrent-jobs']) || 0,
-          placement_group: String(a['placement-group'] || ''),
-          in_flight: Number(a['in-flight']) || 0,
-          queued: Number(a['queued']) || 0,
-          launchers_online: Number(a['launchers-online']) || 0,
-          queue_reason: String(a['queue-reason'] || ''),
-        };
-      }),
+  get: (organizationName: string) => readHostedCapacity(`/organizations/${encodeURIComponent(organizationName)}/hosted-capacity`),
 };
 
 export const agentPoolsApi = {
@@ -2102,7 +2160,7 @@ export const runnersApi = {
 };
 
 export interface Repository {
-  id: number;
+  id: string;
   name: string;
   full_name: string;
   description: string;
@@ -2133,7 +2191,7 @@ export interface VCSProject {
 function repositoryFromResource(r: JsonApiResource): Repository {
   const a = r.attributes;
   return {
-    id: Number(r.id),
+    id: a['repository-id'] ?? (r.id === '0' ? '' : r.id),
     name: a['name'] ?? '',
     full_name: a['full-name'] ?? '',
     description: a['description'] ?? '',
@@ -2438,12 +2496,19 @@ function gitConnectionTest(id: string, action: 'test' | 'activate-key', reposito
   ).then(res => res.data.attributes);
 }
 
+function vcsListQuery(projectFilter?: string, includeResourceCount = false): string {
+  const params = new URLSearchParams();
+  if (projectFilter) params.set('filter[project]', projectFilter);
+  if (includeResourceCount) params.set('include-resource-count', 'true');
+  return params.size ? `?${params}` : '';
+}
+
 export const vcsConnectionsApi = {
   list: (organizationName: string, projectFilter?: string) =>
     vcsConnectionsApi.listWithSupport(organizationName, projectFilter).then(res => res.connections),
-  listWithSupport: (organizationName: string, projectFilter?: string) =>
+  listWithSupport: (organizationName: string, projectFilter?: string, includeResourceCount = false) =>
     apiClient.get<{ data: VCSConnectionResource[]; meta?: { 'supported-providers'?: string[] } }>(
-      `/organizations/${encodeURIComponent(organizationName)}/vcs-connections${projectFilter ? `?filter[project]=${encodeURIComponent(projectFilter)}` : ''}`,
+      `/organizations/${encodeURIComponent(organizationName)}/vcs-connections${vcsListQuery(projectFilter, includeResourceCount)}`,
     ).then(res => ({
       connections: (res.data ?? []).map(vcsConnectionFromResource),
       supportedProviders: res.meta?.['supported-providers'] ?? [],
@@ -2497,7 +2562,7 @@ export const vcsConnectionsApi = {
   // The server connects the installation only when the person who authorized the App can access
   // it at GitHub.
   createConnectionFromInstallation: (organizationName: string, installationId: string, code: string, state: string) =>
-    apiClient.post<{ data: JsonApiResource }>(
+    apiClient.post<{ data: VCSCompletion }>(
       `/organizations/${encodeURIComponent(organizationName)}/vcs-connections/github/installations/${encodeURIComponent(installationId)}?state=${encodeURIComponent(state)}`,
       { data: { type: 'vcs-connections', attributes: { code } } }
     ).then(res => res.data),
@@ -2546,15 +2611,17 @@ export const vcsConnectionsApi = {
   // other providers return 501, so callers should guard by provider.
   listProjects: (id: string) =>
     apiClient.get<JsonApiListResponse>(`/vcs-connections/${id}/projects`).then(res => (res.data ?? []).map(projectFromResource)),
-  listBranches: (id: string, owner: string, repo: string, page?: number, perPage?: number) => {
+  listBranches: (id: string, owner: string, repo: string, page?: number, perPage?: number, repositoryId?: string) => {
     const params = new URLSearchParams();
+    if (repositoryId) params.set('repository-id', repositoryId);
     if (page) params.append('page[number]', page.toString());
     if (perPage) params.append('page[size]', perPage.toString());
     const query = params.toString() ? `?${params.toString()}` : '';
     return apiClient.get<JsonApiListResponse>(`/vcs-connections/${id}/repositories/${owner}/${repo}/branches${query}`).then(res => (res.data ?? []).map(branchFromResource));
   },
-  getFileContent: (id: string, owner: string, repo: string, path: string, ref?: string) => {
+  getFileContent: (id: string, owner: string, repo: string, path: string, ref?: string, repositoryId?: string) => {
     const params = new URLSearchParams();
+    if (repositoryId) params.set('repository-id', repositoryId);
     if (ref) params.append('ref', ref);
     const query = params.toString() ? `?${params.toString()}` : '';
     // One `vcs-files` resource, keyed by the path, carrying the content and the ref it was read at.
@@ -2566,8 +2633,9 @@ export const vcsConnectionsApi = {
   },
   // Lists inventory candidate files (the server drops playbooks, roles, vars and
   // tooling files); `path` optionally scopes the listing to a repo directory.
-  listInventoryFiles: (id: string, owner: string, repo: string, ref?: string, path?: string) => {
+  listInventoryFiles: (id: string, owner: string, repo: string, ref?: string, path?: string, repositoryId?: string) => {
     const params = new URLSearchParams();
+    if (repositoryId) params.set('repository-id', repositoryId);
     if (ref) params.append('ref', ref);
     if (path) params.append('path', path);
     const query = params.toString() ? `?${params.toString()}` : '';
@@ -2580,7 +2648,7 @@ export const vcsConnectionsApi = {
       `/organizations/${encodeURIComponent(organizationName)}/vcs-connections/azure-devops/install?ado_org=${encodeURIComponent(adoOrg)}&return=${encodeURIComponent(returnPath)}`
     ).then(res => res.meta['auth-url']),
   completeAzureDevOpsInstallation: (code: string, state: string) =>
-    apiClient.post<{ data: JsonApiResource }>(
+    apiClient.post<{ data: VCSCompletion }>(
       `/vcs-connections/azure-devops/callback?state=${encodeURIComponent(state)}`,
       { data: { type: 'vcs-connections', attributes: { code } } }
     ).then(res => res.data),
@@ -3015,6 +3083,44 @@ export const stateVersionsApi = {
         module: item.attributes.module,
         instanceCount: item.attributes['instance-count'] ?? 1,
       }))).catch(emptyStateIfMissing),
+};
+
+/** A state an apply left that did not become the workspace's current one. */
+export interface KeptState {
+  id: string;
+  /** The code the state upload was refused with. */
+  reason: string;
+  size: number;
+  run_id: string;
+  attempt: number;
+  /** Orders the kept states of one attempt; null when the apply sent none. */
+  sequence: number | null;
+  /** Whether the apply sent it after its engine had exited. */
+  final: boolean;
+  kept_at: string;
+}
+
+interface KeptStateDocument {
+  id: string;
+  attributes: {
+    reason: string;
+    size: number;
+    'run-id': string;
+    attempt: number;
+    sequence: number | null;
+    final: boolean;
+    'kept-at': string;
+  };
+}
+
+export const keptStatesApi = {
+  list: (workspaceId: string) =>
+    apiClient.get<{ data: KeptStateDocument[] }>(`/workspaces/${workspaceId}/kept-states`)
+      .then(res => (res.data || []).map<KeptState>(({ id, attributes: a }) => ({
+        id, reason: a.reason, size: a.size, run_id: a['run-id'], attempt: a.attempt, sequence: a.sequence, final: a.final, kept_at: a['kept-at'],
+      }))),
+  download: (id: string) => apiClient.getBlob(`/kept-states/${id}/download`),
+  delete: (id: string) => apiClient.delete<void>(`/kept-states/${id}`),
 };
 
 export interface VariableSet {
@@ -3831,6 +3937,9 @@ export interface AdminOrganization {
   member_count: number;
   workspace_count: number;
   registry_storage_limit?: number;
+  cache_size_limit?: number;
+  hosted_max_concurrent_jobs?: number | null;
+  hosted_placement_group?: string;
 }
 
 function adminOrganizationFromResource(item: JsonApiResource): AdminOrganization {
@@ -3842,8 +3951,19 @@ function adminOrganizationFromResource(item: JsonApiResource): AdminOrganization
     created_at: (a['created-at'] ?? '') as string,
     member_count: Number(a['member-count'] ?? 0),
     workspace_count: Number(a['workspace-count'] ?? 0),
+    cache_size_limit: typeof a['cache-size-limit'] === 'number' ? a['cache-size-limit'] : undefined,
+    hosted_max_concurrent_jobs: typeof a['hosted-max-concurrent-jobs'] === 'number' || a['hosted-max-concurrent-jobs'] === null
+      ? a['hosted-max-concurrent-jobs'] : undefined,
+    hosted_placement_group: typeof a['hosted-placement-group'] === 'string' ? a['hosted-placement-group'] : undefined,
     ...registryStorageLimitFrom(a['registry-storage-limit']),
   };
+}
+
+export interface AdminOrganizationLimits {
+  registryStorageLimit?: number;
+  cacheSizeLimit?: number;
+  hostedMaxConcurrentJobs?: number | null;
+  hostedPlacementGroup?: string;
 }
 
 export const adminOrganizationsApi = {
@@ -3860,9 +3980,20 @@ export const adminOrganizationsApi = {
     const res = await apiClient.get<{ data: JsonApiResource }>(`/admin/organizations/${encodeURIComponent(name)}`);
     return adminOrganizationFromResource(res.data);
   },
-  update: async (name: string, { registryStorageLimit }: { registryStorageLimit: number }): Promise<AdminOrganization> => {
+  hostedCapacity: (name: string) => readHostedCapacity(`/admin/organizations/${encodeURIComponent(name)}/hosted-capacity`),
+  update: async (name: string, limits: AdminOrganizationLimits): Promise<AdminOrganization> => {
     const res = await apiClient.patch<{ data: JsonApiResource }>(
-      `/admin/organizations/${encodeURIComponent(name)}`, registryStorageLimitDocument(registryStorageLimit),
+      `/admin/organizations/${encodeURIComponent(name)}`, {
+        data: {
+          type: 'organizations',
+          attributes: {
+            'registry-storage-limit': limits.registryStorageLimit,
+            'cache-size-limit': limits.cacheSizeLimit,
+            'hosted-max-concurrent-jobs': limits.hostedMaxConcurrentJobs,
+            'hosted-placement-group': limits.hostedPlacementGroup,
+          },
+        },
+      },
     );
     return adminOrganizationFromResource(res.data);
   },
@@ -4529,7 +4660,7 @@ export const analyticsApi = {
 };
 
 // Registry Types
-export interface Module {
+export interface Module extends RepositoryIdentity {
   id: string;
   organization_id: string;
   name: string;
@@ -4631,6 +4762,9 @@ export const registryProvidersApi = {
     return items.map(({ id, attributes }) => ({
       id,
       version: String(attributes?.['version'] ?? ''),
+      protocols: Array.isArray(attributes?.['protocols'])
+        ? attributes['protocols'].filter((value: unknown): value is string => typeof value === 'string')
+        : [],
       size_bytes: Number(attributes?.['size-bytes'] ?? 0),
       can_delete: booleanPermissions(attributes?.['permissions'])?.['can-delete'] === true,
       created_at: String(attributes?.['created-at'] ?? ''),
@@ -4640,7 +4774,27 @@ export const registryProvidersApi = {
     apiClient.delete(`${providerPath(organizationName, registryName, namespace, providerName)}/versions/${encodeURIComponent(version)}`),
 };
 
+const registryKeysClient = new ApiClient(API_BASE_URL.replace(/\/api\/v2\/?$/, '/api/registry/private/v2'));
+
+export const registryGPGKeysApi = {
+  list: async (organizationName: string) => {
+    const filter = new URLSearchParams({ 'filter[namespace]': organizationName });
+    const { data } = await registryKeysClient.get<{ data: JsonApiResource[] }>(`/gpg-keys?${filter}`);
+    return data.map(({ id }) => id);
+  },
+  create: async (organizationName: string, publicKey: string) => {
+    const { data } = await registryKeysClient.post<{ data: JsonApiResource }>('/gpg-keys', {
+      data: { type: 'gpg-keys', attributes: { namespace: organizationName, 'ascii-armor': publicKey } },
+    });
+    return data.id;
+  },
+};
+
 // Registry API functions
+function moduleFromResource(resource: { id: string; attributes: Omit<Module, 'id'> & RepositoryIdentityAttributes }): Module {
+  return { ...resource.attributes, ...repositoryIdentity(resource.attributes), id: resource.id, organization_id: '' };
+}
+
 export const registryApi = {
   // Module Management
   modules: {
@@ -4648,20 +4802,12 @@ export const registryApi = {
       apiClient.get<{ data: Array<{ id: string; type: string; attributes: Omit<Module, 'id'> }> }>(
         `/organizations/${encodeURIComponent(organizationName)}/registry/modules`
       ).then(res => {
-        return (res.data || []).map((item: JsonApiResource) => ({
-          id: item.id,
-          organization_id: '',
-          ...item.attributes,
-        })) as Module[];
+        return (res.data || []).map(moduleFromResource);
       }),
     get: (organizationName: string, moduleName: string, provider: string) =>
       apiClient.get<{ data: { id: string; type: string; attributes: Omit<Module, 'id'> } }>(
         `/organizations/${encodeURIComponent(organizationName)}/registry/modules/${moduleName}/${provider}`
-      ).then(res => ({
-        id: res.data.id,
-        ...res.data.attributes,
-        organization_id: '',
-      })) as Promise<Module>,
+      ).then(res => moduleFromResource(res.data)),
     getVersions: (organizationName: string, moduleName: string, provider: string) =>
       apiClient.get<{ data: Array<{ id: string; type: string; attributes: Omit<ModuleVersion, 'id'> }> }>(
         `/organizations/${encodeURIComponent(organizationName)}/registry/modules/${moduleName}/${provider}/versions`
@@ -4678,16 +4824,28 @@ export const registryApi = {
       description?: string;
       vcs_connection_id?: string;
       vcs_repository?: string;
+      vcs_repository_id?: string;
       auto_publish_tags?: boolean;
-    }) =>
-      apiClient.post<{ data: { id: string; type: string; attributes: Omit<Module, 'id'> } }>(
+    }) => {
+      const { vcs_repository_id, ...attributes } = data;
+      return apiClient.post<{ data: { id: string; type: string; attributes: Omit<Module, 'id'> } }>(
         `/organizations/${encodeURIComponent(organizationName)}/registry/modules`,
-        { data: { type: 'registry-modules', attributes: data } }
-      ).then(res => ({
-        id: res.data.id,
-        ...res.data.attributes,
-        organization_id: '',
-      })) as Promise<Module>,
+        { data: { type: 'registry-modules', attributes: { ...attributes, 'vcs-repository-id': vcs_repository_id } } }
+      ).then(res => moduleFromResource(res.data));
+    },
+    update: (organizationName: string, moduleName: string, provider: string, data: {
+      vcs_connection_id: string;
+      vcs_repository: string;
+      vcs_repository_id?: string;
+    }) =>
+      apiClient.patch<{ data: { id: string; attributes: Omit<Module, 'id'> & RepositoryIdentityAttributes } }>(
+        `/organizations/${encodeURIComponent(organizationName)}/registry/modules/${encodeURIComponent(moduleName)}/${encodeURIComponent(provider)}`,
+        { data: { type: 'registry-modules', attributes: {
+          vcs_connection_id: data.vcs_connection_id,
+          vcs_repository: data.vcs_repository,
+          'vcs-repository-id': data.vcs_repository_id,
+        } } },
+      ).then(res => moduleFromResource(res.data)),
     delete: (organizationName: string, moduleName: string, provider: string) =>
       apiClient.delete(`/organizations/${encodeURIComponent(organizationName)}/registry/modules/${moduleName}/${provider}`),
     deleteVersion: (organizationName: string, moduleName: string, provider: string, version: string) =>
@@ -4768,31 +4926,44 @@ export const registryApi = {
       os: string,
       arch: string,
       file: File,
+      metadata: { keyId: string; shasums: File; signature: File; protocols: string },
+      onWaiting?: (seconds: number | null) => void,
     ) => {
       const formData = new FormData();
       formData.append('os', os);
       formData.append('arch', arch);
       formData.append('file', file);
+      formData.append('key_id', metadata.keyId);
+      formData.append('protocols', metadata.protocols);
+      formData.append('shasums', metadata.shasums);
+      formData.append('shasums_sig', metadata.signature);
 
       const url = `${API_BASE_URL}${providerPath(organizationName, registryName, namespace, providerName)}` +
         `/versions/${encodeURIComponent(version)}/platforms`;
 
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          ...csrfHeaders,
-        },
-        body: formData,
-        credentials: 'include',
-      });
+      // The registry's admission limiter answers before it reads the upload.
+      // Allow the same ten retries as the documented publish procedure.
+      for (let retries = 0; ; retries++) {
+        const response = await fetch(url, {
+          method: 'POST',
+          headers: csrfHeaders,
+          body: formData,
+          credentials: 'include',
+        });
+        if (response.ok) return await response.json();
 
-      if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
+        const retryAfter = response.headers.get('Retry-After')?.trim() ?? '';
+        const seconds = /^\d+$/.test(retryAfter) ? Number(retryAfter) : NaN;
+        if (response.status === 503 && retries < 10 && seconds * 1000 <= 2_147_483_647) {
+          onWaiting?.(seconds);
+          await new Promise<void>((resolve) => setTimeout(resolve, seconds * 1000));
+          onWaiting?.(null);
+          continue;
+        }
         if (response.status === 401 && isAuthenticationRequired(errorData)) reportAuthenticationRequired();
-        throw new Error(errorMessageFrom(errorData, response.status));
+        throw Object.assign(new Error(errorMessageFrom(errorData, response.status)), { status: response.status });
       }
-
-      return await response.json();
     },
   },
 };

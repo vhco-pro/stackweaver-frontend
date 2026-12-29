@@ -14,6 +14,7 @@ import {
   ansibleSchedulesApi, ansibleJobTemplatesApi, ansiblePlaybooksApi, ansibleWorkflowsApi, ansibleInventoriesApi, ansibleInventorySourcesApi,
 } from '@/api/ansible';
 import ScheduleEditor from './ScheduleEditor';
+import * as ansibleJsonApi from '@/utils/ansible-jsonapi';
 
 vi.mock('@/api/ansible', () => ({
   ansibleSchedulesApi: { get: vi.fn(), list: vi.fn(), create: vi.fn(), update: vi.fn() },
@@ -409,6 +410,69 @@ describe('Schedule editor launch values and prompts', { timeout: 15_000 }, () =>
     renderAt('/app/acme/ansible/schedules/sched-1/edit');
     await user.type(await screen.findByLabelText('Tags'), 'patch');
     expect(await save(user)).toEqual({ config: { limit: '', tags: 'patch' } });
+  });
+
+  it('refuses to rewrite stored numbers when the browser cannot preserve them', async () => {
+    const parse = vi.spyOn(ansibleJsonApi, 'parseExactNumbers')
+      .mockImplementation((text): unknown => JSON.parse(text));
+    try {
+      const user = userEvent.setup();
+      serveTemplate(prompts(['limit', 'variables']));
+      const stored = ansibleJsonApi.parseExactNumbers('{"nested":[9007199254740993,1.50]}');
+      vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(schedule({ config: { limit: 'web', extra_vars: stored } }));
+      vi.mocked(ansibleSchedulesApi.update).mockResolvedValue(schedule());
+      renderAt('/app/acme/ansible/schedules/sched-1/edit');
+      const limit = await screen.findByLabelText('Limit');
+      await user.type(limit, ':db');
+      await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+      expect(ansibleSchedulesApi.update).not.toHaveBeenCalled();
+      expect(screen.getByText('Use a browser that preserves exact numbers to save these overrides.')).toBeInTheDocument();
+
+      await user.clear(limit);
+      await user.type(limit, 'web');
+      await rename(user);
+      expect(await save(user)).toEqual({ name: 'renamed' });
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
+  it('sends exact YAML numbers when the schedule overrides change', async () => {
+    const user = userEvent.setup();
+    serveTemplate(prompts(['variables']));
+    renderAt('/app/acme/ansible/schedules/sched-1/edit');
+    const variables = await screen.findByLabelText('Extra vars (YAML)');
+    await user.click(variables);
+    await user.paste('nested:\n  values: [9007199254740993, 1.0, 0.1234567890123456789, 1.230e-5, "9007199254740993", null, true]');
+    const patch = await save(user);
+    expect(JSON.stringify(patch.config?.extra_vars)).toBe('{"nested":{"values":[9007199254740993,1.0,0.1234567890123456789,1.230e-5,"9007199254740993",null,true]}}');
+  });
+
+  it.each([
+    ['a numeric key used as a value', '? &id 9007199254740993\n: selected\nvalue: *id', '{"9007199254740993":"selected","value":9007199254740993}'],
+    ['a numeric value used as a key', 'value: &ratio 1.0\n? *ratio\n: selected', '{"1":"selected","value":1.0}'],
+  ])('keeps exact YAML numbers when an alias refers to %s', async (_label, yaml, expected) => {
+    const user = userEvent.setup();
+    serveTemplate(prompts(['variables']));
+    renderAt('/app/acme/ansible/schedules/sched-1/edit');
+    await user.click(await screen.findByLabelText('Extra vars (YAML)'));
+    await user.paste(yaml);
+    const patch = await save(user);
+    expect(JSON.stringify(patch.config?.extra_vars)).toBe(expected);
+  });
+
+  it('reopens exact schedule values and sends an edit between adjacent integers', async () => {
+    const user = userEvent.setup();
+    serveTemplate(prompts(['variables']));
+    const stored = '{"nested":[9007199254740993,1.0],"text":"9007199254740993"}';
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(schedule({ config: { extra_vars: ansibleJsonApi.parseExactNumbers(stored) } }));
+    renderAt('/app/acme/ansible/schedules/sched-1/edit');
+    const variables = await screen.findByLabelText<HTMLTextAreaElement>('Extra vars (YAML)');
+    expect(variables.value).toMatch(/- 9007199254740993\n\s*- 1\.0(?:\n|$)/);
+    const edited = variables.value.replace('- 9007199254740993', '- 9007199254740992');
+    await user.clear(variables);
+    await user.paste(edited);
+    expect(JSON.stringify((await save(user)).config?.extra_vars)).toBe(stored.replace('[9007199254740993', '[9007199254740992'));
   });
 
   it.each([

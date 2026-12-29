@@ -76,7 +76,7 @@ const sandboxProject: ProjectStub = { id: 'proj-sandbox', name: 'sandbox' };
 /** A repository whose only branch is its default branch. */
 function repository(id: number, owner: string, name: string, defaultBranch: string): Repository {
   return {
-    id,
+    id: String(id),
     name,
     full_name: `${owner}/${name}`,
     description: '',

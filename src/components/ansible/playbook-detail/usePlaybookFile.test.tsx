@@ -42,6 +42,17 @@ describe('usePlaybookFile', () => {
     await waitFor(() => { expect(result.current.data?.content).toBe('new source'); });
   });
 
+  it('reads the current path with the stored repository ID', async () => {
+    vi.mocked(ansiblePlaybooksApi.snapshotFile).mockRejectedValue(failure(404, 'The playbook has no published snapshot'));
+    vi.mocked(vcsConnectionsApi.getFileContent).mockResolvedValue({ content: 'new source', path: 'site.yml', ref: 'main' });
+
+    const { result } = render({ ...playbook, vcs_repository_current: 'acme/renamed', vcs_repository_id: '42' });
+    await waitFor(() => { expect(result.current.data?.content).toBe('new source'); });
+    expect(vcsConnectionsApi.getFileContent).toHaveBeenCalledWith(
+      playbook.vcs_connection_id, 'acme', 'renamed', 'site.yml', 'main', '42',
+    );
+  });
+
   it('asks a busy API again and does not show the branch head instead', async () => {
     vi.mocked(ansiblePlaybooksApi.snapshotFile)
       .mockRejectedValueOnce(failure(503, 'Another playbook snapshot is being processed. Retry shortly.'))

@@ -8,6 +8,7 @@
  * selector opening one full-width section at a time.
  */
 
+import { linkedRepository, matchesRepositoryName } from '@/lib/vcs';
 import { useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -140,6 +141,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
 
   // Edit playbook state
   const [editingPlaybookId, setEditingPlaybookId] = useState<string | null>(null);
+  const [reselectRepository, setReselectRepository] = useState(false);
   const [saving, setSaving] = useState(false);
   const [playbookPathSelectOpen, setPlaybookPathSelectOpen] = useState(false);
   const [playbookPathSearch, setPlaybookPathSearch] = useState('');
@@ -156,6 +158,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
     description: '',
     vcs_connection_id: '',
     vcs_repository: '',
+    vcs_repository_id: '',
     vcs_branch: '',
     playbook_path: '',
   });
@@ -314,7 +317,11 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
   // YAML files), loaded via React Query. Each query is scoped to the dialog being
   // open and the relevant selection, so stale data clears automatically when a
   // selection is reset - no synchronous reset-in-effect needed.
-  const [pbOwner, pbRepo] = (editForm.vcs_repository || '').split('/');
+  const savedRepository = !editForm.vcs_repository_id && editForm.vcs_connection_id === playbook?.vcs_connection_id &&
+    editForm.vcs_repository === playbook?.vcs_repository;
+  const browseRepository = (savedRepository && playbook?.vcs_repository_current) || editForm.vcs_repository;
+  const browseRepositoryId = editForm.vcs_repository_id || (savedRepository ? playbook?.vcs_repository_id : undefined);
+  const [pbOwner, pbRepo] = browseRepository.split('/');
 
   const projectFilter = playbook?.project_id || 'none';
   const { data: vcsConnections = [], isLoading: loadingVCS, isSuccess: loadedVCS, isError: vcsError, refetch: refetchVCS } = useQuery({
@@ -327,53 +334,32 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
   const manualRepository = selectedConnection && !vcsCanBrowse(selectedConnection, 'repository-listing') ? selectedConnection : undefined;
 
 
-  const { data: repositories = [], isLoading: loadingRepos } = useQuery({
+  const { data: repositories = [], isLoading: loadingRepos, error: reposError } = useQuery({
     queryKey: ['pb-edit-repos', editForm.vcs_connection_id, selectedVcsProject],
-    queryFn: async () => {
-      try {
-        return (await vcsConnectionsApi.listAllRepositories(editForm.vcs_connection_id, selectedVcsProject || undefined)) || [];
-      } catch (err) {
-        console.error('Failed to load repositories:', err);
-        toast.error('Failed to load repositories');
-        return [];
-      }
-    },
+    queryFn: () => vcsConnectionsApi.listAllRepositories(editForm.vcs_connection_id, selectedVcsProject || undefined),
     enabled: editDialogOpen && connectionAvailable && !manualRepository,
   });
 
-  const { data: branches = [], isLoading: loadingBranches } = useQuery({
-    queryKey: ['pb-edit-branches', editForm.vcs_connection_id, editForm.vcs_repository],
-    queryFn: async () => {
-      try {
-        return (await vcsConnectionsApi.listBranches(editForm.vcs_connection_id, pbOwner, pbRepo)) || [];
-      } catch (err) {
-        console.error('Failed to load branches:', err);
-        toast.error('Failed to load branches');
-        return [];
-      }
-    },
+  const { data: branches = [], isLoading: loadingBranches, error: branchesError } = useQuery({
+    queryKey: ['pb-edit-branches', editForm.vcs_connection_id, browseRepository, browseRepositoryId],
+    queryFn: () => vcsConnectionsApi.listBranches(editForm.vcs_connection_id, pbOwner, pbRepo, undefined, undefined, browseRepositoryId),
     enabled: editDialogOpen && connectionAvailable && !manualRepository && !!pbOwner && !!pbRepo,
   });
 
-  const { data: playbookFiles = [], isLoading: loadingPlaybookFiles } = useQuery({
-    queryKey: ['pb-edit-playbook-files', selectedOrg, projectFilter, editForm.vcs_connection_id, editForm.vcs_repository, editForm.vcs_branch],
+  const { data: playbookFiles = [], isLoading: loadingPlaybookFiles, error: filesError } = useQuery({
+    queryKey: ['pb-edit-playbook-files', selectedOrg, projectFilter, editForm.vcs_connection_id, browseRepository, browseRepositoryId, editForm.vcs_branch],
     queryFn: async () => {
-      try {
-        // Playbook candidates only: the discovery endpoint drops roles, vars,
-        // inventories and tooling files (the same filter as the import wizard).
-        const res = await ansiblePlaybooksApi.listVcsFiles(selectedOrg, {
-          vcs_connection_id: editForm.vcs_connection_id,
-          repository: editForm.vcs_repository,
-          branch: editForm.vcs_branch,
-          project_id: projectFilter === 'none' ? undefined : projectFilter,
-        });
-        // Each file resource's id is its path.
-        return (res.data || []).map((file) => file.id);
-      } catch (err) {
-        // Silent - fall back to manual input
-        console.error('Failed to load playbook files:', err);
-        return [];
-      }
+      // Playbook candidates only: the discovery endpoint drops roles, vars,
+      // inventories and tooling files (the same filter as the import wizard).
+      const res = await ansiblePlaybooksApi.listVcsFiles(selectedOrg, {
+        vcs_connection_id: editForm.vcs_connection_id,
+        repository: browseRepository,
+        repository_id: browseRepositoryId,
+        branch: editForm.vcs_branch,
+        project_id: projectFilter === 'none' ? undefined : projectFilter,
+      });
+      // Each file resource's id is its path.
+      return (res.data || []).map((file) => file.id);
     },
     enabled: vcsCanBrowse(selectedConnection, 'file-browsing') && editDialogOpen && !!editForm.vcs_connection_id && !!editForm.vcs_repository && !!editForm.vcs_branch && !!selectedOrg && !!pbOwner && !!pbRepo,
   });
@@ -395,13 +381,15 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
     if (open) setTimeout(() => { playbookPathSearchInputRef.current?.focus(); }, 100);
   };
 
-  const openEditDialog = () => {
+  const openEditDialog = (reselectRepository = false) => {
     if (!playbook) return;
+    setReselectRepository(reselectRepository);
     setEditForm({
       name: playbook.name,
       description: playbook.description || '',
       vcs_connection_id: playbook.vcs_connection_id || '',
-      vcs_repository: playbook.vcs_repository || '',
+      vcs_repository: reselectRepository ? '' : playbook.vcs_repository || '',
+      vcs_repository_id: '',
       vcs_branch: playbook.vcs_branch || 'main',
       playbook_path: playbook.playbook_path || 'site.yml',
     });
@@ -420,12 +408,21 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
       return;
     }
 
+    if (reselectRepository && (!editForm.vcs_connection_id || !editForm.vcs_repository)) {
+      toast.error('Choose a VCS connection and repository');
+      return;
+    }
+    if (editForm.vcs_connection_id && editForm.vcs_repository && !editForm.vcs_branch.trim()) {
+      toast.error('Choose a branch');
+      return;
+    }
     setSaving(true);
     try {
       await ansiblePlaybooksApi.update(playbook.id, {
         name: editForm.name,
         description: editForm.description || undefined,
         vcs_connection_id: editForm.vcs_connection_id || undefined,
+        vcs_repository_id: editForm.vcs_repository_id || undefined,
         vcs_repository: editForm.vcs_repository || undefined,
         vcs_branch: editForm.vcs_branch || undefined,
         playbook_path: editForm.playbook_path || undefined,
@@ -493,7 +490,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
 
   const banner = bannerCase(playbook, syncing, sourceStatus);
   const compareUrl = sourceStatus
-    ? getVcsCompareUrl(playbook.vcs_provider ?? '', playbook.vcs_repository ?? '', sourceStatus.snapshot_commit, sourceStatus.head_commit, playbook.vcs_account_name)
+    ? getVcsCompareUrl(playbook.vcs_provider ?? '', linkedRepository(playbook), sourceStatus.snapshot_commit, sourceStatus.head_commit, playbook.vcs_account_name)
     : null;
   const activeSection: Section = section ?? (templatesLoading || templates.length > 0 ? 'used' : 'source');
   const anyRunning = jobs.some((j) => j.status === 'running' || j.status === 'pending');
@@ -527,7 +524,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
               )}
               Sync now
             </Button>
-            <Button variant="outline" size={headerButtonSize} className="min-h-11 sm:min-h-8" onClick={openEditDialog}>
+            <Button variant="outline" size={headerButtonSize} className="min-h-11 sm:min-h-8" onClick={() => { openEditDialog(); }}>
               <Edit className="h-4 w-4 mr-2" />
               Edit
             </Button>
@@ -557,7 +554,8 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
           />
         )}
 
-        <SourceCard playbook={playbook} syncing={syncing} content={sourceStatus?.content} />
+        <SourceCard playbook={playbook} syncing={syncing} content={sourceStatus?.content}
+          organization={selectedOrg} onChooseRepository={() => { openEditDialog(true); }} />
 
         {(templates.length > 0 || jobs.length > 0) && (
           <StatusTiles
@@ -764,6 +762,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
                       ...editForm,
                       vcs_connection_id: id || '',
                       vcs_repository: '',
+                      vcs_repository_id: '',
                       vcs_branch: '',
                       playbook_path: '',
                     });
@@ -784,6 +783,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
                           ...editForm,
                           vcs_connection_id: newValue,
                           vcs_repository: '',
+                          vcs_repository_id: '',
                           vcs_branch: '',
                           playbook_path: '',
                         });
@@ -812,7 +812,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
                 value={selectedVcsProject}
                 onChange={(project) => {
                   setSelectedVcsProject(project);
-                  setEditForm(prev => ({ ...prev, vcs_repository: '', vcs_branch: '', playbook_path: '' }));
+                  setEditForm(prev => ({ ...prev, vcs_repository: '', vcs_repository_id: '', vcs_branch: '', playbook_path: '' }));
                 }}
               />
             )}
@@ -820,7 +820,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
             {/* Repository Selector */}
             {manualRepository && (
               <ManualVcsRepository connection={manualRepository} repository={editForm.vcs_repository} branch={editForm.vcs_branch}
-                onRepositoryChange={value => setEditForm({ ...editForm, vcs_repository: value, vcs_branch: '', playbook_path: '' })}
+                onRepositoryChange={value => setEditForm({ ...editForm, vcs_repository: value, vcs_repository_id: '', vcs_branch: '', playbook_path: '' })}
                 onBranchChange={value => setEditForm({ ...editForm, vcs_branch: value, playbook_path: '' })} />
             )}
             {connectionAvailable && !manualRepository && (
@@ -831,9 +831,11 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
                     <Loader2 className="h-4 w-4 animate-spin" />
                     Loading repositories...
                   </div>
+                ) : reposError ? (
+                  <p role="alert" className="text-sm text-destructive">{reposError.message}</p>
                 ) : repositories.length === 0 ? (
                   <div className="text-sm text-muted-foreground space-y-2">
-                    <p>No repositories found for this installation.</p>
+                    <p>No repositories found for this connection.</p>
                     {(() => {
                       const conn = vcsConnections.find(c => c.id === editForm.vcs_connection_id);
                       const manageUrl = getVcsManageUrl(conn?.provider ?? '', conn?.installation_id ?? '', conn?.account_name ?? '', conn?.account_type ?? '');
@@ -851,9 +853,19 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
                   </div>
                 ) : (
                   <Select
-                    value={editForm.vcs_repository}
+                    value={browseRepository}
                     onValueChange={(value) => {
-                      setEditForm({ ...editForm, vcs_repository: value, vcs_branch: '', playbook_path: '' });
+                      const repositoryId = repositories.find(repo => repo.full_name === value)?.id ?? '';
+                      const sameRepository = editForm.vcs_connection_id === playbook.vcs_connection_id
+                        && (matchesRepositoryName(selectedConnection?.provider, value, playbook.vcs_repository)
+                          || matchesRepositoryName(selectedConnection?.provider, value, playbook.vcs_repository_current));
+                      setEditForm({
+                        ...editForm,
+                        vcs_repository: value,
+                        vcs_repository_id: repositoryId,
+                        vcs_branch: sameRepository ? playbook.vcs_branch ?? '' : '',
+                        playbook_path: sameRepository ? playbook.playbook_path ?? '' : '',
+                      });
                     }}
                     open={repositorySelectOpen}
                     onOpenChange={openRepositorySelect}
@@ -919,6 +931,8 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
                     <Loader2 className="h-4 w-4 animate-spin" />
                     Loading branches...
                   </div>
+                ) : branchesError ? (
+                  <p role="alert" className="text-sm text-destructive">{branchesError.message}</p>
                 ) : (
                   <Select
                     value={editForm.vcs_branch}
@@ -943,19 +957,20 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
             {editForm.vcs_connection_id && editForm.vcs_repository && editForm.vcs_branch && (
               <div className="space-y-2">
                 <Label htmlFor="playbook_path">Playbook Path</Label>
+                {filesError && <p role="alert" className="text-sm text-destructive">{filesError.message}</p>}
                 {loadingPlaybookFiles ? (
                   <div className="flex items-center gap-2 text-sm text-muted-foreground">
                     <Loader2 className="h-4 w-4 animate-spin" />
                     Loading playbook files...
                   </div>
-                ) : playbookFiles.length > 0 ? (
+                ) : !filesError && playbookFiles.length > 0 ? (
                   <Select
                     value={editForm.playbook_path}
                     onValueChange={(value) => setEditForm({ ...editForm, playbook_path: value })}
                     open={playbookPathSelectOpen}
                     onOpenChange={openPlaybookPathSelect}
                   >
-                    <SelectTrigger>
+                    <SelectTrigger id="playbook_path">
                       <SelectValue placeholder="Select a playbook file" />
                     </SelectTrigger>
                     <SelectContent className="max-h-[300px]">

@@ -99,7 +99,7 @@ export function PlaybookImportWizard({ open, onOpenChange, organizationName, def
     });
   };
 
-  const canBrowseFiles = vcsCanBrowse(browser.connection, 'file-browsing');
+  const canBrowseFiles = !browser.filesError && vcsCanBrowse(browser.connection, 'file-browsing');
   const chosenPaths = canBrowseFiles ? Array.from(selected) : Array.from(new Set(manualPaths.split('\n').map(path => path.trim()).filter(Boolean)));
 
   const handleImport = async () => {
@@ -109,6 +109,7 @@ export function PlaybookImportWizard({ open, onOpenChange, organizationName, def
       const res = await ansiblePlaybooksApi.bulkImport(organizationName, {
         vcs_connection_id: browser.connectionId,
         repository: browser.repository,
+        ...(browser.repositoryId && { repository_id: browser.repositoryId }),
         branch: browser.branch,
         source_mode: sourceMode,
         playbooks: chosenPaths.sort().map((path) => ({ path })),
@@ -219,6 +220,7 @@ export function PlaybookImportWizard({ open, onOpenChange, organizationName, def
                   </div>
                 </div>
 
+                {browser.filesError && <p role="alert" className="text-sm text-destructive">{browser.filesError.message}</p>}
                 {!canBrowseFiles ? (
                   <Field label="Playbook files" hint="Enter one repository-relative file path per line.">
                     <Textarea value={manualPaths} onChange={event => setManualPaths(event.target.value)} placeholder="playbooks/site.yml" />

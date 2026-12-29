@@ -88,6 +88,13 @@ describe('Agent pools edit dialog (#1261, D3)', () => {
     expect(toast.error).toHaveBeenCalledWith('Copying pool ID failed');
   });
 
+  it('explains that launchers must be removed before deleting a pool', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Delete agent pool build-pool' }));
+    expect(await screen.findByRole('dialog')).toHaveAccessibleDescription(/Remove all launchers from this pool before deleting it\./);
+  });
+
   it('reports a refused launcher read and retries it in the expanded pool', async () => {
     vi.mocked(runnersApi.list).mockRejectedValueOnce(new Error('Unavailable'));
     const user = userEvent.setup();

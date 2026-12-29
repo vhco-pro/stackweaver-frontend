@@ -799,7 +799,7 @@ export default function AgentPools() {
             <DialogTitle>Delete agent pool</DialogTitle>
             <DialogDescription>
               {deletePool && (
-                <>Delete &quot;{deletePool.name}&quot;? This cannot be undone. Launchers in this pool will need to re-register.</>
+                <>Delete &quot;{deletePool.name}&quot;? This cannot be undone. Remove all launchers from this pool before deleting it.</>
               )}
             </DialogDescription>
           </DialogHeader>

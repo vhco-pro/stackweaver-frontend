@@ -2,6 +2,8 @@
 
 // eslint-disable-next-line no-restricted-imports -- legitimate dependency-based effect
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { EditRepositoryDialog } from '@/components/vcs/EditRepositoryDialog';
+import { RepositoryRename, RepositoryStatusNotice } from '@/components/vcs/RepositoryStatusNotice';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { 
@@ -102,6 +104,7 @@ import { LevelVariables } from '@/components/ansible/LevelVariables';
 import { CREDENTIAL_OR_BINDING, InventoryCredentialField } from '@/components/ansible/InventoryCredentialField';
 import { InventoryUpdateOnLaunchFields, type InventoryUpdateOnLaunch } from '@/components/ansible/InventoryUpdateOnLaunchFields';
 import { RunCommandDialog } from '@/components/ansible/RunCommandDialog';
+import { GCPProjectsField } from '@/components/ansible/GCPProjectsField';
 import { SourceAddressAndGroups } from '@/components/ansible/SourceAddressAndGroups';
 import { SourceEnabledState } from '@/components/ansible/SourceEnabledState';
 import { enabledRuleRefusal, enabledRuleTooLong, focusRefusedRule } from '@/components/ansible/sourceEnabledRule';
@@ -117,7 +120,7 @@ import {
   type HostGroupWrite,
 } from './hostEditChanges';
 import { ToggleChips } from '@/components/ui/toggle-chips';
-import { getVcsProviderIcon, getVcsRepoUrl, getVcsFileUrl } from '@/lib/vcs';
+import { currentRepository, linkedRepository, getVcsProviderIcon, getVcsRepoUrl, getVcsFileUrl } from '@/lib/vcs';
 import { InventoryFileViewer } from '@/components/code/InventoryFileViewer';
 import { toast } from '@/lib/toast';
 import { effectiveSettingsApi } from '@/api/runPlacement';
@@ -140,6 +143,12 @@ import { cn } from '@/lib/utils';
 
 /** A card's actions, shown while the card is hovered, an action has keyboard focus or its menu is open. */
 const REVEALED_ON_HOVER = 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 data-[state=open]:opacity-100';
+
+function withGCPProjects(form: CreateInventorySourceInput, projectIDs: string): CreateInventorySourceInput {
+  if (form.type !== 'gcp') return form;
+  const projects = projectIDs.split('\n').map((line) => line.trim()).filter(Boolean);
+  return { ...form, config: { ...form.config, projects } };
+}
 
 interface InventoryDetailData {
   inventory: AnsibleInventory;
@@ -278,6 +287,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
   const [errorBannerOpen, setErrorBannerOpen] = useState(true);
 
   // Edit inventory state
+  const [editRepositoryOpen, setEditRepositoryOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [editForm, setEditForm] = useState({ name: '', description: '', source_vars: '', constructed_limit: '', input_inventory_ids: [] as string[], identity_binding_id: '' });
@@ -390,12 +400,14 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
     enabled: true,
   });
   const [editAzureAuthMethod, setEditAzureAuthMethod] = useState<AzureAuthMethod>('credential');
+  const [editSourceProjects, setEditSourceProjects] = useState('');
   // Whether the user picked an authentication method in the edit dialog. A source stored without
   // one gets the method the dialog shows for it only then.
   const [editAzureAuthChosen, setEditAzureAuthChosen] = useState(false);
 
   // Azure auth method state
   const [azureAuthMethod, setAzureAuthMethod] = useState<AzureAuthMethod>('credential');
+  const [sourceProjects, setSourceProjects] = useState('');
   
   // Sync state (for VCS inventories)
   const [syncing, setSyncing] = useState(false);
@@ -500,6 +512,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
 
   // Derive server data from query result
   const inventory = queryData?.inventory ?? null;
+  const repository = currentRepository(inventory);
   const sourcePool = useDefaultExecutionPool(orgName || '', inventory?.project_id ?? null, editSourceDialogOpen && !!inventory);
   const vcsConnections = queryData?.vcsConnections ?? [];
   // Wrap in useMemo so the array identity is stable across renders - these feed the filter/
@@ -1109,9 +1122,11 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
 
     setAddingSource(true);
     try {
-      await ansibleInventorySourcesApi.create(inventoryId, withAzureAuth(sourceForm, azureAuthMethod, undefined));
+      const input = withGCPProjects(withAzureAuth(sourceForm, azureAuthMethod, undefined), sourceProjects);
+      await ansibleInventorySourcesApi.create(inventoryId, input);
       await refetch();
       setAddSourceDialogOpen(false);
+      setSourceProjects('');
       setSourceForm({
         name: '',
         description: '',
@@ -1269,6 +1284,8 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
 
   const handleOpenEditSource = (source: AnsibleInventorySource) => {
     setSourceToEdit(source);
+    const projects = source.config?.projects;
+    setEditSourceProjects(Array.isArray(projects) ? projects.filter((project) => typeof project === 'string').join('\n') : '');
     setEditSourceForm({
       name: source.name,
       description: source.description || '',
@@ -1328,12 +1345,12 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
       // sync tries the organization's OIDC configuration before the credential, which is not what
       // any single method does.
       const keepsNoMethod = editSourceForm.type === 'azure' && !sourceToEdit.config?.auth_method && !editAzureAuthChosen;
-      const updateData: Partial<CreateInventorySourceInput> = keepsNoMethod
+      const updateData = keepsNoMethod
         ? editSourceForm
         : withAzureAuth(editSourceForm, editAzureAuthMethod, '');
       // Only a changed timeout is sent: one stored above a maximum that was lowered since would be
       // refused, and with it whatever else is saved.
-      const { sync_timeout, ...others } = updateData;
+      const { sync_timeout, ...others } = withGCPProjects(updateData, editSourceProjects);
       const changedTimeout = sync_timeout === sourceToEdit.sync_timeout ? {} : { sync_timeout };
       await ansibleInventorySourcesApi.update(sourceToEdit.id, { ...others, ...changedTimeout });
       await refetch();
@@ -1398,8 +1415,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
     setFileContentLoading(true);
     setFileContentError(null);
     try {
-      // Parse owner/repo from vcs_repository (format: "owner/repo")
-      const [owner, repo] = inventory.vcs_repository.split('/');
+      const [owner, repo] = repository.split('/');
       if (!owner || !repo) {
         throw new Error('Invalid repository format');
       }
@@ -1409,7 +1425,8 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
         owner,
         repo,
         inventory.inventory_path,
-        inventory.vcs_branch
+        inventory.vcs_branch,
+        inventory.vcs_repository_id,
       );
       setFileContent(res.content);
     } catch (err: unknown) {
@@ -1432,6 +1449,11 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
 
   // Resolve the VCS connection for this inventory (needed for provider-aware URLs)
   const inventoryVcsConn = vcsConnections.find(c => c.id === inventory?.vcs_connection_id);
+  const vcsProvider = inventoryVcsConn?.provider ?? inventory?.vcs_provider ?? '';
+  const vcsAccount = inventoryVcsConn?.account_name ?? inventory?.vcs_account_name;
+  const fileUrl = inventory?.inventory_path && getVcsFileUrl(
+    vcsProvider, linkedRepository(inventory), inventory.vcs_branch || 'main', inventory.inventory_path, vcsAccount,
+  );
 
   // Detect if this VCS inventory is a dynamic inventory plugin
   const dynamicPlugin: DynamicInventoryPlugin | null = inventory?.type === 'vcs'
@@ -1584,6 +1606,9 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                 )}
                 Rebuild
               </Button>
+            )}
+            {inventory.type === 'vcs' && inventory.vcs_status === 'connected' && (
+              <Button variant="outline" onClick={() => { setEditRepositoryOpen(true); }}>Change repository</Button>
             )}
             <Dialog open={editDialogOpen} onOpenChange={(open) => {
                 if (open && inventory) {
@@ -1832,11 +1857,27 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
           </>
         }
       />
+      <RepositoryStatusNotice status={inventory.vcs_status} account={inventory.vcs_account_name}
+        organization={orgName ?? ''} onChooseRepository={() => { setEditRepositoryOpen(true); }} />
+      {editRepositoryOpen && orgName && (
+        <EditRepositoryDialog organization={orgName} projectFilter={inventory.project_id || 'none'} connectionId={inventory.vcs_connection_id}
+          repository={inventory.vcs_repository} currentRepository={inventory.vcs_repository_current} branch={inventory.vcs_branch}
+          inventoryPath={inventory.inventory_path ?? ''} onClose={() => { setEditRepositoryOpen(false); }}
+          onSave={async source => {
+            await ansibleInventoriesApi.update(inventory.id, source);
+            setFileContent(null);
+            setFileContentError(null);
+            await queryClient.invalidateQueries({ queryKey: inventoryDetailKey });
+            toast.success('Repository updated');
+          }} />
+      )}
+
 
       {/* Unified bar: view selector (tabs carry the counts) + Type / Last Sync info + the
           contextual Add action - folds the old stat-card grid and the separate tab row into one. */}
       <Tabs value={shownTab} onValueChange={handleTabChange} className="space-y-4">
         <SectionSelectorBar
+          phoneGrid
           info={
             <>
               <div className="flex items-center gap-1.5 text-sm">
@@ -2086,21 +2127,22 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                     </p>
                     <div className="space-y-2">
                       {inventory.vcs_repository && (() => {
-                        const repoUrl = getVcsRepoUrl(inventoryVcsConn?.provider ?? '', inventory.vcs_repository, inventoryVcsConn?.account_name);
+                        const repoUrl = getVcsRepoUrl(vcsProvider, linkedRepository(inventory), vcsAccount);
                         const accentClass = dynamicPlugin ? `${dynamicPlugin.textClass} ${dynamicPlugin.darkTextClass}` : 'text-purple-600 dark:text-purple-400';
                         return (
-                          <div className="flex items-center gap-2 text-sm">
-                            {getVcsProviderIcon(inventoryVcsConn?.provider ?? '', 'h-4 w-4 text-muted-foreground shrink-0')}
+                          <div className="flex flex-wrap items-center gap-2 text-sm">
+                            {getVcsProviderIcon(vcsProvider, 'h-4 w-4 text-muted-foreground shrink-0')}
                             <span className="text-muted-foreground">Repository:</span>
                             {repoUrl ? (
                               <a href={repoUrl} target="_blank" rel="noopener noreferrer"
                                 className={`${accentClass} hover:underline font-medium flex items-center gap-1 max-sm:min-h-11`}>
-                                {inventory.vcs_repository}
+                                {repository}
                                 <ExternalLink className="h-3 w-3" />
                               </a>
                             ) : (
-                              <span className="font-medium">{inventory.vcs_repository}</span>
+                              <span className="font-medium">{repository}</span>
                             )}
+                            <RepositoryRename configured={inventory.vcs_repository} current={repository} />
                           </div>
                         );
                       })()}
@@ -2112,15 +2154,15 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                             <FileText className="h-4 w-4 text-muted-foreground shrink-0" />
                           )}
                           <span className="text-muted-foreground">{dynamicPlugin ? 'Plugin:' : 'File:'}</span>
-                          <a
-                            href={getVcsFileUrl(inventoryVcsConn?.provider ?? '', inventory.vcs_repository || '', inventory.vcs_branch || 'main', inventory.inventory_path, inventoryVcsConn?.account_name) ?? '#'}
+                          {fileUrl ? <a
+                            href={fileUrl}
                             target="_blank"
                             rel="noopener noreferrer"
                             className={`${dynamicPlugin ? `${dynamicPlugin.textClass} ${dynamicPlugin.darkTextClass}` : 'text-purple-600 dark:text-purple-400'} hover:underline font-medium flex items-center gap-1 max-sm:min-h-11`}
                           >
                             {inventory.inventory_path}
                             <ExternalLink className="h-3 w-3" />
-                          </a>
+                          </a> : <span>{inventory.inventory_path}</span>}
                         </div>
                       )}
                       {inventory.credential_id && (
@@ -2478,6 +2520,11 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                         )}
                       </div>
                     )}
+                    {host.variables_display && (
+                      <div onClick={(event) => event.stopPropagation()}>
+                        <LevelVariables level={host.name} variables={host.variables_display} />
+                      </div>
+                    )}
                   </CardContent>
                 </Surface>
                 );
@@ -2537,7 +2584,11 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
             <Card>
               <CardContent className="p-4">
                 <div className="font-medium text-base">All hosts</div>
-                <LevelVariables level="All hosts" variables={inventory.variables} synced={inventory.synced_variables} />
+                <LevelVariables
+                  level="All hosts"
+                  variables={inventory.variables_display ?? inventory.variables}
+                  synced={inventory.synced_variables_display ?? inventory.synced_variables}
+                />
               </CardContent>
             </Card>
           )}
@@ -2685,7 +2736,11 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                           <span>No hosts</span>
                         </div>
                       )}
-                      <LevelVariables level={group.name} variables={group.variables} synced={group.synced_variables} />
+                      <LevelVariables
+                        level={group.name}
+                        variables={group.variables_display ?? group.variables}
+                        synced={group.synced_variables_display ?? group.synced_variables}
+                      />
                     </CardContent>
                   </Card>
                 );
@@ -2825,6 +2880,9 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                         </SelectContent>
                       </Select>
                     </div>
+                    {sourceForm.type === 'gcp' && (
+                      <GCPProjectsField id="source-gcp-projects" value={sourceProjects} onChange={setSourceProjects} />
+                    )}
                     {/* Azure Auth Method Selection */}
                     {sourceForm.type === 'azure' && (
                       <div className="space-y-2">
@@ -3000,7 +3058,12 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                     <Button variant="outline" onClick={() => setAddSourceDialogOpen(false)}>
                       Cancel
                     </Button>
-                    <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { void handleAddSource(); }} disabled={addingSource}>
+                    <GradientButton
+                      ramp="app"
+                      className="w-auto px-4 py-2"
+                      onClick={() => { void handleAddSource(); }}
+                      disabled={addingSource || (sourceForm.type === 'gcp' && !sourceProjects.trim())}
+                    >
                       {addingSource && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                       Add Source
                     </GradientButton>
@@ -3026,14 +3089,14 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
               <div className="space-y-2">
                 {sources.map((source) => (
                   <Card key={source.id} className="group" data-source-row>
-                    <CardContent className="flex items-center justify-between py-4">
-                      <div className="flex items-center gap-3">
-                        <div className={`flex h-10 w-10 items-center justify-center rounded-lg ${getSourceIconBg(source.type)}`}>
+                    <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4">
+                      <div className="flex min-w-0 items-center gap-3 max-sm:basis-full">
+                        <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg ${getSourceIconBg(source.type)}`}>
                           {getSourceTypeIcon(source.type)}
                         </div>
-                        <div>
-                          <div className="font-medium flex items-center gap-2">
-                            {source.name}
+                        <div className="min-w-0">
+                          <div className="font-medium flex flex-wrap items-center gap-2">
+                            <span className="min-w-0 wrap-anywhere">{source.name}</span>
                             {source.type === 'azure' && !source.credential_id && hasAzureOIDC ? (
                               <Badge variant="outline" className="text-xs text-blue-600 border-blue-300">
                                 <RefreshCw className="h-3 w-3 mr-1" />
@@ -3046,7 +3109,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                               </Badge>
                             ) : null}
                           </div>
-                          <div className="text-sm text-muted-foreground flex items-center gap-2">
+                          <div className="text-sm text-muted-foreground flex flex-wrap items-center gap-x-2">
                             {source.hosts_count} hosts discovered
                             {source.last_sync_at && (
                               <>
@@ -3069,7 +3132,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                           </div>
                         </div>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-2 max-sm:ml-auto">
                         {getSourceStatusBadge(source.status)}
                         <Button
                           variant="outline"
@@ -3309,6 +3372,9 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
               </div>
             </div>
 
+            {editSourceForm.type === 'gcp' && (
+              <GCPProjectsField id="edit-source-gcp-projects" value={editSourceProjects} onChange={setEditSourceProjects} />
+            )}
             {/* Azure Auth Method Selection */}
             {editSourceForm.type === 'azure' && (
               <div className="space-y-2">
@@ -3545,7 +3611,12 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
             <Button variant="outline" onClick={() => setEditSourceDialogOpen(false)}>
               Cancel
             </Button>
-            <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { void handleUpdateSource(); }} disabled={editingSource}>
+            <GradientButton
+              ramp="app"
+              className="w-auto px-4 py-2"
+              onClick={() => { void handleUpdateSource(); }}
+              disabled={editingSource || (editSourceForm.type === 'gcp' && !editSourceProjects.trim())}
+            >
               {editingSource && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Save Changes
             </GradientButton>
