@@ -48,4 +48,18 @@ describe('ProtectedPlanViewer', () => {
     expect(screen.queryByText('"private-resource"')).toBeNull();
     expect(getPrivatePlan).toHaveBeenNthCalledWith(2, 'run-fixture');
   });
+
+  it('hides sensitive values and names unknown ones in the values of an entry', async () => {
+    vi.spyOn(runsApi, 'getPrivatePlan').mockResolvedValue({
+      resource_changes: [{ change: {
+        before: null, after: { user: 'app', password: 'canary' }, after_unknown: { id: true }, after_sensitive: { password: true },
+      } }],
+    });
+    const { container } = render(<ProtectedPlanViewer runId="run-fixture" summary={summary} canReadValues />);
+    fireEvent.click(within(screen.getByText('terraform_data.fixture').closest('li')!).getByRole('button', { name: 'Values' }));
+    expect(await screen.findByText('"app"')).toBeVisible();
+    expect(container.textContent).toContain('(sensitive value)');
+    expect(container.textContent).toContain('unknown (computed at apply time)');
+    expect(container.textContent).not.toContain('canary');
+  });
 });

@@ -319,7 +319,7 @@ function findMatchingResourceAddress(
  * Lays the run's errors over the statuses parsed from the log and the stored apply state:
  * resources the stored state or a parsed error reports as failed, and on a failed apply
  * everything that was mid-apply or, when no error names a resource, everything that had not
- * completed.
+ * completed. An apply that succeeded has completed every resource, whatever was read before it ended.
  *
  * This is a pure function of its arguments and is called during render. It used to be an
  * effect that wrote its result back into the status state, which never settled once an error
@@ -332,6 +332,7 @@ function overlayErrorStatuses(
     errors: ParsedError[];
     plannedResources: PlannedResource[];
     storedResources: Array<{ address: string; status: string }> | undefined;
+    isApplied: boolean;
     isFailed: boolean;
     isCancelled: boolean;
   }
@@ -346,6 +347,15 @@ function overlayErrorStatuses(
       changed = true;
     }
   };
+
+  if (run.isApplied) {
+    overlaid.forEach((status, address) => {
+      if (status === 'pending' || status === 'applying') {
+        overlaid.set(address, 'completed');
+        changed = true;
+      }
+    });
+  }
 
   // If stored state has failed resources, ensure they're marked as failed
   run.storedResources?.forEach(res => {
@@ -1114,10 +1124,11 @@ export function ApplyOutputViewer({ logs, showJsonViewer = true, resourceReadFai
       errors: errorParseResult.errors,
       plannedResources,
       storedResources,
+      isApplied,
       isFailed,
       isCancelled,
     }),
-    [resourceStatuses, errorParseResult, plannedResources, storedResources, isFailed, isCancelled]
+    [resourceStatuses, errorParseResult, plannedResources, storedResources, isApplied, isFailed, isCancelled]
   );
 
   // Backfill missing resources that started but didn't complete

@@ -21,6 +21,7 @@ import { cn } from '@/lib/utils';
 import { toast } from '@/lib/toast';
 import { JsonViewer } from './JsonViewer';
 import { isImported, isMoved } from './planStateChanges';
+import { planValueJson, presentPlanValues } from './planValues';
 import { ResourceDiffView } from './ResourceDiffView';
 import { OpenTofuIcon, ProviderIcon } from './ProviderIcon';
 import { TerminalOutput } from './TerminalOutput';
@@ -52,9 +53,9 @@ interface ResourceChange {
     importing?: unknown;
     before: unknown;
     after: unknown;
-    after_unknown?: Record<string, unknown>;
-    before_sensitive?: boolean;
-    after_sensitive?: Record<string, unknown>;
+    after_unknown?: unknown;
+    before_sensitive?: unknown;
+    after_sensitive?: unknown;
   };
 }
 
@@ -240,7 +241,10 @@ function ResourceChangeCard({ resource }: { resource: ResourceChange }) {
               <div className="bg-muted/30 border rounded-md overflow-hidden">
                 <div className="p-4 overflow-auto max-h-[500px] relative">
                   <JsonSyntaxHighlighter 
-                    json={JSON.stringify(resource.change?.after || {}, null, 2)} 
+                    json={planValueJson(presentPlanValues(undefined, resource.change?.after || {}, {
+                      afterUnknown: resource.change?.after_unknown,
+                      afterSensitive: resource.change?.after_sensitive,
+                    })[1])} 
                     maxHeight="none"
                     className="text-sm bg-transparent p-0"
                   />
@@ -252,6 +256,8 @@ function ResourceChangeCard({ resource }: { resource: ResourceChange }) {
               before={resource.change?.before}
               after={resource.change?.after}
               afterUnknown={resource.change?.after_unknown}
+              beforeSensitive={resource.change?.before_sensitive}
+              afterSensitive={resource.change?.after_sensitive}
               isCreate={isCreate}
               isDelete={isDelete}
               resourceAddress={resource.address}
@@ -348,7 +354,7 @@ function OutputChangeCard({ output }: { output: OutputChange }) {
                   <div>
                     <div className="text-xs font-medium text-muted-foreground mb-1">Value</div>
                     <JsonSyntaxHighlighter
-                      json={JSON.stringify(output.after ?? null, null, 2)}
+                      json={planValueJson(output.after ?? null)}
                       maxHeight="none"
                       className="text-sm bg-transparent p-0"
                     />
@@ -357,7 +363,7 @@ function OutputChangeCard({ output }: { output: OutputChange }) {
                   <div>
                     <div className="text-xs font-medium text-muted-foreground mb-1">Previous Value</div>
                     <JsonSyntaxHighlighter
-                      json={JSON.stringify(output.before ?? null, null, 2)}
+                      json={planValueJson(output.before ?? null)}
                       maxHeight="none"
                       className="text-sm bg-transparent p-0"
                     />
@@ -369,7 +375,7 @@ function OutputChangeCard({ output }: { output: OutputChange }) {
                         <Minus className="h-3 w-3" /> Before
                       </div>
                       <JsonSyntaxHighlighter
-                        json={JSON.stringify(output.before ?? null, null, 2)}
+                        json={planValueJson(output.before ?? null)}
                         maxHeight="none"
                         className="text-sm bg-transparent p-0"
                       />
@@ -379,7 +385,7 @@ function OutputChangeCard({ output }: { output: OutputChange }) {
                         <Plus className="h-3 w-3" /> After
                       </div>
                       <JsonSyntaxHighlighter
-                        json={JSON.stringify(output.after ?? null, null, 2)}
+                        json={planValueJson(output.after ?? null)}
                         maxHeight="none"
                         className="text-sm bg-transparent p-0"
                       />
@@ -497,7 +503,7 @@ export function OutputViewer({ data, refreshDriftCount = 0, confirmable = false,
 
   // Parse output changes for display
   const outputChanges = useMemo<OutputChange[]>(() => {
-    const outputChangesMap = data.output_changes as Record<string, { actions: string[]; before: unknown; after: unknown }> | undefined;
+    const outputChangesMap = data.output_changes as Record<string, ResourceChange['change']> | undefined;
     if (!outputChangesMap || typeof outputChangesMap !== 'object') return [];
 
     const changes: OutputChange[] = [];
@@ -505,12 +511,12 @@ export function OutputViewer({ data, refreshDriftCount = 0, confirmable = false,
       if (change && Array.isArray(change.actions)) {
         const nonNoOp = change.actions.find((a: string) => a !== 'no-op');
         if (nonNoOp) {
-          changes.push({
-            name,
-            action: nonNoOp,
-            before: change.before,
-            after: change.after,
+          const [before, after] = presentPlanValues(change.before, change.after, {
+            afterUnknown: change.after_unknown,
+            beforeSensitive: change.before_sensitive,
+            afterSensitive: change.after_sensitive,
           });
+          changes.push({ name, action: nonNoOp, before, after });
         }
       }
     });
@@ -627,9 +633,11 @@ export function OutputViewer({ data, refreshDriftCount = 0, confirmable = false,
         })
         .map(r => {
           // Find the actual values from prior_state or planned_values
-          const priorResource = priorResources.find(pr => pr.address === r.address) as { values?: Record<string, unknown> } | undefined;
-          const plannedResource = plannedResources.find(pr => pr.address === r.address) as { values?: Record<string, unknown> } | undefined;
-          const values = plannedResource?.values || priorResource?.values;
+          type StoredValues = { values?: Record<string, unknown>; sensitive_values?: unknown };
+          const priorResource = priorResources.find(pr => pr.address === r.address) as StoredValues | undefined;
+          const plannedResource = plannedResources.find(pr => pr.address === r.address) as StoredValues | undefined;
+          const shownResource = plannedResource?.values ? plannedResource : priorResource;
+          const values = shownResource?.values;
           
           // Extract type and name from address (format: "module.x.data.type.name" or "data.type.name")
           const addressParts = r.address.split('.');
@@ -655,8 +663,8 @@ export function OutputViewer({ data, refreshDriftCount = 0, confirmable = false,
               before: priorResource?.values || null,
               after: values || null,
               after_unknown: {},
-              before_sensitive: false,
-              after_sensitive: {},
+              before_sensitive: priorResource?.sensitive_values,
+              after_sensitive: shownResource?.sensitive_values,
             },
           };
         });

@@ -5,6 +5,7 @@ import { ChevronRight, Loader2 } from 'lucide-react';
 import { runsApi } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { CodeBlock } from '@/components/code/CodeBlock';
+import { planValueJson, presentPlanValues } from './planValues';
 
 type SummaryChange = { actions: string[] };
 type ResourceRow = { address: string; resource_index: number; change: SummaryChange };
@@ -52,9 +53,14 @@ export function ProtectedPlanViewer({ runId, summary, canReadValues, refreshDrif
       const record = row.kind === 'resource'
         ? (raw.resource_changes as Array<{ change?: Record<string, unknown> }> | undefined)?.[row.resourceIndex]?.change
         : (raw.output_changes as Record<string, Record<string, unknown>> | undefined)?.[row.name];
+      const [before, after] = presentPlanValues(record?.before ?? null, record?.after ?? null, {
+        afterUnknown: record?.after_unknown,
+        beforeSensitive: record?.before_sensitive,
+        afterSensitive: record?.after_sensitive,
+      });
       setDetail(current => current?.key === row.key ? {
         key: row.key,
-        values: JSON.stringify({ before: record?.before ?? null, after: record?.after ?? null }, null, 2),
+        values: planValueJson({ before, after }),
       } : current);
     } catch (error) {
       const denied = (error as { status?: number })?.status === 403;

@@ -34,7 +34,7 @@ vi.mock('@/api/client', () => ({
 
 vi.mock('@/utils/jsonapi', () => ({
   getRunFromJsonApi: (resource: { id: string; status: string }) =>
-    ({ id: resource.id, status: resource.status, operation: 'plan-only' }) as unknown as Run,
+    ({ operation: 'plan-only', ...resource }) as unknown as Run,
 }));
 
 import { useRunPolling } from './useRunPolling';
@@ -112,6 +112,28 @@ describe('useRunPolling', () => {
     expect(result.current.isError).toBe(false);
     expect(onStatusChange).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ status: 'planned_and_finished' }));
     expect(mocks.get).toHaveBeenCalledTimes(4);
+  });
+
+  it('reads the stored apply result again once the run has finished', async () => {
+    const state = (status: string) => ({ 'apply-resources': [{ address: 'terraform_data.a', status, action: 'create' }] });
+    const run = { operation: 'plan-and-apply', 'status-timestamps': { 'planned-at': 'x', 'applying-at': 'x' } };
+    mocks.get.mockImplementation((id: string) => Promise.resolve({ data: { id, status: mocks.status.value, ...run } }));
+    mocks.getApplyLogs.mockResolvedValue({ bytes: 0, text: '', done: false });
+    mocks.getApply.mockResolvedValueOnce(state('pending')).mockResolvedValue(state('completed'));
+    mocks.status.value = 'applying';
+    const { result } = renderHook(() => useRunPolling({ runId: 'run-1', pollInterval: 2000 }), { wrapper });
+    await flush();
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(result.current.applyState?.resources[0].status).toBe('pending');
+
+    mocks.status.value = 'applied';
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    expect(result.current.applyState?.resources[0].status).toBe('completed');
+
+    const calls = mocks.getApply.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
+    expect(mocks.getApply).toHaveBeenCalledTimes(calls);
   });
 
   it('keeps polling a plan waiting for its confirmation', async () => {
