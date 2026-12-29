@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The enabled switch of a dynamic inventory's host (#1627, D4): it names the source that decided the
 // host, and asks before it changes what the next sync may decide again. An API without the

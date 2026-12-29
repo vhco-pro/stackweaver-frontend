@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import type { ReactNode } from 'react';
 import { AlertCircle, RefreshCw } from 'lucide-react';

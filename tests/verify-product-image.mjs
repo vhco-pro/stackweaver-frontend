@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 // The product frontend image holds the platform and nothing of the public site (#1143, AC-06).
 //
 //   node frontend/tests/verify-product-image.mjs image <image>

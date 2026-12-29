@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The cloud credential of a VCS inventory (#1320, AC-13): which credentials the edit form offers, what
 // it sends, and what a caller without the right to use credentials sees. The API client is the only

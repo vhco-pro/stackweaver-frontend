@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Pins the install-wide Organizations page: a read-only table of every organization, where a
 // row the viewer is a member of links into it and every other row says "Not a member" and

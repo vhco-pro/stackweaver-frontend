@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Pins the two buttons a dialog footer can end in: the gradient ring for a neutral confirm,
 // solid red for a destructive one. Solid red appears nowhere else in the app.

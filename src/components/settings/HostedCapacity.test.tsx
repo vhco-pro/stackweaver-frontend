@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Pins the read-only hosted capacity row (#933, AC51): counts, the cap and the group, no control
 // that selects, renames, deletes or reconfigures the hosted pool, and nothing at all when the

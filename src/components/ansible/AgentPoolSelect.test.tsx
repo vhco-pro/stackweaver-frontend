@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Pins the standard names on the agent pool select of the job template create dialog (JobTemplates)
 // and edit dialog (JobTemplateDetail), which share it (one-launcher spec, B1, AC28): leaving the pool

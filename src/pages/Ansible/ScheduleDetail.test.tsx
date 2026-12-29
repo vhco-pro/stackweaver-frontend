@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // A schedule's page (the Schedules spec, AC-14 and AC-18): the header, the banners, the identity
 // card, the tiles and the section bar; Upcoming from the scheduler with the clock-change row and

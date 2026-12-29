@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The organization switch on VCS Connections (#1113, D2, AC-26, AC-27): "Allow stored VCS
 // credentials on agent pools" reads and saves the organization attribute

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Pins the Settings hub's platform section: at /settings a platform administrator sees a
 // "Platform" heading with its three cards beneath the user settings, and anyone else sees no

@@ -1,4 +1,4 @@
-// Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The browser's side of sign-in. The SPA holds no OAuth token: the API redeems the sign-in code
 // itself and gives the browser an httpOnly session cookie that page script cannot read

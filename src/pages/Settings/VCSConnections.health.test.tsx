@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // How a connection's provider calls, webhooks and polls go, on VCS Connections (#1382, AC-13): a
 // badge per connection and a dialog with the detail. An API without the feature sends no

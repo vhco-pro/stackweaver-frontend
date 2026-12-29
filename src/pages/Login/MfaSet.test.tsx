@@ -1,4 +1,4 @@
-// Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // #829 AC8: MFA enrollment offers email codes only when the login policy allows them, which
 // zitadel-init does only when mail can be delivered. The other methods need no mail and stay.

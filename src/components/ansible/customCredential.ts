@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The form of a credential of a custom type (#991): its state, what is missing from it, and what a save
 // sends of it. A stored secret is known only by the ID of its field.

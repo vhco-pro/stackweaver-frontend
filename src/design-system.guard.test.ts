@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The design-system guard. The app was standardised twice and drifted back twice, because the
 // system lived in prose and in pages to copy from. This test reads the source and fails on the

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The auth proxy answers a rejected current password with exactly
 // {"code":3,"message":"Password is invalid","details":[]}, for every user id. The page must

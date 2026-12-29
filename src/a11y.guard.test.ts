@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The accessibility guard (#490, items 2 and 3). eslint-plugin-jsx-a11y would hold these two rules,
 // but it has no release for ESLint 10 yet, so this test reads the source with the TypeScript parser

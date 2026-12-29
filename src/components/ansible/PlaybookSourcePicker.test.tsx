@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // A repository file can be registered in any project of the organization, and the file list names
 // one such playbook. The create dialog uses it, because the playbook decides the template's project.

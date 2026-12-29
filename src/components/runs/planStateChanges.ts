@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // A plan's `moved` and `import` blocks change the state without changing infrastructure: OpenTofu
 // marks such a resource no-op when nothing else about it changes, yet applying the plan still

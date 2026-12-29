@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The page GitHub's Setup URL returns to after an installation. It hands the installation id and
 // the state back to the server unchanged and sends the browser on to GitHub to authorize the App,

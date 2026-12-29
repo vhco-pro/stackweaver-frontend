@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The Edit project dialog writes the project's own settings (#933, D0, D15): inheriting the
 // organization's execution defaults clears the project's overwrite, and an empty run image,

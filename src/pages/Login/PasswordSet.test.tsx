@@ -1,4 +1,4 @@
-// Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Characterization net for PasswordSet's `refs` warning fix: the URL params were
 // captured into refs read during render; the fix captures them once via lazy

@@ -1,4 +1,4 @@
-// Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { useState, type ReactNode, forwardRef, useEffect } from 'react';
 import { ChevronDown, ChevronRight, Loader2, CheckCircle2, XCircle, Clock, PlayCircle } from 'lucide-react';

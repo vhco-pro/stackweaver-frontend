@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Pins how the sidebar marks the page you are on: a gradient bar on the leading edge and a
 // tint, with no border, ring or shadow. A boxed active item reads as a button; this one does

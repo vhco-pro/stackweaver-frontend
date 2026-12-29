@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The Jobs page reads `?playbook=<id>` so the playbook page's "All jobs for this playbook" link lands
 // on that playbook's jobs, and a chip shows the filter and clears it.

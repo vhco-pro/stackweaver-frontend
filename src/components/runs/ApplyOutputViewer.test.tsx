@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Net for the failed-apply render loop (#861). When an apply failed with an error that names
 // no resource (a stale saved plan, a state lock, a plan file that cannot be loaded), the viewer

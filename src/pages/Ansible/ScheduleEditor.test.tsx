@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The schedule editor (the Schedules spec, AC-15 and AC-18): every type the API lists with its
 // target picker, the VCS inventory hint, a read-only type and target on edit, the zone list and its

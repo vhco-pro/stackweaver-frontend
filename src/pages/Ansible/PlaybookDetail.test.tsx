@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The playbook detail page, direction E: what it lands on, what the banner and the source card's
 // commit line say in each case of the design's table, and how Used by and Recent jobs read the API,

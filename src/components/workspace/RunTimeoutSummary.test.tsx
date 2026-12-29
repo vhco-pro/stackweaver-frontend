@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // What the workspace page says about the run timeout (#1618, D4): the value that applies, and what
 // the workspace sets when the installation's maximum is lower.

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The job template page, direction E (#1312): what it lands on, what the banner and the identity
 // card say for each playbook state, the effective pool and timeout, the Next scheduled tile across

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The Git credentials of an organization: the credentials an OpenTofu `init` uses to fetch private
 // module sources, each the client of its /api/v2 route, and the TFE SSH key relationship of a

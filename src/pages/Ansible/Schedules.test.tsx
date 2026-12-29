@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The Schedules list (the Schedules spec, AC-13, AC-18 and AC-23): rows read as the lab draws them,
 // the tiles, the type chips, the clock-change notice on the day of a change, the dismissible

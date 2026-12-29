@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 /** A timeout field as entered: its value in seconds (0 inherits), or why it cannot be saved. */
 export type TimeoutField = { seconds: number; error?: undefined } | { seconds?: undefined; error: string };

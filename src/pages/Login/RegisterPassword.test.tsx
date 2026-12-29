@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // A user with no way to sign in yet sets a first password here, after verifying their email.
 // The page sends no current password and no code: the proof is the verification the auth proxy

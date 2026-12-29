@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The attention list is the whole point of the dashboard, and it is pure: counts in, ranked rows
 // out. These pin the parts that would silently mislead if they broke - a zero-count row appearing,

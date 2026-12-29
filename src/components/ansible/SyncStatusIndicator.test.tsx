@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The list's sync indicator shows a canceled sync with its reason (#1166, AC-12), also before the
 // first successful sync, and offers a retry as for a failure.

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The login UI's sign-out (backend-for-frontend-session-plan.md, AC5, AC21): both the single
 // "Sign out" and "Sign out of all" submit a form POST to /auth/session/end, where the API ends the

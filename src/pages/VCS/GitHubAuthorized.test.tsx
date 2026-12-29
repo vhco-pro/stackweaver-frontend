@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The page GitHub returns to after a person authorizes the GitHub App (the App's callback URL).
 // It completes the installation the authorization state names, handing the code and the state to

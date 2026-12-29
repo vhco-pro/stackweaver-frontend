@@ -1,4 +1,4 @@
-// Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import type { ReactElement } from 'react';
 import { CheckCircle, Loader2, XCircle, AlertCircle, RefreshCw, Clock, Ban } from 'lucide-react';

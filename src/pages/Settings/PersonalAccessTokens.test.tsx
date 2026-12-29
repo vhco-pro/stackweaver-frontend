@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Pins the platform admin token option: the create form offers the "Platform admin" checkbox to
 // a platform administrator only, a token created with it is asked for with `platform_admin`,

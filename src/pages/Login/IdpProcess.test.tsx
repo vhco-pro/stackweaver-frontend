@@ -1,4 +1,4 @@
-// Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // #598: the IdP intent token is single-use. The consume guard used to be a
 // per-mount ref, so a remount re-fired completeIdP and the losing call 400ed.

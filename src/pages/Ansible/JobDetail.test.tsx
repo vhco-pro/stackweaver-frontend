@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Pins the job page's notice for a job that ran on inventory its update-on-launch syncs did not
 // refresh: one line per source, naming it, its sync's error and the hosts the job ran against,

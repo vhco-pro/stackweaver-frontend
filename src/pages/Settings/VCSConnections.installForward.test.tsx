@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The VCS Connections and Project pages never complete a GitHub App installation themselves: an
 // installation id that arrives on them is forwarded, query and all, to the App's Setup URL page,

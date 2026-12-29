@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Wire-shape tests for the Ansible endpoints that read or answer a JSON:API document. The server
 // refuses a flat body, so these pin the exact bytes the client puts on the wire rather than the

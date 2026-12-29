@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The edit workspace dialog names the OpenTofu version a run would use when the workspace pins none,
 // and the level it came from (#933, D0, AC32), as it does for the run image and identity binding.

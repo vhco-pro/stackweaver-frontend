@@ -1,4 +1,4 @@
-// Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Net for the Workspaces `refs` warning fix: the manual setInterval poll kept a
 // `workspacesRef` synced during render; it was replaced by a React Query

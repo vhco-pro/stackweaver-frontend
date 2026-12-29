@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // A run whose apply was lost with its launcher ends with the launcher-lost reason and is never
 // re-run on its own (#933, decision 16): the run page offers the person the re-queue, which

@@ -1,4 +1,4 @@
-// Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // #829 AC8: the password page offers "Forgot password?" only when the login policy allows
 // self-service reset. Without SMTP the policy hides it, because a reset code could never arrive.

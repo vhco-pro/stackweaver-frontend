@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The terminology guard (one-launcher spec, B3, AC25, AC26, AC30). Every user-visible string in the
 // frontend uses the standard names: Hosted capacity, Agent pool and Launcher, and never Executor. The

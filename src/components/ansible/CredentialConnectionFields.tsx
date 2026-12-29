@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The fields of a machine credential's key and of the defaults its jobs offer a play: become method,
 // become user, become password and SSH port (#1626). A stored key, passphrase or password is never

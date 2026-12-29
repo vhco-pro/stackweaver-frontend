@@ -1,4 +1,4 @@
-// Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Brand-faithful IdP glyph components for the Login UI. Each accepts a
 // `className` so callers can size/colour it. Resolved by getIdpIcon in

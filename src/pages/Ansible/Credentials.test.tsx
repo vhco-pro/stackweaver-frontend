@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // An Azure credential's subscription ID (#928) can be changed on the page, and only when the API
 // answers the attribute: an API without it would accept the write and drop the value. A machine

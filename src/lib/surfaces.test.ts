@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Pins the quiet red style every on-page destructive trigger shares. Delete buttons came in
 // five styles before the sweep; this one is the only one, and solid red is reserved for the

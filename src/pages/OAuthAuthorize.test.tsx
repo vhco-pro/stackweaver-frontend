@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // `terraform login` opens this page in the browser. The browser session is the cookie, shared by
 // every tab, so any page could open this one in a signed-in browser: nothing is minted until the

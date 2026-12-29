@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 //
 // The internal docs at /internal-docs, a development-only view of docs/internal/ (#1143). appRoutes
 // registers these routes only when import.meta.env.DEV is true and loads this module lazily, so a

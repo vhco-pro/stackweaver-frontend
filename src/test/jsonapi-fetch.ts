@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // A fetch stub that answers JSON:API documents by route, so a page test exercises the real API
 // client (its document parsing included) rather than a mock of the client's return values.

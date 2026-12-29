@@ -1,4 +1,4 @@
-// Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The fetch stub answers the settings routes with JSON:API documents (the `two-factor`
 // resource, the `mfa-devices` and `sessions` collections, 204 to the disable), so the page

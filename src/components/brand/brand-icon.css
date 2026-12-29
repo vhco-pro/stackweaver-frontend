@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. */
+/* Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. */
 /* A square box of 1em, so the logo scales with its heading or label; wide artwork is contained. */
 .brand-icon {
   display: inline-flex;

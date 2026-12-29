@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Pins what the host edit dialog sends and how it recovers (#1165, D5): only the fields the person
 // changed, nothing for an unchanged form, and after a save without a response it reopens from what

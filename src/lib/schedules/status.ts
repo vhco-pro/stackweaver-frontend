@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // A schedule's state as the Schedules pages read it: a refused launch, a followed sync and the next
 // run in local time, from the scheduler's upcoming runs when the API serves them.

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Pins the delete confirmation: clicking a version's delete button opens the in-app dialog
 // and deletes nothing, cancelling deletes nothing, and the version is deleted only once the

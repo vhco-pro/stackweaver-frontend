@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Test-only builders for the dashboard payload. Shared by the onboarding and attention specs so a
 // new field on DashboardStats has to be added in exactly one place for both to keep compiling.

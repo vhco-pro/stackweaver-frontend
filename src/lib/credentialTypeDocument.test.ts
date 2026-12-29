@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The two documents of a credential type as text (#991): what AWX shows, in JSON or YAML, is read as it
 // is, and a refusal of the API is found back in the text.

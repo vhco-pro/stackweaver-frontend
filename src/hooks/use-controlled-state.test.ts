@@ -1,4 +1,4 @@
-// Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Characterization test for useControlledState - the safety net for refactoring its
 // `set-state-in-effect` warning (the effect that syncs a controlled `value` prop into

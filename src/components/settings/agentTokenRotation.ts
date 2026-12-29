@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Agent token rotation helpers: the grace-window choices offered when rotating, and how a retired
 // token's expiry reads in the token list. Kept out of the component so they are unit-testable.

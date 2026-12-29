@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // After a verified email, a user who has no way to sign in yet (the auth proxy answers with
 // `authenticatorSetupRequired`) goes on to set one up; everyone else goes to the success page.

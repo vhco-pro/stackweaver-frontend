@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The Schedules spec's API additions as the pages read them: a schedule's upcoming runs (S1), its
 // organization list form, the preview of unsaved timing (S3), and the runtime detection that keeps

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Multi-select and bulk-action helpers for the Runners settings page. Pure functions so the
 // selection rules and the partial-failure accounting are unit-testable without rendering the page.
