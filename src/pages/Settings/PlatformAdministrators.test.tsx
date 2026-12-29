@@ -11,7 +11,8 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { adminUsersApi, platformSettingsApi, type AdminUser } from '@/api/client';
+import { adminUsersApi, platformSettingsApi, type AdminUser, type PlatformSettings } from '@/api/client';
+import { fetchWelcomeResults } from '@/api/welcome';
 import PlatformAdministrators from './PlatformAdministrators';
 
 vi.mock('@/api/client', () => ({
@@ -25,6 +26,7 @@ vi.mock('@/api/client', () => ({
   platformSettingsApi: { get: vi.fn() },
 }));
 
+vi.mock('@/api/welcome', () => ({ fetchWelcomeResults: vi.fn() }));
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const declared: AdminUser = {
@@ -54,6 +56,15 @@ const grace: AdminUser = {
   platform_admin_declared: false,
 };
 
+const settings: PlatformSettings = {
+  organization_creation: 'platform-admins',
+  deployment: {
+    images_allowed_registries: [], hosted_default_max_concurrent_jobs: 0, run_timeout_default: 7200,
+    sync_timeout: 3600, job_log_max_bytes: 0, cache_size_limit: 0,
+    runner_rate_limit: { rps: 20, burst: 40 }, job_rate_limit: { rps: 20, burst: 40 }, mirror: null,
+  },
+};
+
 function renderPage() {
   // The page retries a failed load (never a 404); no delay between attempts here.
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
@@ -80,14 +91,8 @@ describe('PlatformAdministrators', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(adminUsersApi.lookupAdmins).mockResolvedValue({ data: [declared, granted], pagination });
-    vi.mocked(platformSettingsApi.get).mockResolvedValue({
-      organization_creation: 'platform-admins',
-      deployment: {
-        images_allowed_registries: [], hosted_default_max_concurrent_jobs: 0, run_timeout_default: 7200,
-        sync_timeout: 3600, job_log_max_bytes: 0, cache_size_limit: 0,
-        runner_rate_limit: { rps: 20, burst: 40 }, job_rate_limit: { rps: 20, burst: 40 }, mirror: null,
-      },
-    });
+    vi.mocked(platformSettingsApi.get).mockResolvedValue(settings);
+    vi.mocked(fetchWelcomeResults).mockResolvedValue(null);
   });
 
   it('badges the declared administrator and offers it no remove action', async () => {
@@ -119,6 +124,34 @@ describe('PlatformAdministrators', () => {
     expect(link).toHaveAttribute('href', 'https://stackweaver.sh/docs/user-guides/administration/platform-administration');
     expect(link).toHaveAttribute('target', '_blank');
     expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('compares the welcome pages and names the one in effect', async () => {
+    vi.mocked(platformSettingsApi.get).mockResolvedValue({ ...settings, welcome_variant: 'takes-shape' });
+    vi.mocked(fetchWelcomeResults).mockResolvedValue([
+      { variant: 'one-at-a-time', started: 0, created: 0, finished: 0, connectedGit: 0, invited: 0, medianSeconds: null },
+      { variant: 'takes-shape', started: 40, created: 30, finished: 20, connectedGit: 10, invited: 4, medianSeconds: 90 },
+      { variant: 'combined', started: 8, created: 8, finished: 6, connectedGit: 2, invited: 0, medianSeconds: 40 },
+    ]);
+    renderPage();
+
+    expect(await screen.findByText(/Takes shape for every new person/)).toHaveTextContent('(takes-shape)');
+    const table = within(await screen.findByRole('region', { name: 'Welcome page results' })).getByRole('table');
+    const rows = within(table).getAllByRole('row').map((row) => [...row.children].map((cell) => cell.textContent));
+    expect(rows).toEqual([
+      ['Page', 'Started', 'Finished', 'Created an organization', 'Median time to it', 'Connected Git', 'Invited somebody'],
+      ['One at a time', '0', '0', '0', 'None yet', '0', '0'],
+      ['Takes shape', '40', '20 (50%)', '30 (75%)', '2 min', '10 (25%)', '4 (10%)'],
+      ['Combined', '8', '6 (75%)', '8 (100%)', '40 s', '2 (25%)', '0 (0%)'],
+    ]);
+  });
+
+  it('shows neither the results nor the setting with an API that has no welcome page', async () => {
+    renderPage();
+    const panel = await screen.findByRole('region', { name: 'Deployment settings' });
+    await within(panel).findByTestId('organization-creation-value');
+    expect(within(panel).queryByText('Welcome page')).not.toBeInTheDocument();
+    await waitFor(() => { expect(screen.queryByRole('region', { name: 'Welcome page results' })).not.toBeInTheDocument(); });
   });
 
   it('says no account has the address on an empty lookup, grants nothing and offers no search', async () => {

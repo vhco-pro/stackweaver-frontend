@@ -8,8 +8,8 @@ import { useControlStyle } from "@/contexts/ControlStyleContext"
 export interface InputProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, "size"> {
   /** The code face (the lab's .mono): cron expressions, tags, keys, paths. `"sm"` is a step smaller. */
   mono?: boolean | "sm"
-  /** `sm` is the compact 32px field for dense rows (still 44px on phone layouts); `code` is a one-time code's large centred digits. */
-  size?: "default" | "sm" | "code"
+  /** `sm` is the compact 32px field for dense rows (still 44px on phone layouts); `lg` (44px) and `xl` (56px, large text) are for a page that asks one thing; `code` is a one-time code's large centred digits. */
+  size?: "default" | "sm" | "lg" | "xl" | "code"
   /** An icon or small control inside the field box, before the text. */
   leading?: React.ReactNode
   /** An icon or small control inside the field box, after the text (a show-password toggle). */
@@ -31,7 +31,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
       return (
         <input
           type={type}
-          className={cn(r.input, size === "sm" && r.inputSm, size === "code" && r.inputCode, mono === "sm" ? r.monoSm : mono && r.mono, className)}
+          className={cn(r.input, size === "sm" && r.inputSm, size === "lg" && r.inputLg, size === "xl" && r.inputXl, size === "code" && r.inputCode, mono === "sm" ? r.monoSm : mono && r.mono, className)}
           ref={ref}
           {...props}
         />
@@ -50,7 +50,7 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
           type={type}
           className={cn(
             r.adornedInput,
-            size === "sm" && r.inputSm, size === "code" && r.inputCode,
+            size === "sm" && r.inputSm, size === "lg" && r.inputLg, size === "xl" && r.inputXl, size === "code" && r.inputCode,
             mono === "sm" ? r.monoSm : mono && r.mono,
             classic && leading !== undefined && "pl-10",
             classic && trailing !== undefined && "pr-10",

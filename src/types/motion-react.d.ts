@@ -10,7 +10,7 @@ declare module 'motion/react' {
   
   export interface HTMLMotionProps<T extends keyof HTMLElementTagNameMap = 'div'> 
     extends Omit<React.HTMLAttributes<HTMLElementTagNameMap[T]>, 'style'> {
-    initial?: AnimationValue | Variant | Variants;
+    initial?: AnimationValue | Variant | Variants | false;
     animate?: AnimationValue | Variant | Variants;
     exit?: AnimationValue | Variant | Variants;
     variants?: Variants;
@@ -59,7 +59,7 @@ declare module 'motion/react' {
   
   export interface SVGMotionProps<T extends keyof SVGElementTagNameMap = 'svg'>
     extends React.SVGProps<SVGElementTagNameMap[T]> {
-    initial?: AnimationValue | Variant | Variants;
+    initial?: AnimationValue | Variant | Variants | false;
     animate?: AnimationValue | Variant | Variants;
     exit?: AnimationValue | Variant | Variants;
     variants?: Variants;
@@ -67,10 +67,15 @@ declare module 'motion/react' {
     [key: string]: unknown;
   }
   
+  /** `user` follows the system setting, `always` removes movement and keeps fades. */
+  export const MotionConfig: React.FC<{ reducedMotion?: 'user' | 'always' | 'never'; children?: React.ReactNode }>;
+  /** Whether movement is off, by the nearest MotionConfig or the system setting it follows. */
+  export function useReducedMotionConfig(): boolean | null;
+
   export interface Transition {
     duration?: number;
     delay?: number;
-    ease?: number[] | string;
+    ease?: readonly number[] | string;
     times?: number[];
     repeat?: number;
     repeatType?: 'loop' | 'reverse' | 'mirror';

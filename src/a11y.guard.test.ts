@@ -40,6 +40,8 @@ const CONTROL_COMPONENTS = new Set([
   'Button', 'ButtonPrimitive', 'GradientButton', 'InputAction', 'Input', 'Link', 'NavLink', 'SidebarItemLink', 'MetaChip',
   'StatusFilterChip', 'DropdownMenuItem', 'DropdownMenuCheckboxItem', 'DropdownMenuRadioItem', 'TabsTrigger', 'PickerBox',
   'SelectItem', 'Switch', 'Checkbox', 'OptionHeader',
+  // The welcome page's own buttons (pages/Welcome), each of which renders a <button>.
+  'ChoiceCard', 'JoinButton', 'TextButton',
 ]);
 const SLOT_COMPONENTS = new Set([
   'Surface', 'Button', 'DropdownMenuItem', 'DropdownMenuCheckboxItem', 'DropdownMenuRadioItem',

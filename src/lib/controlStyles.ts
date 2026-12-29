@@ -155,6 +155,8 @@ export const fieldRecipes = {
     input: ['flex h-9 max-sm:h-11 w-full px-[11px] py-0 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none', fieldBox, fieldHover, fieldPlaceholder, fieldDisabled, fieldInvalid, labFocus, 'file:h-full file:border-0 file:bg-transparent file:text-[13.5px] file:font-medium file:text-foreground'].join(' '),
     /** The compact field (the lab's .btn.sm height). */
     inputSm: 'h-8 max-sm:h-11 text-[14px]',
+    inputLg: 'h-11',
+    inputXl: 'h-14 text-xl sm:text-2xl',
     /** A one-time code: large centred digits. */
     inputCode: 'h-12 max-sm:h-12 text-center text-2xl tracking-widest',
     /** A trigger that holds chips (a multi-select): the field box, growing with its content. */
@@ -232,6 +234,8 @@ export const fieldRecipes = {
     // Each Classic control is a 44px touch target on a phone; desktop sizes are unchanged.
     input: 'flex h-10 max-sm:h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive',
     inputSm: 'h-8 max-sm:h-11 text-xs',
+    inputLg: 'h-11',
+    inputXl: 'h-14 text-xl sm:text-2xl',
     inputCode: 'text-center text-2xl tracking-widest',
     pickerBox: 'h-auto min-h-10 cursor-pointer border-dashed text-muted-foreground hover:bg-accent hover:text-accent-foreground',
     adorned: 'relative flex w-full items-center',

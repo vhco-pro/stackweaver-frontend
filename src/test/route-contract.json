@@ -14,7 +14,7 @@
   {"path": "/docs/*","wrappers": [{"name": "DocsViewer"}]},
   {"path": "/internal-docs","wrappers": [{"name": "ProtectedRoute"},{"name": "InternalDocsIndex"}]},
   {"path": "/internal-docs/*","wrappers": [{"name": "ProtectedRoute"},{"name": "InternalDocsViewer"}]},
-  {"path": "/dashboard","wrappers": [{"name": "ProtectedRoute"},{"name": "Layout","width": "wide"},{"name": "Dashboard"}]},
+  {"path": "/dashboard","wrappers": [{"name": "ProtectedRoute"},{"name": "WelcomeGate"},{"name": "Layout","width": "wide"},{"name": "Dashboard"}]},
   {"path": "/organizations","wrappers": [{"name": "ProtectedRoute"},{"name": "Layout","width": "wide"},{"name": "Organizations"}]},
   {"path": "/organizations/:name","wrappers": [{"name": "ProtectedRoute"},{"name": "ProjectsLegacyRedirect"}]},
   {"path": "/projects","wrappers": [{"name": "ProtectedRoute"},{"name": "Layout","width": "wide"},{"name": "Projects"}]},

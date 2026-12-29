@@ -15,6 +15,7 @@ const WorkspacesLegacyRedirect = deferredPage(async () => ({ default: (await imp
 const RegistryLegacyRedirect = deferredPage(async () => ({ default: (await import('@/components/routes/RegistryLegacyRedirect')).RegistryLegacyRedirect }), 'RegistryLegacyRedirect');
 const SettingsLegacyRedirect = deferredPage(async () => ({ default: (await import('@/components/routes/SettingsLegacyRedirect')).SettingsLegacyRedirect }), 'SettingsLegacyRedirect');
 const ProjectsLegacyRedirect = deferredPage(async () => ({ default: (await import('@/components/routes/ProjectsLegacyRedirect')).ProjectsLegacyRedirect }), 'ProjectsLegacyRedirect');
+const WelcomeGate = deferredPage(() => import('@/components/routes/WelcomeGate'), 'WelcomeGate');
 const Dashboard = deferredPage(() => import('./pages/Dashboard'), 'Dashboard');
 const Organizations = deferredPage(() => import('./pages/Organizations'), 'Organizations');
 const Projects = deferredPage(() => import('./pages/Projects'), 'Projects');
@@ -107,11 +108,13 @@ export const appRoutes = createRoutesFromElements(<>
               path="/dashboard"
               element={
                 <ProtectedRoute>
+                  <WelcomeGate>
                     {/* Dashboard: side-by-side sections and a full-width chart, the tier
                         PageContainer names for exactly this. */}
                     <Layout width="wide">
                   <Dashboard />
                     </Layout>
+                  </WelcomeGate>
                 </ProtectedRoute>
               }
             />

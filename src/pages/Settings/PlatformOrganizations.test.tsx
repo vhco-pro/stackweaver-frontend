@@ -11,12 +11,13 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { deletedResourcesApi, adminOrganizationsApi, organizationsApi, type AdminOrganization, type Organization } from '@/api/client';
+import { WELCOME_QUERY_KEY } from '@/hooks/useWelcomeState';
 import PlatformOrganizations from './PlatformOrganizations';
 
 vi.mock('@/api/client', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/api/client')>(),
   adminOrganizationsApi: { list: vi.fn(), update: vi.fn() },
-  deletedResourcesApi: { list: vi.fn(), purge: vi.fn() },
+  deletedResourcesApi: { list: vi.fn(), purge: vi.fn(), restore: vi.fn() },
   organizationsApi: { list: vi.fn() },
 }));
 
@@ -31,8 +32,7 @@ const demo: AdminOrganization = {
 const other: AdminOrganization = { name: 'other', external_id: 'other-id', created_at: '2026-06-02T00:00:00Z', member_count: 1, workspace_count: 0 };
 const memberOf: Organization[] = [{ id: 'demo', name: 'demo', created_at: '', updated_at: '' }];
 
-function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } })) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -214,6 +214,27 @@ describe('PlatformOrganizations', () => {
     expect(within(recorded).getByRole('row', { name: /^Hosted 5 0 0 7/ })).toBeInTheDocument();
   });
 
+
+  it('lets the dashboard ask again whether the welcome page shows after a restore', async () => {
+    vi.mocked(deletedResourcesApi.list).mockResolvedValue([{
+      id: 'gone', type: 'deleted-organizations', attributes: {
+        name: 'last-org', project: null, 'deleted-at': '2026-06-01T10:00:00Z',
+        'deleted-by': 'user-1', 'purge-after': '2026-07-01T10:00:00Z',
+        'state-version-count': 0, 'current-state-serial': null, 'state-bytes': 0,
+        'run-count': 0, 'configuration-version-count': 0, 'workspace-count': 0,
+      },
+    }]);
+    vi.mocked(deletedResourcesApi.restore).mockResolvedValue({});
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(WELCOME_QUERY_KEY, { active: true });
+    renderPage(client);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Actions for last-org' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Restore' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Restore' }));
+    await waitFor(() => { expect(deletedResourcesApi.restore).toHaveBeenCalled(); });
+    await waitFor(() => { expect(client.getQueryData(WELCOME_QUERY_KEY)).toBeUndefined(); });
+  });
 
   it('shows a live row by immutable ID and reads the selected month', async () => {
     const fetch = vi.mocked(globalThis.fetch);

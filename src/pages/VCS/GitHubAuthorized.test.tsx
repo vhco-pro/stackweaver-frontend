@@ -79,6 +79,20 @@ describe('GitHubAuthorized', () => {
     expect(toast.success).toHaveBeenCalled();
   });
 
+  it('returns to the welcome page after a refusal', async () => {
+    vi.mocked(vcsConnectionsApi.createConnectionFromInstallation).mockRejectedValue(new Error('refused'));
+    renderAt(`?code=gh-code&state=${encodeURIComponent(authorizeState('acme', '/dashboard', '4242'))}`);
+    expect(await screen.findByTestId('where')).toHaveTextContent('/dashboard');
+    expect(toast.error).toHaveBeenCalledWith('refused');
+  });
+
+  it('returns to the welcome page after connecting', async () => {
+    vi.mocked(vcsConnectionsApi.createConnectionFromInstallation).mockResolvedValue({ id: 'connection-1', type: 'vcs-connections', attributes: { provider: 'github', account_name: 'infra' } });
+    renderAt(`?code=gh-code&state=${encodeURIComponent(authorizeState('acme', '/dashboard', '4242'))}`);
+    expect(await screen.findByTestId('where')).toHaveTextContent('/dashboard');
+    expect(toast.success).toHaveBeenCalled();
+  });
+
   it('shows the server refusal and returns to where the flow started', async () => {
     vi.mocked(vcsConnectionsApi.createConnectionFromInstallation).mockRejectedValue(
       Object.assign(new Error('The GitHub account you authorized cannot access this installation of the GitHub App.'), { status: 403 }),

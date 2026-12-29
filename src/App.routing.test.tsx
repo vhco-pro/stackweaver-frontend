@@ -17,6 +17,8 @@ vi.mock('@/components/routes/deferredPage', () => ({ deferredPage: (_loader: unk
   function Deferred({ children, width }: { children?: ReactNode; width?: string }) {
     if (name === 'ApplicationProviders') return <OrganizationProvider><Outlet /></OrganizationProvider>;
     if (name === 'Layout') return <LayoutProbe width={width}>{children}</LayoutProbe>;
+    // A person who does not get the welcome page: the gate shows what is behind it.
+    if (name === 'WelcomeGate') return children;
     if (name === 'OrganizationGuard') return <GuardProbe>{children}</GuardProbe>;
     return <p>{name}</p>;
   }

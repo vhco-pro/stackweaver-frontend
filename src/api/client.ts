@@ -4117,6 +4117,8 @@ export interface DeploymentSettings {
 
 export interface PlatformSettings {
   organization_creation: OrganizationCreationPolicy;
+  /** The welcome page new people get, or `rotate`; undefined when this API has no welcome page. */
+  welcome_variant?: string;
   deployment: DeploymentSettings;
 }
 
@@ -4177,8 +4179,10 @@ export const platformSettingsApi = {
   get: async (): Promise<PlatformSettings> => {
     const res = await apiClient.get<{ data: { attributes?: Record<string, unknown> } }>('/platform/settings');
     const value = res.data?.attributes?.['organization-creation'];
+    const welcome = res.data?.attributes?.['welcome-variant'];
     return {
       organization_creation: value === 'platform-admins' ? 'platform-admins' : 'everyone',
+      welcome_variant: typeof welcome === 'string' ? welcome : undefined,
       deployment: deploymentSettingsFrom(res.data?.attributes?.['deployment']),
     };
   },

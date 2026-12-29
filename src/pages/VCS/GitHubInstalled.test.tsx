@@ -75,6 +75,13 @@ describe('GitHubInstalled', () => {
     expect(vcsConnectionsApi.createConnectionFromInstallation).not.toHaveBeenCalled();
   });
 
+  it('returns to the welcome page after a refusal', async () => {
+    vi.mocked(vcsConnectionsApi.authorizeGitHubInstallation).mockRejectedValue(new Error('refused'));
+    renderAt(`?installation_id=4242&state=${encodeURIComponent(issuedState('acme', '/dashboard'))}`);
+    expect(await screen.findByTestId('where')).toHaveTextContent('/dashboard');
+    expect(toast.error).toHaveBeenCalledWith('refused');
+  });
+
   it('shows the server refusal and returns to where the flow started', async () => {
     const refusal = Object.assign(new Error('This GitHub installation cannot be completed here.'), { status: 403 });
     vi.mocked(vcsConnectionsApi.authorizeGitHubInstallation).mockRejectedValue(refusal);
