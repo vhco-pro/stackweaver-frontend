@@ -22,7 +22,7 @@ COPY ${BUILD_ROOT}/security-headers.conf /frontend/security-headers.conf
 RUN node scripts/build-image.mjs
 
 # Runtime stage - Chainguard nginx: zero CVEs, non-root by default
-FROM cgr.dev/chainguard/nginx@sha256:cfd045c63b7ff6c038f8039e8d2ac09b4c40213ff1505a6834852c6460ec8d2d
+FROM cgr.dev/chainguard/nginx@sha256:97b5c79c72a8c954fae7fd2b02579cd6717d6a0e26550a7fa623cc0127c87d39
 
 COPY --from=builder /frontend/dist /usr/share/nginx/html
 COPY --from=builder /frontend/LICENSE /frontend/NOTICE /usr/share/licenses/stackweaver/

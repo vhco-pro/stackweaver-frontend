@@ -24,6 +24,7 @@ import { zoneAbbreviation } from '@/lib/schedules/status';
 import { longDay, showClock, zonedParts } from '@/lib/schedules/time';
 import { getAnsibleScheduleFromJsonApi } from '@/utils/ansible-jsonapi';
 import { getRelationship, type JsonApiResource } from '@/utils/jsonapi';
+import { StatusPill } from '@/components/ui/status-pill';
 
 interface WorkflowRun {
   id: string;
@@ -89,21 +90,21 @@ const STATUS_LABELS: Record<string, string> = {
 
 /** The status of a run or a step; labeled is false against an API without run control. */
 function statusBadge(status: string, labeled: boolean, canceling = false) {
-  if (canceling) return <Badge variant="outline" className="gap-1"><Loader2 className="h-3 w-3 animate-spin" />Canceling</Badge>;
+  if (canceling) return <StatusPill tone="warn" icon={Loader2} spin>Canceling</StatusPill>;
   const label = labeled ? STATUS_LABELS[status] ?? status : status;
   switch (status) {
     case 'successful':
-      return <Badge variant="secondary" className="gap-1"><CheckCircle className="h-3 w-3" />{label}</Badge>;
+      return <StatusPill tone="ok" icon={CheckCircle}>{label}</StatusPill>;
     case 'failed':
-      return <Badge variant="destructive" className="gap-1"><XCircle className="h-3 w-3" />{label}</Badge>;
+      return <StatusPill tone="fail" icon={XCircle}>{label}</StatusPill>;
     case 'running':
-      return <Badge variant="outline" className="gap-1"><Loader2 className="h-3 w-3 animate-spin" />{label}</Badge>;
+      return <StatusPill tone="run" icon={Loader2} spin>{label}</StatusPill>;
     case 'canceled':
-      return <Badge variant="outline" className="gap-1"><Ban className="h-3 w-3" />{label}</Badge>;
+      return <StatusPill tone="idle" icon={Ban}>{label}</StatusPill>;
     case 'skipped':
-      return <Badge variant="outline">{label}</Badge>;
+      return <StatusPill tone="idle">{label}</StatusPill>;
     default:
-      return <Badge variant="outline" className="gap-1"><Clock className="h-3 w-3" />{label}</Badge>;
+      return <StatusPill tone="idle" icon={Clock}>{label}</StatusPill>;
   }
 }
 

@@ -62,7 +62,7 @@ let storedPlaybook = 'pb-1';
 beforeEach(() => {
   storedPlaybook = 'pb-1';
   offered.names = [];
-  vi.mocked(agentPoolsApi.list).mockResolvedValue({ data: [], meta: { pagination: { 'current-page': 1, 'page-size': 20, 'total-count': 0 } } });
+  vi.mocked(agentPoolsApi.list).mockResolvedValue({ data: [], meta: { pagination: { 'current-page': 1, 'page-size': 20, 'total-count': 0, 'prev-page': null, 'next-page': null, 'total-pages': 1 } } });
   http.get.mockImplementation((endpoint: string) => {
     const path = endpoint.split('?')[0];
     if (path === '/ansible/job-templates/tpl-1') {

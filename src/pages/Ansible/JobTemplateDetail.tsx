@@ -305,7 +305,10 @@ function JobTemplatePage({ orgName, templateId }: { orgName?: string; templateId
   });
   const inventoriesQuery = useQuery({
     queryKey: [...detailKey, 'inventories'],
-    queryFn: async () => ((await ansibleInventoriesApi.list(orgName!)).data ?? []).map(getAnsibleInventoryFromJsonApi),
+    queryFn: async () => {
+      const { items } = await fetchAllPages((page, pageSize) => ansibleInventoriesApi.list(orgName!, { page, pageSize }));
+      return items.map(getAnsibleInventoryFromJsonApi);
+    },
     enabled: !!template,
   });
   const variableSetsQuery = useQuery({

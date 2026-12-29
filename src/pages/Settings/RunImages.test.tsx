@@ -84,6 +84,22 @@ describe('Run Images', () => {
     });
   });
 
+  it('locks the registry credential after a failed read and saves only the edited description', async () => {
+    vi.mocked(ansibleCredentialsApi.list).mockRejectedValue(new Error('Unavailable'));
+    vi.mocked(runImagesApi.update).mockResolvedValue(image);
+    const user = userEvent.setup();
+    renderPage();
+    const row = await screen.findByTestId('run-image-row');
+    await user.click(within(row).getByRole('button', { name: /edit/i }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByRole('combobox', { name: 'Registry credential' })).toBeDisabled();
+    await user.type(dialog.getByLabelText('Description'), '!');
+    await user.click(dialog.getByRole('button', { name: /save/i }));
+    await waitFor(() => {
+      expect(runImagesApi.update).toHaveBeenCalledWith(image.id, { description: 'AWS CLI and jq!' });
+    });
+  });
+
   it('offers to add the first image when there is none', async () => {
     vi.mocked(runImagesApi.list).mockResolvedValue([]);
     renderPage();

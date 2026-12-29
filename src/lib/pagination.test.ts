@@ -128,4 +128,10 @@ describe('fetchAllPages', () => {
 
     expect(metas).toEqual([{ pagination: countedBlock(1, 100, 120) }, { pagination: countedBlock(2, 100, 120) }]);
   });
+
+  it('keeps one copy when an insertion moves a row onto the next page', async () => {
+    const fetchPage = vi.fn((p: number) => Promise.resolve(page(rows(p === 1 ? 0 : 2, 3), countedBlock(p, 3, 5))));
+    const { items } = await fetchAllPages(fetchPage);
+    expect(items.map((item) => item.id)).toEqual(['0', '1', '2', '3', '4']);
+  });
 });

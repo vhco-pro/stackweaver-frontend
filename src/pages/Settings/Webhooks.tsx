@@ -43,6 +43,7 @@ import {
 } from '@/components/ui/table';
 import { apiClient } from '@/api/client';
 import { webhookDeliveryFromJsonApi, type WebhookEventResource } from './webhookDeliveries';
+import { StatusPill } from '@/components/ui/status-pill';
 
 // Parse workspace names from message like "2 workspace(s) triggered: ws1, ws2"
 function parseWorkspacesFromMessage(message?: string): { summary: string; workspaces: string[] } {
@@ -336,7 +337,7 @@ export default function Webhooks() {
           {/* GitHub App Method */}
           <div className="space-y-4">
             <h4 className="font-semibold flex items-center gap-2">
-              <Badge className="bg-green-500">Recommended</Badge>
+              <StatusPill tone="ok">Recommended</StatusPill>
               GitHub App Webhooks
             </h4>
             <p className="text-sm text-muted-foreground">

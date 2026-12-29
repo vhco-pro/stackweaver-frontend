@@ -26,7 +26,7 @@ import { toast } from '@/lib/toast';
 import InventoryDetail from './InventoryDetail';
 
 vi.mock('@/api/ansible', () => ({
-  ansibleInventoriesApi: { get: vi.fn(), list: vi.fn() },
+  ansibleInventoriesApi: { get: vi.fn(), list: vi.fn(), update: vi.fn() },
   ansibleHostsApi: { list: vi.fn() },
   ansibleGroupsApi: { list: vi.fn() },
   ansibleInventorySourcesApi: { list: vi.fn() },
@@ -67,6 +67,7 @@ function inventory(type: InventoryType) {
         ...(type === 'constructed'
           ? {
               'source-vars': "groups:\n  prod: env == 'prod'\n",
+              'constructed-limit': 'all',
               'input-inventories': [{ id: 'inv-0', name: 'input' }],
               'last-sync-status': 'successful',
               'last-sync-at': '2026-10-16T08:00:00Z',
@@ -111,8 +112,7 @@ function EditorProbe() {
   return <div>schedule editor {search}</div>;
 }
 
-function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/app/acme/ansible/inventories/inv-1']}>
@@ -141,6 +141,98 @@ describe('InventoryDetail add controls', () => {
   });
 
   describe('a constructed inventory', () => {
+    it.each([
+      { change: 'updates', rules: 'groups:\n  web: is_web\n', limit: 'web' },
+      { change: 'clears', rules: '', limit: '' },
+    ])('$change rules and limit and replaces an unlisted input even if refresh fails', async ({ rules, limit }) => {
+      const user = userEvent.setup();
+      mockInventory('constructed', false);
+      vi.mocked(ansibleInventoriesApi.list).mockResolvedValue(page([{
+        ...inventory('static').data,
+        id: 'inv-2',
+      }]) as never);
+      vi.mocked(ansibleInventoriesApi.update).mockResolvedValue({
+        data: {
+          ...inventory('constructed').data,
+          attributes: {
+            name: 'renamed-inventory',
+            description: 'Saved description',
+            'inventory-type': 'constructed',
+            'source-vars': rules,
+            'constructed-limit': limit,
+          },
+        },
+      });
+      renderPage();
+
+      await user.click(await screen.findByRole('button', { name: 'Edit' }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Edit Inventory' }));
+      const savedInput = await dialog.findByRole('checkbox', { name: /^input\b/ });
+      expect(savedInput).toBeChecked();
+      await user.click(await dialog.findByRole('checkbox', { name: 'static-inventory' }));
+      await user.click(savedInput);
+      const rulesField = dialog.getByRole('textbox', { name: 'Constructed rules (YAML)' });
+      const limitField = dialog.getByRole('textbox', { name: 'Limit' });
+      await user.clear(rulesField);
+      await user.clear(limitField);
+      if (rules) await user.type(rulesField, rules);
+      if (limit) await user.type(limitField, limit);
+      const nameField = dialog.getByRole('textbox', { name: 'Name' });
+      await user.clear(nameField);
+      await user.type(nameField, 'renamed-inventory');
+      await user.type(dialog.getByRole('textbox', { name: 'Description' }), 'Saved description');
+      vi.mocked(ansibleInventoriesApi.get).mockRejectedValue(new Error('Inventory refresh unavailable'));
+      await user.click(dialog.getByRole('button', { name: /Save Changes/ }));
+
+      expect(ansibleInventoriesApi.update).toHaveBeenCalledWith('inv-1', expect.objectContaining({
+        source_vars: rules,
+        constructed_limit: limit,
+        input_inventory_ids: ['inv-2'],
+      }));
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Inventory updated successfully'));
+      expect(ansibleInventoriesApi.get).toHaveBeenCalledTimes(2);
+
+      await user.click(screen.getByRole('button', { name: 'Edit' }));
+      const reopened = within(await screen.findByRole('dialog', { name: 'Edit Inventory' }));
+      expect(reopened.getByRole('checkbox', { name: /static-inventory/ })).toBeChecked();
+      expect(reopened.queryByRole('checkbox', { name: /^input\b/ })).not.toBeInTheDocument();
+      expect(reopened.getByRole('textbox', { name: 'Constructed rules (YAML)' })).toHaveValue(rules);
+      expect(reopened.getByRole('textbox', { name: 'Limit' })).toHaveValue(limit);
+      const reopenedName = reopened.getByRole('textbox', { name: 'Name' });
+      expect(reopenedName).toHaveValue('renamed-inventory');
+      await user.clear(reopenedName);
+      await user.type(reopenedName, 'final-name');
+      await user.click(reopened.getByRole('button', { name: /Save Changes/ }));
+
+      expect(ansibleInventoriesApi.update).toHaveBeenNthCalledWith(2, 'inv-1', { name: 'final-name' });
+      await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(2));
+    });
+
+    // A dialog left open in a second tab must not write back what the first tab replaced (INV-08),
+    // also after the page under it has refetched the first tab's save.
+    it('sends only what the user changed since the dialog opened', async () => {
+      const user = userEvent.setup();
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      mockInventory('constructed', false);
+      vi.mocked(ansibleInventoriesApi.update).mockResolvedValue(inventory('constructed'));
+      renderPage(client);
+
+      await user.click(await screen.findByRole('button', { name: 'Edit' }));
+      const dialog = within(await screen.findByRole('dialog', { name: 'Edit Inventory' }));
+      const saved = inventory('constructed');
+      Object.assign(saved.data.attributes, {
+        'source-vars': 'groups:\n  web: is_web\n',
+        'constructed-limit': 'web',
+        'input-inventories': [{ id: 'inv-2', name: 'other' }],
+      });
+      vi.mocked(ansibleInventoriesApi.get).mockResolvedValue(saved);
+      await client.refetchQueries({ queryKey: ['inventoryDetail'] });
+      await user.type(dialog.getByRole('textbox', { name: 'Name' }), '-renamed');
+      await user.click(dialog.getByRole('button', { name: /Save Changes/ }));
+
+      expect(ansibleInventoriesApi.update).toHaveBeenCalledWith('inv-1', { name: 'constructed-inventory-renamed' });
+    });
+
     it('offers no Add Host or Add Group control beside its rows', async () => {
       const user = userEvent.setup();
       mockInventory('constructed', true);
@@ -406,5 +498,38 @@ describe('InventoryDetail ad hoc command credentials', () => {
   it("are all of the organization's, with no project for an organization-wide inventory", async () => {
     renderPage();
     expect(await screen.findByTestId('run-command')).toHaveTextContent('no project: shared, web-key, default-key');
+  });
+});
+
+// A first visit that cannot read the inventory says so and offers a retry, and keeps "Inventory not
+// found" for a 404 (INV-09).
+describe('InventoryDetail load failure', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(ansibleInventoriesApi.list).mockResolvedValue(page([]) as never);
+    vi.mocked(ansibleInventorySourcesApi.list).mockResolvedValue(page([]) as never);
+    vi.mocked(ansibleCredentialsApi.list).mockResolvedValue({ data: [] });
+    vi.mocked(vcsConnectionsApi.list).mockResolvedValue([] as never);
+    vi.mocked(permissionsApi.getEffective).mockResolvedValue({} as EffectivePermissions);
+    mockInventory('static', true);
+  });
+
+  it('shows the read error and loads on retry', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansibleInventoriesApi.get).mockRejectedValueOnce(Object.assign(new Error('Failed'), { status: 500 }));
+    renderPage();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the inventory');
+    expect(screen.queryByText('Inventory not found')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('web1')).toBeInTheDocument();
+  });
+
+  it('says an inventory that does not exist is not found', async () => {
+    vi.mocked(ansibleInventoriesApi.get).mockRejectedValue(Object.assign(new Error('Not found'), { status: 404 }));
+    renderPage();
+
+    expect(await screen.findByText('Inventory not found')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

@@ -1,6 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import type { Run } from '@/api/client';
+import { getRunFromJsonApi, type JsonApiResource } from '@/utils/jsonapi';
 
 // Run statuses that mean the run is still in progress (its duration is still
 // growing). Shared by the WorkspaceDetail poll gate and the live-duration clock.
@@ -141,4 +142,15 @@ export function calculateRunDuration(run: Run, now: number): string | null {
   }
 
   return null;
+}
+
+
+/** Hide the duplicate apply row when its matching legacy plan-and-apply is in the page. */
+export function listedRuns(resources: JsonApiResource[]) {
+  const runs = resources.map(getRunFromJsonApi);
+  const visible = runs.filter((run) => run.operation !== 'apply' || !run.configuration_version_id ||
+    !runs.some((candidate) => candidate.operation === 'plan-and-apply' &&
+      candidate.configuration_version_id === run.configuration_version_id &&
+      Date.parse(candidate.created_at) <= Date.parse(run.created_at)));
+  return [...new Map(visible.map((run) => [run.id, run])).values()];
 }

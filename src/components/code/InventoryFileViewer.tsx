@@ -86,11 +86,11 @@ function tokenizeIniLine(line: string): Token[] {
         tokens.push({ type: 'section', value: mainPart });
       } else {
         // Key-value or host
-        const kvMatch = mainPart.match(/^([^=\s]+)\s*[=:]\s*(.*)$/);
+        const kvMatch = mainPart.match(/^([^=\s]+)(\s*[=:]\s*)(.*)$/);
         if (kvMatch) {
           tokens.push({ type: 'key', value: kvMatch[1] });
-          tokens.push({ type: 'punctuation', value: mainPart.substring(kvMatch[1].length, mainPart.indexOf(kvMatch[2])) });
-          tokenizeValue(kvMatch[2], tokens);
+          tokens.push({ type: 'punctuation', value: kvMatch[2] });
+          tokenizeValue(kvMatch[3], tokens);
         } else {
           // Just a host name
           tokens.push({ type: 'host', value: mainPart });
@@ -98,6 +98,8 @@ function tokenizeIniLine(line: string): Token[] {
       }
     }
     
+    const gap = commentMatch[1].slice(mainPart.length);
+    if (gap) tokens.push({ type: 'text', value: gap });
     tokens.push({ type: 'comment', value: comment });
     return tokens;
   }
@@ -122,11 +124,11 @@ function tokenizeIniLine(line: string): Token[] {
   }
   
   // Handle key-value pairs (host variables)
-  const kvMatch = trimmed.match(/^([^=\s]+)\s*[=:]\s*(.*)$/);
+  const kvMatch = trimmed.match(/^([^=\s]+)(\s*[=:]\s*)(.*)$/);
   if (kvMatch) {
     tokens.push({ type: 'key', value: kvMatch[1] });
-    tokens.push({ type: 'punctuation', value: trimmed.substring(kvMatch[1].length, trimmed.indexOf(kvMatch[2])) });
-    tokenizeValue(kvMatch[2], tokens);
+    tokens.push({ type: 'punctuation', value: kvMatch[2] });
+    tokenizeValue(kvMatch[3], tokens);
     return tokens;
   }
   

@@ -1,5 +1,6 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
+import { fetchAllPages } from '@/lib/pagination';
 import { useCallback, useState } from 'react';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -33,10 +34,10 @@ import { TeamAccessSection } from '@/components/access/TeamAccessSection';
 import { Plus, FolderKanban, Building2, Loader2, Server, FileCode, Layers, Workflow, Key, ChevronRight, ChevronDown, Settings2 } from 'lucide-react';
 
 // A project reader may lack the organization permission for these optional lists.
-async function readProjectAnsibleList<T>(request: Promise<{ data: T[] }>) {
+async function readProjectAnsibleList(request: Parameters<typeof fetchAllPages>[0]) {
   try {
-    const { data } = await request;
-    return { data, hidden: false };
+    const { items } = await fetchAllPages(request);
+    return { data: items, hidden: false };
   } catch (error) {
     if (error instanceof Error && 'status' in error && error.status === 403) return { data: [], hidden: true };
     throw error;
@@ -73,11 +74,11 @@ function ProjectPage({ orgName, projectName, projectId }: { orgName?: string; pr
     queryFn: async () => {
       const [projectRes, inventoriesRes, playbooksRes, jobTemplatesRes, workflowsRes, credentialsRes] = await Promise.all([
         projectId ? projectsApi.getById(projectId) : projectsApi.get(orgName!, projectName!),
-        readProjectAnsibleList(ansibleInventoriesApi.list(orgName!)),
-        readProjectAnsibleList(ansiblePlaybooksApi.listByOrganization(orgName!)),
-        readProjectAnsibleList(ansibleJobTemplatesApi.listByOrganization(orgName!)),
-        readProjectAnsibleList(ansibleWorkflowsApi.list(orgName!)),
-        readProjectAnsibleList(ansibleCredentialsApi.list(orgName!)),
+        readProjectAnsibleList((page, pageSize) => ansibleInventoriesApi.list(orgName!, { page, pageSize })),
+        readProjectAnsibleList((page, pageSize) => ansiblePlaybooksApi.listByOrganization(orgName!, { page, pageSize })),
+        readProjectAnsibleList((page, pageSize) => ansibleJobTemplatesApi.listByOrganization(orgName!, { page, pageSize })),
+        readProjectAnsibleList((page, pageSize) => ansibleWorkflowsApi.list(orgName!, { page, pageSize })),
+        readProjectAnsibleList((page, pageSize) => ansibleCredentialsApi.list(orgName!, undefined, { page, pageSize })),
       ]);
       if (projectId && projectRes.organization_id !== orgName) throw new Error('Project not found');
       return {

@@ -11,7 +11,18 @@ import { Input } from '@/components/ui/input';
 import { Field } from '@/components/ui/field';
 import { Textarea } from '@/components/ui/textarea';
 import { Surface } from '@/components/ui/surface';
-import { accountApi, type UserProfileUpdate } from '@/api/client';
+import { ReadError } from '@/components/layout/ReadError';
+import { accountApi, type UserProfile } from '@/api/client';
+import { changedFields } from '@/lib/changedFields';
+import { formatDate, readDateFormat } from '@/lib/timeFormat';
+
+function profileFields({ name, email, username, bio, company, location }: UserProfile) {
+  return { name, email, username, bio, company, location };
+}
+
+function shownDate(timestamp: string) {
+  return timestamp ? formatDate(timestamp.slice(0, 10), readDateFormat()) : 'Unknown';
+}
 
 export default function ProfileSettings() {
   const [formData, setFormData] = useState({
@@ -22,6 +33,8 @@ export default function ProfileSettings() {
     company: '',
     location: '',
   });
+  const [storedProfile, setStoredProfile] = useState<UserProfile | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -31,19 +44,13 @@ export default function ProfileSettings() {
   const loadProfile = async () => {
     try {
       setLoading(true);
+      setLoadError(null);
       setError(null);
       const profile = await accountApi.details();
-      // Set form data - use empty string if value is null/undefined to allow clearing
-      setFormData({
-        name: profile.name ?? '',
-        email: profile.email ?? '',
-        username: profile.username ?? '',
-        bio: profile.bio ?? '',
-        company: profile.company ?? '',
-        location: profile.location ?? '',
-      });
+      setStoredProfile(profile);
+      setFormData(profileFields(profile));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load profile');
+      setLoadError(err instanceof Error ? err.message : 'Could not load the profile');
     } finally {
       setLoading(false);
     }
@@ -61,20 +68,13 @@ export default function ProfileSettings() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!storedProfile || loadError) return;
+    const updatePayload = changedFields(profileFields(storedProfile), formData);
+    if (Object.keys(updatePayload).length === 0) return;
     try {
       setSaving(true);
       setError(null);
       setSuccess(false);
-      
-      // Send every field: an empty string clears it, an omitted one would be left as it is
-      const updatePayload: UserProfileUpdate = {
-        name: formData.name,
-        email: formData.email,
-        username: formData.username,
-        bio: formData.bio,
-        company: formData.company,
-        location: formData.location,
-      };
       
       const updated = await accountApi.update(updatePayload);
       setPendingEmail(updated.unconfirmed_email ?? null);
@@ -82,7 +82,7 @@ export default function ProfileSettings() {
       // Reload profile to get updated data
       await loadProfile();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to update profile');
+      setError(err instanceof Error ? err.message : 'Could not update the profile');
     } finally {
       setSaving(false);
     }
@@ -115,7 +115,9 @@ export default function ProfileSettings() {
         <div className="flex items-center justify-center py-12">
           <div className="text-muted-foreground">Loading profile...</div>
         </div>
-      ) : (
+      ) : loadError ? (
+        <ReadError message={loadError} retry={() => { void loadProfile(); }} />
+      ) : storedProfile && (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         {/* Main Form */}
         <div className="lg:col-span-2 space-y-6">
@@ -228,11 +230,11 @@ export default function ProfileSettings() {
             <div className="space-y-3 text-sm">
               <div>
                 <p className="text-muted-foreground">Member since</p>
-                <p className="font-medium">January 2024</p>
+                <p className="font-medium">{shownDate(storedProfile.created_at)}</p>
               </div>
               <div>
                 <p className="text-muted-foreground">Last updated</p>
-                <p className="font-medium">2 days ago</p>
+                <p className="font-medium">{shownDate(storedProfile.updated_at)}</p>
               </div>
             </div>
           </Surface>

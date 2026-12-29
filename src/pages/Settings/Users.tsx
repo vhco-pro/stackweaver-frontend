@@ -1,8 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
-// eslint-disable-next-line no-restricted-imports -- legitimate dependency-based effect
-import { useEffect, useState, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useState, type ReactNode } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { Plus, Trash2, Edit, Users as UsersIcon, Bell } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -10,9 +9,11 @@ import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Page, PageDialogContent } from '@/components/layout/Page';
 import { PageHeader, type PageListState } from '@/components/layout/PageHeader';
+import { ReadError } from '@/components/layout/ReadError';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Badge } from '@/components/ui/badge';
 import { organizationMembershipsApi, teamsApi, type OrganizationMembership, type Team } from '@/api/client';
+import { apiErrorDetail } from '@/lib/apiError';
 import { toast } from '@/lib/toast';
 import { usePermissions } from '@/hooks/usePermissions';
 import { Loader2 } from 'lucide-react';
@@ -440,6 +441,14 @@ function accessGroup(name: string): string {
 // The teams every organization is created with. The API refuses to rename or delete them.
 const isSystemTeam = (name: string | undefined) => name === 'owners' || name === 'viewers';
 
+// Whether the API has the SSO provider ID: it returns the key on every team, null when unset, and
+// an API from before the attribute returns no such key. An organization always has its owners
+// team, so an empty list says nothing and counts as an API without it.
+const apiHasSSOProvider = (teams: Team[]) => teams.some((team) => 'sso-provider-id' in team);
+
+// The owners team takes no SSO mapping; its members are managed by hand.
+const takesSSOMapping = (name: string | undefined) => name !== 'owners';
+
 // Teams Tab Component (extracted from Teams.tsx)
 function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction }: {
   orgName: string;
@@ -448,6 +457,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
   /** The page's primary action, shown in the empty-state card while there are no teams. */
   createAction: ReactNode;
 }) {
+  const queryClient = useQueryClient();
   const { data: teams = [], isLoading: loading, isError: loadFailed, refetch: refetchTeams } = useQuery(teamsQueryOptions(orgName));
 
   const { data: allMemberships = [] } = useQuery({
@@ -461,8 +471,6 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showMembersDialog, setShowMembersDialog] = useState(false);
   const [selectedTeam, setSelectedTeam] = useState<Team | null>(null);
-  const [teamMembers, setTeamMembers] = useState<OrganizationMembership[]>([]);
-  const [loadingMembers, setLoadingMembers] = useState(false);
   
   // Form state
   const [newTeamName, setNewTeamName] = useState('');
@@ -480,6 +488,9 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
   const [chosenTeamVisibility, setChosenTeamVisibility] = useState<'organization' | 'secret' | null>(null);
   const newTeamVisibility = mayCreateSecretTeams ? (chosenTeamVisibility ?? 'secret') : 'organization';
   const [newTeamSSOID, setNewTeamSSOID] = useState<string>('');
+  const [newTeamSSOProvider, setNewTeamSSOProvider] = useState<string>('');
+  const [createError, setCreateError] = useState('');
+  const hasSSOProvider = apiHasSSOProvider(teams);
   const [newTeamAllowTokenMgmt, setNewTeamAllowTokenMgmt] = useState<boolean>(true);
   const [newTeamOrgAccess, setNewTeamOrgAccess] = useState<Record<string, boolean>>({
     'manage-policies': false,
@@ -503,6 +514,11 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
   const [editingTeamName, setEditingTeamName] = useState('');
   const [editingTeamVisibility, setEditingTeamVisibility] = useState<'organization' | 'secret'>('secret');
   const [editingTeamSSOID, setEditingTeamSSOID] = useState<string>('');
+  const [editingTeamSSOProvider, setEditingTeamSSOProvider] = useState<string>('');
+  const [editError, setEditError] = useState('');
+  // Set after a create whose answer came from an API without the provider attribute: the team
+  // exists, and saving sends the provider alone.
+  const [providerOnly, setProviderOnly] = useState(false);
   const [editingTeamAllowTokenMgmt, setEditingTeamAllowTokenMgmt] = useState<boolean>(true);
   
   // Organization access structured like TFE
@@ -529,18 +545,12 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
   const [updatingMembers, setUpdatingMembers] = useState(false);
   
 
-  const loadTeamMembers = async (teamId: string) => {
-    try {
-      setLoadingMembers(true);
-      const response = await teamsApi.listOrganizationMemberships(teamId);
-      setTeamMembers(response.data || []);
-    } catch (err) {
-      toast.error('Failed to load team members');
-      console.error('Failed to load team members:', err);
-    } finally {
-      setLoadingMembers(false);
-    }
-  };
+  const membersKey = ['teamMembers', orgName, selectedTeam?.id];
+  const membersQuery = useQuery({
+    queryKey: membersKey,
+    queryFn: async () => (await teamsApi.listOrganizationMemberships(selectedTeam!.id)).data,
+    enabled: showMembersDialog && !!selectedTeam,
+  });
 
   const handleCreate = async () => {
     if (!orgName || !newTeamName.trim()) {
@@ -555,18 +565,33 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
       const hasOrgAccess = Object.values(newTeamOrgAccess).some(v => v);
       const orgAccess = hasOrgAccess ? newTeamOrgAccess : undefined;
 
-      await teamsApi.create(orgName, {
+      setCreateError('');
+      const provider = hasSSOProvider ? newTeamSSOProvider.trim() : '';
+      const created = await teamsApi.create(orgName, {
         name: newTeamName.trim(),
         visibility: newTeamVisibility,
         'allow-member-token-management': newTeamAllowTokenMgmt,
         'sso-team-id': newTeamSSOID.trim() || null,
+        ...(provider && { 'sso-provider-id': provider }),
         'organization-access': orgAccess,
       });
-      toast.success('Team created successfully');
+      // A list from this API and a create answered by the one before it can meet during an
+      // upgrade: that API created the team and ignored the provider. The team exists, so the form
+      // moves on to editing it and saving sends the provider alone, never a second create.
+      const providerIgnored = provider !== '' && !('sso-provider-id' in created);
+      if (providerIgnored) {
+        openEditDialog(created);
+        setEditingTeamSSOProvider(provider);
+        setProviderOnly(true);
+        setEditError('The team was created, but its SSO provider ID was not saved. Save again to set it.');
+      } else {
+        toast.success('Team created successfully');
+      }
       setShowCreateDialog(false);
       setNewTeamName('');
       setChosenTeamVisibility(null);
       setNewTeamSSOID('');
+      setNewTeamSSOProvider('');
       setNewTeamAllowTokenMgmt(true);
       setNewTeamOrgAccess({
         'manage-policies': false,
@@ -587,7 +612,8 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
       });
       void refetchTeams();
     } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to create team';
+      const errorMessage = apiErrorDetail(err, 'Could not create team');
+      setCreateError(errorMessage);
       toast.error(errorMessage);
     } finally {
       setSaving(false);
@@ -656,19 +682,46 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
     try {
       setSaving(true);
 
-      await teamsApi.update(selectedTeam.id, {
+      setEditError('');
+      const provider = editingTeamSSOProvider.trim();
+      // Without the provider attribute the form sends what it always has. With it, the owners team
+      // gets neither SSO attribute, a cleared group ID goes as "", and the
+      // provider goes only when it changed, "" to clear it.
+      const sso: { 'sso-team-id'?: string | null; 'sso-provider-id'?: string } = {};
+      if (!hasSSOProvider) {
+        sso['sso-team-id'] = editingTeamSSOID.trim() || null;
+      } else if (takesSSOMapping(selectedTeam.name)) {
+        // A field counts as changed by what was typed, compared with what was loaded as it was
+        // loaded: sync matches the stored string exactly, so an untouched field is never rewritten.
+        if (editingTeamSSOID !== (selectedTeam['sso-team-id'] ?? '')) {
+          sso['sso-team-id'] = editingTeamSSOID.trim();
+        }
+        if (providerOnly || editingTeamSSOProvider !== (selectedTeam['sso-provider-id'] ?? '')) {
+          sso['sso-provider-id'] = provider;
+        }
+      }
+      const updated = await teamsApi.update(selectedTeam.id, providerOnly ? { 'sso-provider-id': provider } : {
         name: editingTeamName,
         visibility: editingTeamVisibility,
         'allow-member-token-management': editingTeamAllowTokenMgmt,
-        'sso-team-id': editingTeamSSOID.trim() || null,
+        ...sso,
         'organization-access': changedOrgAccess(),
       });
+      // An answer without the key came from an API that ignored the provider: keep the form open
+      // with what was typed, so saving again repeats the update.
+      if ((providerOnly || 'sso-provider-id' in sso) && !('sso-provider-id' in updated)) {
+        setEditError('The SSO provider ID was not saved. Save again to retry.');
+        void refetchTeams();
+        return;
+      }
       toast.success('Team updated successfully');
       setShowEditDialog(false);
       setSelectedTeam(null);
+      setProviderOnly(false);
       void refetchTeams();
     } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to update team';
+      const errorMessage = apiErrorDetail(err, 'Could not update team');
+      setEditError(errorMessage);
       toast.error(errorMessage);
     } finally {
       setSaving(false);
@@ -694,7 +747,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
   };
 
   const handleUpdateMembers = async (membershipIdsToAdd: string[], membershipIdsToRemove: string[]) => {
-    if (!selectedTeam) return;
+    if (!selectedTeam || !membersQuery.isSuccess || membersQuery.isFetching) return;
 
     try {
       setUpdatingMembers(true);
@@ -710,11 +763,11 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
       }
 
       toast.success('Team members updated successfully');
-      await loadTeamMembers(selectedTeam.id);
     } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Failed to update team members';
+      const errorMessage = err instanceof Error ? err.message : 'Error updating team members';
       toast.error(errorMessage);
     } finally {
+      await queryClient.invalidateQueries({ queryKey: membersKey, exact: true });
       setUpdatingMembers(false);
     }
   };
@@ -726,6 +779,9 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
     setEditingTeamName(team.name);
     setEditingTeamVisibility(team.visibility);
     setEditingTeamSSOID(team['sso-team-id'] || '');
+    setEditingTeamSSOProvider(team['sso-provider-id'] || '');
+    setEditError('');
+    setProviderOnly(false);
     setEditingTeamAllowTokenMgmt(team['allow-member-token-management'] ?? true);
     
     // Initialize organization access permissions from team data - convert to TFE-style structure
@@ -802,10 +858,9 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
     setShowDeleteDialog(true);
   };
 
-  const openMembersDialog = async (team: Team) => {
+  const openMembersDialog = (team: Team) => {
     setSelectedTeam(team);
     setShowMembersDialog(true);
-    await loadTeamMembers(team.id);
   };
 
 
@@ -860,7 +915,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                       <Button
                         variant="ghost"
                         size="icon"
-                        onClick={() => { void openMembersDialog(team); }}
+                        onClick={() => { openMembersDialog(team); }}
                         title="Manage Members"
                         aria-label={`Manage members of ${team.name}`}
                       >
@@ -953,6 +1008,17 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                   onChange={(e) => setNewTeamSSOID(e.target.value)}
                 />
               </Field>
+              {hasSSOProvider && (
+                <Field label="SSO Provider ID (Optional)" hint="The Zitadel identity provider whose sign-ins manage this team's members. Without it, the SSO Team ID has an effect only where the operator lets teams follow a sole provider.">
+                  <Input
+                    id="team-sso-provider-id"
+                    placeholder="sso-provider-id"
+                    value={newTeamSSOProvider}
+                    onChange={(e) => setNewTeamSSOProvider(e.target.value)}
+                  />
+                </Field>
+              )}
+              {createError && <p role="alert" className="text-sm text-destructive">{createError}</p>}
               <div className="flex items-center space-x-2">
                 <Checkbox
                   id="team-allow-token-mgmt"
@@ -1172,14 +1238,27 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                   onChange={(e) => setEditingTeamName(e.target.value)}
                 />
               </div>
-              <Field label="SSO Team ID (Optional)" hint="SSO team ID for OIDC/SAML integration">
-                <Input
-                  id="edit-team-sso-id"
-                  placeholder="sso-team-id"
-                  value={editingTeamSSOID}
-                  onChange={(e) => setEditingTeamSSOID(e.target.value)}
-                />
-              </Field>
+              {(!hasSSOProvider || takesSSOMapping(selectedTeam?.name)) && (
+                <Field label="SSO Team ID (Optional)" hint="SSO team ID for OIDC/SAML integration">
+                  <Input
+                    id="edit-team-sso-id"
+                    placeholder="sso-team-id"
+                    value={editingTeamSSOID}
+                    onChange={(e) => setEditingTeamSSOID(e.target.value)}
+                  />
+                </Field>
+              )}
+              {hasSSOProvider && takesSSOMapping(selectedTeam?.name) && (
+                <Field label="SSO Provider ID (Optional)" hint="The Zitadel identity provider whose sign-ins manage this team's members. Without it, the SSO Team ID has an effect only where the operator lets teams follow a sole provider.">
+                  <Input
+                    id="edit-team-sso-provider-id"
+                    placeholder="sso-provider-id"
+                    value={editingTeamSSOProvider}
+                    onChange={(e) => setEditingTeamSSOProvider(e.target.value)}
+                  />
+                </Field>
+              )}
+              {editError && <p role="alert" className="text-sm text-destructive">{editError}</p>}
               <div className="flex items-center space-x-2">
                 <Checkbox
                   id="edit-team-allow-token-mgmt"
@@ -1587,13 +1666,16 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
             </DialogDescription>
           </DialogHeader>
           <TeamMembersManager
+            key={selectedTeam?.id}
             team={selectedTeam}
             allMemberships={allMemberships}
-            teamMembers={teamMembers}
-            loadingMembers={loadingMembers}
+            teamMembers={membersQuery.data}
+            loadingMembers={membersQuery.isPending}
+            fetchingMembers={membersQuery.isFetching}
+            membersFailed={membersQuery.isError}
             updatingMembers={updatingMembers}
             onUpdateMembers={handleUpdateMembers}
-            onRefresh={() => selectedTeam && void loadTeamMembers(selectedTeam.id)}
+            onRetry={() => { void membersQuery.refetch(); }}
           />
         </PageDialogContent>
       </Dialog>
@@ -1606,11 +1688,13 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
 interface TeamMembersManagerProps {
   team: Team | null;
   allMemberships: OrganizationMembership[];
-  teamMembers: OrganizationMembership[];
+  teamMembers?: OrganizationMembership[];
   loadingMembers: boolean;
+  fetchingMembers: boolean;
+  membersFailed: boolean;
   updatingMembers: boolean;
   onUpdateMembers: (toAdd: string[], toRemove: string[]) => Promise<void>;
-  onRefresh: () => void;
+  onRetry: () => void;
 }
 
 function TeamMembersManager({
@@ -1618,32 +1702,22 @@ function TeamMembersManager({
   allMemberships,
   teamMembers,
   loadingMembers,
+  fetchingMembers,
+  membersFailed,
   updatingMembers,
   onUpdateMembers,
-  onRefresh,
+  onRetry,
 }: TeamMembersManagerProps) {
-  const [selectedMembershipIds, setSelectedMembershipIds] = useState<string[]>([]);
-  const [currentMemberIds, setCurrentMemberIds] = useState<Set<string>>(new Set());
-
-  useEffect(() => {
-    if (teamMembers && teamMembers.length > 0) {
-      const memberIds = new Set(teamMembers.map(m => m.id));
-      const membershipIds = teamMembers.map(m => m.id);
-      // Use requestAnimationFrame to defer state updates
-      requestAnimationFrame(() => {
-        setCurrentMemberIds(memberIds);
-        setSelectedMembershipIds(membershipIds);
-      });
-    } else {
-      requestAnimationFrame(() => {
-        setCurrentMemberIds(new Set());
-        setSelectedMembershipIds([]);
-      });
-    }
-  }, [teamMembers]);
+  const [previousMembers, setPreviousMembers] = useState(teamMembers);
+  const [selectedMembershipIds, setSelectedMembershipIds] = useState(() => teamMembers?.map((member) => member.id) ?? []);
+  if (previousMembers !== teamMembers) {
+    setPreviousMembers(teamMembers);
+    setSelectedMembershipIds(teamMembers?.map((member) => member.id) ?? []);
+  }
+  const currentMemberIds = new Set(teamMembers?.map((member) => member.id));
 
   const handleSave = async () => {
-    if (!team) return;
+    if (!team || !teamMembers || membersFailed || fetchingMembers) return;
 
     const toAdd = selectedMembershipIds.filter(id => !currentMemberIds.has(id));
     const toRemove = Array.from(currentMemberIds).filter(id => !selectedMembershipIds.includes(id));
@@ -1653,7 +1727,6 @@ function TeamMembersManager({
     }
 
     await onUpdateMembers(toAdd, toRemove);
-    onRefresh();
   };
 
   const toggleMembership = (membershipId: string) => {
@@ -1670,7 +1743,9 @@ function TeamMembersManager({
 
   return (
     <div className="space-y-4">
-      {loadingMembers ? (
+      {membersFailed ? (
+        <ReadError message="Could not load the team members" fetching={fetchingMembers} retry={onRetry} />
+      ) : loadingMembers ? (
         <div className="flex items-center justify-center py-8">
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
@@ -1715,7 +1790,7 @@ function TeamMembersManager({
           ramp="app"
           className="w-auto px-4 py-2"
           onClick={() => { void handleSave(); }}
-          disabled={updatingMembers || loadingMembers}
+          disabled={updatingMembers || fetchingMembers || membersFailed || !teamMembers}
         >
           {updatingMembers ? (
             <>

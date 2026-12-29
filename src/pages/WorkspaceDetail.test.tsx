@@ -94,6 +94,37 @@ it('opens the latest run from its card, which holds no second control', async ()
   expect(await screen.findByText('Run detail')).toBeInTheDocument();
 });
 
+it.each([false, true])('offers run history retry with a prior successful read of %s', async hadHistory => {
+  const run = { id: 'run-one', type: 'runs', attributes: { status: 'planning', operation: 'plan-only', 'created-at': '2026-01-01T00:00:00Z' } };
+  let unavailable = !hadHistory;
+  vi.spyOn(apiClient, 'get').mockImplementation(path => {
+    if (path === '/organizations/acme/workspaces/sample') {
+      return Promise.resolve({ data: { id: 'ws-one', type: 'workspaces', attributes: { name: 'sample' } } });
+    }
+    if (path.startsWith('/workspaces/ws-one/runs?')) {
+      if (unavailable) return Promise.reject(Object.assign(new Error('Unavailable'), { status: 500 }));
+      return Promise.resolve({ data: [run] });
+    }
+    return Promise.resolve({ data: [] });
+  });
+  const client = renderWorkspace({ seedWorkspace: false, search: '?tab=runs' });
+  const runLink = { name: 'Plan Only run-one' };
+  if (hadHistory) {
+    expect(await screen.findByRole('link', runLink)).toBeVisible();
+    unavailable = true;
+    await act(() => client.refetchQueries({ queryKey: ['workspace-detail', 'acme', 'sample'] }));
+    expect(screen.getByRole('link', runLink)).toBeVisible();
+  }
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Could not load run history');
+  expect(screen.queryByText('No runs found.')).not.toBeInTheDocument();
+
+  unavailable = false;
+  await userEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+  await waitFor(() => { expect(screen.queryByRole('alert')).not.toBeInTheDocument(); });
+  expect(await screen.findByRole('link', runLink)).toBeVisible();
+});
+
 it('shows empty tabs for a workspace without state', async () => {
   vi.spyOn(apiClient, 'get').mockRejectedValue(Object.assign(new Error('No state'), { status: 404 }));
   renderWorkspace();
@@ -102,6 +133,45 @@ it('shows empty tabs for a workspace without state', async () => {
   expect(screen.getByText('No outputs available.')).toBeInTheDocument();
   await userEvent.click(screen.getByRole('tab', { name: 'States' }));
   expect(screen.getByText('No state versions found.')).toBeInTheDocument();
+});
+
+it('shows the first state version when a run poll sees the apply finish', async () => {
+  const version = {
+    id: 'sv-one', type: 'state-versions', attributes: { 'state-version': 1, 'created-at': '2026-01-01T00:00:00Z' },
+  };
+  let applied = false;
+  vi.spyOn(apiClient, 'get').mockImplementation(path => {
+    if (path === '/organizations/acme/workspaces/sample') {
+      return Promise.resolve({ data: { id: 'ws-one', type: 'workspaces', attributes: { name: 'sample' } } });
+    }
+    if (path.startsWith('/workspaces/ws-one/runs?')) {
+      return Promise.resolve({ data: [{
+        id: 'run-one', type: 'runs',
+        attributes: { status: applied ? 'applied' : 'applying', operation: 'plan-and-apply', 'created-at': '2026-01-01T00:00:00Z' },
+      }] });
+    }
+    if (path.startsWith('/workspaces/ws-one/state-versions?')) return Promise.resolve({ data: applied ? [version] : [] });
+    if (path === '/state-versions/sv-one') return Promise.resolve({ data: version });
+    return Promise.resolve({ data: [] });
+  });
+  vi.useFakeTimers();
+  try {
+    renderWorkspace({ seedWorkspace: false, search: '?tab=runs' });
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(screen.getByText('Applying')).toBeVisible();
+    const statesTab = screen.getByRole('tab', { name: 'States' });
+    fireEvent.mouseDown(statesTab, { button: 0 });
+    expect(screen.getByText('No state versions found.')).toBeVisible();
+
+    applied = true;
+    await act(() => vi.advanceTimersByTimeAsync(5010));
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Runs' }), { button: 0 });
+    expect(screen.getByText('Applied')).toBeVisible();
+    fireEvent.mouseDown(statesTab, { button: 0 });
+    expect(screen.getByRole('link', { name: /State version #1/ })).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('shows state versions after retrying a failed list', async () => {
@@ -113,7 +183,7 @@ it('shows state versions after retrying a failed list', async () => {
     if (path === '/organizations/acme/workspaces/sample') {
       return Promise.resolve({ data: { id: 'ws-one', type: 'workspaces', attributes: { name: 'sample' } } });
     }
-    if (path === '/workspaces/ws-one/state-versions') {
+    if (path.startsWith('/workspaces/ws-one/state-versions?')) {
       listRequests++;
       if (listRequests === 1) {
         return Promise.reject(Object.assign(new Error('Unavailable'), { status: 500 }));
@@ -187,7 +257,7 @@ it('loads outputs after a workspace refresh observes a new state version', async
     if (path === '/organizations/acme/workspaces/sample') {
       return Promise.resolve({ data: { id: 'ws-one', type: 'workspaces', attributes: { name: 'sample' } } });
     }
-    if (path === '/workspaces/ws-one/state-versions') return Promise.resolve({ data: [state] });
+    if (path.startsWith('/workspaces/ws-one/state-versions?')) return Promise.resolve({ data: [state] });
     if (path === `/state-versions/${state.id}`) return Promise.resolve({ data: state });
     if (path === '/workspaces/ws-one/current-state-version-outputs') {
       if (version === 1) return Promise.reject(Object.assign(new Error(detail), { status: 422 }));

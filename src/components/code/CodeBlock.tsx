@@ -4,12 +4,13 @@ import { useState, type CSSProperties } from 'react';
 import { toast } from '@/lib/toast';
 import { DocsCodeBlock } from 'vhcopress/renderer';
 import { JsonTokens } from '@/components/code/JsonSyntaxHighlighter';
+import { InventoryOutputTokens } from '@/components/code/InventoryOutputTokens';
 import { cn } from '@/lib/utils';
 
 export interface CodeBlockProps {
   /** The exact text shown and copied. */
   code: string;
-  /** Shown lowercase in the header. `json` is coloured with the platform JSON palette. */
+  /** Shown lowercase in the header. `json` and `ansible-inventory` output are coloured with the platform palette. */
   language?: string;
   /** Any CSS length. The body scrolls beyond it. `none` removes the limit. */
   maxHeight?: string;
@@ -49,7 +50,7 @@ export function CodeBlock({ code, language = 'text', maxHeight = '24rem', label,
           aria-label={label ?? `${language} code`}
           tabIndex={0}
         >
-          <pre className="text-foreground"><code>{language === 'json' ? <JsonTokens json={code} /> : code}</code></pre>
+          <pre className={cn('text-foreground', language === 'ansible-inventory' && 'w-full! whitespace-pre-wrap! wrap-anywhere')}><code>{language === 'json' ? <JsonTokens json={code} /> : language === 'ansible-inventory' ? <InventoryOutputTokens output={code} /> : code}</code></pre>
         </div>
       </DocsCodeBlock>
     </div>

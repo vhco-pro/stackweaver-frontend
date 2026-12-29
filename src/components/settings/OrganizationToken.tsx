@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import { ReadError } from '@/components/layout/ReadError';
+import { useMountEffect } from '@/hooks/useMountEffect';
+import { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { organizationsApi, type OrgToken } from '@/api/client';
 import { Button } from '@/components/ui/button';
@@ -20,14 +22,25 @@ import { toast } from '@/lib/toast';
  * token (tfe_organization_token) and, when tokenType='audit-trails', the distinct read-only audit-trail
  * token singleton (tfe_audit_trail_token). label ('organization' / 'audit trail') drives the copy.
  */
-export function OrganizationToken({ orgName, tokenType, label = 'organization' }: { orgName: string; tokenType?: string; label?: string }) {
+type OrganizationTokenProps = { orgName: string; tokenType?: string; label?: string };
+
+export function OrganizationToken(props: OrganizationTokenProps) {
+  return <OrganizationTokenCard key={JSON.stringify([props.orgName, props.tokenType])} {...props} />;
+}
+
+function OrganizationTokenCard({ orgName, tokenType, label = 'organization' }: OrganizationTokenProps) {
+  const mounted = useRef(false);
+  useMountEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  });
   const queryClient = useQueryClient();
   const [revealed, setRevealed] = useState<OrgToken | null>(null);
   // The action waiting on its confirmation dialog.
   const [confirming, setConfirming] = useState<'regenerate' | 'revoke' | null>(null);
   const queryKey = ['orgToken', orgName, tokenType ?? 'default'];
 
-  const { data: token, isLoading } = useQuery({
+  const { data: token, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey,
     queryFn: () => organizationsApi.getToken(orgName, tokenType),
     enabled: !!orgName,
@@ -37,6 +50,7 @@ export function OrganizationToken({ orgName, tokenType, label = 'organization' }
     mutationFn: () => organizationsApi.createToken(orgName, tokenType),
     onSuccess: (created) => {
       setRevealed(created);
+      queryClient.setQueryData(queryKey, { ...created, token: undefined });
       void queryClient.invalidateQueries({ queryKey });
     },
     onError: (err: unknown) => {
@@ -65,13 +79,16 @@ export function OrganizationToken({ orgName, tokenType, label = 'organization' }
     }
   };
 
-  // Replacing an existing token asks first; the mutation then runs only from the dialog.
-  const regenerate = () => {
-    if (token) {
+  const generate = async () => {
+    const latest = await refetch();
+    if (!mounted.current) return;
+    if (latest.isError) {
+      toast.error('Could not check for an existing token. Nothing was generated.');
+    } else if (latest.data) {
       setConfirming('regenerate');
-      return;
+    } else if (latest.data === null) {
+      createMutation.mutate();
     }
-    createMutation.mutate();
   };
 
   const revoke = () => {
@@ -117,6 +134,8 @@ export function OrganizationToken({ orgName, tokenType, label = 'organization' }
       {/* Current token state */}
       {isLoading ? (
         <div className="flex items-center gap-2 text-muted-foreground text-sm"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</div>
+      ) : isError ? (
+        <ReadError message={`Could not load the ${label} token`} fetching={isFetching} retry={() => { void refetch(); }} />
       ) : token ? (
         <Surface variant="panel" glow="purple" className="p-6">
           <div className="flex items-start justify-between gap-4">
@@ -134,7 +153,7 @@ export function OrganizationToken({ orgName, tokenType, label = 'organization' }
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" onClick={regenerate} disabled={createMutation.isPending} className="gap-2">
+              <Button variant="outline" size="sm" onClick={() => { setConfirming('regenerate'); }} disabled={createMutation.isPending} className="gap-2">
                 {createMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
                 Regenerate
               </Button>
@@ -151,7 +170,7 @@ export function OrganizationToken({ orgName, tokenType, label = 'organization' }
             <AlertTriangle className="h-4 w-4 text-muted-foreground" />
             No {label} token yet.
           </div>
-          <GradientButton ramp="app" onClick={() => { createMutation.mutate(); }} disabled={createMutation.isPending}
+          <GradientButton ramp="app" onClick={() => { void generate(); }} disabled={createMutation.isPending || isFetching || token !== null}
             className="w-auto px-4 py-2 gap-2">
             {createMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <KeyRound className="h-4 w-4" />}
             Generate token

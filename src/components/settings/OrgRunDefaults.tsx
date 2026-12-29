@@ -46,7 +46,8 @@ function formFrom(org: Organization): Form {
 export function OrgRunDefaults({ orgName, org }: { orgName: string; org: Organization }) {
   const queryClient = useQueryClient();
   // Keyed by the saved values, so a save or another tab's edit resets the form.
-  const savedKey = JSON.stringify(formFrom(org));
+  const saved = formFrom(org);
+  const savedKey = JSON.stringify(saved);
   const [state, setState] = useState<{ key: string; form: Form }>({ key: savedKey, form: formFrom(org) });
   const form = state.key === savedKey ? state.form : formFrom(org);
   const set = (patch: Partial<Form>) => { setState({ key: savedKey, form: { ...form, ...patch } }); };
@@ -69,14 +70,14 @@ export function OrgRunDefaults({ orgName, org }: { orgName: string; org: Organiz
           attributes: {
             // Only a changed timeout is sent: one stored above a maximum that was lowered since would be
             // refused, and with it whatever else is saved.
-            ...(platform?.deployment?.provider_lock_mode_default && form.providerLock !== formFrom(org).providerLock && {
+            ...(platform?.deployment?.provider_lock_mode_default && form.providerLock !== saved.providerLock && {
               'provider-lock-mode': form.providerLock,
             }),
             ...(timeoutChanged && { 'run-timeout': timeout.seconds ?? 0 }),
-            'tofu-run-image-id': form.tofuImage,
-            'ansible-run-image-id': form.ansibleImage,
-            'identity-binding-id': form.bindingId,
-            'cache-size-limit': cache.bytes ?? 0,
+            ...(form.tofuImage !== saved.tofuImage && { 'tofu-run-image-id': form.tofuImage }),
+            ...(form.ansibleImage !== saved.ansibleImage && { 'ansible-run-image-id': form.ansibleImage }),
+            ...(form.bindingId !== saved.bindingId && { 'identity-binding-id': form.bindingId }),
+            ...(form.cacheGiB !== saved.cacheGiB && { 'cache-size-limit': cache.bytes ?? 0 }),
           },
         },
       }),

@@ -8,7 +8,7 @@ export type SyncState = 'success' | 'syncing' | 'failed' | 'canceled' | 'never' 
 
 // Maps the raw API strings → a small UI state:
 //   "successful"            → 'success'
-//   "syncing" | "pending"   → 'syncing'   (pending is the pre-sync transient)
+//   "syncing" | "pending" | "running" → 'syncing' (pending is the pre-sync transient; a sync run is running)
 //   "failed"                → 'failed'
 //   "canceled"              → 'canceled'  (an edit or delete stopped the sync; the error says why)
 //   "never_synced"          → 'never'     (inventory sources only)
@@ -19,6 +19,7 @@ export function normalizeSyncState(status?: string): SyncState {
       return 'success';
     case 'syncing':
     case 'pending':
+    case 'running':
       return 'syncing';
     case 'failed':
       return 'failed';

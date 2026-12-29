@@ -1,0 +1,127 @@
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
+
+// The team members dialog must only ever act on the members of the team it is open for.
+
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { organizationMembershipsApi, teamsApi, type Team } from '@/api/client';
+import UsersSettings from './Users';
+
+vi.mock('@/api/client', () => ({
+  organizationMembershipsApi: { list: vi.fn(), create: vi.fn(), delete: vi.fn() },
+  teamsApi: {
+    list: vi.fn(),
+    listOrganizationMemberships: vi.fn(),
+    addOrganizationMemberships: vi.fn(),
+    removeOrganizationMemberships: vi.fn(),
+  },
+}));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+
+// The organization's list carries more than the team's, so its shape serves both calls.
+type Membership = Awaited<ReturnType<typeof organizationMembershipsApi.list>>['data'][number];
+const membership = (id: string) =>
+  ({ id, role: 'member', user: { id, email: `${id}@example.com`, name: id } }) as unknown as Membership;
+const team = (id: string) => ({ id, name: id, visibility: 'organization', 'users-count': 1 }) as unknown as Team;
+
+async function openTeams() {
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })}>
+      <MemoryRouter initialEntries={['/app/acme/settings/users']}>
+        <Routes>
+          <Route path="/app/:orgName/settings/users" element={<UsersSettings />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await user.click(await screen.findByRole('tab', { name: /teams/i }));
+  return user;
+}
+
+const openMembers = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+  await user.click(await screen.findByRole('button', { name: `Manage members of ${name}` }));
+  return within(await screen.findByRole('dialog'));
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(organizationMembershipsApi.list).mockResolvedValue({ data: [membership('ann'), membership('bob')].map((row) => ({ ...row, user: row.user, teams: undefined })), meta: undefined });
+  vi.mocked(teamsApi.list).mockResolvedValue({ data: [team('alpha'), team('beta')], meta: undefined });
+});
+
+describe('Users: the team members dialog', () => {
+  it('shows an error, and nothing to save, when the members of the second team do not load', async () => {
+    vi.mocked(teamsApi.listOrganizationMemberships).mockImplementation((id) =>
+      id === 'alpha' ? Promise.resolve({ data: [membership('ann')] }) : Promise.reject(new Error('unavailable')));
+    const user = await openTeams();
+
+    const alpha = await openMembers(user, 'alpha');
+    expect(await alpha.findByText('Current Member')).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await waitFor(() => { expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); });
+
+    const beta = await openMembers(user, 'beta');
+    expect(await beta.findByText('Could not load the team members')).toBeInTheDocument();
+    expect(beta.queryByText('Current Member')).not.toBeInTheDocument();
+    expect(beta.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(beta.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
+  });
+
+  it('adds and removes against the open team, from its own members', async () => {
+    let members = [membership('ann')];
+    vi.mocked(teamsApi.listOrganizationMemberships).mockImplementation(() => Promise.resolve({ data: members }));
+    vi.mocked(teamsApi.addOrganizationMemberships).mockImplementation(() => {
+      members = [membership('ann'), membership('bob')];
+      return Promise.resolve({} as Awaited<ReturnType<typeof teamsApi.addOrganizationMemberships>>);
+    });
+    vi.mocked(teamsApi.removeOrganizationMemberships).mockImplementation(() => {
+      members = [membership('bob')];
+      return Promise.resolve({} as Awaited<ReturnType<typeof teamsApi.removeOrganizationMemberships>>);
+    });
+    const user = await openTeams();
+
+    const beta = await openMembers(user, 'beta');
+    await user.click(await beta.findByRole('checkbox', { name: 'Select ann@example.com' }));
+    await user.click(beta.getByRole('checkbox', { name: 'Select bob@example.com' }));
+    await user.click(beta.getByRole('button', { name: 'Save Changes' }));
+
+    await waitFor(() => { expect(teamsApi.removeOrganizationMemberships).toHaveBeenCalledWith('beta', ['ann']); });
+    expect(teamsApi.addOrganizationMemberships).toHaveBeenCalledWith('beta', ['bob']);
+    await waitFor(() => {
+      expect(beta.getByRole('checkbox', { name: 'Select bob@example.com' })).toBeChecked();
+      expect(beta.getByRole('checkbox', { name: 'Select ann@example.com' })).not.toBeChecked();
+    });
+  });
+
+  it('refreshes the saved roster after the addition succeeds and the removal is refused', async () => {
+    const members = [membership('ann')];
+    vi.mocked(teamsApi.listOrganizationMemberships).mockImplementation(() => Promise.resolve({ data: [...members] }));
+    vi.mocked(teamsApi.addOrganizationMemberships).mockImplementation(() => {
+      members.push(membership('bob'));
+      return Promise.resolve({} as Awaited<ReturnType<typeof teamsApi.addOrganizationMemberships>>);
+    });
+    vi.mocked(teamsApi.removeOrganizationMemberships).mockRejectedValue(new Error('Removal refused'));
+    const user = await openTeams();
+    const dialog = await openMembers(user, 'beta');
+    const ann = await dialog.findByRole('checkbox', { name: 'Select ann@example.com' });
+    await user.click(ann);
+    await user.click(dialog.getByRole('checkbox', { name: 'Select bob@example.com' }));
+    await user.click(dialog.getByRole('button', { name: 'Save Changes' }));
+
+    expect(teamsApi.removeOrganizationMemberships).toHaveBeenCalledWith('beta', ['ann']);
+    await waitFor(() => {
+      expect(dialog.getByRole('checkbox', { name: 'Select ann@example.com' })).toBeChecked();
+      expect(dialog.getByRole('checkbox', { name: 'Select bob@example.com' })).toBeChecked();
+      expect(dialog.getAllByText('Current Member')).toHaveLength(2);
+    });
+
+    await user.click(dialog.getByRole('checkbox', { name: 'Select ann@example.com' }));
+    await user.click(dialog.getByRole('button', { name: 'Save Changes' }));
+    expect(teamsApi.removeOrganizationMemberships).toHaveBeenCalledTimes(2);
+    expect(teamsApi.addOrganizationMemberships).toHaveBeenCalledTimes(1);
+  });
+});

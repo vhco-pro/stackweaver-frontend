@@ -6,7 +6,7 @@
 // the active window read-only against an API whose PATCH does not write it.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, within, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -87,6 +87,93 @@ afterEach(() => { vi.useRealTimers(); });
 // The editor's tests drive the form through userEvent: about 1 s each alone, and past vitest's 5 s
 // default under the full suite on a loaded host, so each gets 15 s.
 describe('Schedule editor', { timeout: 15_000 }, () => {
+  it.each([
+    ['Ends', 'Enter the date and time as YYYY-MM-DD HH:MM.'],
+    ['Run time', 'Enter the time as HH:MM.'],
+  ])('saves nothing while %s holds text it cannot read', async (label, message) => {
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(schedule({ 'cron-expression': '0 6 * * *' }));
+    const user = userEvent.setup();
+    renderAt('/app/acme/ansible/schedules/sched-1/edit');
+    const field = await screen.findByLabelText(label);
+    await user.clear(field);
+    await user.type(field, 'next friday');
+    await user.click(screen.getByRole('button', { name: /^Save/ }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(ansibleSchedulesApi.update).not.toHaveBeenCalled();
+    expect(field).toHaveValue('next friday');
+  });
+
+  it.each([
+    ['Edit as cron', 'Run time', '0 6 * * *', '0 8 * * *'],
+    ['Cron', 'Run time', '0 6 * * *', '0 8 * * *'],
+    ['Cron', 'Last run', '0 6-20/2 * * *', '0 6-8/2 * * *'],
+  ])('does not convert with %s when %s is empty', async (entry, label, cron, corrected) => {
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(schedule({ 'cron-expression': cron }));
+    const user = userEvent.setup();
+    renderAt('/app/acme/ansible/schedules/sched-1/edit');
+    const field = await screen.findByLabelText(label);
+    await user.clear(field);
+    const switchToCron = () => user.click(screen.getByRole('button', { name: entry }));
+    await switchToCron();
+    expect(screen.queryByRole('textbox', { name: 'Cron expression' })).not.toBeInTheDocument();
+    expect(screen.getByText('Enter a time.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+    expect(ansibleSchedulesApi.update).not.toHaveBeenCalled();
+
+    await user.type(field, '08:00');
+    await switchToCron();
+    expect(screen.getByRole('textbox', { name: 'Cron expression' })).toHaveValue(corrected);
+  });
+
+  it('keeps an unreadable time visible when converting to cron', async () => {
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(schedule({ 'cron-expression': '0 6 * * *' }));
+    const user = userEvent.setup();
+    renderAt('/app/acme/ansible/schedules/sched-1/edit');
+    const field = await screen.findByLabelText<HTMLInputElement>('Run time');
+    await user.click(field);
+    field.select();
+    await user.paste('later');
+    expect(field).toHaveValue('later');
+    await user.click(screen.getByRole('button', { name: 'Edit as cron' }));
+    expect(screen.queryByRole('textbox', { name: 'Cron expression' })).not.toBeInTheDocument();
+    expect(screen.getByText('Enter the time as HH:MM.')).toBeVisible();
+    expect(field).toHaveValue('later');
+  });
+
+  it.each([
+    ['Run time', '0 6 * * *', '0 8 * * *'],
+    ['First run', '0 6-20/2 * * *', '0 8-20/2 * * *'],
+    ['Last run', '0 6-20/2 * * *', '0 6-8/2 * * *'],
+  ])('requires %s when it is part of the active recurrence', async (label, cron, corrected) => {
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(schedule({ 'cron-expression': cron }));
+    const user = userEvent.setup();
+    renderAt('/app/acme/ansible/schedules/sched-1/edit');
+    const field = await screen.findByLabelText(label);
+    await user.clear(field);
+    await user.click(screen.getByRole('button', { name: /^Save/ }));
+    expect(ansibleSchedulesApi.update).not.toHaveBeenCalled();
+    expect(screen.getByText('Enter a time.')).toBeInTheDocument();
+    expect(field).toHaveValue('');
+
+    await user.type(field, '08:00');
+    await user.click(screen.getByRole('button', { name: /^Save/ }));
+    expect(ansibleSchedulesApi.update).toHaveBeenCalledWith('sched-1', { cron: corrected });
+  });
+
+  // The browser's own field reports a half-typed date as badInput, with an empty value.
+  it('saves nothing while the browser reports a half-typed date', async () => {
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(schedule({ 'cron-expression': '0 6 * * *' }));
+    const user = userEvent.setup();
+    renderAt('/app/acme/ansible/schedules/sched-1/edit');
+    const field = await screen.findByLabelText('Ends');
+    Object.defineProperty(field, 'validity', { value: { badInput: true, customError: false } });
+    Object.defineProperty(field, 'validationMessage', { value: 'Please enter a valid value.' });
+    await user.type(screen.getByLabelText(/^Name/), ' two');
+    await user.click(screen.getByRole('button', { name: /^Save/ }));
+    expect(await screen.findByText('Please enter a valid value.')).toBeInTheDocument();
+    expect(ansibleSchedulesApi.update).not.toHaveBeenCalled();
+  });
+
   it('offers every type the API lists, each with its own target picker', async () => {
     const user = userEvent.setup();
     renderAt('/app/acme/ansible/schedules/new');
@@ -120,6 +207,51 @@ describe('Schedule editor', { timeout: 15_000 }, () => {
     const types = await screen.findByRole('group', { name: 'Schedule type' });
     await waitFor(() => { expect(within(types).getAllByRole('button')).toHaveLength(4); });
     expect(within(types).queryByRole('button', { name: 'VCS inventory sync' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { secondPageFails: false, scenario: 'on the first attempt' },
+    { secondPageFails: true, scenario: 'after retrying a failed second page' },
+  ])('can schedule an inventory source on the second page $scenario', async ({ secondPageFails }) => {
+    let failPageTwo = secondPageFails;
+    const source = (number: number) => ({
+      id: `src-${number}`, type: 'inventory-sources', attributes: { name: `source-${number}`, enabled: true },
+      relationships: { inventory: { data: { id: 'inv-1', type: 'ansible-inventories' } } },
+    });
+    vi.mocked(ansibleInventorySourcesApi.list).mockImplementation((id, options) => {
+      if (id !== 'inv-1') return Promise.resolve({ data: [] });
+      const page = options?.page ?? 1;
+      if (page === 2 && failPageTwo) return Promise.reject(new Error('Service unavailable'));
+      return Promise.resolve({
+        data: page === 1 ? Array.from({ length: 100 }, (_, i) => source(i + 1)) : [source(101)],
+        meta: { pagination: {
+          'current-page': page, 'page-size': 100, 'prev-page': page === 1 ? null : 1,
+          'next-page': page === 1 ? 2 : null, 'total-pages': 2, 'total-count': 101,
+        } },
+      });
+    });
+    vi.mocked(ansibleSchedulesApi.create).mockResolvedValue(schedule({ name: 'late-source-sync' }));
+    const user = userEvent.setup();
+    renderAt('/app/acme/ansible/schedules/new?type=inventory_source');
+    fireEvent.change(await screen.findByLabelText(/Name/), { target: { value: 'late-source-sync' } });
+    if (secondPageFails) {
+      await waitFor(() => {
+        expect(ansibleInventorySourcesApi.list).toHaveBeenCalledWith('inv-1', { page: 2, pageSize: 100 });
+      });
+      expect(await screen.findByRole('alert')).toHaveTextContent('Some inventory sources could not be loaded.');
+      failPageTwo = false;
+      await user.click(screen.getByRole('button', { name: 'Retry loading inventory sources' }));
+      await waitFor(() => { expect(screen.queryByRole('alert')).not.toBeInTheDocument(); });
+    }
+    await user.click(screen.getByRole('combobox', { name: /Inventory sync/ }));
+    expect(await screen.findByRole('option', { name: 'production / source-1' })).toBeInTheDocument();
+    await user.click(await screen.findByText('production / source-101'));
+    await user.click(screen.getByRole('button', { name: 'Create schedule' }));
+
+    await screen.findByText('detail page');
+    expect(ansibleSchedulesApi.create).toHaveBeenCalledWith('acme', expect.objectContaining({
+      type: 'inventory_source', inventory_source_id: 'src-101',
+    }));
   });
 
   it('creates a schedule from the builder, defaulting to the browser zone, and previews its runs', async () => {

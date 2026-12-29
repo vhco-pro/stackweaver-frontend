@@ -34,6 +34,7 @@ import { VcsConnectionLoadError } from '@/components/vcs/VcsConnectionLoadError'
 import { VcsRepoBranchPicker } from '@/components/vcs/VcsRepoBranchPicker';
 import { registeredPlaybookLabel } from './playbook-selection';
 import { useVcsRepoBrowser } from './useVcsRepoBrowser';
+import { StatusPill } from '@/components/ui/status-pill';
 
 interface PlaybookImportWizardProps {
   open: boolean;
@@ -165,10 +166,10 @@ export function PlaybookImportWizard({ open, onOpenChange, organizationName, def
         {result ? (
           <div className="min-h-0 flex-1 space-y-3 overflow-y-auto py-2">
             <div className="flex gap-2">
-              <Badge variant="secondary"><CheckCircle2 className="h-3 w-3 mr-1" />{result.meta.created} created</Badge>
-              <Badge variant="outline"><SkipForward className="h-3 w-3 mr-1" />{result.meta.skipped} skipped</Badge>
+              <StatusPill tone="ok" icon={CheckCircle2}>{result.meta.created} created</StatusPill>
+              <StatusPill tone="idle" icon={SkipForward}>{result.meta.skipped} skipped</StatusPill>
               {result.meta.failed > 0 && (
-                <Badge variant="destructive"><XCircle className="h-3 w-3 mr-1" />{result.meta.failed} failed</Badge>
+                <StatusPill tone="fail" icon={XCircle}>{result.meta.failed} failed</StatusPill>
               )}
             </div>
             <div className="space-y-1">

@@ -2,7 +2,7 @@
 
 import { RepositoryRename, RepositoryStatusNotice } from '@/components/vcs/RepositoryStatusNotice';
 import { useCallback, useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   isWorkspaceUnsafeDeleteConflict,
@@ -19,8 +19,8 @@ import {
   type Variable,
   type VariableSet
 } from '@/api/client';
-import { getRunFromJsonApi, type JsonApiResource } from '@/utils/jsonapi';
-import { calculateRunDuration, isRunActive, runMatchesStatusFilter, workspaceRunsPollInterval } from './WorkspaceDetail.helpers';
+import { getRunFromJsonApi } from '@/utils/jsonapi';
+import { calculateRunDuration, isRunActive, listedRuns, runMatchesStatusFilter, workspaceRunsPollInterval, type RunStatusFilter } from './WorkspaceDetail.helpers';
 import { useNow } from '@/hooks/useNow';
 // READMEs are untrusted: vhcopress renders them without raw HTML (no trustedHtml).
 import { MarkdownRenderer } from 'vhcopress/renderer';
@@ -46,6 +46,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { GradientButton } from '@/components/ui/gradient-button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { KeptStateList } from '@/components/runs/KeptStates';
+import { ReadError } from '@/components/layout/ReadError';
+import { Pager } from '@/components/ui/pager';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge } from '@/components/ui/badge';
@@ -288,9 +290,13 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
     if (selected.right > visible.right) list.scrollLeft += selected.right - visible.right + 4;
   }, [activeTab]);
 
-  // Main data fetch: workspace + runs + state versions + variables + variable sets + platform keys
+  const [requestedRunsPage, setRunsPage] = useState(1);
+  const [requestedStatesPage, setStatesPage] = useState(1);
+
+  // Workspace details and settings
+  const workspaceDetailKey = ['workspace-detail', orgName, workspaceName] as const;
   const { isLoading: loading, isFetching, isError: workspaceReadError, data: workspaceData, refetch: refetchData } = useQuery({
-    queryKey: ['workspace-detail', orgName, workspaceName],
+    queryKey: workspaceDetailKey,
     queryFn: async () => {
       console.log('WorkspaceDetail: Fetching workspace', { orgName, workspaceName });
       const workspaceRes = await workspacesApi.get(orgName!, workspaceName!);
@@ -303,44 +309,12 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
       }
 
       // Fetch all data in parallel
-      const [runsRes, statesRes, varsRes, varSetsRes, platformKeysRes] = await Promise.all([
-        runsApi.list(workspaceRes.id).catch(() => ({ data: [], meta: {} })),
+      const [statesRes, varsRes, varSetsRes, platformKeysRes] = await Promise.all([
         stateVersionsApi.list(workspaceRes.id).catch(() => null),
         variablesApi.list(workspaceRes.id).catch(() => []),
         orgName ? variableSetsApi.list(orgName).catch(() => []) : Promise.resolve([]),
         variablesApi.getPlatformVariableKeys(workspaceRes.id).catch(() => []),
       ]);
-      
-      // Convert JSON:API format to Run objects
-      const runsData = Array.isArray(runsRes?.data) ? runsRes.data : [];
-      const fetchedRuns = runsData.map((resource: JsonApiResource) => getRunFromJsonApi(resource));
-      
-      // Filter out legacy apply runs that are part of a plan-and-apply flow
-      // For plan-and-apply runs, we only show the single plan-and-apply run, not separate apply runs
-      const filteredRuns = fetchedRuns.filter((run: Run) => {
-        // Keep all plan-and-apply, plan-only, and destroy runs
-        if (run.operation === 'plan-and-apply' || run.operation === 'plan-only' || run.operation === 'destroy') {
-          return true;
-        }
-        // For legacy apply runs, check if there's a corresponding plan-and-apply run with the same config version
-        if (run.operation === 'apply' && run.configuration_version_id) {
-          // Check if there's a plan-and-apply run with the same config version created before this apply run
-          const hasPlanAndApplyRun = fetchedRuns.some((r: Run) => 
-            r.operation === 'plan-and-apply' &&
-            r.configuration_version_id === run.configuration_version_id &&
-            new Date(r.created_at) <= new Date(run.created_at)
-          );
-          // Filter out this apply run if there's a corresponding plan-and-apply run
-          return !hasPlanAndApplyRun;
-        }
-        // Keep legacy plan runs (for backward compatibility)
-        return true;
-      });
-      
-      // Deduplicate runs by ID to prevent duplicates from StrictMode double-rendering
-      const uniqueRuns = Array.from(
-        new Map(filteredRuns.map((run: Run) => [run.id, run])).values()
-      );
       
       // Filter variable sets to only show those applicable to this workspace
       // Organization-scoped sets apply to all workspaces (unless filtered by project)
@@ -390,26 +364,35 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
       
       return {
         workspace: workspaceRes,
-        runs: uniqueRuns,
-        stateVersions: statesRes,
+        stateVersions: statesRes?.data ?? null,
+        statesPagination: statesRes?.pagination,
         variables: Array.isArray(varsRes) ? varsRes as Variable[] : [],
         variableSets: filteredSets,
         platformVariableKeys: Array.isArray(platformKeysRes) ? platformKeysRes as string[] : [],
-        offersEmptyApply: offersRunCreateAttribute(runsRes?.meta, 'allow-empty-apply'),
-        runCreateMeta: runsRes?.meta,
       };
     },
     enabled: !!orgName && !!workspaceName,
-    // Poll every 5s while there are active runs, stop when idle
-    refetchInterval: (query) => {
-      const data = query.state.data;
-      if (!data?.runs) return false;
-      return workspaceRunsPollInterval(data.runs);
-    },
   });
 
   // Derive fetched data from the query result
   const workspace = workspaceData?.workspace ?? null;
+  const runHistory = useQuery({
+    // Keep workspace invalidations inclusive of its run history.
+    queryKey: [...workspaceDetailKey, 'runs', workspace?.id],
+    queryFn: workspace ? async ({ queryKey }) => {
+      const runsRes = await runsApi.list(workspace.id);
+      const uniqueRuns = listedRuns(Array.isArray(runsRes?.data) ? runsRes.data : []);
+      const previousRuns = queryClient.getQueryData<{ runs: Run[] }>(queryKey)?.runs;
+      if (previousRuns?.some(previous => isRunActive(previous) &&
+        uniqueRuns.some(run => run.id === previous.id && run.status === 'applied'))) {
+        // The apply publishes its state before it reports completion. Refresh the state list
+        // through the workspace query even when this is the last run poll.
+        void queryClient.invalidateQueries({ queryKey: workspaceDetailKey, exact: true });
+      }
+      return { runs: uniqueRuns, meta: runsRes.meta };
+    } : skipToken,
+    refetchInterval: query => workspaceRunsPollInterval(query.state.data?.runs ?? []),
+  });
   const repository = currentRepository(workspace);
   const { data: project } = useQuery({
     queryKey: ['workspace-project', workspace?.project_id],
@@ -424,8 +407,25 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
     enabled: !!workspace?.id,
   });
   const effectiveVersion = effectiveSettings?.tofu_version;
-  const runs = workspaceData?.runs ?? [];
+  const runs = runHistory.data?.runs ?? [];
   const stateVersions = workspaceData?.stateVersions ?? [];
+  const runsTotalPages = Math.max(1, runHistory.data?.meta?.pagination?.['total-pages'] ?? 1);
+  const statesTotalPages = Math.max(1, workspaceData?.statesPagination?.['total-pages'] ?? 1);
+  const runsPage = Math.min(requestedRunsPage, runsTotalPages);
+  const statesPage = Math.min(requestedStatesPage, statesTotalPages);
+  const olderRuns = useQuery({
+    queryKey: ['workspace-runs', workspace?.id, runsPage],
+    queryFn: async () => listedRuns((await runsApi.list(workspace!.id, runsPage)).data),
+    enabled: !!workspace?.id && activeTab === 'runs' && runsPage > 1,
+    refetchInterval: (query) => workspaceRunsPollInterval(query.state.data ?? []),
+  });
+  const olderStates = useQuery({
+    queryKey: ['workspace-state-versions', workspace?.id, statesPage],
+    queryFn: async () => (await stateVersionsApi.list(workspace!.id, statesPage)).data,
+    enabled: !!workspace?.id && activeTab === 'states' && statesPage > 1,
+  });
+  const pageRuns = runsPage === 1 ? runs : olderRuns.data ?? [];
+  const pageStates = statesPage === 1 ? stateVersions : olderStates.data ?? [];
   const variables = workspaceData?.variables ?? [];
   const variableSets = workspaceData?.variableSets ?? [];
   const platformVariableKeys = workspaceData?.platformVariableKeys ?? [];
@@ -512,8 +512,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
         if (run?.id) {
           void navigate(`/app/${orgName}/workspaces/${workspaceName}/runs/${run.id}`);
         } else {
-          // Fallback: reload workspace data
-          void refetchData();
+          void runHistory.refetch();
         }
       })
       .catch((err: unknown) => {
@@ -768,7 +767,9 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
     return `${diffYears} year${diffYears > 1 ? 's' : ''} ago`;
   };
 
-  const filteredRuns = runs.filter(run => {
+  const countRuns = (filter: RunStatusFilter) =>
+    runsTotalPages === 1 ? runs.filter((run) => runMatchesStatusFilter(run, filter)).length : undefined;
+  const filteredRuns = pageRuns.filter(run => {
     const matchesSearch = searchQuery === '' ||
       run.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
       run.operation.toLowerCase().includes(searchQuery.toLowerCase());
@@ -1642,16 +1643,16 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
           <div className="flex items-center justify-between gap-4 max-sm:flex-col max-sm:items-stretch">
             {/* Icon and count only once the full labels no longer fit beside the search */}
             <StatusFilterChips className="sm:flex-1">
-              <StatusFilterChip icon={Layers} label="All" count={runs.length} tone="purple"
+              <StatusFilterChip icon={Layers} label="All" count={runsTotalPages === 1 ? runs.length : runHistory.data?.meta?.pagination?.['total-count'] ?? undefined} tone="purple"
                 active={statusFilter === 'all'} onClick={() => { setStatusFilter('all'); }} />
-              <StatusFilterChip icon={XCircle} label="Errored" count={runs.filter(r => runMatchesStatusFilter(r, 'errored')).length} tone="red"
+              <StatusFilterChip icon={XCircle} label="Errored" count={countRuns('errored')} tone="red"
                 active={statusFilter === 'errored'} onClick={() => { setStatusFilter('errored'); }} />
               <StatusFilterChip icon={Loader2} iconClassName={runs.some(r => runMatchesStatusFilter(r, 'running')) ? 'animate-spin' : undefined}
-                label="Running" count={runs.filter(r => runMatchesStatusFilter(r, 'running')).length} tone="blue"
+                label="Running" count={countRuns('running')} tone="blue"
                 active={statusFilter === 'running'} onClick={() => { setStatusFilter('running'); }} />
-              <StatusFilterChip icon={Pause} label="On Hold" count={runs.filter(r => runMatchesStatusFilter(r, 'on_hold')).length} tone="gray"
+              <StatusFilterChip icon={Pause} label="On Hold" count={countRuns('on_hold')} tone="gray"
                 active={statusFilter === 'on_hold'} onClick={() => { setStatusFilter('on_hold'); }} />
-              <StatusFilterChip icon={CheckCircle2} label="Success" count={runs.filter(r => runMatchesStatusFilter(r, 'success')).length} tone="green"
+              <StatusFilterChip icon={CheckCircle2} label="Success" count={countRuns('success')} tone="green"
                 active={statusFilter === 'success'} onClick={() => { setStatusFilter('success'); }} />
             </StatusFilterChips>
             <div className="flex min-w-0 shrink-0 items-center gap-2">
@@ -1678,7 +1679,21 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
             </div>
           </div>
 
-          {filteredRuns.length === 0 ? (
+          {runsTotalPages > 1 && (
+            <p className="text-sm text-muted-foreground">Search and filters cover the runs on this page.</p>
+          )}
+          {runHistory.isError && (
+            <ReadError message="Could not load run history" retry={() => { void runHistory.refetch(); }} fetching={runHistory.isFetching} />
+          )}
+          {runsPage === 1 && runHistory.isLoading ? (
+            <p role="status" className="text-center py-12 text-muted-foreground">Loading run history...</p>
+          ) : runsPage > 1 && olderRuns.isError ? (
+            <ReadError message="Could not load these runs" fetching={olderRuns.isFetching} retry={() => { void olderRuns.refetch(); }} />
+          ) : runsPage > 1 && olderRuns.isPending ? (
+            <p role="status">Loading runs…</p>
+          ) : filteredRuns.length === 0 && pageRuns.length > 0 ? (
+            <p className="py-12 text-center text-muted-foreground">{runsTotalPages > 1 ? 'No runs on this page match.' : 'No runs match.'}</p>
+          ) : filteredRuns.length === 0 ? !(runsPage === 1 && runHistory.isError) && (
             <div className="text-center py-12 text-muted-foreground border rounded-lg">
               <p>No runs found.</p>
               <p className="text-sm mt-2">Create a run to get started.</p>
@@ -1697,6 +1712,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
               ))}
             </div>
           )}
+          <Pager page={runsPage} totalPages={runsTotalPages} onPageChange={setRunsPage} />
         </TabsContent>
 
         {/* States Tab */}
@@ -1712,14 +1728,18 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
                 Retry state versions
               </Button>
             </div>
-          ) : stateVersions.length === 0 ? (
+          ) : statesPage > 1 && olderStates.isError ? (
+            <ReadError message="Could not load state versions." fetching={olderStates.isFetching} retry={() => { void olderStates.refetch(); }} />
+          ) : statesPage > 1 && olderStates.isPending ? (
+            <p role="status">Loading state versions…</p>
+          ) : pageStates.length === 0 ? (
             <div className="text-center py-12 text-muted-foreground border rounded-lg">
               <p>No state versions found.</p>
               <p className="text-sm mt-2">State versions are created when runs are applied.</p>
             </div>
           ) : (
             <div className="space-y-3">
-              {stateVersions.map((stateVersion) => (
+              {pageStates.map((stateVersion) => (
                 <Link
                   key={stateVersion.id}
                   to={`/app/${orgName}/${workspaceName}/states/${stateVersion.id}`}
@@ -1808,6 +1828,8 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
               ))}
             </div>
           )}
+
+          <Pager page={statesPage} totalPages={statesTotalPages} onPageChange={setStatesPage} />
 
           {workspace?.id && (
             <KeptStateList workspaceId={workspace.id} runsPath={`/app/${orgName}/workspaces/${workspaceName}/runs`} />
@@ -2111,8 +2133,8 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
           workspace={workspace}
           isCreatingRun={isCreatingRun}
           onCreateRun={handleCreateRun}
-          offersEmptyApply={workspaceData?.offersEmptyApply === true}
-          runCreateMeta={workspaceData?.runCreateMeta}
+          offersEmptyApply={offersRunCreateAttribute(runHistory.data?.meta, 'allow-empty-apply')}
+          runCreateMeta={runHistory.data?.meta}
           canWriteRunVariables={workspace.permissions?.['can-update-variable'] === true}
         />
       )}

@@ -6,8 +6,8 @@
 // playbook a job ran once that playbook is deleted: the recorded name marked deleted, no link to
 // it, and no relaunch.
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -29,8 +29,16 @@ vi.mock('@/api/ansible', () => ({
   ansibleWorkflowsApi: { getJob: vi.fn() },
 }));
 
-// The run viewer draws the events; this test is about the page's own alerts.
-vi.mock('./run-viewer/RunView', () => ({ RunView: () => null }));
+// The run viewer draws the events; these tests are about the page, and which slices it hands over.
+vi.mock('./run-viewer/RunView', () => ({
+  RunView: ({ events, siblingSlices }: { events: unknown[]; siblingSlices?: { jobId: string; events: unknown[] }[] }) => (
+    <>
+      <output data-testid="own-events">{events.length}</output>
+      <output data-testid="sibling-slices">{siblingSlices?.map((s) => s.jobId).join(',')}</output>
+      <output data-testid="sibling-events">{siblingSlices?.map((s) => s.events.length).join(',')}</output>
+    </>
+  ),
+}));
 
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
@@ -52,10 +60,10 @@ function jobResource(warnings: unknown[]) {
   };
 }
 
-function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } }), jobId = 'job-1') {
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/app/acme/ansible/jobs/job-1']}>
+      <MemoryRouter initialEntries={[`/app/acme/ansible/jobs/${jobId}`]}>
         <Routes>
           <Route path="/app/:orgName/ansible/jobs/:jobId" element={<JobDetail />} />
           <Route path="/app/acme/ansible/jobs" element={<Link to="job-1">Return to job</Link>} />
@@ -763,4 +771,214 @@ it('shows the image pull reason while a job is running or returned to the pool',
     expect(await screen.findByText(reason)).toBeVisible();
     page.unmount();
   }
+});
+
+describe('JobDetail events', () => {
+  // One `?after=` answer is capped, so a poll that fell behind gets a part of what is left (FDC-04).
+  it('reads on until nothing is left once the job has finished', async () => {
+    const event = (counter: number) => ({ id: `ev-${counter}`, type: 'ansible-job-events', attributes: { counter, stdout: '' } });
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: jobResource([]) });
+    vi.mocked(ansibleJobsApi.getEvents).mockImplementation((_id, opts) => Promise.resolve({
+      data: opts?.after === 5 ? Array.from({ length: 2000 }, (_, i) => event(6 + i)) : opts?.after === 2005 ? [event(2006)] : [],
+    }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['jobEvents', 'job-1'], { events: [{ counter: 5 }], output: '', summary: false, settled: false });
+    renderPage(client);
+    await vi.waitFor(() => { expect(client.getQueryData<{ settled: boolean }>(['jobEvents', 'job-1'])?.settled).toBe(true); });
+    expect(client.getQueryData<{ events: unknown[] }>(['jobEvents', 'job-1'])?.events).toHaveLength(2002);
+  });
+
+  // The cached siblings of one slice are not those of another (FDC-11).
+  it('hands over the other slices after moving from one slice to the next', async () => {
+    const slice = (n: number) => ({ ...jobResource([]), id: `job-${n}`, attributes: { ...jobResource([]).attributes, 'slice-group-id': 'g-1', 'slice-number': n, 'slice-count': 3 } });
+    vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
+    vi.mocked(ansibleJobsApi.get).mockImplementation((id) => Promise.resolve({ data: slice(Number(id.split('-')[1])) }));
+    vi.mocked(ansibleJobsApi.listSliceGroup).mockResolvedValue({ data: [slice(1), slice(2), slice(3)] });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const first = renderPage(client);
+    await vi.waitFor(() => { expect(screen.getByTestId('sibling-slices')).toHaveTextContent('job-2,job-3'); });
+    first.unmount();
+    renderPage(client, 'job-2');
+    await vi.waitFor(() => { expect(screen.getByTestId('sibling-slices')).toHaveTextContent('job-1,job-3'); });
+  });
+});
+
+describe('JobDetail polling', () => {
+  const event = (counter: number, stdout = '') => ({ id: `ev-${counter}`, type: 'ansible-job-events', attributes: { counter, stdout } });
+  const job = (id: string, attributes: Record<string, unknown>) => ({ ...jobResource([]), id, attributes: { ...jobResource([]).attributes, ...attributes } });
+
+  beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  /** Serves `log` as the API does: a first page, then whatever comes after a counter. */
+  const serve = (logs: Record<string, ReturnType<typeof event>[]>) => {
+    vi.mocked(ansibleJobsApi.getEvents).mockReset().mockImplementation((id, params) =>
+      Promise.resolve({ data: logs[id].filter((e) => e.attributes.counter > (params?.after ?? 0)) }));
+  };
+
+  it('keeps reading a canceled job until its launcher reports the end', async () => {
+    const started = new Date(Date.now() - 60_000).toISOString();
+    const logs = { 'job-1': [event(1)] };
+    serve(logs);
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: job('job-1', { status: 'canceled', 'started-at': started, 'finished-at': new Date().toISOString() }) });
+    renderPage();
+    await waitFor(() => { expect(screen.getByTestId('own-events')).toHaveTextContent('1'); });
+
+    logs['job-1'].push(event(2), event(3));
+    await act(() => vi.advanceTimersByTimeAsync(3100));
+    expect(screen.getByTestId('own-events')).toHaveTextContent('3');
+
+    logs['job-1'].push(event(4, 'Stackweaver: the job was canceled.'));
+    await act(() => vi.advanceTimersByTimeAsync(3100));
+    expect(screen.getByTestId('own-events')).toHaveTextContent('4');
+
+    const calls = vi.mocked(ansibleJobsApi.getEvents).mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(ansibleJobsApi.getEvents).toHaveBeenCalledTimes(calls);
+  });
+
+  it.each([
+    ['canceled before it started', { 'finished-at': new Date().toISOString() }],
+    ['canceled 20 minutes ago, with no end reported', { 'started-at': new Date(Date.now() - 30 * 60_000).toISOString(), 'finished-at': new Date(Date.now() - 20 * 60_000).toISOString() }],
+    ['canceled long ago, with no end reported', { 'started-at': '2026-10-16T10:00:00Z', 'finished-at': '2026-10-16T10:05:00Z' }],
+  ])('does not poll a job %s', async (_name, attributes) => {
+    // Its own job: the page remembers when it first saw one canceled.
+    serve({ 'job-8': [event(1)] });
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: job('job-8', { status: 'canceled', ...attributes }) });
+    renderPage(undefined, 'job-8');
+    await waitFor(() => { expect(screen.getByTestId('own-events')).toHaveTextContent('1'); });
+    const calls = vi.mocked(ansibleJobsApi.getEvents).mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(ansibleJobsApi.getEvents).toHaveBeenCalledTimes(calls);
+  });
+
+  it('follows a slice that is still running, and reads only its new events', async () => {
+    const slice = (n: number, status: string) => job(`job-${n}`, { status, 'slice-group-id': 'g-1', 'slice-number': n, 'slice-count': 2 });
+    const logs = { 'job-1': [event(1)], 'job-2': [event(1)] };
+    serve(logs);
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: slice(1, 'successful') });
+    let status = 'running';
+    vi.mocked(ansibleJobsApi.listSliceGroup).mockImplementation(() => Promise.resolve({ data: [slice(1, 'successful'), slice(2, status)] }));
+    renderPage();
+    await waitFor(() => { expect(screen.getByTestId('sibling-events')).toHaveTextContent('1'); });
+
+    logs['job-2'].push(event(2));
+    status = 'failed';
+    vi.mocked(ansibleJobsApi.getEvents).mockClear();
+    await act(() => vi.advanceTimersByTimeAsync(5100));
+    expect(screen.getByTestId('sibling-events')).toHaveTextContent('2');
+    const reads = vi.mocked(ansibleJobsApi.getEvents).mock.calls.filter(([id]) => id === 'job-2');
+    expect(reads.map(([, params]) => params?.after)).toEqual([1, 2]);
+
+    vi.mocked(ansibleJobsApi.listSliceGroup).mockClear();
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(ansibleJobsApi.listSliceGroup).not.toHaveBeenCalled();
+  });
+
+  it('stops when the API answers the same events again', async () => {
+    serve({ 'job-1': [event(1)] });
+    vi.mocked(ansibleJobsApi.getEvents).mockImplementation(() => Promise.resolve({ data: [event(1)] }));
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: job('job-1', { status: 'successful' }) });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['jobEvents', 'job-1'], { events: [{ counter: 1 }], output: '', summary: false, settled: false });
+    renderPage(client);
+    await waitFor(() => { expect(client.getQueryData<{ settled: boolean }>(['jobEvents', 'job-1'])?.settled).toBe(true); });
+    expect(screen.getByTestId('own-events')).toHaveTextContent('1');
+  });
+
+  it('keeps reading a fresh cancel when the browser clock is ahead of the server', async () => {
+    const logs = { 'job-7': [event(1)] };
+    serve(logs);
+    // Almost at the age that ends a cancel at first sight, so a poll that judged the age again would stop.
+    const justUnderTheLimit = new Date(Date.now() - (9 * 60_000 + 50_000)).toISOString();
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: job('job-7', { status: 'canceled', 'started-at': justUnderTheLimit, 'finished-at': justUnderTheLimit }) });
+    renderPage(undefined, 'job-7');
+    await waitFor(() => { expect(screen.getByTestId('own-events')).toHaveTextContent('1'); });
+    await act(() => vi.advanceTimersByTimeAsync(27_000));
+    logs['job-7'].push(event(2));
+    await act(() => vi.advanceTimersByTimeAsync(3100));
+    expect(screen.getByTestId('own-events')).toHaveTextContent('2');
+
+    await act(() => vi.advanceTimersByTimeAsync(5 * 60_000 + 6000));
+    const calls = vi.mocked(ansibleJobsApi.getEvents).mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(ansibleJobsApi.getEvents).toHaveBeenCalledTimes(calls);
+  });
+
+  it('keeps waiting for a canceled slice when it becomes the selected job', async () => {
+    const justUnderTheLimit = new Date(Date.now() - (9 * 60_000 + 50_000)).toISOString();
+    const first = job('job-1', { 'slice-group-id': 'g-1', 'slice-number': 1, 'slice-count': 2 });
+    const second = job('job-2', {
+      'slice-group-id': 'g-1', 'slice-number': 2, 'slice-count': 2,
+      status: 'canceled', 'started-at': justUnderTheLimit, 'finished-at': justUnderTheLimit,
+    });
+    const logs = { 'job-1': [event(1)], 'job-2': [event(1)] };
+    serve(logs);
+    vi.mocked(ansibleJobsApi.get).mockImplementation((id) => Promise.resolve({ data: id === first.id ? first : second }));
+    vi.mocked(ansibleJobsApi.listSliceGroup).mockResolvedValue({ data: [first, second] });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const page = renderPage(client);
+    await waitFor(() => { expect(screen.getByTestId('sibling-events')).toHaveTextContent('1'); });
+
+    await act(() => vi.advanceTimersByTimeAsync(27_000));
+    page.unmount();
+    renderPage(client, second.id);
+    await waitFor(() => { expect(screen.getByTestId('own-events')).toHaveTextContent('1'); });
+
+    logs['job-2'].push(event(2, 'Stackweaver: the job was canceled.'));
+    await act(() => vi.advanceTimersByTimeAsync(3100));
+    expect(screen.getByTestId('own-events')).toHaveTextContent('2');
+  });
+
+  it.each(['selected job', 'sibling slice'])('keeps reading a running %s after cancellation with a fast browser clock', async (view) => {
+    const sibling = view === 'sibling slice';
+    const id = sibling ? 'job-2' : 'job-1';
+    const serverTime = new Date(Date.now() - 20 * 60_000).toISOString();
+    const first = job('job-1', { 'slice-group-id': 'g-1', 'slice-number': 1, 'slice-count': 2 });
+    let responseJob = job(id, {
+      ...(sibling ? { 'slice-group-id': 'g-1', 'slice-number': 2, 'slice-count': 2 } : {}),
+      status: 'running', 'started-at': serverTime,
+    });
+    const logs = { 'job-1': [event(1)], 'job-2': [event(1)] };
+    serve(logs);
+    vi.mocked(ansibleJobsApi.get).mockImplementation(() => Promise.resolve({ data: sibling ? first : responseJob }));
+    vi.mocked(ansibleJobsApi.listSliceGroup).mockImplementation(() => Promise.resolve({ data: [first, responseJob] }));
+    const output = sibling ? 'sibling-events' : 'own-events';
+    renderPage();
+    await waitFor(() => { expect(screen.getByTestId(output)).toHaveTextContent('1'); });
+
+    responseJob = job(id, { ...responseJob.attributes, status: 'canceled', 'finished-at': serverTime });
+    await act(() => vi.advanceTimersByTimeAsync(6600));
+    expect(screen.getByTestId(output)).toHaveTextContent('1');
+
+    logs[id].push(event(2));
+    await act(() => vi.advanceTimersByTimeAsync(5100));
+    expect(screen.getByTestId(output)).toHaveTextContent('2');
+
+    await act(() => vi.advanceTimersByTimeAsync(5 * 60_000 + 6000));
+    const reads = vi.mocked(ansibleJobsApi.getEvents).mock.calls.filter(([jobId]) => jobId === id).length;
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+    expect(vi.mocked(ansibleJobsApi.getEvents).mock.calls.filter(([jobId]) => jobId === id)).toHaveLength(reads);
+  });
+
+  it('says so when the other slices cannot be refreshed, and keeps what it has', async () => {
+    serve({ 'job-1': [event(1)], 'job-2': [event(1)] });
+    const slice = (n: number, status: string) => job(`job-${n}`, { status, 'slice-group-id': 'g-1', 'slice-number': n, 'slice-count': 2 });
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: slice(1, 'successful') });
+    vi.mocked(ansibleJobsApi.listSliceGroup).mockResolvedValue({ data: [slice(1, 'successful'), slice(2, 'running')] });
+    renderPage();
+    await waitFor(() => { expect(screen.getByTestId('sibling-events')).toHaveTextContent('1'); });
+    vi.mocked(ansibleJobsApi.listSliceGroup).mockRejectedValue(new Error('refused'));
+    await act(() => vi.advanceTimersByTimeAsync(5100));
+    expect(await screen.findByText('Could not load sibling job slices')).toBeInTheDocument();
+    expect(screen.getByTestId('sibling-events')).toHaveTextContent('1');
+  });
+
+  it('says so when the other slices cannot be read', async () => {
+    serve({ 'job-1': [event(1)] });
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: job('job-1', { 'slice-group-id': 'g-1', 'slice-number': 1, 'slice-count': 2 }) });
+    vi.mocked(ansibleJobsApi.listSliceGroup).mockRejectedValue(new Error('refused'));
+    renderPage();
+    expect(await screen.findByText('Could not load sibling job slices')).toBeInTheDocument();
+  });
 });

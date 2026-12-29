@@ -208,7 +208,7 @@ function serve() {
   });
   vi.mocked(agentPoolsApi.list).mockResolvedValue({
     data: [{ id: 'pool-eu', name: 'eu-west-workers' } as AgentPool],
-    meta: { pagination: { 'current-page': 1, 'page-size': 20, 'total-count': 1 } },
+    meta: { pagination: { 'current-page': 1, 'page-size': 20, 'total-count': 1, 'prev-page': null, 'next-page': null, 'total-pages': 1 } },
   });
   vi.mocked(effectiveSettingsApi.get).mockImplementation(() => Promise.resolve(effective));
 }

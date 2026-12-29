@@ -180,7 +180,8 @@ describe('InventoryDetail credential', () => {
     expect(within(dialog).getByText(NOT_BOTH)).toBeInTheDocument();
     const sent = await saved(user, dialog);
     expect(sent.relationships).toEqual({ credential: linkage('azure-project', 'ansible-credentials') });
-    expect(sent.attributes['identity-binding-id']).toBeNull();
+    // The inventory had no binding, so the binding is unchanged and not sent.
+    expect(sent.attributes).not.toHaveProperty('identity-binding-id');
   });
 
   it('sends no relationship when the user edited something else', async () => {
@@ -221,6 +222,7 @@ describe('InventoryDetail credential', () => {
     expect(picker(dialog)).toBeDisabled();
     expect(picker(dialog)).toHaveTextContent('fleet-reader');
     expect(picker(dialog)).not.toHaveTextContent('None');
+    await user.type(within(dialog).getByLabelText('Description'), 'fleet');
     expect((await saved(user, dialog)).relationships).toBeUndefined();
   });
 
@@ -249,6 +251,7 @@ describe('InventoryDetail credential', () => {
     mockApi(shown);
     const { user, dialog } = await openEditForm();
     expect(within(dialog).queryByRole('combobox', { name: 'Credential' })).not.toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText('Description'), 'fleet');
     expect((await saved(user, dialog)).relationships).toBeUndefined();
   });
 

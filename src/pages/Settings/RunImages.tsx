@@ -1,5 +1,6 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
+import { fetchAllPages } from '@/lib/pagination';
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -22,6 +23,8 @@ import { ansibleCredentialsApi } from '@/api/ansible';
 import { runImagesApi, type RunImage, type RunImageKind } from '@/api/runPlacement';
 import { getAnsibleCredentialFromJsonApi } from '@/utils/ansible-jsonapi';
 import { useRunImages } from '@/hooks/useRunPlacement';
+import { changedFields } from '@/lib/changedFields';
+import { ReadError } from '@/components/layout/ReadError';
 import { cn } from '@/lib/utils';
 import { dangerGhostIcon } from '@/lib/surfaces';
 import { Surface } from '@/components/ui/surface';
@@ -75,11 +78,11 @@ export default function RunImages() {
 
   const { data: images = [], isLoading, isError, refetch } = useRunImages(orgName);
 
-  const { data: credentials = [] } = useQuery({
+  const { data: credentials = [], isSuccess: credentialsLoaded, isError: credentialsFailed, isFetching: fetchingCredentials, refetch: refetchCredentials } = useQuery({
     queryKey: ['registryCredentials', orgName],
     queryFn: async () => {
-      const res = await ansibleCredentialsApi.list(orgName, 'registry', { pageSize: 100 });
-      return (res.data ?? []).map(getAnsibleCredentialFromJsonApi);
+      const { items } = await fetchAllPages((page, pageSize) => ansibleCredentialsApi.list(orgName, 'registry', { page, pageSize }));
+      return items.map(getAnsibleCredentialFromJsonApi).filter((credential) => credential.type === 'registry');
     },
     enabled: !!orgName,
   });
@@ -92,17 +95,20 @@ export default function RunImages() {
     mutationFn: async () => {
       const input = {
         name: form.name.trim(),
-        kind: form.kind,
         image: form.image.trim(),
         digest: form.digest.trim(),
         registry_credential_id: form.credentialId || null,
         description: form.description.trim(),
       };
       if (dialog?.mode === 'edit') {
-        // The kind is fixed once levels may select the image.
-        return runImagesApi.update(dialog.image.id, { ...input, kind: undefined });
+        const { id, name, image, digest, registry_credential_id, description } = dialog.image;
+        const changes = changedFields(
+          { name: name.trim(), image: image.trim(), digest: digest.trim(), registry_credential_id, description: description.trim() },
+          input,
+        );
+        return Object.keys(changes).length ? runImagesApi.update(id, changes) : dialog.image;
       }
-      return runImagesApi.create(orgName, input);
+      return runImagesApi.create(orgName, { ...input, kind: form.kind });
     },
     onSuccess: () => {
       toast.success(dialog?.mode === 'edit' ? 'Run image updated' : 'Run image created');
@@ -288,7 +294,7 @@ export default function RunImages() {
               hint="A container registry credential from Settings > Credentials. Only the launcher uses it to pull; jobs never see it."
               hintSize="sm"
             >
-              <Select
+              <Select disabled={!credentialsLoaded}
                 value={form.credentialId || NO_CREDENTIAL}
                 onValueChange={v => { setForm(f => ({ ...f, credentialId: v === NO_CREDENTIAL ? '' : v })); }}
               >
@@ -301,6 +307,10 @@ export default function RunImages() {
                 </SelectContent>
               </Select>
             </Field>
+            {credentialsFailed && (
+              <ReadError message="Registry credentials could not be loaded" fetching={fetchingCredentials}
+                retry={() => { void refetchCredentials(); }} />
+            )}
             <div className="space-y-2">
               <Label htmlFor="run-image-description">Description</Label>
               <Textarea

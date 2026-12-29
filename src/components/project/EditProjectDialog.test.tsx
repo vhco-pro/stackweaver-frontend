@@ -43,7 +43,7 @@ beforeAll(() => {
 describe('EditProjectDialog', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(agentPoolsApi.list).mockResolvedValue({ data: [], meta: { pagination: { 'current-page': 1, 'page-size': 20, 'total-count': 0 } } });
+    vi.mocked(agentPoolsApi.list).mockResolvedValue({ data: [], meta: { pagination: { 'current-page': 1, 'page-size': 20, 'total-count': 0, 'prev-page': null, 'next-page': null, 'total-pages': 1 } } });
     vi.mocked(projectsApi.update).mockResolvedValue(project);
   });
 

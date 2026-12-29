@@ -183,3 +183,20 @@ export const RampContext = createContext<RampName>('app');
 export function useRamp(): RampName {
   return useContext(RampContext);
 }
+
+/**
+ * The tints of a status, as one soft pill: a faint fill and border with a coloured label. The
+ * light label steps are -700, because the -600 steps fall below WCAG AA (4.5:1) on the tinted
+ * pill; dark takes the pale -400 steps. The label always says the state in words, so colour never
+ * carries it alone. `StatusPill` (components/ui/status-pill.tsx) is the one component that
+ * paints them; the run badge and the lab pills read the same entries.
+ */
+export const STATUS_TONES = {
+  ok: 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
+  fail: 'border-red-500/25 bg-red-500/10 text-red-700 dark:text-red-400',
+  run: 'border-blue-500/25 bg-blue-500/10 text-blue-700 dark:text-blue-400',
+  warn: 'border-amber-500/30 bg-amber-500/12 text-amber-700 dark:text-amber-400',
+  idle: 'border-slate-500/22 bg-slate-500/10 text-slate-600 dark:text-slate-300',
+} as const;
+
+export type StatusTone = keyof typeof STATUS_TONES;

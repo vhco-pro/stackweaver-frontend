@@ -37,22 +37,22 @@ import type { JsonApiListResponse, JsonApiResource } from '@/utils/jsonapi';
  * `onMeta`, when given, receives each page's `meta`, for a caller that reads more of it than the
  * pagination block (the schedule list's `schedule-types`, #1112).
  */
-export async function fetchAllPages(
-  fetchPage: (page: number, pageSize: number) => Promise<JsonApiListResponse<JsonApiResource>>,
-  onMeta?: (meta: JsonApiListResponse<JsonApiResource>['meta']) => void,
-): Promise<{ items: JsonApiResource[]; total: number }> {
+export async function fetchAllPages<T extends JsonApiResource>(
+  fetchPage: (page: number, pageSize: number) => Promise<JsonApiListResponse<T>>,
+  onMeta?: (meta: JsonApiListResponse<T>['meta']) => void,
+): Promise<{ items: T[]; total: number }> {
   const pageSize = 100;
-  const items: JsonApiResource[] = [];
+  const items = new Map<string, T>();
   let total: number | null = null;
   let page: number | null = 1;
   while (page !== null) {
     const res = await fetchPage(page, pageSize);
-    items.push(...(res.data ?? []));
+    for (const item of res.data ?? []) items.set(`${item.type}:${item.id}`, item);
     onMeta?.(res.meta);
     const block = res.meta?.pagination;
     if (page === 1) total = block?.['total-count'] ?? null;
     const next = block?.['next-page'] ?? null;
     page = next !== null && next > page ? next : null;
   }
-  return { items, total: total ?? items.length };
+  return { items: [...items.values()], total: total ?? items.size };
 }

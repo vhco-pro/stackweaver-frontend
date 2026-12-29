@@ -6,6 +6,7 @@ import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { stateVersionsApi } from '@/api/client';
 import { JsonSyntaxHighlighter } from '@/components/code/JsonSyntaxHighlighter';
+import { ReadError } from '@/components/layout/ReadError';
 import { Button } from '@/components/ui/button';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
@@ -192,18 +193,24 @@ function StateVersionPage(
   });
 
   // Find the previous state version (for the diff).
-  const { data: previousStateVersion = null } = useQuery({
+  const previousVersion = useQuery({
     queryKey: ['previousStateVersion', stateVersion?.workspace_id, stateVersion?.id],
     queryFn: async () => {
-      const versions = await stateVersionsApi.list(stateVersion!.workspace_id);
-      const currentIdx = versions.findIndex(v => v.id === stateVersion!.id);
-      if (currentIdx >= 0 && currentIdx < versions.length - 1) {
-        return versions[currentIdx + 1];
+      const { workspace_id, version } = stateVersion!;
+      for (let page = 1; ;) {
+        const { data, pagination } = await stateVersionsApi.list(workspace_id, page, 100);
+        const previous = data.find((candidate) => candidate.version < version);
+        if (previous) return previous;
+        const next = pagination?.['next-page'];
+        if (!next || next <= page) break;
+        page = next;
       }
       return null;
     },
     enabled: !!stateVersion?.workspace_id && !!stateVersion?.id,
   });
+
+  const previousStateVersion = previousVersion.data;
 
   // Fetch the previous version's raw state for the diff.
   const { data: previousRawState = null, error: previousRawStateError } = useQuery({
@@ -611,9 +618,13 @@ function StateVersionPage(
       )}
 
       {/* No changes message if no previous state */}
-      {!previousStateVersion && (
+      {previousVersion.isError && (
+        <ReadError message="Could not find the previous state version" fetching={previousVersion.isFetching}
+          retry={() => { void previousVersion.refetch(); }} />
+      )}
+      {previousVersion.data === null && (
         <div className="border rounded-lg p-6 text-center text-muted-foreground">
-          <p>This is the first state version. No changes to display.</p>
+          <p>There is no earlier stored state version to compare.</p>
         </div>
       )}
 

@@ -45,6 +45,7 @@ import {
   AlertTriangle,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { StatusPill } from '@/components/ui/status-pill';
 
 export type VariableCategory = 'terraform' | 'env';
 
@@ -336,7 +337,7 @@ export function ImportEnvDialog({
                 <Badge variant="outline"><SkipForward className="h-3 w-3 mr-1" />{skipped} skipped</Badge>
               )}
               {failed > 0 && (
-                <Badge variant="destructive"><XCircle className="h-3 w-3 mr-1" />{failed} failed</Badge>
+                <StatusPill tone="fail" icon={XCircle}>{failed} failed</StatusPill>
               )}
             </div>
             <div className="space-y-1">
@@ -627,7 +628,7 @@ export function ImportEnvDialog({
                             </TableCell>
                             <TableCell className="px-3 py-2">
                               {row.key.trim() === '' || !isValidVariableKey(row.key.trim()) ? (
-                                <Badge variant="destructive" className="text-xs">Invalid key</Badge>
+                                <StatusPill tone="fail" icon={XCircle}>Invalid key</StatusPill>
                               ) : conflict ? (
                                 <Badge variant="outline" className="text-xs">
                                   {conflictPolicy === 'overwrite' ? 'Replaces' : 'Skipped'}

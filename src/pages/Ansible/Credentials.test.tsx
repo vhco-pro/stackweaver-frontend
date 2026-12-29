@@ -53,6 +53,14 @@ async function openEdit(attributes: Record<string, unknown>) {
 describe('editing an Azure credential', () => {
   beforeEach(() => vi.clearAllMocks());
 
+  it('clears just the description', async () => {
+    await openEdit({ description: 'Cloud login' });
+    await userEvent.clear(screen.getByLabelText('Description'));
+    await userEvent.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(ansibleCredentialsApi.update).toHaveBeenCalledWith(
+      'cred-1', { description: '' }));
+  });
+
   it('sends the changed subscription ID', async () => {
     await openEdit({ 'azure-subscription-id': '' });
     await userEvent.click(screen.getByLabelText(/subscription id/i));
@@ -178,6 +186,18 @@ describe('a machine credential', () => {
       await waitFor(() => expect(http.post).toHaveBeenCalledTimes(1));
       const sent = sentBy(http.post.mock.calls[0][1]);
       for (const name of ['ssh-passphrase', 'become-method', 'ssh-become-user', 'ssh-port']) expect(sent).not.toHaveProperty(name);
+    });
+  });
+
+  it('sends the VMware login when creating a credential', async () => {
+    const dialog = await openNew(capable, 'VMware');
+    const user = userEvent.setup();
+    await user.type(dialog.getByLabelText('Username'), 'automation');
+    await user.type(dialog.getByLabelText('Password'), 'test-password');
+    await user.click(dialog.getByRole('button', { name: /^Create/i }));
+    await waitFor(() => expect(http.post).toHaveBeenCalled());
+    expect(sentBy(http.post.mock.calls[0][1])).toMatchObject({
+      'credential-type': 'vmware', username: 'automation', password: 'test-password',
     });
   });
 

@@ -2,7 +2,7 @@
 
 import { ReadError } from '@/components/layout/ReadError';
 import { useState, useMemo, type ReactNode } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   ansibleJobsApi,
@@ -96,14 +96,69 @@ const EVENTS_PAGE_SIZE = 500;
  */
 const SUMMARY_ABOVE_EVENTS = 5000;
 
-interface JobEventsData {
+const isActive = (status?: string) => ['pending', 'running'].includes(status ?? '');
+
+const CANCEL_MARKER = 'Stackweaver: the job was canceled.';
+const CANCEL_REPORT_WAIT_MS = 5 * 60_000;
+const OLD_CANCEL_MS = 2 * CANCEL_REPORT_WAIT_MS;
+
+interface EventProgress {
   events: AnsibleJobEvent[];
+  settled: boolean;
+}
+
+const cancelKey = (jobId: string) => ['jobCancelSeenAt', jobId];
+
+function observeCancellation(queryClient: QueryClient, job: AnsibleJob) {
+  if (job.status !== 'canceled' || !job.started_at || !job.finished_at) return;
+  const key = cancelKey(job.id);
+  if (queryClient.getQueryData<number>(key) !== undefined) return;
+
+  const now = Date.now();
+  if (now - Date.parse(job.finished_at) >= OLD_CANCEL_MS) {
+    const previous = queryClient.getQueryData<{ job: AnsibleJob }>(['jobDetail', job.id])?.job;
+    const wasActive = isActive(previous?.status) || (!!job.slice_group_id && queryClient
+      .getQueriesData<SiblingSlice[]>({ queryKey: ['jobSlices', job.project_id, job.slice_group_id] })
+      .some(([, slices]) => slices?.some((slice) => slice.jobId === job.id && isActive(slice.status))));
+    if (!wasActive) return;
+  }
+  // Time the wait from the status response, before asking for the remaining events.
+  queryClient.setQueryData(key, now);
+}
+
+function eventProgress(queryClient: QueryClient, job: AnsibleJob, events: AnsibleJobEvent[]): EventProgress {
+  if (isActive(job.status)) return { events, settled: false };
+  if (job.status !== 'canceled' || !job.started_at || !job.finished_at
+    || events.some((event) => event.stdout === CANCEL_MARKER)) return { events, settled: true };
+
+  const cancelSeenAt = queryClient.getQueryData<number>(cancelKey(job.id));
+  return { events, settled: cancelSeenAt === undefined || Date.now() - cancelSeenAt >= CANCEL_REPORT_WAIT_MS };
+}
+
+async function readNewEvents(jobId: string, known: AnsibleJobEvent[], summary: boolean, drain: boolean) {
+  const events: AnsibleJobEvent[] = [];
+  let after = known.reduce((max, event) => Math.max(max, event.counter), 0);
+  for (;;) {
+    const response = await ansibleJobsApi.getEvents(jobId, { after, summary });
+    const page = (response.data ?? []).map(getAnsibleJobEventFromJsonApi).filter((event) => event.counter > after);
+    if (page.length === 0) return events;
+    events.push(...page);
+    if (!drain) return events;
+    after = page.reduce((max, event) => Math.max(max, event.counter), after);
+  }
+}
+
+interface SiblingSlice extends EventProgress {
+  sliceNumber: number;
+  jobId: string;
+  status: AnsibleJob['status'];
+}
+
+interface JobEventsData extends EventProgress {
   /** Concatenated raw runner output; empty in summary mode, which omits stdout. */
   output: string;
   /** True when the events were fetched in the reduced projection. */
   summary: boolean;
-  /** One fetch has run since the job reached a terminal status. */
-  settled: boolean;
 }
 
 /** One host's line of the play recap (`v2_playbook_on_stats`). */
@@ -217,11 +272,14 @@ export default function JobDetail() {
   const [copied, setCopied] = useState(false);
   const [errorCopied, setErrorCopied] = useState(false);
 
-  const isActive = (status?: string) => ['pending', 'running'].includes(status ?? '');
 
   const jobDetailQuery = useQuery({
     queryKey: ['jobDetail', jobId],
-    queryFn: async () => ({ job: getAnsibleJobFromJsonApi((await ansibleJobsApi.get(jobId!)).data) }),
+    queryFn: async () => {
+      const job = getAnsibleJobFromJsonApi((await ansibleJobsApi.get(jobId!)).data);
+      observeCancellation(queryClient, job);
+      return { job };
+    },
     enabled: !!jobId,
     refetchInterval: (query) => (isActive(query.state.data?.job.status) ? 3000 : false),
   });
@@ -259,25 +317,21 @@ export default function JobDetail() {
   // projection instead: enough to draw the run, without the stdout and gathered
   // facts that make a fleet-sized job megabytes. The drawer then fetches the one
   // event it is showing in full (`filter[counter]`).
-  const jobStatus = jobDetailQuery.data?.job.status;
+  const eventJob = jobDetailQuery.data?.job;
+  const jobStatus = eventJob?.status;
   const jobRunning = isActive(jobStatus);
   const jobEventsQuery = useQuery({
     queryKey: ['jobEvents', jobId],
     queryFn: async () => {
       const cached = queryClient.getQueryData<JobEventsData>(['jobEvents', jobId]);
 
-      if (cached && cached.events.length > 0) {
-        const lastCounter = cached.events.reduce((max, e) => Math.max(max, e.counter), 0);
-        const response = await ansibleJobsApi.getEvents(jobId!, { after: lastCounter, summary: cached.summary });
-        const freshEvents = (response.data || []).map(getAnsibleJobEventFromJsonApi);
-        if (freshEvents.length === 0) {
-          return { ...cached, settled: !jobRunning };
-        }
+      if (cached) {
+        const freshEvents = await readNewEvents(jobId!, cached.events, cached.summary, !jobRunning);
+        const events = freshEvents.length ? [...cached.events, ...freshEvents] : cached.events;
         return {
-          ...cached,
-          events: [...cached.events, ...freshEvents],
+          ...eventProgress(queryClient, eventJob!, events),
+          summary: cached.summary,
           output: cached.output + freshEvents.map((e) => e.stdout || '').join(''),
-          settled: !jobRunning,
         };
       }
 
@@ -299,7 +353,7 @@ export default function JobDetail() {
 
       const eventsData = resources.map(getAnsibleJobEventFromJsonApi);
       const outputData = eventsData.map((e) => e.stdout || '').join('');
-      return { events: eventsData, output: outputData, summary, settled: !jobRunning };
+      return { ...eventProgress(queryClient, eventJob!, eventsData), output: outputData, summary };
     },
     enabled: !!jobId && jobStatus !== undefined,
     refetchInterval: (query) => (jobRunning || !query.state.data?.settled ? 3000 : false),
@@ -310,14 +364,25 @@ export default function JobDetail() {
   // the Run tab can show the whole fleet; the merge lives in run-viewer/slices.
   const sliceGroupId = jobDetailQuery.data?.job.slice_group_id;
   const sliceProjectId = jobDetailQuery.data?.job.project_id;
+  const slicesKey = ['jobSlices', sliceProjectId, sliceGroupId, jobId];
   const siblingSlicesQuery = useQuery({
-    queryKey: ['jobSlices', sliceGroupId],
+    queryKey: slicesKey,
     queryFn: async () => {
       const response = await ansibleJobsApi.listSliceGroup(sliceProjectId!, sliceGroupId!);
       const siblings = (response.data || []).map(getAnsibleJobFromJsonApi).filter((sibling) => sibling.id !== jobId);
 
+      const known = queryClient.getQueryData<SiblingSlice[]>(slicesKey);
       return Promise.all(
-        siblings.map(async (sibling) => {
+        siblings.map(async (sibling): Promise<SiblingSlice> => {
+          const cached = known?.find((slice) => slice.jobId === sibling.id);
+          if (cached?.settled) return cached;
+          if (cached?.status !== 'canceled') observeCancellation(queryClient, sibling);
+          const identity = { sliceNumber: sibling.slice_number ?? 0, jobId: sibling.id, status: sibling.status };
+          if (cached) {
+            const fresh = await readNewEvents(sibling.id, cached.events, true, !isActive(sibling.status));
+            const events = fresh.length ? [...cached.events, ...fresh] : cached.events;
+            return { ...identity, ...eventProgress(queryClient, sibling, events) };
+          }
           // Siblings are always fetched in the summary projection: the merged
           // grid only needs their shape, and the drawer fetches the one event
           // it opens from whichever slice owns it.
@@ -329,12 +394,13 @@ export default function JobDetail() {
             const res = await ansibleJobsApi.getEvents(sibling.id, { page, pageSize: EVENTS_PAGE_SIZE, summary: true });
             events.push(...(res.data || []).map(getAnsibleJobEventFromJsonApi));
           }
-          return { sliceNumber: sibling.slice_number ?? 0, jobId: sibling.id, events };
+          return { ...identity, ...eventProgress(queryClient, sibling, events) };
         }),
       );
     },
     enabled: !!sliceGroupId && !!sliceProjectId,
     staleTime: 30_000,
+    refetchInterval: (query) => query.state.data?.some((slice) => !slice.settled) ? 5000 : false,
   });
 
   // Derive server data from query results
@@ -354,6 +420,7 @@ export default function JobDetail() {
     try {
       const response = await ansibleJobsApi.cancel(job.id);
       const canceledJob = getAnsibleJobFromJsonApi(response.data);
+      observeCancellation(queryClient, canceledJob);
       queryClient.setQueryData(['jobDetail', jobId], (prev: typeof jobDetailQuery.data) => prev ? { ...prev, job: canceledJob } : prev);
       toast.success('Job canceled successfully');
     } catch (err) {

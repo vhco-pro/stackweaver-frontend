@@ -154,9 +154,8 @@ describe('InventoryDetail update on launch', () => {
     const { user, dialog } = await openEditForm();
     expect(within(dialog).queryByRole('switch')).not.toBeInTheDocument();
     expect(within(dialog).queryByLabelText(/Cache timeout/)).not.toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText('Name'), ' inventory');
     const saved = await savedAttributes(user, dialog);
-    expect(saved).toHaveProperty('name', 'cloud');
-    expect(saved).not.toHaveProperty('update-on-launch');
-    expect(saved).not.toHaveProperty('update-cache-timeout');
+    expect(saved).toEqual({ name: 'cloud inventory' });
   });
 });

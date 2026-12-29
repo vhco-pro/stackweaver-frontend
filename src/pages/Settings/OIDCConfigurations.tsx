@@ -11,6 +11,7 @@ import { Page, PageDialogContent } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Field } from '@/components/ui/field';
 import {
   azureOIDCConfigApi,
@@ -29,6 +30,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { usePermissions } from '@/hooks/usePermissions';
 import { cn } from '@/lib/utils';
 import { dangerGhostIcon } from '@/lib/surfaces';
 
@@ -91,14 +93,19 @@ const EMPTY_FORM: OIDCForm = {
 
 export default function OIDCConfigurations() {
   const { orgName } = useParams<{ orgName: string }>();
-  const { data: configs = [], isLoading: loading, isError: loadFailed, refetch: refetchConfigs } = useQuery({
+  const { data: configs = [], isLoading: loading, isError: loadFailed, isSuccess: loaded, refetch: refetchConfigs } = useQuery({
     queryKey: ['oidc-configs', orgName],
     queryFn: () => oidcConfigApi.list(orgName!),
     enabled: !!orgName,
   });
 
+  // Only owners change these; whoever manages VCS settings can read them. An API that does not state
+  // the permission decides on the request itself.
+  const { permissions, error: permissionsError, refresh: retryPermissions } = usePermissions(orgName);
+  const canManage = !permissionsError && (permissions?.['org:manage-workload-identity'] ?? permissions?.['org:manage-vcs-settings'] ?? false);
+
   const [createOpen, setCreateOpen] = useState(false);
-  const [createProvider, setCreateProvider] = useState<OIDCProvider>('azure');
+  const [createSelection, setCreateSelection] = useState<{ provider: OIDCProvider; unavailable?: boolean }>();
   const [editConfig, setEditConfig] = useState<OIDCConfiguration | null>(null);
   const [deleteConfig, setDeleteConfig] = useState<OIDCConfiguration | null>(null);
   const [creating, setCreating] = useState(false);
@@ -108,6 +115,16 @@ export default function OIDCConfigurations() {
 
   const [createForm, setCreateForm] = useState<OIDCForm>(EMPTY_FORM);
   const [editForm, setEditForm] = useState<OIDCForm>(EMPTY_FORM);
+
+  const availableProviders = (Object.keys(PROVIDERS) as OIDCProvider[]).filter(
+    (provider) => !configs.some((config) => config.provider === provider),
+  );
+  // A later refresh may offer the provider again, but the draft needs a new selection.
+  const selectionWasRegistered = createSelection && !availableProviders.includes(createSelection.provider);
+  if (createOpen && selectionWasRegistered && !createSelection.unavailable) {
+    setCreateSelection({ provider: createSelection.provider, unavailable: true });
+  }
+  const createProvider = createSelection?.unavailable ? undefined : createSelection?.provider;
 
   const copyToClipboard = (value: string, key: string) => {
     void navigator.clipboard.writeText(value).then(() => {
@@ -148,14 +165,16 @@ export default function OIDCConfigurations() {
     PROVIDERS[provider].fields.some((f) => !f.optional && !form[f.key].trim());
 
   const openCreate = () => {
-    setCreateProvider('azure');
+    const provider = availableProviders[0];
+    if (!provider) return;
+    setCreateSelection({ provider });
     setCreateForm(EMPTY_FORM);
     setCreateOpen(true);
   };
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!orgName) return;
+    if (!orgName || !createProvider) return;
     if (missingRequired(createProvider, createForm)) {
       toast.error('All fields are required');
       return;
@@ -277,28 +296,31 @@ export default function OIDCConfigurations() {
   // Shared form body used by both the create and edit dialogs, rendered for a given provider.
   const renderFields = (provider: OIDCProvider, form: OIDCForm, setForm: React.Dispatch<React.SetStateAction<OIDCForm>>, idPrefix: string) => (
     <div className="space-y-4 py-4">
-      {PROVIDERS[provider].fields.map((f) => (
-        <Field key={f.key} label={f.label} hint={f.hint} hintSize="sm">
-          <Input
-            id={`${idPrefix}-${f.key}`}
-            placeholder={f.placeholder}
-            value={form[f.key]}
-            onChange={(e) => { setForm((prev) => ({ ...prev, [f.key]: e.target.value })); }}
-            required={!f.optional}
-          />
-        </Field>
-      ))}
+      {PROVIDERS[provider].fields.map((f) => {
+        const Control = f.key === 'encoded_cacert' ? Textarea : Input;
+        return (
+          <Field key={f.key} label={f.label} hint={f.hint} hintSize="sm">
+            <Control
+              id={`${idPrefix}-${f.key}`}
+              placeholder={f.placeholder}
+              value={form[f.key]}
+              onChange={(e) => { setForm((prev) => ({ ...prev, [f.key]: e.target.value })); }}
+              required={!f.optional}
+            />
+          </Field>
+        );
+      })}
     </div>
   );
 
   // Defined once and handed to both the header and the empty-state card: the header does not
   // render it while there is nothing to list, so the action never appears twice.
-  const addOidcAction = (
+  const addOidcAction = canManage && loaded && availableProviders.length > 0 ? (
     <GradientButton ramp="app" onClick={openCreate} className="w-auto px-4 py-2">
       <Plus className="h-4 w-4 mr-2" />
       Add OIDC
     </GradientButton>
-  );
+  ) : undefined;
   const listState = loading ? 'loading' : loadFailed ? 'error' : configs.length === 0 ? 'empty' : 'ready';
 
   return (
@@ -311,6 +333,13 @@ export default function OIDCConfigurations() {
         action={addOidcAction}
         listState={listState}
       />
+
+      {permissionsError && (
+        <Surface variant="panel" className="flex items-center justify-between gap-4 p-4 text-sm" role="alert">
+          <span>Could not check your permissions to change OIDC configurations.</span>
+          <Button variant="outline" size="sm" onClick={retryPermissions}>Retry</Button>
+        </Surface>
+      )}
 
       {/* Config List */}
       {loading ? (
@@ -363,7 +392,7 @@ export default function OIDCConfigurations() {
                     ))}
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
+                {canManage && <div className="flex items-center gap-2">
                   <Button
                     variant="ghost"
                     size="icon"
@@ -382,7 +411,7 @@ export default function OIDCConfigurations() {
                   >
                     <Trash2 className="h-4 w-4" />
                   </Button>
-                </div>
+                </div>}
               </div>
             </Surface>
           ))}
@@ -400,15 +429,19 @@ export default function OIDCConfigurations() {
             </DialogDescription>
           </DialogHeader>
           {/* Provider selector */}
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-xl bg-muted/40 p-1" role="tablist" aria-label="OIDC provider">
-            {(Object.keys(PROVIDERS) as OIDCProvider[]).map((p) => (
+          {createSelection?.unavailable && <p role="status" className="text-sm text-muted-foreground">
+            {PROVIDERS[createSelection.provider].label} was registered while this form was open.{' '}
+            {availableProviders.length > 0 ? 'Select an available provider to continue.' : 'All providers are registered.'}
+          </p>}
+          {availableProviders.length > 0 && <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-xl bg-muted/40 p-1" role="tablist" aria-label="OIDC provider">
+            {availableProviders.map((p) => (
               <Button
                 key={p}
                 type="button"
                 variant="ghost"
                 role="tab"
                 aria-selected={createProvider === p}
-                onClick={() => { setCreateProvider(p); setCreateForm(EMPTY_FORM); }}
+                onClick={() => { setCreateSelection({ provider: p }); setCreateForm(EMPTY_FORM); }}
                 className={cn(
                   'rounded-lg text-sm',
                   createProvider === p
@@ -419,14 +452,14 @@ export default function OIDCConfigurations() {
                 {PROVIDERS[p].label}
               </Button>
             ))}
-          </div>
+          </div>}
           <form onSubmit={(e) => { void handleCreate(e); }}>
-            {renderFields(createProvider, createForm, setCreateForm, 'create')}
+            {createProvider && renderFields(createProvider, createForm, setCreateForm, 'create')}
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => { setCreateOpen(false); }}>
                 Cancel
               </Button>
-              <GradientButton ramp="app" type="submit" disabled={creating} className="w-auto px-4 py-2">
+              <GradientButton ramp="app" type="submit" disabled={creating || !createProvider} className="w-auto px-4 py-2">
                 {creating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Create
               </GradientButton>

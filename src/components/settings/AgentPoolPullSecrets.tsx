@@ -1,5 +1,6 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
+import { fetchAllPages } from '@/lib/pagination';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { KeyRound, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
@@ -73,8 +74,8 @@ export function AgentPoolPullSecrets({ poolId, orgName }: { poolId: string; orgN
   const { data: credentials = [] } = useQuery({
     queryKey: ['registryCredentials', orgName],
     queryFn: async () => {
-      const res = await ansibleCredentialsApi.list(orgName, 'registry', { pageSize: 100 });
-      return (res.data ?? []).map(getAnsibleCredentialFromJsonApi);
+      const { items } = await fetchAllPages((page, pageSize) => ansibleCredentialsApi.list(orgName, 'registry', { page, pageSize }));
+      return items.map(getAnsibleCredentialFromJsonApi).filter((credential) => credential.type === 'registry');
     },
     enabled: !!orgName,
   });
