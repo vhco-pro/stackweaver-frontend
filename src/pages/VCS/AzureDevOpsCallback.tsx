@@ -3,6 +3,7 @@
 import { useRef } from 'react';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import { apiErrorDetail } from '@/lib/apiError';
 import { toast } from '@/lib/toast';
 import { vcsConnectionsApi } from '@/api/client';
 import { readAzureDevOpsInstallState } from '@/lib/vcs';
@@ -52,12 +53,7 @@ export default function AzureDevOpsCallback() {
       })
       .catch((err: unknown) => {
         console.error('Finalize Azure DevOps connection failed:', err);
-        let message = 'Failed to finalize Azure DevOps connection';
-        if (err && typeof err === 'object') {
-          const e = err as { response?: { data?: { errors?: Array<{ detail?: string }> } }; message?: string };
-          message = e.response?.data?.errors?.[0]?.detail || e.message || message;
-        }
-        toast.error(message);
+        toast.error(apiErrorDetail(err, 'Failed to finalize Azure DevOps connection'));
         void navigate(returnPath, { replace: true });
       });
   });

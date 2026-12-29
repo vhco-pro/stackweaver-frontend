@@ -25,6 +25,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
+import { apiErrorDetail } from '@/lib/apiError';
 import { toast } from '@/lib/toast';
 import { Loader2, GitBranch, Plus, AlertTriangle } from 'lucide-react';
 import { getVcsManageUrl, matchesRepositoryName, vcsCanBrowse } from '@/lib/vcs';
@@ -222,13 +223,14 @@ function EditWorkspaceFormBody({
   const repoConnectionValid = connectionReady && vcsConnectionExists(vcsConnections, vcsConnectionId);
 
   // Repositories for the selected connection (+ optional Azure DevOps project).
-  const { data: repositories = [], isLoading: loadingRepos, error: reposError } = useQuery({
+  const repositoriesEnabled = repoConnectionValid && !manualRepository;
+  const { data: repositories = [], isLoading: loadingRepos, isFetching: fetchingRepos, isSuccess: loadedRepos, error: reposError, refetch: refetchRepos } = useQuery({
     queryKey: ['edit-workspace-repos', vcsConnectionId, selectedVcsProject, orgName],
     queryFn: async () => {
       const repos = await vcsConnectionsApi.listAllRepositories(vcsConnectionId, selectedVcsProject || undefined);
       return Array.isArray(repos) ? repos : [];
     },
-    enabled: repoConnectionValid && !manualRepository,
+    enabled: repositoriesEnabled,
   });
 
   // Branches for the selected repository.
@@ -346,12 +348,7 @@ function EditWorkspaceFormBody({
       }
     } catch (error: unknown) {
       console.error('Failed to update workspace:', error);
-      let errorMessage = 'Failed to update workspace';
-      if (error && typeof error === 'object') {
-        const err = error as { response?: { data?: { errors?: Array<{ detail?: string }> } }; message?: string };
-        errorMessage = err.response?.data?.errors?.[0]?.detail || err.message || errorMessage;
-      }
-      toast.error(errorMessage);
+      toast.error(apiErrorDetail(error, 'Failed to update workspace'));
     } finally {
       setUpdating(false);
     }
@@ -492,7 +489,7 @@ function EditWorkspaceFormBody({
           <ManualVcsRepository connection={manualRepository} repository={selectedRepository} branch={selectedBranch}
             onRepositoryChange={value => { setSelectedRepository(value); setPickedRepositoryId(undefined); setSelectedBranch(''); }} onBranchChange={setSelectedBranch} />
         )}
-        {repoConnectionValid && !manualRepository && (
+        {repositoriesEnabled && (loadingRepos || reposError || loadedRepos) && (
           <div className="space-y-2">
             <Label htmlFor="edit-repository">Repository *</Label>
             {loadingRepos ? (
@@ -501,7 +498,7 @@ function EditWorkspaceFormBody({
                 Loading repositories...
               </div>
             ) : reposError ? (
-              <p role="alert" className="text-sm text-destructive">{reposError.message}</p>
+              <VcsConnectionLoadError message={reposError.message} isFetching={fetchingRepos} retry={() => { void refetchRepos(); }} />
             ) : repositories.length === 0 ? (
               <div className="text-sm text-muted-foreground space-y-2">
                 <p>No repositories found for this connection.</p>

@@ -12,7 +12,7 @@ import { metaChipActionClass, metaChipClass, metaIconTone } from '@/lib/metaChip
  * nothing for work that waits for neither.
  */
 export function QueueReasonNotice({ placement, className }: { placement: Placement | undefined; className?: string }) {
-  const text = queueReasonText(placement);
+  const text = placement?.image_pull || queueReasonText(placement);
   if (!text) return null;
   return (
     <div
@@ -25,7 +25,7 @@ export function QueueReasonNotice({ placement, className }: { placement: Placeme
       )}
     >
       <Clock className="h-4 w-4 shrink-0" />
-      <span>{text}</span>
+      <span className="min-w-0 wrap-anywhere">{text}</span>
     </div>
   );
 }

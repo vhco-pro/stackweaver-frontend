@@ -155,6 +155,18 @@ it('shows rows and counts after retrying failed state requests', async () => {
   expect(screen.getByRole('tab', { name: 'Outputs (1)' })).toBeInTheDocument();
 });
 
+it('shows the state error detail in each state tab', async () => {
+  const detail = "The state cannot be opened with this installation's encryption key. Ask your administrator to check ENCRYPTION_KEY.";
+  vi.spyOn(apiClient, 'get').mockRejectedValue(Object.assign(new Error(detail), { status: 409 }));
+  renderWorkspace();
+  const user = userEvent.setup();
+
+  for (const tab of ['Resources', 'Data Sources', 'Outputs']) {
+    await user.click(await screen.findByRole('tab', { name: tab }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(detail);
+  }
+});
+
 it('shows the output size limit without offering a retry', async () => {
   const detail = 'Output list needs 268701776 bytes, above the 268435456 bytes limit. Download the state to read its outputs.';
   vi.spyOn(apiClient, 'get').mockImplementation(path => path.endsWith('outputs')

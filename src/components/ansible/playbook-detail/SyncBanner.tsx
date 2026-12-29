@@ -31,12 +31,18 @@ export function SyncBanner({
   syncDisabled: boolean;
 }) {
   const branch = playbook.vcs_branch || 'main';
+  const missing = banner.kind === 'snapshot-missing';
   const failed = banner.kind === 'failed-current' || banner.kind === 'failed-no-snapshot' || banner.kind === 'failed-fresh';
   const kind = failed ? 'fail' : banner.kind === 'syncing' ? 'info' : 'warn';
+  // The repair of a missing snapshot is a sync, so its last failure belongs beside the warning.
+  const syncFailed = failed || (missing && playbook.last_sync_status === 'failed');
   const Icon = failed ? CircleX : banner.kind === 'syncing' ? Loader2 : AlertTriangle;
 
   let title: React.ReactNode;
   switch (banner.kind) {
+    case 'snapshot-missing':
+      title = banner.detail;
+      break;
     case 'syncing':
       title = <>Syncing from <span className="font-mono">{playbook.vcs_repository}</span>.</>;
       break;
@@ -71,11 +77,15 @@ export function SyncBanner({
   }
 
   return (
-    <div role={failed ? 'alert' : 'status'} className={cn('flex items-start gap-3 rounded-xl border px-4 py-3', tone[kind])} data-testid="sync-banner">
+    <div role={failed || missing ? 'alert' : 'status'} className={cn('flex items-start gap-3 rounded-xl border px-4 py-3', tone[kind])} data-testid="sync-banner">
       <Icon aria-hidden="true" className={cn('mt-0.5 h-5 w-5 shrink-0', banner.kind === 'syncing' && 'animate-spin')} />
       <div className="min-w-0 flex-1 space-y-2">
         <p className="text-sm font-medium">{title}</p>
-        {failed && playbook.last_sync_error && (
+        {banner.kind === 'syncing' && playbook.sync_image_pull && (
+          <p className="text-sm wrap-anywhere">{playbook.sync_image_pull}</p>
+        )}
+        {missing && syncFailed && <p className="text-sm">The last sync failed.</p>}
+        {syncFailed && playbook.last_sync_error && (
           <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-words rounded-md bg-red-950/5 px-2 py-1 font-mono text-xs dark:bg-black/30">
             {playbook.last_sync_error}
           </pre>
@@ -84,9 +94,9 @@ export function SyncBanner({
           <div className="flex flex-wrap gap-2">
             <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={onSync} disabled={syncDisabled}>
               <RefreshCw aria-hidden="true" className="mr-2 h-4 w-4" />
-              {failed ? 'Retry sync' : 'Sync now'}
+              {syncFailed ? 'Retry sync' : 'Sync now'}
             </Button>
-            {failed && (
+            {syncFailed && (
               <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" asChild>
                 <Link to={`/app/${orgName}/settings/vcs-connections`}>
                   <FolderGit2 aria-hidden="true" className="mr-2 h-4 w-4" />
@@ -94,7 +104,7 @@ export function SyncBanner({
                 </Link>
               </Button>
             )}
-            {!failed && compareUrl && (
+            {!failed && !missing && compareUrl && (
               <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" asChild>
                 <a href={compareUrl} target="_blank" rel="noopener noreferrer">
                   Compare

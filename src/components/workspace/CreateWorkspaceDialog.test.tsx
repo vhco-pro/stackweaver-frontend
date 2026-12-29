@@ -12,7 +12,7 @@
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CreateModuleDialog } from '@/components/registry/CreateModuleDialog';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -173,6 +173,44 @@ async function setup(connections: VCSConnection[] = []) {
 }
 
 const dialog = () => within(screen.getByRole('dialog'));
+
+it.each(['Workspace', 'Module'] as const)('blocks Create %s after the selected connection disappears', async (kind) => {
+  const client = cachingClient();
+  const user = userEvent.setup();
+  if (kind === 'Workspace') {
+    await openDialog({ connections: [githubConnection, otherConnection], client });
+  } else {
+    mockApi([githubConnection, otherConnection]);
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <CreateModuleDialog open onOpenChange={vi.fn()} orgName="acme" />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+  await user.click(await dialog().findByText('GitHub - acme-org (App)'));
+  await user.click(await dialog().findByRole('combobox', { name: /^Repository/ }));
+  await user.click(await screen.findByRole('option', { name: new RegExp(networkRepo.full_name) }));
+  if (kind === 'Workspace') {
+    expect(await dialog().findByRole('combobox', { name: /^Branch/ })).toBeVisible();
+  }
+  const create = dialog().getByRole('button', { name: `Create ${kind}` });
+  expect(create).toBeEnabled();
+
+  const projectFilter = kind === 'Workspace' ? defaultProject.id : 'none';
+  act(() => { client.setQueryData(['vcsConnections', 'acme', projectFilter], [otherConnection]); });
+  await waitFor(() => { expect(dialog().queryByText('GitHub - acme-org (App)')).not.toBeInTheDocument(); });
+  expect(create).toBeDisabled();
+  expect(dialog().getByRole('alert')).toHaveTextContent('The selected VCS connection is unavailable.');
+  expect(dialog().queryByRole('combobox', { name: /^Repository/ })).not.toBeInTheDocument();
+  expect(dialog().queryByRole('combobox', { name: /^Branch/ })).not.toBeInTheDocument();
+
+  await user.click(await dialog().findByText('GitHub - other-org (App)'));
+  expect(await dialog().findByText(/No repositories found/)).toBeVisible();
+  expect(dialog().queryByRole('alert')).not.toBeInTheDocument();
+});
+
 const projectSelect = () => dialog().getByRole('combobox', { name: /^Project/ });
 const allowDestroyPlans = () => dialog().getByRole('checkbox', { name: 'Allow destroy plans' });
 const autoApply = () => dialog().getByRole('checkbox', { name: 'Automatically apply successful plans' });
@@ -256,7 +294,7 @@ describe('CreateWorkspaceDialog: OpenTofu version', () => {
   it('shows the reason when the API refuses a constraint', async () => {
     const { user } = await openDialog({ versionCatalogue });
     const reason = 'No enabled version satisfies "~> 2.0".';
-    vi.mocked(workspacesApi.create).mockRejectedValueOnce({ response: { data: { errors: [{ detail: reason }] } } });
+    vi.mocked(workspacesApi.create).mockRejectedValueOnce(Object.assign(new Error(reason), { status: 422 }));
     await user.click(dialog().getByRole('combobox', { name: 'OpenTofu Version' }));
     await user.click(await screen.findByRole('option', { name: 'Constraint' }));
     await user.click(dialog().getByRole('textbox', { name: 'Version constraint' }));
@@ -498,6 +536,19 @@ describe('CreateWorkspaceDialog: repositories and branches follow the selection'
 
   const twoRepositories = { 'conn-1': [networkRepo, legacyRepo] };
 
+  it('retries the selected connection after a repository load error', async () => {
+    const reason = 'GitHub could not list repositories.';
+    const { user } = await openDialog({ connections: [githubConnection] });
+    vi.mocked(vcsConnectionsApi.listAllRepositories).mockRejectedValueOnce(new Error(reason));
+    await user.click(dialog().getByText('GitHub - acme-org (App)'));
+
+    expect(await dialog().findByRole('alert')).toHaveTextContent(reason);
+    expect(dialog().queryByText(/No repositories found/)).not.toBeInTheDocument();
+    await user.click(dialog().getByRole('button', { name: 'Retry' }));
+    await pickRepository(user, networkRepo.full_name);
+    expect(dialog().getByRole('combobox', { name: /^Repository/ })).toHaveTextContent(networkRepo.full_name);
+  });
+
   it('selects the default branch again when the user returns to a repository', async () => {
     const { user } = await openDialog({ connections: [githubConnection], repositories: twoRepositories });
     await user.click(dialog().getByText('GitHub - acme-org (App)'));
@@ -687,4 +738,26 @@ it('offers Retry in the module dialog when the organization-wide VCS list keeps 
   await user.click(dialog().getByRole('button', { name: 'Retry' }));
   await waitFor(() => { expect(vcsConnectionsApi.list).toHaveBeenCalledTimes(2); });
   expect(await dialog().findByRole('alert')).toBeInTheDocument();
+});
+
+it('retries the repository list in the module dialog', async () => {
+  const reason = 'GitHub could not list repositories.';
+  const client = cachingClient();
+  mockApi([githubConnection]);
+  vi.mocked(vcsConnectionsApi.listAllRepositories).mockRejectedValueOnce(new Error(reason));
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <CreateModuleDialog open onOpenChange={vi.fn()} orgName="acme" />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await user.click(await dialog().findByText('GitHub - acme-org (App)'));
+
+  expect(await dialog().findByRole('alert')).toHaveTextContent(reason);
+  expect(dialog().queryByText(/No repositories found/)).not.toBeInTheDocument();
+  await user.click(dialog().getByRole('button', { name: 'Retry' }));
+  await user.click(await dialog().findByRole('combobox', { name: 'Repository' }));
+  expect(await screen.findByRole('option', { name: new RegExp(networkRepo.full_name) })).toBeVisible();
 });

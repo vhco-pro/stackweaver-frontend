@@ -97,13 +97,14 @@ function SnapshotContent({ content }: { content: CaptureContent }) {
 interface SourceCardProps {
   playbook: AnsiblePlaybook;
   syncing: boolean;
+  snapshotMissing: boolean;
   organization: string;
   onChooseRepository: () => void;
   /** What the published snapshot holds beside the repository's own files. */
   content?: CaptureContent | null;
 }
 
-export function SourceCard({ playbook, syncing, content, organization, onChooseRepository }: SourceCardProps) {
+export function SourceCard({ playbook, syncing, snapshotMissing, content, organization, onChooseRepository }: SourceCardProps) {
   const notice = (
     <RepositoryStatusNotice status={playbook.vcs_status} account={playbook.vcs_account_name}
       organization={organization} onChooseRepository={onChooseRepository} />
@@ -136,7 +137,7 @@ export function SourceCard({ playbook, syncing, content, organization, onChooseR
   const cut = playbook.playbook_path.lastIndexOf('/') + 1;
   const dir = playbook.playbook_path.slice(0, cut);
   const file = playbook.playbook_path.slice(cut);
-  const runText = commitRunText(playbook);
+  const runText = snapshotMissing ? null : commitRunText(playbook);
   const subject = playbook.cached_commit_subject;
   const author = playbook.cached_commit_author;
 
@@ -187,7 +188,7 @@ export function SourceCard({ playbook, syncing, content, organization, onChooseR
             </span>
           )}
           <SyncStatePill playbook={playbook} syncing={syncing} />
-          <SnapshotPill playbook={playbook} />
+          {!snapshotMissing && <SnapshotPill playbook={playbook} />}
         </div>
       </div>
       {runText && (
@@ -222,7 +223,7 @@ export function SourceCard({ playbook, syncing, content, organization, onChooseR
           </div>
         </div>
       )}
-      {content && <SnapshotContent content={content} />}
+      {!snapshotMissing && content && <SnapshotContent content={content} />}
     </Card>
   );
 }

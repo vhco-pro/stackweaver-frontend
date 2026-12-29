@@ -284,6 +284,7 @@ export function getAnsiblePlaybookFromJsonApi(resource: JsonApiResource): Ansibl
     last_synced_at: getAttribute<string>(resource, 'last-sync-at'),
     last_sync_status: getAttribute<string>(resource, 'last-sync-status'),
     last_sync_commit: getAttribute<string>(resource, 'last-sync-commit'),
+    sync_image_pull: getAttribute<string>(resource, 'sync-image-pull'),
     last_sync_error: getAttribute<string>(resource, 'last-sync-error'),
     cached_commit: getAttribute<string>(resource, 'cached-commit'),
     cached_at: getAttribute<string>(resource, 'cached-at'),

@@ -270,6 +270,7 @@ export interface AnsiblePlaybook extends RepositoryIdentity {
   last_sync_status?: string;
   last_sync_commit?: string;
   last_sync_error?: string;
+  sync_image_pull?: string;
   cached_commit?: string;
   cached_at?: string;
   cached_size_bytes?: number;

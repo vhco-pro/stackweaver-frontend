@@ -44,6 +44,7 @@ import {
 } from 'lucide-react';
 import { StatusBadge } from '@/components/runs/StatusBadge';
 import { computeDisplayStatus } from '@/utils/runStatus';
+import { apiErrorDetail } from '@/lib/apiError';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { dangerOutline } from '@/lib/surfaces';
@@ -154,7 +155,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
   // record changes when a phase is placed, so it polls while the run is still moving.
   const runSettled = isRunSettled(run);
   const placementQuery = useQuery({
-    queryKey: ['run-placement', id],
+    queryKey: ['run-placement', id, runSettled],
     queryFn: () => runsApi.getPlacement(id!),
     enabled: !!id && !!run,
     refetchInterval: runSettled ? false : 3000,
@@ -162,6 +163,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
 
   const runOutputs = outputsQuery.data;
   const placement = placementQuery.data;
+  const imagePullFailure = run?.status === 'errored' ? placement?.image_pull : undefined;
 
   // Adjust polling frequency based on run status - poll faster (750ms) during the
   // apply phase for real-time resource updates, 2s otherwise. Derived during render
@@ -282,12 +284,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
       refetchRun();
     } catch (err: unknown) {
       console.error('Failed to cancel run:', err);
-      let errorMessage = 'Failed to cancel run';
-      if (err && typeof err === 'object') {
-        const error = err as { response?: { data?: { errors?: Array<{ detail?: string }> } } };
-        errorMessage = error.response?.data?.errors?.[0]?.detail || errorMessage;
-      }
-      toast.error(errorMessage);
+      toast.error(apiErrorDetail(err, 'Failed to cancel run'));
     } finally {
       setCancelling(false);
     }
@@ -490,7 +487,12 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
         ['run outputs', outputsQuery],
         ['run placement', placementQuery],
       ] as const).map(([name, query]) => query.isError && (
-        <ReadError key={name} message={`Could not load ${name}`} retry={() => { void query.refetch(); }} fetching={query.isFetching} />
+        <ReadError
+          key={name}
+          message={(name === 'run outputs' && query.error.message) || `Could not load ${name}`}
+          retry={() => { void query.refetch(); }}
+          fetching={query.isFetching}
+        />
       ))}
       {/* Breadcrumb */}
       <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground wrap-anywhere">
@@ -617,7 +619,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
         {/* Run-task stage gates (renders nothing for runs without task stages) */}
         {id && <RunTaskStages runId={id} runStatus={run.status} />}
 
-        <QueueReasonNotice placement={placement} />
+        {!runSettled && <QueueReasonNotice placement={placement} />}
 
         {/* A plan never writes state, so only a run that applies can have one kept. */}
         {!run.plan_only && run.operation !== 'plan-only' && run.workspace_id && (
@@ -677,8 +679,8 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
                   </div>
                 ) : null}
                 {/* The plan phase shows why a run errored before any apply started, including after its plan finished */}
-                {errorPlacement?.phase === 'plan' && (run.error_message || runLogs) && (
-                  <ErrorDisplay logs={run.error_message || runLogs || ''} title={errorPlacement.title} />
+                {errorPlacement?.phase === 'plan' && (imagePullFailure || run.error_message || runLogs) && (
+                  <ErrorDisplay logs={imagePullFailure || run.error_message || runLogs || ''} title={errorPlacement.title} />
                 )}
                 {/* Hide OutputViewer if plan failed (no planned-at timestamp) to avoid showing "No changes detected" alongside errors */}
                 {/* Only show plan output/no changes message when plan has actually completed (has planned-at timestamp) */}
@@ -732,8 +734,8 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
                 {/* A lost apply is re-queued by a person, never on its own (decision 16) */}
                 {id && isLostApply(run) && <LostApplyRequeue runId={id} onRequeued={() => { refetchRun(); }} />}
                 {/* The apply phase shows why a run errored once its apply started */}
-                {errorPlacement?.phase === 'apply' && (run.error_message || runLogs) && (
-                  <ErrorDisplay logs={run.error_message || runLogs || ''} title={errorPlacement.title} />
+                {errorPlacement?.phase === 'apply' && (imagePullFailure || run.error_message || runLogs) && (
+                  <ErrorDisplay logs={imagePullFailure || run.error_message || runLogs || ''} title={errorPlacement.title} />
                 )}
                 {/* Show ApplyOutputViewer if we have planOutput, runLogs, or applyState (for cancelled runs) */}
                 {/* Only pass apply logs (runLogs) - never pass plan logs to ApplyOutputViewer */}

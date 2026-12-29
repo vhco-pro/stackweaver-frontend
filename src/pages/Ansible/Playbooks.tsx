@@ -213,13 +213,15 @@ export default function Playbooks() {
   });
   const selectedConnection = vcsConnections.find(conn => conn.id === createForm.vcs_connection_id);
   const connectionAvailable = defaultProject.isSuccess && !vcsError && !!selectedConnection;
+  const connectionUnavailable = !!createForm.vcs_connection_id && defaultProject.isSuccess && !loadingVCS && !vcsError && !selectedConnection;
   const manualRepository = selectedConnection && !vcsCanBrowse(selectedConnection, 'repository-listing') ? selectedConnection : undefined;
 
 
-  const { data: repositories = [], isLoading: loadingRepos, error: reposError } = useQuery({
+  const repositoriesEnabled = createDialogOpen && connectionAvailable && !manualRepository;
+  const { data: repositories = [], isLoading: loadingRepos, isFetching: fetchingRepos, isSuccess: loadedRepos, error: reposError, refetch: refetchRepos } = useQuery({
     queryKey: ['pb-create-repos', createForm.vcs_connection_id, selectedVcsProject],
     queryFn: () => vcsConnectionsApi.listAllRepositories(createForm.vcs_connection_id, selectedVcsProject || undefined),
-    enabled: createDialogOpen && connectionAvailable && !manualRepository,
+    enabled: repositoriesEnabled,
   });
 
   const { data: branches = [], isLoading: loadingBranches, error: branchesError } = useQuery({
@@ -866,10 +868,13 @@ export default function Playbooks() {
                   </Button>
                 </div>
               )}
+              {connectionUnavailable && (
+                <p role="alert" className="text-sm text-destructive">The selected VCS connection is unavailable.</p>
+              )}
             </div>
 
             {/* Project Selector (Azure DevOps only) */}
-            {createForm.vcs_connection_id && (
+            {createForm.vcs_connection_id && !connectionUnavailable && (
               <VCSProjectSelect
                 connectionId={createForm.vcs_connection_id}
                 provider={vcsConnections.find(c => c.id === createForm.vcs_connection_id)?.provider}
@@ -887,7 +892,7 @@ export default function Playbooks() {
                 onRepositoryChange={value => setCreateForm({ ...createForm, vcs_repository: value, vcs_repository_id: '', vcs_branch: '', playbook_path: '' })}
                 onBranchChange={value => setCreateForm({ ...createForm, vcs_branch: value, playbook_path: '' })} />
             )}
-            {createForm.vcs_connection_id && !manualRepository && (
+            {repositoriesEnabled && (loadingRepos || reposError || loadedRepos) && (
               <div className="space-y-2">
                 <Label htmlFor="playbooks-repository">Repository *</Label>
                 {loadingRepos ? (
@@ -896,7 +901,7 @@ export default function Playbooks() {
                     Loading repositories...
                   </div>
                 ) : reposError ? (
-                  <p role="alert" className="text-sm text-destructive">{reposError.message}</p>
+                  <VcsConnectionLoadError message={reposError.message} isFetching={fetchingRepos} retry={() => { void refetchRepos(); }} />
                 ) : repositories.length === 0 ? (
                   <div className="text-sm text-muted-foreground space-y-2">
                     <p>No repositories found for this connection.</p>
@@ -977,7 +982,7 @@ export default function Playbooks() {
             )}
 
             {/* Branch Selector */}
-            {createForm.vcs_repository && !manualRepository && (
+            {createForm.vcs_repository && !manualRepository && !connectionUnavailable && (
               <div className="space-y-2">
                 <Label htmlFor="playbooks-branch">Branch *</Label>
                 {loadingBranches ? (
@@ -1008,7 +1013,7 @@ export default function Playbooks() {
             )}
 
             {/* Playbook Path */}
-            {createForm.vcs_connection_id && createForm.vcs_repository && createForm.vcs_branch && (
+            {createForm.vcs_connection_id && !connectionUnavailable && createForm.vcs_repository && createForm.vcs_branch && (
               <>
               <div className="space-y-2">
                 <Label htmlFor="playbook_path">Playbook Path</Label>

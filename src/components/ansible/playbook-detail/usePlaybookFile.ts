@@ -30,13 +30,17 @@ function snapshotBusy(err: unknown): boolean {
   return statusOf(err) === 503;
 }
 
+export function isMissingPlaybookSnapshot(err: unknown): err is Error & { code: 'playbook-snapshot-missing' } {
+  return err instanceof Error && 'code' in err && err.code === 'playbook-snapshot-missing';
+}
+
 /**
- * Reads the playbook file once on page load, for Source, Variables and the selector. The published
+ * Reads the playbook file once on every visit to the page, for Source, Variables and the selector. The published
  * snapshot comes first and can be read during a provider outage. A playbook without a snapshot
  * answers 404 and the file is read live at the branch head. An API without the snapshot-file route
  * answers 404 with no error document, and the file is read live at `cached_commit`, else at the
- * branch head. When both fail the error names why. A busy API is asked again a few times to give it
- * time to return the same file that jobs run.
+ * branch head. If storage lost a published snapshot, the page shows the API's sync guidance.
+ * A busy API is asked again a few times to give it time to return the same file that jobs run.
  */
 export function usePlaybookFile(playbook: AnsiblePlaybook | null) {
   return useQuery({
@@ -54,7 +58,7 @@ export function usePlaybookFile(playbook: AnsiblePlaybook | null) {
         const file = res.meta?.['snapshot-file'];
         if (file) return { content: file.content, source: 'snapshot', commit: file.commit };
       } catch (err: unknown) {
-        if (snapshotBusy(err)) throw err;
+        if (snapshotBusy(err) || isMissingPlaybookSnapshot(err)) throw err;
         withoutRoute = routeAbsent(err);
         if (statusOf(err) !== 404) snapshotProblem = err instanceof Error ? err.message : 'the snapshot could not be read';
       }
@@ -78,6 +82,8 @@ export function usePlaybookFile(playbook: AnsiblePlaybook | null) {
     enabled: !!playbook,
     retry: (failures, err) => snapshotBusy(err) && failures < 5,
     retryDelay: 1000,
+    // One read per visit: storage can lose the snapshot without the commit in the key changing.
     staleTime: Infinity,
+    refetchOnMount: 'always',
   });
 }

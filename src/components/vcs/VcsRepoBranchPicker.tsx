@@ -111,7 +111,7 @@ export function VcsRepoBranchPicker({ organizationName, browser, disabled = fals
         <ManualVcsRepository connection={manualRepository} repository={browser.repository}
           branch={showBranch ? browser.branch : undefined} onRepositoryChange={browser.selectRepository} onBranchChange={showBranch ? browser.selectBranch : undefined} disabled={disabled} />
       )}
-      {!!browser.connection && !manualRepository && (
+      {browser.repositoriesEnabled && (browser.loadingRepos || browser.reposError || browser.loadedRepos) && (
         <div className="space-y-2">
           <Label htmlFor="vcsrepobranchpicker-repository">Repository *</Label>
           {browser.loadingRepos ? (
@@ -120,7 +120,7 @@ export function VcsRepoBranchPicker({ organizationName, browser, disabled = fals
               Loading repositories...
             </div>
           ) : browser.reposError ? (
-            <p role="alert" className="text-sm text-destructive">{browser.reposError.message}</p>
+            <VcsConnectionLoadError message={browser.reposError.message} isFetching={browser.fetchingRepos} retry={() => { void browser.refetchRepos(); }} />
           ) : browser.repositories.length === 0 ? (
             <div className="text-sm text-muted-foreground space-y-2">
               <p>No repositories found for this connection.</p>

@@ -59,7 +59,7 @@ export function SourceSection({
         </div>
       ) : error ? (
         <p className="px-4 py-6 text-sm text-muted-foreground" data-testid="source-unavailable">
-          The file is not available here: {error.message}.
+          The file is not available here: {error.message}{error.message.endsWith('.') ? '' : '.'}
         </p>
       ) : view === 'source' ? (
         <YamlViewer content={file?.content ?? ''} className="rounded-none border-0" maxHeight="none" />

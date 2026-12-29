@@ -184,10 +184,8 @@ function StateVersionPage(
     enabled: !!stateVersionId,
   });
 
-  const error = stateError ? 'Failed to load state version' : null;
-
   // Fetch the raw state JSON (object storage) for the viewer/diff/download.
-  const { data: rawState = null } = useQuery({
+  const { data: rawState = null, error: rawStateError } = useQuery({
     queryKey: ['stateVersionRaw', stateVersionId],
     queryFn: () => stateVersionsApi.getRawState(stateVersionId!),
     enabled: !!stateVersionId,
@@ -208,7 +206,7 @@ function StateVersionPage(
   });
 
   // Fetch the previous version's raw state for the diff.
-  const { data: previousRawState = null } = useQuery({
+  const { data: previousRawState = null, error: previousRawStateError } = useQuery({
     queryKey: ['stateVersionRaw', previousStateVersion?.id],
     queryFn: () => stateVersionsApi.getRawState(previousStateVersion!.id),
     enabled: !!previousStateVersion?.id,
@@ -224,7 +222,7 @@ function StateVersionPage(
 
   // Generate diff between this version's raw state and the previous version's.
   const { diffSummary, diffLines } = useMemo(() => {
-    if (!rawState || !previousRawState) {
+    if (rawStateError || !rawState || previousRawStateError || !previousRawState) {
       return { diffSummary: null, diffLines: null };
     }
 
@@ -239,7 +237,7 @@ function StateVersionPage(
       diffSummary: { added, removed, modified, total: diffs.length },
       diffLines: lines,
     };
-  }, [rawState, previousRawState]);
+  }, [rawState, rawStateError, previousRawState, previousRawStateError]);
 
   const handleDownload = () => {
     if (!rawState || !stateVersion) return;
@@ -315,11 +313,11 @@ function StateVersionPage(
     );
   }
 
-  if (error || !stateVersion) {
+  if (stateError || !stateVersion) {
     return (
       <div className="flex min-h-[400px] items-center justify-center">
         <div className="text-center space-y-4">
-          <p className="text-destructive">{error || 'State version not found'}</p>
+          <p className="text-destructive">{stateError?.message || (stateError ? 'Could not load state version' : 'State version not found')}</p>
           <Button variant="outline" asChild>
             <Link to={`/app/${orgName}/${workspaceName}/states`}>
               <ArrowLeft className="mr-2 h-4 w-4" />
@@ -426,7 +424,7 @@ function StateVersionPage(
       <div className="border rounded-lg overflow-hidden">
         <div className="flex items-center justify-between p-3 border-b bg-muted/30 max-sm:flex-wrap max-sm:gap-2">
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={() => { void handleDownload(); }}>
+            <Button variant="outline" size="sm" onClick={handleDownload} disabled={!rawState || !!rawStateError}>
               <Download className="mr-2 h-4 w-4" />
               Download
             </Button>
@@ -472,13 +470,25 @@ function StateVersionPage(
           </div>
         </div>
         
-        {isExpanded && filteredStateData && (
+        {rawStateError && (
+          <p role="alert" className="p-3 text-destructive">{rawStateError.message || 'Could not download state'}</p>
+        )}
+        {!rawStateError && isExpanded && filteredStateData && (
           <JsonSyntaxHighlighter
             json={JSON.stringify(filteredStateData, null, 2)}
             maxHeight={isFullscreen ? 'calc(100vh - 400px)' : '500px'}
           />
         )}
       </div>
+
+      {previousStateVersion && previousRawStateError && !rawStateError && (
+        <div className="border rounded-lg overflow-hidden">
+          <h3 className="p-3 border-b bg-muted/30 font-semibold">Changes in this version</h3>
+          <p role="alert" className="p-3 text-destructive">
+            Version {previousStateVersion.version} could not be compared: {previousRawStateError.message || 'its state could not be downloaded.'}
+          </p>
+        </div>
+      )}
 
       {/* Changes Diff Section */}
       {previousStateVersion && diffLines && (

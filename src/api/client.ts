@@ -4962,7 +4962,11 @@ export const registryApi = {
           continue;
         }
         if (response.status === 401 && isAuthenticationRequired(errorData)) reportAuthenticationRequired();
-        throw Object.assign(new Error(errorMessageFrom(errorData, response.status)), { status: response.status });
+        const field: unknown = errorData.meta?.field;
+        throw Object.assign(new Error(errorMessageFrom(errorData, response.status)), {
+          status: response.status,
+          field: typeof field === 'string' ? field : undefined,
+        });
       }
     },
   },

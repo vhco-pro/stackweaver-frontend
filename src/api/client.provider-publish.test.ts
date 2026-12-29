@@ -78,3 +78,14 @@ it.each([
   )).rejects.toMatchObject({ status, message: detail });
   expect(fetch).toHaveBeenCalledOnce();
 });
+
+it('preserves the multipart field from a publish validation response', async () => {
+  const detail = 'The signature does not match SHA256SUMS';
+  vi.stubGlobal('fetch', vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+    Response.json({ errors: [{ detail }], meta: { field: 'shasums_sig' } }, { status: 422 }),
+  ));
+  await expect(registryApi.providers.publishPlatform(
+    'acme', 'private', 'acme', 'demo', '1.0.0', 'linux', 'amd64', new File([], 'archive.zip'),
+    { keyId: 'ABCD1234', shasums: new File([], 'SHA256SUMS'), signature: new File([], 'SHA256SUMS.sig'), protocols: '5.0' },
+  )).rejects.toMatchObject({ status: 422, message: detail, field: 'shasums_sig' });
+});

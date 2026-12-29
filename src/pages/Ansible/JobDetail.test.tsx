@@ -750,3 +750,17 @@ describe('JobDetail published data (#1629, AC-14)', () => {
     expect(panel()).not.toBeInTheDocument();
   });
 });
+
+it('shows the image pull reason while a job is running or returned to the pool', async () => {
+  const reason = 'Waiting for image registry.example.test/team/runner:1: access refused';
+  for (const status of ['running', 'pending']) {
+    const resource = jobResource([]);
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({
+      data: { ...resource, attributes: { ...resource.attributes, status, placement: { 'image-pull': reason } } },
+    });
+    vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
+    const page = renderPage();
+    expect(await screen.findByText(reason)).toBeVisible();
+    page.unmount();
+  }
+});

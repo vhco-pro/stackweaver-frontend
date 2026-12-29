@@ -158,8 +158,11 @@ function serve(pb: JsonApiResource) {
   vi.mocked(ansiblePlaybooksApi.sourceStatus).mockRejectedValue(Object.assign(new Error('Not Found'), { status: 404 }));
 }
 
-function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+const missingSnapshot = () => Object.assign(new Error('The playbook snapshot is missing. Sync the playbook.'), {
+  status: 409, code: 'playbook-snapshot-missing', errorDocument: true,
+});
+
+function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/app/acme/ansible/playbooks/pb-1']}>
@@ -271,6 +274,13 @@ describe('landing', () => {
 });
 
 describe('sync banner and commit line', () => {
+  it('shows the image pull reason while the playbook sync waits', async () => {
+    const reason = 'Waiting for image registry.example.test/platform/runner:1: access refused';
+    serve(playbookResource({ 'last-sync-status': 'syncing', 'sync-image-pull': reason }));
+    renderPage();
+    expect(await screen.findByTestId('sync-banner')).toHaveTextContent(reason);
+  });
+
   it('a cached playbook with a current snapshot and a failed sync keeps running the snapshot', async () => {
     serve(playbookResource({ 'last-sync-status': 'failed', 'last-sync-error': 'auth failed', 'snapshot-current': true }));
     renderPage();
@@ -487,6 +497,22 @@ describe('against an API without the additions', () => {
 });
 
 describe('edit dialog', () => {
+  it('retries the saved connection when listing repositories is refused', async () => {
+    const reason = 'GitHub could not list repositories.';
+    vi.mocked(vcsConnectionsApi.listAllRepositories).mockRejectedValueOnce(new Error(reason));
+    const user = userEvent.setup();
+    serve(playbookResource());
+    renderPage();
+    await loaded();
+    await user.click(screen.getByRole('button', { name: /^Edit$/ }));
+    const edit = within(screen.getByRole('dialog', { name: 'Edit Playbook' }));
+
+    expect(await edit.findByRole('alert')).toHaveTextContent(reason);
+    expect(edit.queryByText(/No repositories found/)).not.toBeInTheDocument();
+    await user.click(edit.getByRole('button', { name: 'Retry' }));
+    expect(await edit.findByText('No repositories found for this connection.')).toBeVisible();
+  });
+
   it('opens with the saved playbook configuration', async () => {
     const user = userEvent.setup();
     serve(playbookResource());
@@ -587,6 +613,75 @@ describe('Source', () => {
     expect(await screen.findByTestId('source-unavailable')).toHaveTextContent(
       'The file is not available here: file content retrieval requires a GitHub App installation.',
     );
+  });
+
+  it('shows sync guidance above the initial Used by tab when the published snapshot is missing', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansiblePlaybooksApi.snapshotFile).mockRejectedValue(missingSnapshot());
+    renderPage();
+    const guidance = await screen.findByRole('alert');
+    expect(guidance).toHaveTextContent('The playbook snapshot is missing. Sync the playbook.');
+    expect(follows(guidance, screen.getByRole('tablist'))).toBe(true);
+    expect(screen.getByRole('tab', { name: /Used by/ })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByTestId('source-card')).not.toHaveTextContent(/Cached|jobs run this/);
+    await user.click(await screen.findByRole('tab', { name: /Source/ }));
+    expect(await screen.findByTestId('source-unavailable')).toHaveTextContent(
+      'The file is not available here: The playbook snapshot is missing. Sync the playbook.',
+    );
+    expect(screen.queryByTestId('source-origin')).not.toBeInTheDocument();
+    expect(vcsConnectionsApi.getFileContent).not.toHaveBeenCalled();
+  });
+
+  it('keeps the failed sync and its connection link beside the missing snapshot warning', async () => {
+    serve(playbookResource({ 'last-sync-status': 'failed', 'last-sync-error': 'auth failed', 'snapshot-current': true }));
+    vi.mocked(ansiblePlaybooksApi.snapshotFile).mockRejectedValue(missingSnapshot());
+    renderPage();
+    const banner = await screen.findByRole('alert');
+    await waitFor(() => { expect(banner).toHaveTextContent('The playbook snapshot is missing. Sync the playbook.'); });
+    expect(banner).toHaveTextContent('The last sync failed.');
+    expect(banner).toHaveTextContent('auth failed');
+    expect(banner).not.toHaveTextContent('Jobs still run');
+    expect(within(banner).getByRole('button', { name: /Retry sync/ })).toBeInTheDocument();
+    expect(within(banner).getByRole('link', { name: /Open VCS connection/ })).toBeInTheDocument();
+  });
+
+  it('warns on return to the page when the snapshot was deleted after a healthy visit', async () => {
+    vi.mocked(ansiblePlaybooksApi.snapshotFile).mockResolvedValue({
+      meta: { 'snapshot-file': { path: 'site.yml', commit: SHA, content: '- hosts: all\n', 'size-bytes': 13 } },
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+    const first = renderPage(client);
+    await waitFor(() => { expect(screen.getByTestId('source-card')).toHaveTextContent(/jobs run this/); });
+    await waitFor(() => { expect(ansiblePlaybooksApi.snapshotFile).toHaveBeenCalledTimes(1); });
+    expect(screen.queryByRole('alert')).toBeNull();
+    first.unmount();
+
+    vi.mocked(ansiblePlaybooksApi.snapshotFile).mockRejectedValue(missingSnapshot());
+    renderPage(client);
+    expect(await screen.findByRole('alert')).toHaveTextContent('The playbook snapshot is missing. Sync the playbook.');
+    expect(screen.getByTestId('source-card')).not.toHaveTextContent(/Cached|jobs run this/);
+  });
+
+  it('keeps the file on return when reading it again fails for another reason', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansiblePlaybooksApi.snapshotFile).mockResolvedValue({
+      meta: { 'snapshot-file': { path: 'site.yml', commit: SHA, content: '- hosts: all\n', 'size-bytes': 13 } },
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+    const first = renderPage(client);
+    await waitFor(() => { expect(ansiblePlaybooksApi.snapshotFile).toHaveBeenCalledTimes(1); });
+    await user.click(await screen.findByRole('tab', { name: /Source/ }));
+    expect(await screen.findByTestId('source-origin')).toBeInTheDocument();
+    first.unmount();
+
+    vi.mocked(ansiblePlaybooksApi.snapshotFile).mockRejectedValue(Object.assign(new Error('storage is down'), { status: 500, errorDocument: true }));
+    vi.mocked(vcsConnectionsApi.getFileContent).mockRejectedValue(new Error('provider is down'));
+    renderPage(client);
+    await user.click(await screen.findByRole('tab', { name: /Source/ }));
+    await waitFor(() => { expect(vcsConnectionsApi.getFileContent).toHaveBeenCalled(); });
+    await waitFor(() => { expect(client.isFetching()).toBe(0); });
+    expect(screen.getByTestId('source-origin')).toBeInTheDocument();
+    expect(screen.queryByTestId('source-unavailable')).toBeNull();
   });
 
   it('keeps the Outline off by default and lists the plays when switched on', async () => {

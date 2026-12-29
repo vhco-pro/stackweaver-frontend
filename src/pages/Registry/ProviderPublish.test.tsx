@@ -30,12 +30,12 @@ beforeEach(() => {
   vi.mocked(registryProvidersApi.listVersions).mockResolvedValue([]);
 });
 
-async function fillPublish(user: ReturnType<typeof userEvent.setup>, packages: typeof linuxPackage[], tampered?: string, version = '1.0.0') {
+async function fillPublish(user: ReturnType<typeof userEvent.setup>, packages: typeof linuxPackage[], tampered?: string, version = '1.0.0', separator = '  ') {
   await user.type(screen.getByLabelText('Version *'), version);
   await user.click(await screen.findByRole('combobox', { name: 'Signing key *' }));
   await user.click(screen.getByRole('option', { name: keyId }));
   const checksums = packages.map(({ name, contents }) =>
-    `${createHash('sha256').update(contents).digest('hex').toUpperCase()} *${name}\r\n`).join('');
+    `${createHash('sha256').update(contents).digest('hex').toUpperCase()}${separator}${name}\r\n`).join('');
   const shasums = new File([checksums], 'SHA256SUMS');
   const signature = new File(['signature'], 'SHA256SUMS.sig');
   const files = packages.map(({ name, contents }) => new File([name === tampered ? 'tampered' : contents], name));
@@ -119,6 +119,30 @@ function renderVersions() {
   return { client, router };
 }
 
+it.each([
+  ['version', 'Version *', 'The version is invalid'],
+  ['key_id', 'Signing key *', 'The signing key was removed'],
+  ['shasums', 'SHA256SUMS *', 'SHA256SUMS omits a published archive'],
+  ['shasums_sig', 'SHA256SUMS signature *', 'The signature does not match SHA256SUMS'],
+])('shows a %s refusal at its shared input', async (field, label, detail) => {
+  vi.mocked(organizationsApi.get).mockResolvedValue(organization);
+  const publish = vi.mocked(registryApi.providers.publishPlatform).mockClear()
+    .mockRejectedValue(Object.assign(new Error(detail), { status: 422, field }));
+  const user = userEvent.setup();
+  renderVersions();
+  await screen.findByRole('heading', { name: 'alpha' });
+  await fillPublish(user, [linuxPackage, macPackage]);
+  await user.click(screen.getByRole('button', { name: 'Upload archives' }));
+
+  await screen.findAllByText(detail);
+  expect(screen.getByLabelText(label, { exact: true })).toHaveAccessibleDescription(expect.stringContaining(detail));
+  expect(screen.getAllByText(detail)).toHaveLength(1);
+  expect(publish).toHaveBeenCalledTimes(1);
+
+  await user.clear(screen.getByLabelText('Version *'));
+  expect(screen.queryByText(detail)).not.toBeInTheDocument();
+});
+
 it('checks every selected archive before uploading any platform', async () => {
   vi.mocked(organizationsApi.get).mockResolvedValue(organization);
   const user = userEvent.setup();
@@ -128,6 +152,79 @@ it('checks every selected archive before uploading any platform', async () => {
   await user.click(screen.getByRole('button', { name: 'Upload archives' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(`Checksum mismatch for ${macPackage.name}`);
   expect(registryApi.providers.publishPlatform).not.toHaveBeenCalled();
+});
+
+it('replaces rejected checksum files and retries only outstanding archives', async () => {
+  vi.mocked(organizationsApi.get).mockResolvedValue(organization);
+  const detail = 'SHA256SUMS omits a concurrently published archive';
+  const publish = vi.mocked(registryApi.providers.publishPlatform).mockClear()
+    .mockResolvedValueOnce({})
+    .mockRejectedValueOnce(Object.assign(new Error(detail), { status: 422, field: 'shasums' }))
+    .mockResolvedValueOnce({});
+  const user = userEvent.setup();
+  renderVersions();
+  await screen.findByRole('heading', { name: 'Publish Provider Binary' });
+  const { files, shasums } = await fillPublish(user, [linuxPackage, macPackage]);
+  await user.click(screen.getByRole('button', { name: 'Upload archives' }));
+
+  const checksumInput = screen.getByLabelText('SHA256SUMS *', { exact: true });
+  const signatureInput = screen.getByLabelText('SHA256SUMS signature *');
+  await screen.findByText(detail);
+  expect(screen.getByText('linux/amd64 stored')).toBeVisible();
+  expect(checksumInput).toBeEnabled();
+  expect(signatureInput).toBeEnabled();
+  const replacementSums = new File([await shasums.text(), '0'.repeat(64), '  other.zip\n'], 'SHA256SUMS');
+  const replacementSig = new File(['replacement signature'], 'SHA256SUMS.sig');
+  await user.upload(checksumInput, replacementSums);
+  await user.upload(signatureInput, replacementSig);
+  await user.click(screen.getByRole('button', { name: 'Retry remaining archives' }));
+
+  await waitFor(() => { expect(publish).toHaveBeenCalledTimes(3); });
+  expect(publish).toHaveBeenNthCalledWith(3, ...providerAddress, '1.0.0', 'darwin', 'arm64', files[1],
+    expect.objectContaining({ shasums: replacementSums, signature: replacementSig }), expect.any(Function));
+});
+
+it('lets the publisher replace the signing key after a partial upload', async () => {
+  vi.mocked(organizationsApi.get).mockResolvedValue(organization);
+  const newKey = '4321DCBA4321DCBA';
+  const detail = 'The signing key is not registered';
+  const publish = vi.mocked(registryApi.providers.publishPlatform).mockClear()
+    .mockResolvedValueOnce({})
+    .mockRejectedValueOnce(Object.assign(new Error(detail), { status: 422, field: 'key_id' }))
+    .mockResolvedValueOnce({});
+  vi.mocked(registryGPGKeysApi.create).mockResolvedValue(newKey);
+  const user = userEvent.setup();
+  renderVersions();
+  await screen.findByRole('heading', { name: 'Publish Provider Binary' });
+  const { files } = await fillPublish(user, [linuxPackage, macPackage]);
+  await user.click(screen.getByRole('button', { name: 'Upload archives' }));
+
+  await screen.findByText(detail);
+  expect(screen.getByText('linux/amd64 stored')).toBeVisible();
+  expect(screen.getByRole('combobox', { name: 'Signing key *' })).toBeEnabled();
+  await user.click(screen.getByRole('button', { name: 'Add a GPG public key' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Add a GPG public key' });
+  await user.type(within(dialog).getByLabelText('GPG public key'),
+    '-----BEGIN PGP PUBLIC KEY BLOCK-----\npublic key fixture\n-----END PGP PUBLIC KEY BLOCK-----');
+  await user.click(within(dialog).getByRole('button', { name: 'Add key' }));
+  await waitFor(() => { expect(screen.getByRole('combobox', { name: 'Signing key *' })).toHaveTextContent(newKey); });
+  await user.click(screen.getByRole('button', { name: 'Retry remaining archives' }));
+
+  await waitFor(() => { expect(publish).toHaveBeenCalledTimes(3); });
+  expect(publish).toHaveBeenNthCalledWith(3, ...providerAddress, '1.0.0', 'darwin', 'arm64', files[1],
+    expect.objectContaining({ keyId: newKey }), expect.any(Function));
+});
+
+it('asks for a CLI-compatible checksum file before uploading a starred entry', async () => {
+  vi.mocked(organizationsApi.get).mockResolvedValue(organization);
+  const publish = vi.mocked(registryApi.providers.publishPlatform).mockClear().mockResolvedValue({});
+  const user = userEvent.setup();
+  renderVersions();
+  await screen.findByRole('heading', { name: 'Publish Provider Binary' });
+  await fillPublish(user, [linuxPackage], undefined, '1.0.0', ' *');
+  await user.click(screen.getByRole('button', { name: 'Upload archives' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(`Include one checksum and the exact filename for ${linuxPackage.name}`);
+  expect(publish).not.toHaveBeenCalled();
 });
 
 it('reports a checksum mismatch after navigation', async () => {

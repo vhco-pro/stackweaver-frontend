@@ -7,6 +7,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { ansibleInventorySyncsApi } from '@/api/ansible';
 import { InventorySyncsCard } from './InventorySyncsCard';
 
 vi.mock('@/api/ansible', () => ({
@@ -71,4 +72,25 @@ describe('InventorySyncsCard', () => {
     expect(screen.getByText('4f2c9e1')).toHaveAttribute('title', '4f2c9e1a7b3d5e8f0a1b2c3d4e5f6a7b8c9d0e1f');
     expect(screen.getByText(/^1 file is a Git LFS pointer\./)).toBeInTheDocument();
   });
+});
+
+it('shows the queued image pull beside the attempt that ended', async () => {
+  const wait = 'Waiting for image registry.example.test/platform/runner:1: registry not reachable';
+  const response = {
+    data: [{
+      id: 'previous-attempt',
+      type: 'inventory-syncs',
+      attributes: { status: 'failed', 'source-name': 'Cloud inventory' },
+    }],
+    meta: { 'image-pull-waits': [wait] },
+  };
+  vi.mocked(ansibleInventorySyncsApi.list).mockResolvedValueOnce(response);
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <InventorySyncsCard inventoryId="inventory-1" />
+    </QueryClientProvider>,
+  );
+
+  expect(await screen.findByText('failed')).toBeVisible();
+  expect(screen.getByText(wait)).toBeVisible();
 });

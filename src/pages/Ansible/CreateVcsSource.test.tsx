@@ -1,7 +1,7 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { beforeAll, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -102,6 +102,97 @@ it('keeps the repository refusal visible in New Playbook', async () => {
   await user.click(screen.getByRole('button', { name: 'New Playbook' }));
   dialog = within(screen.getByRole('dialog'));
   expect(await dialog.findByRole('alert')).toHaveTextContent(reason);
+});
+
+it.each([
+  { Page: Playbooks, button: 'New Playbook' },
+  { Page: Playbooks, button: 'Import from repository' },
+  { Page: Inventories, button: 'New Inventory' },
+])('retries a repository refusal in $button', async ({ Page, button }) => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const reason = 'GitHub could not list repositories.';
+  mockVcsSource();
+  vi.mocked(vcsConnectionsApi.listAllRepositories).mockRejectedValueOnce(new Error(reason));
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <Page />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await user.click(await screen.findByRole('button', { name: button }));
+  const dialog = within(screen.getByRole('dialog'));
+  if (Page === Inventories) {
+    await user.click(dialog.getByRole('combobox', { name: /Type/ }));
+    await user.click(await screen.findByRole('option', { name: 'VCS' }));
+  }
+  expect(await dialog.findByRole('alert')).toHaveTextContent(reason);
+  expect(dialog.queryByText(/No repositories found/)).not.toBeInTheDocument();
+  await user.click(dialog.getByRole('button', { name: 'Retry' }));
+  await user.click(await dialog.findByRole('combobox', { name: /Repository/ }));
+  expect(await screen.findByRole('option', { name: /acme\/infra/ })).toBeVisible();
+});
+
+it.each([
+  { Page: Playbooks, button: 'New Playbook' },
+  { Page: Inventories, button: 'New Inventory' },
+])('hides cached repository refusals when the connection disappears in $button', async ({ Page, button }) => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  mockVcsSource();
+  const [selected] = await vcsConnectionsApi.list('acme', 'proj-default');
+  const repositories = vi.mocked(vcsConnectionsApi.listAllRepositories).mockClear()
+    .mockRejectedValueOnce(new Error('Repository list refused.'));
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter><Page /></MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await user.click(await screen.findByRole('button', { name: button }));
+  const dialog = within(screen.getByRole('dialog'));
+  if (Page === Inventories) {
+    await user.click(dialog.getByRole('combobox', { name: /Type/ }));
+    await user.click(await screen.findByRole('option', { name: 'VCS' }));
+  }
+  expect(await dialog.findByRole('alert')).toHaveTextContent('Repository list refused.');
+  const remaining = [{ ...selected, id: 'another-connection' }];
+  vi.mocked(vcsConnectionsApi.list).mockResolvedValue(remaining);
+  await act(() => client.refetchQueries({ queryKey: ['vcsConnections', 'acme', 'proj-default'], exact: true }));
+  await waitFor(() => expect(dialog.queryByText('Repository list refused.')).not.toBeInTheDocument());
+  expect(dialog.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  expect(dialog.queryByText(/No repositories found/)).not.toBeInTheDocument();
+  expect(repositories).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  { Page: Playbooks, button: 'New Playbook' },
+  { Page: Inventories, button: 'New Inventory' },
+])('says the connection is unavailable when it disappears after a repository was chosen in $button', async ({ Page, button }) => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  mockVcsSource();
+  const [selected] = await vcsConnectionsApi.list('acme', 'proj-default');
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter><Page /></MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await user.click(await screen.findByRole('button', { name: button }));
+  const dialog = within(screen.getByRole('dialog'));
+  if (Page === Inventories) {
+    await user.click(dialog.getByRole('combobox', { name: /Type/ }));
+    await user.click(await screen.findByRole('option', { name: 'VCS' }));
+  }
+  await user.click(await dialog.findByRole('combobox', { name: /Repository/ }));
+  await user.click(await screen.findByRole('option', { name: /acme\/infra/ }));
+  expect(await dialog.findByRole('combobox', { name: /Branch/ })).toBeVisible();
+
+  vi.mocked(vcsConnectionsApi.list).mockResolvedValue([{ ...selected, id: 'another-connection' }]);
+  await act(() => client.refetchQueries({ queryKey: ['vcsConnections', 'acme', 'proj-default'], exact: true }));
+  expect(await dialog.findByText('The selected VCS connection is unavailable.')).toBeVisible();
+  expect(dialog.queryByRole('combobox', { name: /Repository|Branch/ })).not.toBeInTheDocument();
+  expect(dialog.queryByLabelText(/Path/)).not.toBeInTheDocument();
 });
 
 it.each([

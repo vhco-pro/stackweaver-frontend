@@ -63,6 +63,7 @@ export interface SourceStatus {
 
 export type BannerCase =
   | { kind: 'syncing' }
+  | { kind: 'snapshot-missing'; detail: string }
   | { kind: 'failed-current' }
   | { kind: 'failed-no-snapshot' }
   | { kind: 'failed-fresh' }

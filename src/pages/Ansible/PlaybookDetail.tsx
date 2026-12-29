@@ -75,7 +75,7 @@ import { UsedBySection } from '@/components/ansible/playbook-detail/UsedBySectio
 import { RecentJobsSection } from '@/components/ansible/playbook-detail/RecentJobsSection';
 import { SourceSection } from '@/components/ansible/playbook-detail/SourceSection';
 import { VariablesSection } from '@/components/ansible/playbook-detail/VariablesSection';
-import { usePlaybookFile } from '@/components/ansible/playbook-detail/usePlaybookFile';
+import { isMissingPlaybookSnapshot, usePlaybookFile } from '@/components/ansible/playbook-detail/usePlaybookFile';
 import { missingPrompts, playbookVariables } from '@/components/ansible/playbook-detail/playbookFile';
 import { anyTemplateNewestFailed, bannerCase, formatDate, formatRelativeTime, latestFailedJob, type SourceStatus } from '@/components/ansible/playbook-detail/model';
 import { LatestFailureNotice } from '@/components/ansible/playbook-detail/LatestFailureNotice';
@@ -223,12 +223,16 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
     enabled: !!selectedOrg && templates.length > 0,
   });
 
-  // The playbook file, read once on page load: Source, Variables and the selector all read it.
+  // The playbook file, read once per visit: Source, Variables and the selector all read it.
   const hasVcs = !!playbook?.vcs_connection_id && !!playbook.vcs_repository;
   const fileQuery = usePlaybookFile(playbook);
+  const snapshotError = isMissingPlaybookSnapshot(fileQuery.error) ? fileQuery.error : null;
+  const file = snapshotError ? undefined : fileQuery.data;
+  // A failed later read leaves the file of the earlier one on the page.
+  const fileError = file ? null : fileQuery.error;
   const variables = useMemo(
-    () => (fileQuery.data ? playbookVariables(fileQuery.data.content, templates) : []),
-    [fileQuery.data, templates],
+    () => (file ? playbookVariables(file.content, templates) : []),
+    [file, templates],
   );
   const missing = useMemo(() => missingPrompts(variables, templates), [variables, templates]);
 
@@ -334,10 +338,11 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
   const manualRepository = selectedConnection && !vcsCanBrowse(selectedConnection, 'repository-listing') ? selectedConnection : undefined;
 
 
-  const { data: repositories = [], isLoading: loadingRepos, error: reposError } = useQuery({
+  const repositoriesEnabled = editDialogOpen && connectionAvailable && !manualRepository;
+  const { data: repositories = [], isLoading: loadingRepos, isFetching: fetchingRepos, isSuccess: loadedRepos, error: reposError, refetch: refetchRepos } = useQuery({
     queryKey: ['pb-edit-repos', editForm.vcs_connection_id, selectedVcsProject],
     queryFn: () => vcsConnectionsApi.listAllRepositories(editForm.vcs_connection_id, selectedVcsProject || undefined),
-    enabled: editDialogOpen && connectionAvailable && !manualRepository,
+    enabled: repositoriesEnabled,
   });
 
   const { data: branches = [], isLoading: loadingBranches, error: branchesError } = useQuery({
@@ -488,7 +493,9 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
     );
   }
 
-  const banner = bannerCase(playbook, syncing, sourceStatus);
+  const banner = snapshotError
+    ? { kind: 'snapshot-missing' as const, detail: snapshotError.message }
+    : bannerCase(playbook, syncing, sourceStatus);
   const compareUrl = sourceStatus
     ? getVcsCompareUrl(playbook.vcs_provider ?? '', linkedRepository(playbook), sourceStatus.snapshot_commit, sourceStatus.head_commit, playbook.vcs_account_name)
     : null;
@@ -554,7 +561,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
           />
         )}
 
-        <SourceCard playbook={playbook} syncing={syncing} content={sourceStatus?.content}
+        <SourceCard playbook={playbook} syncing={syncing} snapshotMissing={snapshotError !== null} content={sourceStatus?.content}
           organization={selectedOrg} onChooseRepository={() => { openEditDialog(true); }} />
 
         {(templates.length > 0 || jobs.length > 0) && (
@@ -640,7 +647,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
             <SectionSelectorTrigger
               value="vars"
               icon={<Braces className="h-4 w-4 text-amber-500" />}
-              count={fileQuery.isLoading ? <Skeleton className="inline-block h-3.5 w-4 align-middle" data-testid="variables-count-loading" /> : fileQuery.isError ? undefined : variables.length}
+              count={fileQuery.isLoading ? <Skeleton className="inline-block h-3.5 w-4 align-middle" data-testid="variables-count-loading" /> : fileError ? undefined : variables.length}
               indicator={
                 missing.length > 0 ? (
                   <span title="A template does not set a required variable" className="inline-flex" data-testid="variables-warning-icon">
@@ -683,9 +690,9 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
           <TabsContent value="source" className="mt-0">
             <SourceSection
               path={playbook.playbook_path}
-              file={fileQuery.data}
+              file={file}
               loading={fileQuery.isLoading}
-              error={fileQuery.error}
+              error={fileError}
               view={sourceView}
             />
           </TabsContent>
@@ -697,7 +704,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
               missing={missing}
               templates={templates}
               loading={fileQuery.isLoading}
-              error={fileQuery.error}
+              error={fileError}
               onRetry={() => { void fileQuery.refetch(); }}
             />
           </TabsContent>
@@ -823,7 +830,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
                 onRepositoryChange={value => setEditForm({ ...editForm, vcs_repository: value, vcs_repository_id: '', vcs_branch: '', playbook_path: '' })}
                 onBranchChange={value => setEditForm({ ...editForm, vcs_branch: value, playbook_path: '' })} />
             )}
-            {connectionAvailable && !manualRepository && (
+            {repositoriesEnabled && (loadingRepos || reposError || loadedRepos) && (
               <div className="space-y-2">
                 <Label htmlFor="playbookdetail-repository">Repository *</Label>
                 {loadingRepos ? (
@@ -832,7 +839,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
                     Loading repositories...
                   </div>
                 ) : reposError ? (
-                  <p role="alert" className="text-sm text-destructive">{reposError.message}</p>
+                  <VcsConnectionLoadError message={reposError.message} isFetching={fetchingRepos} retry={() => { void refetchRepos(); }} />
                 ) : repositories.length === 0 ? (
                   <div className="text-sm text-muted-foreground space-y-2">
                     <p>No repositories found for this connection.</p>

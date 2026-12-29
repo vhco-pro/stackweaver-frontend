@@ -6,10 +6,12 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { runsApi, type LogChunk } from '@/api/client';
+import { toast } from '@/lib/toast';
+import { placementFromAttributes } from '@/lib/placement';
 import RunDetail from './RunDetail';
 
 vi.mock('@/api/client', () => ({
-  runsApi: { get: vi.fn(), getPlanDocument: vi.fn(), getPlanLogs: vi.fn(), getPlacement: vi.fn(), getApply: vi.fn(), getApplyLogs: vi.fn(), getOutputs: vi.fn() },
+  runsApi: { get: vi.fn(), cancel: vi.fn(), getPlanDocument: vi.fn(), getPlanLogs: vi.fn(), getPlacement: vi.fn(), getApply: vi.fn(), getApplyLogs: vi.fn(), getOutputs: vi.fn() },
 }));
 vi.mock('@/contexts/RunDisplayPreferencesContext', () => ({
   useRunDisplayPreferences: () => ({ preferences: { showTerminalDuringPlanning: false } }),
@@ -85,6 +87,21 @@ it('keeps the run header and cancel button mounted during a plan log retry', asy
   expect(cancel).toBeEnabled();
 
   resolveLog({ bytes: 0, text: '', done: true });
+});
+
+it('shows why the API refused to cancel a run', async () => {
+  vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+    status: 'planning', operation: 'plan-and-apply', actions: { 'is-cancelable': true },
+  } } });
+  vi.mocked(runsApi.getPlacement).mockResolvedValue(null as never);
+  vi.mocked(runsApi.getPlanLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+  const reason = 'The run has already finished.';
+  vi.mocked(runsApi.cancel).mockRejectedValue(Object.assign(new Error(reason), { status: 409 }));
+  const error = vi.spyOn(toast, 'error');
+  renderRun();
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Cancel run' }));
+  await waitFor(() => { expect(error).toHaveBeenCalledWith(reason); });
 });
 
 it('offers a retry when the plan of a finished run cannot be read', async () => {
@@ -170,6 +187,22 @@ it.each(['applying', 'errored', 'canceled', 'post_apply_running'])(
   },
 );
 
+it('shows the state error detail when run outputs are unreadable', async () => {
+  const detail = "The state cannot be opened with this installation's encryption key. Ask your administrator to check ENCRYPTION_KEY.";
+  vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+    status: 'applied', operation: 'plan-and-apply',
+  } } });
+  vi.mocked(runsApi.getPlanDocument).mockResolvedValue({ output: {}, protectedPlan: false, canReadValues: false });
+  vi.mocked(runsApi.getPlanLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+  vi.mocked(runsApi.getApply).mockResolvedValue({ 'apply-resources': [] });
+  vi.mocked(runsApi.getApplyLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+  vi.mocked(runsApi.getPlacement).mockResolvedValue(null as never);
+  vi.mocked(runsApi.getOutputs).mockRejectedValue(Object.assign(new Error(detail), { status: 409 }));
+  renderRun();
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(detail);
+});
+
 it('retries both apply reads without saying a finished apply changed nothing', async () => {
   vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
     status: 'applied', operation: 'plan-and-apply',
@@ -200,4 +233,27 @@ it('retries both apply reads without saying a finished apply changed nothing', a
   await user.click(within(logError).getByRole('button', { name: 'Try again' }));
   await user.click(await screen.findByText('View Raw Output'));
   expect(await screen.findByText('apply tail')).toBeVisible();
+});
+
+it('shows the native image pull reason while planning and clears it after recovery', async () => {
+  const waiting = 'Waiting for image registry.example.test/team/runner:1: registry not reachable';
+  vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+    status: 'planning', operation: 'plan-only',
+  } } });
+  vi.mocked(runsApi.getPlanLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+  vi.mocked(runsApi.getPlacement).mockResolvedValue(placementFromAttributes({ 'image-pull': waiting }));
+  const client = renderRun();
+  expect(await screen.findByText(waiting)).toBeVisible();
+
+  vi.mocked(runsApi.getPlacement).mockResolvedValue(placementFromAttributes({}));
+  await act(async () => { await client.refetchQueries({ queryKey: ['run-placement', 'run-1'] }); });
+  await waitFor(() => { expect(screen.queryByText(waiting)).not.toBeInTheDocument(); });
+
+  const failure = 'Pulling image registry.example.test/team/runner:1: access refused';
+  vi.mocked(runsApi.getPlacement).mockResolvedValue(placementFromAttributes({ 'image-pull': failure }));
+  vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+    status: 'errored', operation: 'plan-only', 'error-message': 'Execution failed.',
+  } } });
+  await act(async () => { await client.refetchQueries({ queryKey: ['polled-run', 'run-1'] }); });
+  expect(await screen.findByText(failure)).toBeVisible();
 });
