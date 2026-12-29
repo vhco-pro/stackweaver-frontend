@@ -1,7 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { RepositoryRename, RepositoryStatusNotice } from '@/components/vcs/RepositoryStatusNotice';
-import { useCallback, useState } from 'react';
+import { lazy, Suspense, useCallback, useState } from 'react';
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -22,6 +22,8 @@ import {
 import { getRunFromJsonApi } from '@/utils/jsonapi';
 import { calculateRunDuration, isRunActive, listedRuns, runMatchesStatusFilter, workspaceRunsPollInterval, type RunStatusFilter } from './WorkspaceDetail.helpers';
 import { useNow } from '@/hooks/useNow';
+import { useAuth } from '@/contexts/AuthContext';
+import { workspaceDiagramApi } from '@/api/workspaceDiagram';
 // READMEs are untrusted: vhcopress renders them without raw HTML (no trustedHtml).
 import { MarkdownRenderer } from 'vhcopress/renderer';
 import { RunCard } from '@/components/runs/RunCard';
@@ -126,7 +128,8 @@ import { CodeBlock } from '@/components/code/CodeBlock';
 // Single source of truth for the tabs. The union and the `?tab=` allowlist are derived from this, so a
 // new tab cannot be deep-linkable in one place and not the other. (They previously drifted: `tags` and
 // `notifications` were added as tabs but never here, so `?tab=tags` silently fell back to overview.)
-const TABS = ['overview', 'runs', 'states', 'variables', 'tags', 'notifications', 'change-requests', 'run-tasks', 'team-access'] as const;
+const WorkspaceDiagram = lazy(() => import('@/components/workspace-diagram/WorkspaceDiagram'));
+const TABS = ['overview', 'runs', 'states', 'diagram', 'variables', 'tags', 'notifications', 'change-requests', 'run-tasks', 'team-access'] as const;
 type TabType = (typeof TABS)[number];
 
 function isTabType(value: string | null): value is TabType {
@@ -159,7 +162,8 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [moveDialogOpen, setMoveDialogOpen] = useState(false);
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const { session } = useAuth();
   // workspace, runs, stateVersions, variables, variableSets, platformVariableKeys
   // are derived from the main useQuery below (workspaceData)
   // Seed the active tab from the URL `?tab=` once (lazy init). Nothing in-app
@@ -281,15 +285,6 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
     return summary;
   };
 
-  const revealActiveTab = useCallback((list: HTMLDivElement | null) => {
-    const tab = list?.querySelector(`[data-state="active"][data-workspace-tab="${activeTab}"]`);
-    if (!list || !tab) return;
-    const visible = list.getBoundingClientRect();
-    const selected = tab.getBoundingClientRect();
-    if (selected.left < visible.left) list.scrollLeft += selected.left - visible.left - 4;
-    if (selected.right > visible.right) list.scrollLeft += selected.right - visible.right + 4;
-  }, [activeTab]);
-
   const [requestedRunsPage, setRunsPage] = useState(1);
   const [requestedStatesPage, setStatesPage] = useState(1);
 
@@ -394,6 +389,35 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
     refetchInterval: query => workspaceRunsPollInterval(query.state.data?.runs ?? []),
   });
   const repository = currentRepository(workspace);
+  const diagramAvailability = useQuery({
+    queryKey: ['workspace-diagram-access', workspace?.id, session?.id],
+    queryFn: ({ signal }) => workspaceDiagramApi.available(workspace!.id, session!.id, signal),
+    enabled: !!workspace?.id && !!session?.id,
+    refetchInterval: activeTab === 'diagram' ? 2500 : false,
+    gcTime: 0,
+    // One more try for a first check; a later failure keeps the last answer, and the graph hides
+    // itself once that answer is old.
+    retry: 1,
+  });
+  const diagramAvailable = diagramAvailability.data?.available === true && !!session?.id;
+  const effectiveTab = activeTab === 'diagram' && !diagramAvailable ? 'overview' : activeTab;
+  function selectTab(value: TabType) {
+    setActiveTab(value);
+    if (value === 'diagram' || searchParams.get('tab') === 'diagram') {
+      const updated = new URLSearchParams(searchParams);
+      updated.set('tab', value);
+      setSearchParams(updated, { replace: true });
+    }
+  }
+  const revealActiveTab = useCallback((list: HTMLDivElement | null) => {
+    const tab = list?.querySelector(`[data-state="active"][data-workspace-tab="${effectiveTab}"]`);
+    if (!list || !tab) return;
+    const visible = list.getBoundingClientRect();
+    const selected = tab.getBoundingClientRect();
+    if (selected.left < visible.left) list.scrollLeft += selected.left - visible.left - 4;
+    if (selected.right > visible.right) list.scrollLeft += selected.right - visible.right + 4;
+  }, [effectiveTab]);
+
   const { data: project } = useQuery({
     queryKey: ['workspace-project', workspace?.project_id],
     queryFn: () => projectsApi.getById(workspace?.project_id ?? ''),
@@ -1112,11 +1136,12 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
       )}
 
       {/* Tabs */}
-      <Tabs value={activeTab} onValueChange={value => { if (isTabType(value)) setActiveTab(value); }}>
+      <Tabs value={effectiveTab} onValueChange={value => { if (isTabType(value)) selectTab(value); }}>
         <TabsList ref={revealActiveTab} className="w-full justify-start overflow-x-auto max-sm:h-auto [&>[role=tab]]:shrink-0 [&>[role=tab]]:grow max-sm:[&>[role=tab]]:min-h-11">
           <TabsTrigger value="overview" data-workspace-tab="overview">Overview</TabsTrigger>
           <TabsTrigger value="runs" data-workspace-tab="runs">Runs</TabsTrigger>
           <TabsTrigger value="states" data-workspace-tab="states">States</TabsTrigger>
+          {diagramAvailable && <TabsTrigger value="diagram" data-workspace-tab="diagram">Diagram</TabsTrigger>}
           <TabsTrigger value="variables" data-workspace-tab="variables">Variables</TabsTrigger>
           <TabsTrigger value="tags" data-workspace-tab="tags">Tags</TabsTrigger>
           <TabsTrigger value="notifications" data-workspace-tab="notifications">Notifications</TabsTrigger>
@@ -1835,6 +1860,12 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
             <KeptStateList workspaceId={workspace.id} runsPath={`/app/${orgName}/workspaces/${workspaceName}/runs`} />
           )}
         </TabsContent>
+
+        {diagramAvailable && effectiveTab === 'diagram' && workspace && session && <TabsContent value="diagram" className="mt-6">
+          <Suspense fallback={<div className="flex items-center gap-2 p-6 text-muted-foreground" role="status"><Loader2 className="size-4 animate-spin" /> Loading diagram…</div>}>
+            <WorkspaceDiagram key={workspace.id + ':' + session.id} workspaceID={workspace.id} sessionID={session.id} confirmedAt={diagramAvailability.data?.confirmedAt ?? 0} renew={() => { void diagramAvailability.refetch(); }} showStates={() => selectTab('states')} />
+          </Suspense>
+        </TabsContent>}
 
         {/* Variables Tab */}
         <TabsContent value="variables" className="space-y-6 mt-6">
