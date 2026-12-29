@@ -104,7 +104,8 @@ describe('Organization limits dialog', () => {
     const cache = dialog.getByLabelText('Cache size limit (GiB)');
     if (bytes < 0.001 * gib) {
       expect(cache).toHaveValue('');
-      expect(dialog.getByText(new RegExp(`\\b${bytes.toLocaleString('en-US')} bytes?`))).toBeVisible();
+      const unit = bytes === 1 ? 'byte' : 'bytes';
+      expect(cache).toHaveAccessibleDescription(`Current limit is ${bytes.toLocaleString()} ${unit}.`);
     } else {
       expect(cache).toHaveValue('1.5');
     }
