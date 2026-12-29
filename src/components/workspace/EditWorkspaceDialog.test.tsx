@@ -314,7 +314,7 @@ describe('EditWorkspaceDialog: OpenTofu version select (AC23)', () => {
   it('edits an unmatched constraint and shows the reason for a refusal', async () => {
     const { user } = setup(constraint, unmatched);
     const reason = 'No enabled version satisfies "~> 2.0".';
-    vi.mocked(workspacesApi.update).mockRejectedValueOnce({ response: { data: { errors: [{ detail: reason }] } } });
+    vi.mocked(workspacesApi.update).mockRejectedValueOnce(Object.assign(new Error(reason), { status: 422 }));
     const input = await constraintInput();
     await user.clear(input);
     await user.paste('~> 2.0');
@@ -490,6 +490,17 @@ describe('EditWorkspaceDialog: the connection of a connected workspace', () => {
     vi.mocked(vcsConnectionsApi.listProjects).mockResolvedValue([]);
     return setup(workspace, undefined, connections, undefined, reselectRepository);
   }
+
+  it('retries listing repositories while choosing a replacement', async () => {
+    const reason = 'GitHub could not list repositories.';
+    const { user } = setupConnected(connected, true);
+    vi.mocked(vcsConnectionsApi.listAllRepositories).mockRejectedValueOnce(new Error(reason));
+
+    expect(await dialog().findByRole('alert')).toHaveTextContent(reason);
+    expect(dialog().queryByText(/No repositories found/)).not.toBeInTheDocument();
+    await user.click(dialog().getByRole('button', { name: 'Retry' }));
+    expect(await dialog().findByText('No repositories found for this connection.')).toBeVisible();
+  });
 
   it.each(['acme/network', 'acme/renamed', 'Acme/Network'])('keeps the branch when confirming %s', async (fullName) => {
     const { user } = setupConnected({ ...connected, vcs_repository_current: 'acme/renamed' }, true);

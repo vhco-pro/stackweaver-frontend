@@ -8,6 +8,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { runsApi } from '@/api/client';
+import { toast } from '@/lib/toast';
 import { LostApplyRequeue } from './LostApplyRequeue';
 import { isLostApply } from '@/lib/lostApply';
 
@@ -36,5 +37,23 @@ describe('LostApplyRequeue', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Re-queue apply' }));
     expect(runsApi.apply).toHaveBeenCalledWith('run-1');
     expect(onRequeued).toHaveBeenCalled();
+  });
+
+  it('asks for a new plan when the state changed since the plan was made', async () => {
+    const refusal = 'The workspace state changed after planning. Start a new plan before applying.';
+    vi.mocked(runsApi.apply).mockRejectedValue(Object.assign(new Error(refusal), { status: 409, code: 'saved_plan_stale' }));
+    render(<LostApplyRequeue runId="run-1" onRequeued={vi.fn()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Re-queue apply' }));
+    expect(await screen.findByText(/start a new plan/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Re-queue apply' })).not.toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('keeps the re-queue after any other refusal', async () => {
+    vi.mocked(runsApi.apply).mockRejectedValue(Object.assign(new Error('Workspace is locked.'), { status: 409 }));
+    render(<LostApplyRequeue runId="run-1" onRequeued={vi.fn()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Re-queue apply' }));
+    expect(toast.error).toHaveBeenCalledWith('Workspace is locked.');
+    expect(screen.getByRole('button', { name: 'Re-queue apply' })).toBeEnabled();
   });
 });

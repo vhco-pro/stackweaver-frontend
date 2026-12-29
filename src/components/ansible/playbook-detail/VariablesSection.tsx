@@ -54,7 +54,7 @@ export function VariablesSection({
   if (error) {
     return (
       <Card className="flex flex-wrap items-center gap-3 p-4 text-sm text-muted-foreground">
-        <span>The variables are not available: {error.message}.</span>
+        <span>The variables are not available: {error.message}{error.message.endsWith('.') ? '' : '.'}</span>
         <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={onRetry}>
           <RefreshCw aria-hidden="true" className="mr-2 h-4 w-4" />
           Retry

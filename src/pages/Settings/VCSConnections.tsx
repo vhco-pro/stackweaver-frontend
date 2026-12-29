@@ -23,6 +23,7 @@ import { ConnectionHealthBadge, ConnectionHealthDialog } from '@/components/vcs/
 import { organizationsApi, vcsConnectionsApi, type Organization, type VCSCompletion, type VCSConnection, type VCSReattachOutcome } from '@/api/client';
 import { usePermissions } from '@/hooks/usePermissions';
 import { Switch } from '@/components/ui/switch';
+import { apiErrorDetail } from '@/lib/apiError';
 import { toast } from '@/lib/toast';
 import { Loader2 } from 'lucide-react';
 import {
@@ -174,13 +175,7 @@ export default function VCSConnections() {
       refreshConnections();
     } catch (error: unknown) {
       console.error('Failed to delete VCS connection:', error);
-      // Handle v2 error format: { errors: [{ detail: "...", ... }] }
-      let errorMessage = 'Failed to delete VCS connection';
-      if (error && typeof error === 'object') {
-        const err = error as { response?: { data?: { errors?: Array<{ detail?: string }> } }; message?: string };
-        errorMessage = err.response?.data?.errors?.[0]?.detail || err.message || errorMessage;
-      }
-      toast.error(errorMessage);
+      toast.error(apiErrorDetail(error, 'Failed to delete VCS connection'));
     } finally {
       setDeleting(false);
     }

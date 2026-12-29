@@ -13,6 +13,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { QueueReasonNotice } from '@/components/runners/PlacementRecord';
+import { placementFromAttributes } from '@/lib/placement';
 import { CaptureContentDetails } from '@/components/vcs/CaptureContentDetails';
 import { captureContentOf } from '@/lib/captureContent';
 import { Ban, CheckCircle2, Clock, FileText, Loader2, RefreshCw, XCircle } from 'lucide-react';
@@ -24,7 +26,7 @@ interface SyncRun {
   hostsDiscovered: number;
   groupsDiscovered: number;
   sourceName?: string;
-  error?: string;
+  imagePull?: string;
   startedAt?: string;
   finishedAt?: string;
   createdAt: string;
@@ -87,30 +89,37 @@ function formatDuration(startedAt?: string, finishedAt?: string): string {
 export function InventorySyncsCard({ inventoryId }: InventorySyncsCardProps) {
   const [selectedSyncId, setSelectedSyncId] = useState<string | null>(null);
 
-  const { data: syncs = [], isLoading } = useQuery({
+  const { data: history, isLoading } = useQuery({
     queryKey: ['inventorySyncs', inventoryId],
     queryFn: async () => {
       const res = await ansibleInventorySyncsApi.list(inventoryId);
-      return (res.data || []).map((r): SyncRun => ({
+      const syncs = res.data.map((r): SyncRun => ({
         id: r.id,
         status: (r.attributes?.status as string) || '',
         triggeredBy: (r.attributes?.['triggered-by'] as string) || 'manual',
         hostsDiscovered: (r.attributes?.['hosts-discovered'] as number) || 0,
         groupsDiscovered: (r.attributes?.['groups-discovered'] as number) || 0,
         sourceName: r.attributes?.['source-name'] as string | undefined,
-        error: r.attributes?.error as string | undefined,
+        imagePull: placementFromAttributes(r.attributes)?.image_pull,
         startedAt: r.attributes?.['started-at'] as string | undefined,
         finishedAt: r.attributes?.['finished-at'] as string | undefined,
         createdAt: (r.attributes?.['created-at'] as string) || '',
       }));
+      return { syncs, waits: res.meta?.['image-pull-waits'] ?? [] };
     },
     enabled: !!inventoryId,
     // Fast poll while a run is active; slow poll otherwise so runs started
     // elsewhere (Rebuild button, schedules, pre-launch syncs) appear without
     // a manual refresh. The list endpoint is light (output omitted).
-    refetchInterval: (query) =>
-      (query.state.data || []).some((s) => s.status === 'running' || s.status === 'pending') ? 3000 : 10000,
+    refetchInterval: (query) => {
+      const current = query.state.data;
+      return current && (current.waits.length > 0 || current.syncs.some((sync) => sync.status === 'running'))
+        ? 3000
+        : 10000;
+    },
   });
+  const syncs = history?.syncs ?? [];
+  const waits = [...new Set(history?.waits)];
 
   const { data: selectedSync, isLoading: outputLoading } = useQuery({
     queryKey: ['inventorySync', selectedSyncId],
@@ -121,6 +130,7 @@ export function InventorySyncsCard({ inventoryId }: InventorySyncsCardProps) {
         error: (res.data.attributes?.error as string) || '',
         status: (res.data.attributes?.status as string) || '',
         content: captureContentOf(res.data.attributes),
+        placement: placementFromAttributes(res.data.attributes),
       };
     },
     enabled: !!selectedSyncId,
@@ -130,6 +140,13 @@ export function InventorySyncsCard({ inventoryId }: InventorySyncsCardProps) {
   return (
     <Card>
       <CardContent className="p-0">
+        {waits.length > 0 && (
+          <div className="space-y-2 border-b px-4 py-3" role="status">
+            {waits.map((wait) => (
+              <p key={wait} className="text-sm text-muted-foreground wrap-anywhere">{wait}</p>
+            ))}
+          </div>
+        )}
         {isLoading ? (
           <div className="flex items-center gap-2 p-6 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" /> Loading sync history...
@@ -142,24 +159,28 @@ export function InventorySyncsCard({ inventoryId }: InventorySyncsCardProps) {
         ) : (
           <div className="divide-y">
             {syncs.map((sync) => (
-              <button
-                key={sync.id}
-                type="button"
-                className="flex w-full items-center justify-between gap-4 px-4 py-3 text-left text-sm hover:bg-muted/50"
-                onClick={() => { setSelectedSyncId(sync.id); }}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  {statusBadge(sync.status)}
-                  <span className="truncate font-medium">{sync.sourceName || 'Inventory file'}</span>
-                  <Badge variant="secondary" className="shrink-0">{sync.triggeredBy}</Badge>
-                </div>
-                <div className="flex shrink-0 items-center gap-4 text-muted-foreground">
-                  <span>{sync.hostsDiscovered} hosts</span>
-                  <span>{formatDuration(sync.startedAt, sync.finishedAt)}</span>
-                  <span>{sync.createdAt ? new Date(sync.createdAt).toLocaleString() : ''}</span>
-                  <FileText className="h-4 w-4" />
-                </div>
-              </button>
+              <div key={sync.id}>
+                <button
+                  type="button"
+                  className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 text-left text-sm hover:bg-muted/50"
+                  onClick={() => { setSelectedSyncId(sync.id); }}
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    {statusBadge(sync.status)}
+                    <span className="truncate font-medium">{sync.sourceName || 'Inventory file'}</span>
+                    <Badge variant="secondary" className="shrink-0">{sync.triggeredBy}</Badge>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-4 text-muted-foreground">
+                    <span>{sync.hostsDiscovered} hosts</span>
+                    <span>{formatDuration(sync.startedAt, sync.finishedAt)}</span>
+                    <span>{sync.createdAt ? new Date(sync.createdAt).toLocaleString() : ''}</span>
+                    <FileText className="h-4 w-4" />
+                  </div>
+                </button>
+                {sync.imagePull && (
+                  <p className="px-4 pb-3 text-sm text-muted-foreground wrap-anywhere">{sync.imagePull}</p>
+                )}
+              </div>
             ))}
           </div>
         )}
@@ -177,13 +198,14 @@ export function InventorySyncsCard({ inventoryId }: InventorySyncsCardProps) {
             </div>
           ) : (
             <>
+            {selectedSync?.status === 'running' && <QueueReasonNotice placement={selectedSync.placement} />}
             {selectedSync?.content && (
               <div className="max-h-40 shrink-0 overflow-auto">
                 <CaptureContentDetails content={selectedSync.content} />
               </div>
             )}
             <div className="flex-1 min-h-0 overflow-auto rounded-md bg-slate-950 p-4">
-              <pre className="text-xs text-slate-200 whitespace-pre-wrap break-words font-mono">
+              <pre className="text-xs text-slate-200 whitespace-pre-wrap wrap-anywhere font-mono">
                 {selectedSync?.output || (selectedSync?.status === 'running' ? 'Sync is running - waiting for output…' : 'No output captured.')}
                 {selectedSync?.error ? `\n\nError: ${selectedSync.error}` : ''}
               </pre>

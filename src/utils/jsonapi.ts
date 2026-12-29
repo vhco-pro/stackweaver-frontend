@@ -62,6 +62,8 @@ export interface JsonApiResponse<T extends JsonApiResource | JsonApiResource[] =
     'schedule-create-attributes'?: string[];
     /** The setting a launch-pools read's default pool came from (#1376). */
     'default-source'?: string;
+    /** Inventory syncs waiting for another attempt after an image pull failure. */
+    'image-pull-waits'?: string[];
   };
   included?: JsonApiResource[];
   links?: Record<string, string>;

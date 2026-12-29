@@ -817,7 +817,7 @@ export default function JobDetail() {
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
           <div className="flex-1 text-sm">
             <span className="font-medium">Job failed: </span>
-            <span className="opacity-90">{job.error_message}</span>
+            <span className="min-w-0 wrap-anywhere opacity-90">{job.error_message}</span>
           </div>
           <Button
             variant="ghost"
@@ -849,7 +849,7 @@ export default function JobDetail() {
       {/* What the job waits for (#1610), then why it waits on its hosted pool (#933, AC56), which says
           nothing true of a job another gate holds. Where it ran is on the Details tab */}
       {job.status === 'pending' && <WaitingLine waits={job.waiting_for ?? []} />}
-      {waitsForLauncherOnly(job) && <QueueReasonNotice placement={job.placement} />}
+      {(waitsForLauncherOnly(job) || (isActive(job.status) && job.placement?.image_pull)) && <QueueReasonNotice placement={job.placement} />}
 
       {/* Warnings Banner (collapsible) */}
       {parsedWarnings.length > 0 && (

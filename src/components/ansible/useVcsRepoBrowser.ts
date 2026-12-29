@@ -49,10 +49,11 @@ export function useVcsRepoBrowser(
 
   const connectionUnavailable = loadedConnections && !!connectionId && !connection;
 
-  const { data: repositories = [], isLoading: loadingRepos, error: reposError } = useQuery({
+  const repositoriesEnabled = enabled && !!connection && vcsCanBrowse(connection, 'repository-listing');
+  const { data: repositories = [], isLoading: loadingRepos, isFetching: fetchingRepos, isSuccess: loadedRepos, error: reposError, refetch: refetchRepos } = useQuery({
     queryKey: ['vcsRepoBrowserRepos', connectionId, vcsProject],
     queryFn: () => vcsConnectionsApi.listAllRepositories(connectionId, vcsProject || undefined),
-    enabled: enabled && !!connection && vcsCanBrowse(connection, 'repository-listing'),
+    enabled: repositoriesEnabled,
   });
 
   const { data: branches = [], isLoading: loadingBranches, error: branchesError } = useQuery({
@@ -113,7 +114,8 @@ export function useVcsRepoBrowser(
   return {
     connectionId, vcsProject, repository, repositoryId, branch,
     connection, connections, repositories, branches, files, connectionUnavailable, projectFilter,
-    loadingConnections, connectionsError, refetchConnections, loadingRepos, reposError, loadingBranches, branchesError, loadingFiles, filesError,
+    loadingConnections, connectionsError, refetchConnections,
+    repositoriesEnabled, loadingRepos, fetchingRepos, loadedRepos, reposError, refetchRepos, loadingBranches, branchesError, loadingFiles, filesError,
     selectConnection, selectVcsProject, selectRepository, selectBranch,
   };
 }

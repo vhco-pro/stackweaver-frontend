@@ -76,17 +76,19 @@ export function CreateModuleDialog({
     enabled: open,
   });
 
-  const selectedConnection = vcsConnections.find(conn => conn.id === vcsConnectionId);
+  const selectedConnection = vcsError ? undefined : vcsConnections.find(conn => conn.id === vcsConnectionId);
+  const connectionUnavailable = !!vcsConnectionId && !loadingVCS && !vcsError && !selectedConnection;
   const manualRepository = selectedConnection && !vcsCanBrowse(selectedConnection, 'repository-listing') ? selectedConnection : undefined;
 
   // Load repositories when VCS connection is selected
-  const { data: repositories = [], isLoading: loadingRepos, error: reposError } = useQuery({
+  const repositoriesEnabled = !!selectedConnection && open && publishMethod === 'vcs' && !manualRepository;
+  const { data: repositories = [], isLoading: loadingRepos, isFetching: fetchingRepos, isSuccess: loadedRepos, error: reposError, refetch: refetchRepos } = useQuery({
     queryKey: ['vcs-repositories', vcsConnectionId, selectedVcsProject],
     queryFn: async () => {
       const repos = await vcsConnectionsApi.listAllRepositories(vcsConnectionId, selectedVcsProject || undefined);
       return repos || [];
     },
-    enabled: vcsConnections.some(conn => conn.id === vcsConnectionId) && open && publishMethod === 'vcs' && !manualRepository,
+    enabled: repositoriesEnabled,
   });
 
   // Parse Terraform module name from repository name
@@ -160,8 +162,8 @@ export function CreateModuleDialog({
       return;
     }
 
-    if (publishMethod === 'vcs' && !vcsConnectionId) {
-      toast.error('Please select a VCS connection');
+    if (publishMethod === 'vcs' && !selectedConnection) {
+      toast.error(vcsConnectionId ? 'The selected VCS connection is unavailable.' : 'Please select a VCS connection');
       return;
     }
 
@@ -296,17 +298,20 @@ export function CreateModuleDialog({
                 </div>
               )}
 
-              {vcsConnectionId && (
+              {connectionUnavailable && (
+                <p role="alert" className="text-sm text-destructive">The selected VCS connection is unavailable.</p>
+              )}
+              {selectedConnection && (
                 <VCSProjectSelect
                   connectionId={vcsConnectionId}
-                  provider={vcsConnections.find(c => c.id === vcsConnectionId)?.provider}
+                  provider={selectedConnection.provider}
                   value={selectedVcsProject}
                   onChange={(project) => { setSelectedVcsProject(project); setSelectedRepository(''); setPickedRepositoryId(undefined); }}
                 />
               )}
 
               {manualRepository && <ManualVcsRepository connection={manualRepository} repository={selectedRepository} onRepositoryChange={value => { setSelectedRepository(value); setPickedRepositoryId(undefined); }} />}
-              {vcsConnectionId && !manualRepository && (
+              {repositoriesEnabled && (loadingRepos || reposError || loadedRepos) && (
                 <div>
                   <Label htmlFor="createmoduledialog-repository">Repository</Label>
                   {loadingRepos ? (
@@ -315,7 +320,7 @@ export function CreateModuleDialog({
                       Loading repositories...
                     </div>
                   ) : reposError ? (
-                    <p role="alert" className="mt-2 text-sm text-destructive">{reposError.message}</p>
+                    <VcsConnectionLoadError message={reposError.message} isFetching={fetchingRepos} retry={() => { void refetchRepos(); }} />
                   ) : repositories.length === 0 ? (
                     <div className="text-sm text-muted-foreground p-4 border rounded-lg mt-2">
                       No repositories found. Please ensure the VCS connection has access to repositories.
@@ -381,7 +386,7 @@ export function CreateModuleDialog({
                 </div>
               )}
 
-              {vcsConnectionId && selectedRepository && (
+              {selectedConnection && selectedRepository && (
                 <div className="flex items-center space-x-2">
                   <Checkbox
                     id="autoPublish"
@@ -411,7 +416,7 @@ export function CreateModuleDialog({
               ramp="app"
               className="w-auto px-4 py-2"
               type="submit"
-              disabled={creating || (publishMethod === 'vcs' && (!vcsConnectionId || !selectedRepository))}
+              disabled={creating || (publishMethod === 'vcs' && (!selectedConnection || !selectedRepository))}
             >
               {creating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Create Module

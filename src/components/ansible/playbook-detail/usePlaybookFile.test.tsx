@@ -62,4 +62,16 @@ describe('usePlaybookFile', () => {
     await waitFor(() => { expect(result.current.data?.content).toBe('the snapshot'); }, { timeout: 3000 });
     expect(vcsConnectionsApi.getFileContent).not.toHaveBeenCalled();
   });
+
+  it('shows sync guidance when the published snapshot object is missing', async () => {
+    const detail = 'The playbook snapshot is missing. Sync the playbook.';
+    vi.mocked(ansiblePlaybooksApi.snapshotFile).mockRejectedValue(
+      Object.assign(failure(409, detail), { code: 'playbook-snapshot-missing' }),
+    );
+    vi.mocked(vcsConnectionsApi.getFileContent).mockResolvedValue({ content: 'the branch head', path: 'site.yml', ref: 'main' });
+    const { result } = render(playbook);
+    await waitFor(() => { expect(result.current.error?.message).toBe(detail); });
+    expect(result.current.data).toBeUndefined();
+    expect(vcsConnectionsApi.getFileContent).not.toHaveBeenCalled();
+  });
 });

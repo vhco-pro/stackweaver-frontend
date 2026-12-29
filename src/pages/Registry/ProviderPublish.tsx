@@ -42,8 +42,11 @@ type Archive = {
   arch: string;
   stored?: boolean;
   error?: string;
+  errorField?: 'os' | 'arch';
   conflict?: boolean;
 };
+
+type SharedPublishField = 'version' | 'key_id' | 'shasums' | 'shasums_sig';
 
 type ProtocolDraft = { value: string; version?: string; published?: string };
 const protocolPattern = /^ *[0-9]+\.[0-9]+( *, *[0-9]+\.[0-9]+)* *$/;
@@ -53,22 +56,23 @@ function normalizeVersion(version: string) {
 }
 
 async function checkArchives(shasums: File, archives: Archive[]) {
-  const entries = new Map<string, Set<string>>();
+  const entries = new Map<string, string>();
   for (const line of (await shasums.text()).split('\n')) {
     const fields = line.trim().split(/\s+/);
-    if (fields.length < 2 || !/^[a-f0-9]{64}$/i.test(fields[0])) continue;
-    const name = fields[fields.length - 1].replace(/^\*/, '');
-    const hashes = entries.get(name) ?? new Set<string>();
-    hashes.add(fields[0].toLowerCase());
-    entries.set(name, hashes);
+    if (fields.length < 2) continue;
+    const [checksum, filename] = fields;
+    const name = filename.replace(/^\*/, '');
+    const valid = filename === name && !entries.has(name) && /^[a-f0-9]{64}$/i.test(checksum);
+    entries.set(name, valid ? checksum.toLowerCase() : '');
   }
   if (!crypto.subtle) throw new Error('Open Stackweaver over HTTPS to check archive checksums.');
   for (const { file } of archives) {
     const expected = entries.get(file.name);
-    if (!expected) throw new Error(`${file.name} is missing from SHA256SUMS.`);
+    if (expected === undefined) throw new Error(`${file.name} is missing from SHA256SUMS.`);
+    if (!expected) throw new Error(`Include one checksum and the exact filename for ${file.name} in SHA256SUMS.`);
     const digest = await crypto.subtle.digest('SHA-256', await file.arrayBuffer());
     const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
-    if (!expected.has(hex)) throw new Error(`Checksum mismatch for ${file.name}. Choose the archive listed in SHA256SUMS.`);
+    if (expected !== hex) throw new Error(`Checksum mismatch for ${file.name}. Choose the archive listed in SHA256SUMS.`);
   }
 }
 
@@ -100,6 +104,7 @@ function ProviderPage(
   const [archives, setArchives] = useState<Archive[]>([]);
   const [uploadStatus, setUploadStatus] = useState('');
   const [uploadError, setUploadError] = useState('');
+  const [fieldError, setFieldError] = useState<{ field: SharedPublishField; detail: string }>();
   const [addKeyOpen, setAddKeyOpen] = useState(false);
   const [publicKey, setPublicKey] = useState('');
   const formRef = useRef<HTMLFormElement>(null);
@@ -109,7 +114,8 @@ function ProviderPage(
   const uploading = uploadStatus !== '';
   const hasStored = archives.some(({ stored }) => stored);
   const hasOutstanding = archives.some(({ stored }) => !stored);
-  const hasRefusals = archives.some(({ error }) => error);
+  const hasRefusals = !!fieldError || archives.some(({ error }) => error);
+  const errorAt = (field: SharedPublishField) => fieldError?.field === field ? fieldError.detail : undefined;
   const queryClient = useQueryClient();
   const providerKey = ['provider', orgName, registryName, namespace, providerName];
   const versionsKey = ['provider-versions', orgName, registryName, namespace, providerName];
@@ -160,6 +166,7 @@ function ProviderPage(
     onSuccess: (id) => {
       queryClient.setQueryData<string[]>(signingKeysKey, (keys = []) => [...keys, id]);
       setKeyId(id);
+      setFieldError(undefined);
       setPublicKey('');
       setAddKeyOpen(false);
     },
@@ -173,6 +180,7 @@ function ProviderPage(
     setShasums(undefined);
     setSignature(undefined);
     setArchives([]);
+    setFieldError(undefined);
     setUploadError('');
   };
 
@@ -185,6 +193,7 @@ function ProviderPage(
           clearDraft();
         } else {
           setProtocolDraft({ value: protocols });
+          setFieldError(undefined);
           setArchives((current) => current.map((archive) => ({ ...archive, error: undefined, conflict: false })));
           setUploadError('');
         }
@@ -226,6 +235,7 @@ function ProviderPage(
     }
 
     setUploadError('');
+    setFieldError(undefined);
     let storedAny = false;
     let sawConflict = false;
     const refusals: string[] = [];
@@ -263,6 +273,7 @@ function ProviderPage(
         const { os, arch, file } = archive;
         const platform = platforms[index];
         let error: string | undefined;
+        let errorField: Archive['errorField'];
         let conflict = false;
         setUploadStatus(`Uploading ${platform}`);
         try {
@@ -278,9 +289,16 @@ function ProviderPage(
           error = refusal instanceof Error ? refusal.message : 'Uploading the archive failed.';
           conflict = refusal instanceof Error && 'status' in refusal && refusal.status === 409;
           if (conflict) sawConflict = true;
+          const field = !conflict && refusal instanceof Error && 'field' in refusal ? refusal.field : undefined;
+          if (field === 'version' || field === 'key_id' || field === 'shasums' || field === 'shasums_sig') {
+            setFieldError({ field, detail: error });
+            refusals.push(error);
+            break;
+          }
+          if (field === 'os' || field === 'arch') errorField = field;
           refusals.push(`${platform}: ${error}`);
         }
-        setArchives((current) => current.map((item, row) => row === index ? { ...item, stored: error === undefined, error, conflict } : item));
+        setArchives((current) => current.map((item, row) => row === index ? { ...item, stored: error === undefined, error, errorField, conflict } : item));
       }
       if (refusals.length) {
         if (storedAny) setProtocolDraft({ value: uploadProtocols, version: normalizedRelease, published: latestProtocols });
@@ -350,12 +368,13 @@ function ProviderPage(
             <form ref={formRef} onSubmit={(e) => { void handleUpload(e); }} className="space-y-4">
               <fieldset disabled={publishLocked} className="min-w-0 space-y-4">
                 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  <Field label="Version *" hint="Semantic version (MAJOR.MINOR.PATCH)" hintSize="sm">
+                  <Field label="Version *" error={errorAt('version')} hint="Semantic version (MAJOR.MINOR.PATCH)" hintSize="sm">
                     <Input value={version} onChange={(e) => {
                       const nextVersion = e.target.value;
                       if (normalizeVersion(nextVersion) !== normalizedRelease) {
                         setProtocolDraft((draft) => draft && { value: draft.value });
                       }
+                      setFieldError(undefined);
                       setVersion(nextVersion);
                     }} placeholder="e.g., 1.0.0" required disabled={hasStored} />
                   </Field>
@@ -391,9 +410,13 @@ function ProviderPage(
                       {signingKeys.data.length === 0 ? (
                         <p className="text-sm text-muted-foreground">This organization has no registered GPG keys.</p>
                       ) : (
-                        <Field label="Signing key *" htmlFor="provider-signing-key" hint="Choose the key that signed SHA256SUMS." hintSize="sm">
-                          <Select value={keyId} onValueChange={setKeyId} required disabled={publishLocked || hasStored}>
-                            <SelectTrigger id="provider-signing-key">
+                        <Field label="Signing key *" htmlFor="provider-signing-key" hint="Choose the key that signed SHA256SUMS." hintSize="sm" error={errorAt('key_id')}>
+                          <Select value={keyId} onValueChange={(id) => {
+                            setKeyId(id);
+                            setFieldError(undefined);
+                          }} required disabled={publishLocked}>
+                            <SelectTrigger id="provider-signing-key" aria-invalid={!!errorAt('key_id')}
+                              aria-describedby={errorAt('key_id') ? 'provider-signing-key-hint provider-signing-key-error' : 'provider-signing-key-hint'}>
                               <SelectValue placeholder="Select a GPG key" />
                             </SelectTrigger>
                             <SelectContent>
@@ -403,17 +426,23 @@ function ProviderPage(
                         </Field>
                       )}
                       <DialogTrigger asChild>
-                        <Button type="button" variant="link" className="px-0" disabled={hasStored}>Add a GPG public key</Button>
+                        <Button type="button" variant="link" className="px-0">Add a GPG public key</Button>
                       </DialogTrigger>
                     </div>
                   )}
                 </div>
                 <div className="grid gap-4 sm:grid-cols-2">
-                  <Field label="SHA256SUMS *" hint="Include every platform for this version, including any already published." hintSize="sm">
-                    <Input type="file" required disabled={hasStored} onChange={(e) => setShasums(e.target.files?.[0])} />
+                  <Field label="SHA256SUMS *" error={errorAt('shasums')} hint="Include every platform for this version, including any already published." hintSize="sm">
+                    <Input type="file" required onChange={(e) => {
+                      setShasums(e.target.files?.[0]);
+                      setFieldError(undefined);
+                    }} />
                   </Field>
-                  <Field label="SHA256SUMS signature *" hint="Choose the detached signature you created offline." hintSize="sm">
-                    <Input type="file" required disabled={hasStored} onChange={(e) => setSignature(e.target.files?.[0])} />
+                  <Field label="SHA256SUMS signature *" error={errorAt('shasums_sig')} hint="Choose the detached signature you created offline." hintSize="sm">
+                    <Input type="file" required onChange={(e) => {
+                      setSignature(e.target.files?.[0]);
+                      setFieldError(undefined);
+                    }} />
                   </Field>
                 </div>
                 <Field label="Platform archives (ZIP) *" hint="Choose one ZIP per platform, using the filenames in SHA256SUMS." hintSize="sm">
@@ -427,18 +456,18 @@ function ProviderPage(
                 </Field>
                 {archives.length > 0 && (
                   <ul className="space-y-3">
-                    {archives.map(({ file, os, arch, stored, error, conflict }, index) => (
+                    {archives.map(({ file, os, arch, stored, error, errorField, conflict }, index) => (
                       <li key={`${index}:${file.name}`} className="space-y-2">
                         <p id={`provider-archive-${index}`} className="break-all text-sm font-medium">{file.name}</p>
                         {stored ? <p className="text-sm text-muted-foreground">{os}/{arch} stored</p> : (
                           <div role="group" aria-labelledby={`provider-archive-${index}`} className="grid gap-3 sm:grid-cols-2">
-                            <Field label="Operating system *">
+                            <Field label="Operating system *" error={errorField === 'os' ? error : undefined}>
                               <Input value={os} placeholder="e.g., linux" pattern="[a-z0-9_]+" required onChange={(e) => {
                                 const os = e.target.value;
                                 setArchives((current) => current.map((item, row) => row === index ? { ...item, os, error: undefined, conflict: false } : item));
                               }} />
                             </Field>
-                            <Field label="Architecture *">
+                            <Field label="Architecture *" error={errorField === 'arch' ? error : undefined}>
                               <Input value={arch} placeholder="e.g., amd64" pattern="[a-z0-9_]+" required onChange={(e) => {
                                 const arch = e.target.value;
                                 setArchives((current) => current.map((item, row) => row === index ? { ...item, arch, error: undefined, conflict: false } : item));
@@ -446,7 +475,7 @@ function ProviderPage(
                             </Field>
                           </div>
                         )}
-                        {error && <FieldError>{error}</FieldError>}
+                        {error && !errorField && <FieldError>{error}</FieldError>}
                         {conflict && (
                           <Button type="button" variant="outline" onClick={() => {
                             if (archiveInputRef.current) archiveInputRef.current.value = '';
@@ -466,7 +495,7 @@ function ProviderPage(
               <div className="flex flex-wrap gap-3">
                 <GradientButton ramp="app" className="w-auto" type="submit" disabled={!canUpload}>
                   {uploading ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Upload className="mr-2 h-4 w-4" />}
-                  {hasRefusals ? 'Retry remaining archives' : 'Upload archives'}
+                  {hasRefusals || (hasStored && hasOutstanding) ? 'Retry remaining archives' : 'Upload archives'}
                 </GradientButton>
                 {hasStored && <Button variant="outline" type="button" disabled={publishLocked} onClick={clearDraft}>Clear publish form</Button>}
               </div>

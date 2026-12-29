@@ -92,6 +92,7 @@ import { StatusFilterChip, StatusFilterChips } from '@/components/filters/Status
 import { cn } from '@/lib/utils';
 import { dangerGhostIcon, dangerOutline } from '@/lib/surfaces';
 import { currentRepository, linkedRepository, getVcsProviderIcon, getVcsRepoUrl, getVcsCommitUrl } from '@/lib/vcs';
+import { apiErrorDetail, hasStatus } from '@/lib/apiError';
 import { toast } from '@/lib/toast';
 import { effectiveSettingsApi } from '@/api/runPlacement';
 import {
@@ -142,22 +143,6 @@ function cleanStateProvider(provider: string | undefined): string {
   return provider;
 }
 
-
-/**
- * The detail of the first JSON:API error on a failed request when the API sent one, otherwise the
- * error's own message, otherwise the fallback.
- */
-function apiErrorDetail(err: unknown, fallback: string): string {
-  if (!(err instanceof Error)) return fallback;
-  if ('response' in err && typeof err.response === 'object' && err.response !== null && 'data' in err.response) {
-    const { data } = err.response;
-    if (typeof data === 'object' && data !== null && 'errors' in data && Array.isArray(data.errors)) {
-      const first: unknown = data.errors[0];
-      if (typeof first === 'object' && first !== null && 'detail' in first && typeof first.detail === 'string') return first.detail;
-    }
-  }
-  return err.message;
-}
 
 /** Dialogs and drafts belong to the workspace where they were opened. */
 export default function WorkspaceDetail() {
@@ -836,7 +821,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
   const stateOutputs = currentOutputs.data ?? [];
   const outputsError = currentOutputs.error;
   const outputsErrorDetail = outputsError instanceof Error && 'status' in outputsError &&
-    (outputsError.status === 403 || outputsError.status === 422) ? outputsError.message : null;
+    (outputsError.status === 403 || outputsError.status === 409 || outputsError.status === 422) ? outputsError.message : null;
   const stateCreatedAt = latestStateVersion?.created_at;
 
   function refreshAfterMove(workspaceId: string) {
@@ -1048,12 +1033,8 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
                         void refetchData();
                         toast.success('Workspace unlocked');
                       } catch (unlockErr: unknown) {
-                        // If locked by different user, offer a force-unlock
-                        const unlockErrResponse = (unlockErr instanceof Error && 'response' in unlockErr && typeof unlockErr.response === 'object' && unlockErr.response !== null)
-                          ? unlockErr.response as { status?: number; data?: { errors?: Array<{ detail?: string }> } }
-                          : null;
-                        if (unlockErrResponse?.status === 409 &&
-                            unlockErrResponse?.data?.errors?.[0]?.detail?.includes('different user')) {
+                        // Another user or token holds the lock, so offer a force-unlock.
+                        if (hasStatus(unlockErr, 409) && unlockErr.message.includes('different user')) {
                           // The force-unlock itself runs from the confirmation dialog (handleForceUnlock)
                           setForceUnlockDialogOpen(true);
                         } else {
@@ -1274,7 +1255,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
                 <div className="border rounded-lg overflow-hidden">
                   {currentResources.isError ? (
                     <div className="p-8 text-center" role="alert">
-                      <p>Could not load resources.</p>
+                      <p>{currentResources.error.message || 'Could not load resources.'}</p>
                       <Button variant="outline" className="mt-2" onClick={() => { void currentResources.refetch(); }}>
                         Retry resources
                       </Button>
@@ -1372,7 +1353,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
                 <div className="border rounded-lg overflow-hidden">
                   {currentResources.isError ? (
                     <div className="p-8 text-center" role="alert">
-                      <p>Could not load data sources.</p>
+                      <p>{currentResources.error.message || 'Could not load data sources.'}</p>
                       <Button variant="outline" className="mt-2" onClick={() => { void currentResources.refetch(); }}>
                         Retry resources
                       </Button>
@@ -2501,7 +2482,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
         open={forceUnlockDialogOpen}
         onOpenChange={setForceUnlockDialogOpen}
         title="Force unlock workspace?"
-        description="This workspace is locked by a different user. Would you like to force unlock it?"
+        description="This workspace is locked by a different user or token. Would you like to force unlock it?"
         confirmLabel="Force unlock"
         variant="destructive"
         loading={forceUnlocking}

@@ -31,8 +31,14 @@ describe('placementFromAttributes', () => {
       queue_cap: null,
       queue_in_flight: null,
       queue_position: null,
+      image_pull: '',
     });
     expect(hasPlacement(p)).toBe(true);
+  });
+
+  it('reads the image pull notice when the API includes it', () => {
+    const notice = 'Waiting for image registry.example.test/platform/runner:1: not found';
+    expect(placementFromAttributes({ 'image-pull': notice })?.image_pull).toBe(notice);
   });
 
   it('returns undefined for anything that is not an object', () => {

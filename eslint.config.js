@@ -17,6 +17,10 @@ const RESTRICTED_SYNTAX = [
   }, {
     selector: 'VariableDeclarator[init.callee.name="useQuery"] > ObjectPattern:not(:has(> Property[key.name="data"]))',
     message: "This query's `data` is never read, so it can only work by setting state inside queryFn, which a cached remount never runs. Return the data from queryFn and render from the query's `data`.",
+  }, {
+    // A caught error is `unknown`, so a cast can claim any shape and the compiler believes it.
+    selector: ':matches(TSAsExpression > TSTypeLiteral, TSAsExpression > TSIntersectionType > TSTypeLiteral) > TSPropertySignature[key.name="response"], BinaryExpression[operator="in"][left.value="response"]',
+    message: "The API client's errors have no `response`. Read the server's reason with apiErrorDetail and the status with hasStatus, both from '@/lib/apiError'.",
   },
 ]
 

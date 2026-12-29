@@ -25,6 +25,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Checkbox } from '@/components/ui/checkbox';
+import { apiErrorDetail } from '@/lib/apiError';
 import { toast } from '@/lib/toast';
 import { Loader2, GitBranch, Plus } from 'lucide-react';
 import { getVcsManageUrl } from '@/lib/vcs';
@@ -128,39 +129,46 @@ export function CreateWorkspaceDialog({
     queryFn: () => vcsConnectionsApi.list(orgName, projectFilter),
     enabled: open && !!orgName && !loadingDialog,
   });
-  const selectedConnection = vcsConnections.find(conn => conn.id === vcsConnectionId);
+  const selectedConnection = vcsError ? undefined : vcsConnections.find(conn => conn.id === vcsConnectionId);
   const manualRepository = selectedConnection && !vcsCanBrowse(selectedConnection, 'repository-listing') ? selectedConnection : undefined;
   const genericGit = selectedConnection?.provider === 'git';
   const inheritedPool = useDefaultExecutionPool(orgName, effectiveProjectId, open && executionMode === 'inherit');
   const bindingPoolId = executionMode === 'inherit' ? inheritedPool.data : executionMode === 'agent' ? agentPoolId || undefined : null;
   const loadingVCS = loadingDialog || loadingConnections;
+  const connectionUnavailable = !!vcsConnectionId && !loadingVCS && !vcsError && !selectedConnection;
 
   // Load repositories when VCS connection is selected
-  const { data: repositories = [], isLoading: loadingRepos, error: reposError } = useQuery({
+  const repositoriesEnabled = !!selectedConnection && open && !manualRepository;
+  const { data: repositories = [], isLoading: loadingRepos, isFetching: fetchingRepos, isSuccess: loadedRepos, error: reposError, refetch: refetchRepos } = useQuery({
     queryKey: ['vcs-repositories', vcsConnectionId, selectedVcsProject],
     queryFn: async () => {
       const repos = await vcsConnectionsApi.listAllRepositories(vcsConnectionId, selectedVcsProject || undefined);
       return repos || [];
     },
-    enabled: !!selectedConnection && open && !manualRepository,
+    enabled: repositoriesEnabled,
   });
 
   // Load branches when repository is selected
   const { data: branches = [], isLoading: loadingBranches, error: branchesError } = useQuery({
     queryKey: ['vcs-branches', vcsConnectionId, selectedRepository, pickedRepositoryId],
     queryFn: async () => {
-      const connection = vcsConnections.find(c => c.id === vcsConnectionId);
-      if (!connection) return [];
-
       const [owner, repo] = selectedRepository.split('/');
       if (!owner || repo === undefined) return [];
 
       const brs = await vcsConnectionsApi.listBranches(vcsConnectionId, owner, repo, undefined, undefined, pickedRepositoryId);
       return brs || [];
     },
-    enabled: !!selectedRepository && !!vcsConnectionId && open && !manualRepository,
+    enabled: !!selectedRepository && repositoriesEnabled,
   });
   const repositoryDefaultBranch = repositories.find(r => r.full_name === selectedRepository)?.default_branch;
+
+  const selectConnection = (id: string) => {
+    setVcsConnectionId(id);
+    setSelectedVcsProject('');
+    setSelectedRepository('');
+    setPickedRepositoryId(undefined);
+    setSelectedBranch('');
+  };
 
   // Auto-fill the workspace name from a repository the user picks, only when the
   // name field is still empty (don't overwrite typed input). Handled at the
@@ -201,7 +209,12 @@ export function CreateWorkspaceDialog({
       return;
     }
 
-    if (vcsConnectionId && !selectedRepository) {
+    if (vcsConnectionId && !selectedConnection) {
+      toast.error('The selected VCS connection is unavailable.');
+      return;
+    }
+
+    if (selectedConnection && !selectedRepository) {
       toast.error('Choose a repository for this connection');
       return;
     }
@@ -236,9 +249,7 @@ export function CreateWorkspaceDialog({
       // Reset form
       setName('');
       setDescription('');
-      setVcsConnectionId('');
-      setSelectedRepository(''); setPickedRepositoryId(undefined);
-      setSelectedBranch('');
+      selectConnection('');
       setWorkingDirectory('');
       setVersionChoice({ kind: 'version', value: '' });
       setAutoQueueRuns(false);
@@ -253,12 +264,7 @@ export function CreateWorkspaceDialog({
       void navigate(`/app/${orgName}/workspaces/${workspace.name}`);
     } catch (error: unknown) {
       console.error('Failed to create workspace:', error);
-      let errorMessage = 'Failed to create workspace';
-      if (error && typeof error === 'object') {
-        const err = error as { response?: { data?: { errors?: Array<{ detail?: string }> } }; message?: string };
-        errorMessage = err.response?.data?.errors?.[0]?.detail || err.message || errorMessage;
-      }
-      toast.error(errorMessage);
+      toast.error(apiErrorDetail(error, 'Failed to create workspace'));
     } finally {
       setCreating(false);
     }
@@ -304,10 +310,7 @@ export function CreateWorkspaceDialog({
               value={effectiveProjectId}
               onValueChange={id => {
                 if (id !== effectiveProjectId) {
-                  setVcsConnectionId('');
-                  setSelectedVcsProject('');
-                  setSelectedRepository('');
-                  setSelectedBranch('');
+                  selectConnection('');
                 }
                 setSelectedProjectId(id);
               }}
@@ -341,12 +344,7 @@ export function CreateWorkspaceDialog({
                 orgName={orgName}
                 projectFilter={projectFilter}
                 selectedConnectionId={undefined}
-                onConnectionSelect={(id) => {
-                  setVcsConnectionId(id || '');
-                  setSelectedVcsProject('');
-                  setSelectedRepository(''); setPickedRepositoryId(undefined);
-                  setSelectedBranch('');
-                }}
+                onConnectionSelect={(id) => selectConnection(id || '')}
                 showConfigureOption={false}
               />
             ) : (
@@ -356,13 +354,7 @@ export function CreateWorkspaceDialog({
                     key={conn.id}
                     connection={conn}
                     selected={vcsConnectionId === conn.id}
-                    onToggle={() => {
-                      const newValue = vcsConnectionId === conn.id ? '' : conn.id;
-                      setVcsConnectionId(newValue);
-                      setSelectedVcsProject('');
-                      setSelectedRepository(''); setPickedRepositoryId(undefined);
-                      setSelectedBranch('');
-                    }}
+                    onToggle={() => selectConnection(vcsConnectionId === conn.id ? '' : conn.id)}
                   />
                 ))}
                 <Button
@@ -377,13 +369,21 @@ export function CreateWorkspaceDialog({
                 </Button>
               </div>
             )}
+            {connectionUnavailable && (
+              <>
+                <p role="alert" className="text-sm text-destructive">The selected VCS connection is unavailable.</p>
+                <Button type="button" variant="link" className="px-0" onClick={() => selectConnection('')}>
+                  Clear VCS connection
+                </Button>
+              </>
+            )}
           </div>
 
           {/* Project scoping (Azure DevOps only) */}
-          {vcsConnectionId && (
+          {selectedConnection && (
             <VCSProjectSelect
               connectionId={vcsConnectionId}
-              provider={vcsConnections.find(c => c.id === vcsConnectionId)?.provider}
+              provider={selectedConnection.provider}
               value={selectedVcsProject}
               onChange={(project) => {
                 setSelectedVcsProject(project);
@@ -398,7 +398,7 @@ export function CreateWorkspaceDialog({
             <ManualVcsRepository connection={manualRepository} repository={selectedRepository} branch={selectedBranch}
               onRepositoryChange={value => { setSelectedRepository(value); setPickedRepositoryId(undefined); setSelectedBranch(''); }} onBranchChange={setSelectedBranch} />
           )}
-          {vcsConnectionId && !manualRepository && (
+          {repositoriesEnabled && (loadingRepos || reposError || loadedRepos) && (
             <div className="space-y-2">
               <Label htmlFor="repository">Repository *</Label>
               {loadingRepos ? (
@@ -407,7 +407,7 @@ export function CreateWorkspaceDialog({
                   Loading repositories...
                 </div>
               ) : reposError ? (
-                <p role="alert" className="text-sm text-destructive">{reposError.message}</p>
+                <VcsConnectionLoadError message={reposError.message} isFetching={fetchingRepos} retry={() => { void refetchRepos(); }} />
               ) : repositories.length === 0 ? (
                 <div className="text-sm text-muted-foreground space-y-2">
                   <p>No repositories found for this connection.</p>
@@ -489,7 +489,7 @@ export function CreateWorkspaceDialog({
           )}
 
           {/* Branch (conditional on repository) */}
-          {selectedRepository && !manualRepository && (
+          {selectedRepository && repositoriesEnabled && (
             <div className="space-y-2">
               <Label htmlFor="branch">Branch *</Label>
               {loadingBranches ? (
@@ -522,7 +522,7 @@ export function CreateWorkspaceDialog({
           )}
 
           {/* Working Directory */}
-          {vcsConnectionId && (
+          {selectedConnection && (
             <Field label="Working Directory" hint="Leave empty for repository root, or specify path like /terraform" hintSize="sm">
               <Input
                 id="working-directory"
@@ -542,7 +542,7 @@ export function CreateWorkspaceDialog({
           />
 
           {/* Auto Queue Runs */}
-          {vcsConnectionId && (
+          {selectedConnection && (
             <div className="flex items-center space-x-2">
               <Checkbox
                 id="auto-queue-runs"
@@ -556,7 +556,7 @@ export function CreateWorkspaceDialog({
           )}
 
           {/* Include Submodules */}
-          {vcsConnectionId && !genericGit && (
+          {selectedConnection && !genericGit && (
             <div className="flex items-start space-x-2">
               <Checkbox
                 id="ingress-submodules"
@@ -658,7 +658,7 @@ export function CreateWorkspaceDialog({
             >
               Cancel
             </Button>
-            <GradientButton ramp="app" type="submit" disabled={creating} className="w-auto px-4 py-2">
+            <GradientButton ramp="app" type="submit" disabled={creating || (!!vcsConnectionId && !selectedConnection)} className="w-auto px-4 py-2">
               {creating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Create Workspace
             </GradientButton>

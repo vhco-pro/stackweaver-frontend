@@ -18,6 +18,7 @@ export interface Placement {
    * workspace_locked while a run waits for its workspace's unlock, else empty.
    */
   queue_reason: string;
+  image_pull: string;
   queue_cap: number | null;
   queue_in_flight: number | null;
   /** The work's place in the hosted pool's queue, 1 for the next to start; null when unknown. */
@@ -47,6 +48,7 @@ export function placementFromAttributes(raw: unknown): Placement | undefined {
     identity_binding_id: typeof binding === 'string' ? binding : null,
     node: str(a['node']),
     queue_reason: str(a['queue-reason']),
+    image_pull: str(a['image-pull']),
     queue_cap: numOrNull(a['queue-cap']),
     queue_in_flight: numOrNull(a['queue-in-flight']),
     queue_position: numOrNull(a['queue-position']),
