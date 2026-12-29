@@ -18,6 +18,8 @@ import { Page, PageDialogContent } from '@/components/layout/Page';
 import { PageHeader, type PageListState } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { PlatformNotFound } from '@/components/platform/PlatformNotFound';
+import { WelcomeResults } from '@/components/platform/WelcomeResults';
+import { welcomeVariantLabel } from '@/components/platform/welcomeVariants';
 import { isNotFound, retryUnlessNotFound } from '@/components/platform/notFound';
 import { UserAvatar } from '@/components/UserAvatar';
 import {
@@ -103,6 +105,17 @@ function DeploymentSettingsPanel() {
             </span>
           )}
         </dd>
+        {data?.welcome_variant && (
+          <>
+            <dt className="text-sm font-medium">Welcome page</dt>
+            <dd className="text-sm text-muted-foreground">
+              {data.welcome_variant === 'rotate'
+                ? 'Rotated: each new person gets one of three pages'
+                : `${welcomeVariantLabel(data.welcome_variant)} for every new person`}
+              <span className="ml-2 font-mono text-xs">({data.welcome_variant})</span>
+            </dd>
+          </>
+        )}
       </dl>
     </Surface>
   );
@@ -228,6 +241,7 @@ export default function PlatformAdministrators() {
       {header({ action: addAdministratorAction, listState })}
 
       {data && <DeploymentSettingsPanel />}
+      {data && <WelcomeResults />}
 
       {isLoading ? (
         <Surface variant="glass" className="p-2" data-testid="administrators-skeleton">

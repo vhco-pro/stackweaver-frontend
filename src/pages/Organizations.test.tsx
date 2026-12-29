@@ -14,6 +14,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { accountApi, deletedResourcesApi, organizationsApi, platformSettingsApi, type Organization, type UserProfile } from '@/api/client';
 import { toast } from '@/lib/toast';
+import { WELCOME_QUERY_KEY } from '@/hooks/useWelcomeState';
 import Organizations from './Organizations';
 
 vi.mock('@/api/client', async (importOriginal) => ({
@@ -51,8 +52,13 @@ const profile = (canCreate: boolean): UserProfile => ({
 
 const acme: Organization = { id: 'acme', name: 'acme', created_at: '', updated_at: '' };
 
+/** What the dashboard read before: the welcome page shows. */
+let client: QueryClient;
+const welcomeRead = () => client.getQueryData(WELCOME_QUERY_KEY);
+
 function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(WELCOME_QUERY_KEY, { active: true });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/organizations']}>
@@ -131,8 +137,41 @@ describe('Organizations: creation follows the account permission', () => {
       expect(deletedResourcesApi.restore).toHaveBeenCalledWith('deleted-organizations', 'gone', undefined);
       expect(screen.queryByText('last-org')).not.toBeInTheDocument();
     });
+    await waitFor(() => { expect(welcomeRead()).toBeUndefined(); });
   });
 
+
+  it('creates the organization under the name it shows', async () => {
+    const user = userEvent.setup();
+    vi.mocked(accountApi.details).mockResolvedValue(profile(true));
+    vi.mocked(organizationsApi.list).mockResolvedValue({ data: [], total: 0 });
+    vi.mocked(organizationsApi.create).mockResolvedValue({ ...acme, name: 'Acme-Cloud' });
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: /Create Organization/ }));
+    const create = screen.getByRole('button', { name: 'Create' });
+    expect(create).toBeDisabled();
+    await user.type(screen.getByLabelText('Organization name'), 'Acme Cloud');
+    const shown = screen.getByText('Acme-Cloud', { selector: 'strong' }).textContent;
+    await user.type(screen.getByLabelText('Description'), 'Ours');
+    await user.click(create);
+    await waitFor(() => { expect(organizationsApi.create).toHaveBeenCalledWith({ name: shown, description: 'Ours' }); });
+    await waitFor(() => { expect(welcomeRead()).toBeUndefined(); });
+  });
+
+  it('says beside the field that a name was taken meanwhile', async () => {
+    const user = userEvent.setup();
+    vi.mocked(accountApi.details).mockResolvedValue(profile(true));
+    vi.mocked(organizationsApi.list).mockResolvedValue({ data: [], total: 0 });
+    vi.mocked(organizationsApi.create).mockRejectedValue(Object.assign(new Error('Organization with this name already exists'), { status: 409 }));
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: /Create Organization/ }));
+    await user.type(screen.getByLabelText('Organization name'), 'acme');
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    expect(await screen.findByText('acme is not available. Try another name.')).toBeInTheDocument();
+    expect(toast.error).not.toHaveBeenCalled();
+  });
 
   it('gives opening and deleting the card separate controls', async () => {
     vi.mocked(accountApi.details).mockResolvedValue(profile(true));
@@ -143,6 +182,14 @@ describe('Organizations: creation follows the account permission', () => {
     const link = screen.getByRole('link', { name: /acme/ });
     expect(link).toHaveAttribute('href', '/app/acme/workspaces');
     expect(remove.closest('a')).toBeNull();
+
+    // The dashboard asks again after the last organization is gone.
+    expect(welcomeRead()).toBeDefined();
+    vi.mocked(organizationsApi.delete).mockResolvedValue(undefined);
+    await userEvent.click(remove);
+    await userEvent.type(within(await screen.findByRole('dialog')).getByRole('textbox'), 'acme');
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^Delete/ }));
+    await waitFor(() => { expect(welcomeRead()).toBeUndefined(); });
   });
 });
 
@@ -185,6 +232,7 @@ describe('organization invitations', () => {
     await user.click(within(section).getAllByRole('button', { name: 'Accept' })[0]);
     expect(await screen.findByRole('link', { name: /acme/ })).toBeInTheDocument();
     expect(refreshOrganizations).toHaveBeenCalledOnce();
+    expect(welcomeRead()).toBeUndefined();
     await user.click(within(section).getByRole('button', { name: 'Decline' }));
     await waitFor(() => {
       expect(screen.queryByRole('region', { name: 'Invitations' })).not.toBeInTheDocument();

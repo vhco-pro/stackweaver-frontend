@@ -1,6 +1,6 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
-import { useQuery } from '@tanstack/react-query';
+import { queryOptions, useQuery } from '@tanstack/react-query';
 import {
   activitiesApi,
   dashboardApi,
@@ -22,11 +22,15 @@ import {
  */
 
 /** Cross-organization counts, plus the per-organization breakdown behind the attention list. */
+export const dashboardStatsQuery = queryOptions<DashboardStats>({
+  queryKey: ['dashboard', 'stats'],
+  queryFn: async () => (await dashboardApi.getStats()).data,
+  staleTime: 60_000,
+});
+
 export function useDashboardStats() {
-  return useQuery<DashboardStats>({
-    queryKey: ['dashboard', 'stats'],
-    queryFn: async () => (await dashboardApi.getStats()).data,
-    staleTime: 60_000,
+  return useQuery({
+    ...dashboardStatsQuery,
     // Counts change when work finishes, so a dashboard left open should notice - just not urgently.
     refetchInterval: 60_000,
   });

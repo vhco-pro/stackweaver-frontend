@@ -58,6 +58,14 @@ describe('AzureDevOpsCallback', () => {
     vi.clearAllMocks();
   });
 
+  it.each([['completed', true], ['refused', false]])('returns to the welcome page when it started there and the connection is %s', async (_outcome, completed) => {
+    const complete = vi.mocked(vcsConnectionsApi.completeAzureDevOpsInstallation);
+    if (completed) complete.mockResolvedValue({ id: 'connection-1', type: 'vcs-connections', attributes: {} });
+    else complete.mockRejectedValue(new Error('This Azure DevOps organization cannot be connected.'));
+    renderAt(`?code=abc&state=${encodeURIComponent(issuedState('acme', 'acme-ado', '/dashboard'))}`);
+    expect(await screen.findByTestId('where')).toHaveTextContent(/^\/dashboard$/);
+  });
+
   it('completes with the state unchanged and returns to where the flow started', async () => {
     const connection: VCSCompletion = {
       id: 'connection-1', type: 'vcs-connections',

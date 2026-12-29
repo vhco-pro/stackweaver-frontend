@@ -7,6 +7,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { organizationInvitationsApi, organizationsApi, type Organization } from '@/api/client';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useOrganizationInvitations } from '@/hooks/useOrganizationInvitations';
+import { WELCOME_QUERY_KEY } from '@/hooks/useWelcomeState';
 import { formatDate, readDateFormat } from '@/lib/timeFormat';
 import { usePlatformAdmin } from '@/hooks/usePlatformAdmin';
 import { RecentlyDeletedOrganizations } from '@/components/settings/RecentlyDeleted';
@@ -16,6 +17,8 @@ import { GradientButton } from '@/components/ui/gradient-button';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
+import { OrganizationNameField } from '@/components/organizations/OrganizationNameField';
+import { useOrganizationName } from '@/components/organizations/useOrganizationName';
 import {
   Dialog,
   DialogContent,
@@ -28,6 +31,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Surface } from '@/components/ui/surface';
 import { CopyButton } from '@/components/animate-ui/components/buttons/copy';
+import { apiErrorDetail } from '@/lib/apiError';
 import { toast } from '@/lib/toast';
 import { Loader2, Building2, Plus, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -42,7 +46,8 @@ export default function Organizations() {
   const [organizationToDelete, setOrganizationToDelete] = useState<Organization | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [confirmName, setConfirmName] = useState('');
-  const [formData, setFormData] = useState({ name: '', description: '' });
+  const name = useOrganizationName();
+  const [description, setDescription] = useState('');
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { refreshOrganizations, switchOrganization } = useOrganization();
@@ -67,16 +72,21 @@ export default function Organizations() {
     fetchOrganizations();
   });
 
+  /** After joining, creating, deleting or restoring an organization. */
+  const reloadOrganizations = async () => {
+    // Whether the dashboard is the welcome page depends on it, so its next visit asks again.
+    queryClient.removeQueries({ queryKey: WELCOME_QUERY_KEY });
+    await refreshOrganizations();
+    fetchOrganizations();
+  };
+
   const invitations = useOrganizationInvitations();
   const pendingInvitations = invitations.data ?? [];
   const resolveInvitation = useMutation({
     mutationFn: ({ id, action }: { id: string; action: 'accept' | 'decline' }) =>
       organizationInvitationsApi[action](id),
     onSuccess: async (_result, { action }) => {
-      if (action === 'accept') {
-        await refreshOrganizations();
-        fetchOrganizations();
-      }
+      if (action === 'accept') await reloadOrganizations();
     },
     onError: (error) => { toast.error(error.message); },
     onSettled: async () => { await invitations.refetch(); },
@@ -85,42 +95,33 @@ export default function Organizations() {
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     
-    if (!formData.name.trim()) {
-      toast.error('Organization name is required');
-      return;
-    }
+    if (!name.canSubmit) return;
 
     setCreating(true);
     
     try {
       const newOrg = await organizationsApi.create({
-        name: formData.name.trim(),
-        description: formData.description.trim() || undefined,
+        name: name.name,
+        description: description.trim() || undefined,
       });
 
       // Backend creates default project with owners team access automatically
 
-      // Refresh organization context so the new org appears in the selector
-      await refreshOrganizations();
-
-      // Refresh local state
-      fetchOrganizations();
+      // The new org appears in the selector and in this list
+      await reloadOrganizations();
 
       toast.success('Organization and default project created successfully');
       
       setCreateDialogOpen(false);
-      setFormData({ name: '', description: '' });
+      name.setTyped('');
+      setDescription('');
       
       // Switch to the new organization and navigate to workspaces
       // This will set the current org in context and navigate
       switchOrganization(newOrg.name);
     } catch (err: unknown) {
-      let errorMessage = 'Failed to create organization';
-      if (err && typeof err === 'object') {
-        const error = err as { message?: string; error?: string };
-        errorMessage = error.message || error.error || errorMessage;
-      }
-      toast.error(errorMessage);
+      // A name somebody took meanwhile is said beside the field.
+      if (!name.refuse(err)) toast.error(apiErrorDetail(err, 'Failed to create organization'));
     } finally {
       setCreating(false);
     }
@@ -149,8 +150,7 @@ export default function Organizations() {
       setDeleteDialogOpen(false);
       setOrganizationToDelete(null);
       setConfirmName('');
-      await refreshOrganizations();
-      fetchOrganizations();
+      await reloadOrganizations();
       // If we deleted the current org, redirect to organizations page
       void Promise.resolve(navigate('/organizations'));
     } catch (err: unknown) {
@@ -315,24 +315,13 @@ export default function Organizations() {
               </DialogDescription>
             </DialogHeader>
             <div className="grid gap-4 py-4">
-              <div className="grid gap-2">
-                <Label htmlFor="name">Name *</Label>
-                <Input
-                  id="name"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                  placeholder="My Organization"
-                  required
-                  maxLength={200}
-                  disabled={creating}
-                />
-              </div>
+              <OrganizationNameField organization={name} disabled={creating} autoFocus />
               <div className="grid gap-2">
                 <Label htmlFor="description">Description</Label>
                 <Input
                   id="description"
-                  value={formData.description}
-                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                  value={description}
+                  onChange={(e) => { setDescription(e.target.value); }}
                   placeholder="Optional description"
                   maxLength={500}
                   disabled={creating}
@@ -348,7 +337,7 @@ export default function Organizations() {
               >
                 Cancel
               </Button>
-              <GradientButton ramp="app" type="submit" disabled={creating} className="w-auto px-4 py-2">
+              <GradientButton ramp="app" type="submit" disabled={creating || !name.canSubmit} className="w-auto px-4 py-2">
                 {creating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Create
               </GradientButton>
@@ -357,10 +346,7 @@ export default function Organizations() {
         </DialogContent>
       </Dialog>
 
-      <RecentlyDeletedOrganizations onChanged={async () => {
-        await refreshOrganizations();
-        fetchOrganizations();
-      }} />
+      <RecentlyDeletedOrganizations onChanged={reloadOrganizations} />
 
       {/* Delete Organization Dialog */}
       <Dialog open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>

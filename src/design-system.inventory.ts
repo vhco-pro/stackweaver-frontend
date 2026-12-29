@@ -75,6 +75,7 @@ export const EXEMPT_PAGES: Array<{ prefix: string; reason: string }> = [
   { prefix: 'pages/Auth/', reason: 'the sign-in entry and OIDC callback; no application title block' },
   { prefix: 'pages/Auth.tsx', reason: 'the sign-in entry; no application title block' },
   { prefix: 'pages/OAuthAuthorize.tsx', reason: 'the OAuth consent screen; no application title block' },
+  { prefix: 'pages/Welcome/', reason: 'shown before the person has an organization, outside the application shell; its headings are the questions it asks' },
   { prefix: 'pages/VCS/', reason: 'VCS provider callback screens; no application title block' },
   { prefix: 'pages/Dev/', reason: 'development-only tools (the form control gallery), never routed in a production build' },
   { prefix: 'pages/Ansible/run-viewer/', reason: 'parts of the job run viewer, rendered inside JobDetail' },

@@ -8,16 +8,15 @@ import { Activity, GitBranch, Plus, Trash2, CheckCircle2, ExternalLink, AlertCir
 import { getVcsProviderIcon, getVcsProviderLabel, getVcsManageUrl } from '@/lib/vcs';
 import { Button } from '@/components/ui/button';
 import { Surface } from '@/components/ui/surface';
-import { GradientButton } from '@/components/ui/gradient-button';
 import { Page, PageDialogContent } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Badge } from '@/components/ui/badge';
-import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Field, FieldHint } from '@/components/ui/field';
+import { FieldHint } from '@/components/ui/field';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { VCSConnectionScopeDialog } from '@/components/vcs/VCSConnectionScopeDialog';
+import { AzureDevOpsConnectDialog } from '@/components/vcs/AzureDevOpsConnectDialog';
 import { GitConnectionDialog, type GitConnectionAction } from '@/components/vcs/GitConnectionDialog';
 import { ConnectionHealthBadge, ConnectionHealthDialog } from '@/components/vcs/ConnectionHealth';
 import { organizationsApi, vcsConnectionsApi, type Organization, type VCSCompletion, type VCSConnection, type VCSReattachOutcome } from '@/api/client';
@@ -87,8 +86,6 @@ export default function VCSConnections() {
   const [scopeOf, setScopeOf] = useState<VCSConnection | null>(null);
   const [healthOf, setHealthOf] = useState<VCSConnection | null>(null);
   const [adoDialogOpen, setAdoDialogOpen] = useState(false);
-  const [adoOrg, setAdoOrg] = useState('');
-  const [adoConnecting, setAdoConnecting] = useState(false);
 
   const [gitDialog, setGitDialog] = useState<{ action: GitConnectionAction; connection?: VCSConnection }>();
   const { data: available, isLoading: loading, isError: loadFailed, refetch: refetchConnections } = useQuery({
@@ -181,32 +178,6 @@ export default function VCSConnections() {
       setDeleting(false);
     }
   };
-
-  const handleConnectAzureDevOps = async () => {
-    if (!orgName || !adoOrg.trim()) {
-      toast.error('Please enter your Azure DevOps organization name');
-      return;
-    }
-    setAdoConnecting(true);
-    try {
-      const returnPath = `/app/${orgName}/settings/vcs-connections`;
-      const authUrl = await vcsConnectionsApi.initiateAzureDevOpsInstallation(orgName, adoOrg.trim(), returnPath);
-      if (authUrl) {
-        window.location.href = authUrl;
-      } else {
-        toast.error('Failed to get Azure DevOps authorization URL');
-        setAdoConnecting(false);
-      }
-    } catch (error: unknown) {
-      console.error('Failed to initiate Azure DevOps installation:', error);
-      const errorMessage = error && typeof error === 'object' && 'message' in error
-        ? String((error).message)
-        : 'Failed to initiate Azure DevOps installation';
-      toast.error(errorMessage);
-      setAdoConnecting(false);
-    }
-  };
-
 
   return (
     <Page ramp="integrations" className="space-y-8 p-8">
@@ -535,47 +506,10 @@ export default function VCSConnections() {
 
       <ConnectionHealthDialog connection={healthOf} onClose={() => { setHealthOf(null); }} />
 
-      {/* Azure DevOps Connect Dialog */}
-      <Dialog open={adoDialogOpen} onOpenChange={(open) => { setAdoDialogOpen(open); if (!open) setAdoOrg(''); }}>
-        <PageDialogContent>
-          <DialogHeader>
-            <DialogTitle>Connect Azure DevOps</DialogTitle>
-            <DialogDescription>
-              Enter your Azure DevOps organization name to start the OAuth2 authorization flow. You will be redirected to Microsoft to authenticate.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-2">
-            <Field
-              label="Azure DevOps Organization Name"
-              hint={<>The organization name from your Azure DevOps URL: dev.azure.com/<strong>{adoOrg || 'mycompany'}</strong></>}
-              hintSize="sm"
-            >
-              <Input
-                id="ado-org"
-                placeholder="e.g. mycompany"
-                value={adoOrg}
-                onChange={(e) => setAdoOrg(e.target.value)}
-                onKeyDown={(e) => { if (e.key === 'Enter') { void handleConnectAzureDevOps(); } }}
-                autoFocus
-              />
-            </Field>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => { setAdoDialogOpen(false); setAdoOrg(''); }}>
-              Cancel
-            </Button>
-            <GradientButton
-              ramp="app"
-              className="w-auto px-4 py-2"
-              onClick={() => { void handleConnectAzureDevOps(); }}
-              disabled={adoConnecting || !adoOrg.trim()}
-            >
-              {adoConnecting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Authorize with Microsoft
-            </GradientButton>
-          </DialogFooter>
-        </PageDialogContent>
-      </Dialog>
+      {orgName && (
+        <AzureDevOpsConnectDialog organization={orgName} returnPath={`/app/${orgName}/settings/vcs-connections`}
+          open={adoDialogOpen} onOpenChange={setAdoDialogOpen} />
+      )}
 
       {gitDialog && orgName && (
         <GitConnectionDialog key={`${orgName}/${gitDialog.connection?.id ?? 'new'}/${gitDialog.action}`}

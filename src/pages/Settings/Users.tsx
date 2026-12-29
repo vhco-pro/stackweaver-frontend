@@ -11,6 +11,7 @@ import { Page, PageDialogContent } from '@/components/layout/Page';
 import { PageHeader, type PageListState } from '@/components/layout/PageHeader';
 import { ReadError } from '@/components/layout/ReadError';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
+import { InviteUserDialog } from '@/components/settings/InviteUserDialog';
 import { Badge } from '@/components/ui/badge';
 import { organizationMembershipsApi, teamsApi, type OrganizationMembership, type Team } from '@/api/client';
 import { apiErrorDetail } from '@/lib/apiError';
@@ -65,8 +66,6 @@ export default function UsersSettings() {
   const [showCreateTeamDialog, setShowCreateTeamDialog] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [selectedMembership, setSelectedMembership] = useState<OrganizationMembership | null>(null);
-  const [newEmail, setNewEmail] = useState('');
-  const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   const { data: membershipData, isLoading: loading, refetch: refetchMemberships } = useQuery({
@@ -100,31 +99,6 @@ export default function UsersSettings() {
     ...teamsQueryOptions(orgName ?? ''),
     enabled: !!orgName && activeTab === 'teams',
   });
-
-  const handleAdd = async () => {
-    if (!orgName || !newEmail.trim()) {
-      toast.error('Email is required');
-      return;
-    }
-
-    try {
-      setSaving(true);
-      // Roles are deprecated - permissions come from team memberships
-      await organizationMembershipsApi.create(orgName, {
-        email: newEmail.trim(),
-      });
-      toast.success('Invitation created. The person must sign in with this address and accept.');
-      setShowAddDialog(false);
-      setNewEmail('');
-      await refetchMemberships();
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : 'Could not invite user';
-      toast.error(errorMessage);
-    } finally {
-      setSaving(false);
-    }
-  };
-
 
   const handleDelete = async () => {
     if (!selectedMembership) return;
@@ -329,49 +303,6 @@ export default function UsersSettings() {
             </div>
           )}
 
-          {/* Invite User Dialog */}
-          <Dialog open={showAddDialog} onOpenChange={setShowAddDialog}>
-        <PageDialogContent>
-          <DialogHeader>
-            <DialogTitle>Invite User</DialogTitle>
-            <DialogDescription>
-              Invite someone to join the organization using their email address.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4 py-4">
-            <Field label="Email" hint="Use the email address the person signs in with.">
-              <Input
-                id="email"
-                type="email"
-                placeholder="user@example.com"
-                value={newEmail}
-                onChange={(e) => setNewEmail(e.target.value)}
-              />
-            </Field>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowAddDialog(false)}>
-              Cancel
-            </Button>
-            <GradientButton
-              ramp="app"
-              className="w-auto px-4 py-2"
-              onClick={() => { void handleAdd(); }}
-              disabled={saving || !newEmail.trim()}
-            >
-              {saving ? (
-                <>
-                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  Inviting...
-                </>
-              ) : (
-                'Invite User'
-              )}
-            </GradientButton>
-          </DialogFooter>
-        </PageDialogContent>
-          </Dialog>
-
           {/* Delete User Dialog */}
           <Dialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>
         <PageDialogContent>
@@ -415,6 +346,9 @@ export default function UsersSettings() {
           />
         </TabsContent>
       </Tabs>
+
+      {/* Outside the tabs, so an address that was typed and not sent survives a change of tab. */}
+      <InviteUserDialog organization={orgName} open={showAddDialog} onOpenChange={setShowAddDialog} onInvited={refetchMemberships} />
     </Page>
   );
 }

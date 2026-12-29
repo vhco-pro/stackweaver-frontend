@@ -13,6 +13,7 @@ import { GradientButton } from '@/components/ui/gradient-button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { isNotFound, retryUnlessNotFound } from '@/components/platform/notFound';
+import { WELCOME_QUERY_KEY } from '@/hooks/useWelcomeState';
 import type { Refusal } from '@/lib/attributeRefusal';
 import { formatBytes } from '@/lib/runPlacement';
 import { cn } from '@/lib/utils';
@@ -259,6 +260,8 @@ export function RecentlyDeletedOrganizations({ onChanged }: { onChanged?: () => 
         {!!organizations.data?.length && <InventoryTable rows={organizations.data} canPurge onSelect={setSelection} />}
       </CardContent>
       {selection && <RecoveryDialog selection={selection} onClose={() => { setSelection(null); }} onChanged={async () => {
+        // Whether the dashboard is the welcome page depends on it, so its next visit asks again.
+        cache.removeQueries({ queryKey: WELCOME_QUERY_KEY });
         await Promise.all([
           cache.invalidateQueries({ queryKey: ['deleted-organizations'] }),
           cache.invalidateQueries({ queryKey: ['organizations'] }),

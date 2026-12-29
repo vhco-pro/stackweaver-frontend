@@ -3,9 +3,14 @@
 import { Link } from 'react-router-dom';
 import { Rocket } from 'lucide-react';
 import { AnalyticsCard } from '@/components/ui/analytics-card';
-import type { OnboardingState } from './onboarding';
+import { onboardingSteps, type OnboardingState } from './onboarding';
+import { useCreatedOrganization } from './useCreatedOrganization';
 
-/** The onboarding checklist, shown in place of the operational sections until the estate exists. */
+const GRADIENTS = [
+  'from-purple-500 to-violet-500', 'from-violet-500 to-indigo-500', 'from-indigo-500 to-blue-500', 'from-blue-500 to-sky-600', 'from-sky-600 to-cyan-600',
+];
+
+/** The onboarding checklist, shown in place of the operational sections until there is work to report on. */
 export function GettingStarted({
   state,
   firstOrgName,
@@ -13,37 +18,12 @@ export function GettingStarted({
   state: OnboardingState;
   firstOrgName?: string;
 }) {
-  const steps = [
-    {
-      done: state.hasOrganization,
-      title: 'Create an organization',
-      body: 'Set up your first organization to hold projects and workspaces.',
-      cta: 'Create organization',
-      to: '/organizations',
-      gradient: 'from-purple-500 to-violet-500',
-    },
-    {
-      done: state.hasProject,
-      title: 'Create your first project',
-      body: 'Projects group the workspaces that belong to one system.',
-      cta: 'Create project',
-      to: '/projects',
-      gradient: 'from-violet-500 to-indigo-500',
-    },
-    {
-      done: state.hasWorkspace,
-      title: 'Set up a workspace',
-      body: 'A workspace holds one OpenTofu state and the runs that change it.',
-      cta: 'Create workspace',
-      to: firstOrgName ? `/app/${firstOrgName}/workspaces` : '/organizations',
-      gradient: 'from-indigo-500 to-blue-500',
-    },
-  ];
+  const steps = onboardingSteps(state, { firstOrgName, ...useCreatedOrganization() });
 
   return (
     <AnalyticsCard
       title="Getting started"
-      hint="Three steps to your first OpenTofu run"
+      hint="A few steps to your first run"
       icon={<Rocket className="h-4 w-4 text-purple-400" />}
     >
       <ol className="space-y-3">
@@ -53,7 +33,7 @@ export function GettingStarted({
             className="flex items-start gap-3 rounded-xl border border-gray-300/70 dark:border-white/10 p-4"
           >
             <span
-              className={`grid h-6 w-6 shrink-0 place-items-center rounded-full bg-gradient-to-br ${step.gradient} text-xs font-semibold text-white`}
+              className={`grid h-6 w-6 shrink-0 place-items-center rounded-full bg-gradient-to-br ${GRADIENTS[index]} text-xs font-semibold text-white`}
               aria-hidden="true"
             >
               {index + 1}
