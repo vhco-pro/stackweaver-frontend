@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The D15 UI placement guard (#933, AC66). The runner architecture spec's parity table (D15) names,
 // for every user-configurable capability, the one existing page or dialog its UI control joins, and

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // A sync an edit or delete stopped is "canceled" (#1166, AC-12): it is its own state, ranked just
 // below a failure, and an API that never sends it buckets exactly as before.

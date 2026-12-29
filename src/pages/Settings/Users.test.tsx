@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Editing a team sends its organization access only when the edit changes it. The dialog shows one
 // choice where a team may hold several permissions of a group, so sending an untouched selection

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The edit dialog offers the playbooks of the template's own project only, since a job runs a
 // playbook of its own project. The API layer is real here and only the HTTP client is replaced.

@@ -1,4 +1,4 @@
-// Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The browser's side of the backend-for-frontend session
 // (docs/internal/plans/security/backend-for-frontend-session-plan.md, AC15, AC24).

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The notice for the inventory's own repository file, beside one for an inventory source. The file's
 // line says which hosts the job used without claiming an earlier success, because there may be none.

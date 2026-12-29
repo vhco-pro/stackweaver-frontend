@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 // The product frontend image serves the platform only (#1143, AC-07): no public page, docs or crawler
 // file of its own, the app shell under its mount, and `X-Robots-Tag: noindex, nofollow` on every
 // response from the image's own locations, 404s and redirects included.

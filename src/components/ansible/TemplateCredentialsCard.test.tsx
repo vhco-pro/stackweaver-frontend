@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The credentials of a job template (#991, D4): the picker offers every credential the project may use,
 // names a custom credential's type, and shows a refusal beside the picker it is about.

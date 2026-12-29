@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The Credential types page (#991, AC-15): a manager creates, edits and deletes a type from AWX's two
 // documents, a refusal is shown under the editor it concerns with the member it names, and a type in use

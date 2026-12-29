@@ -1,4 +1,4 @@
-// Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // A genuine dependency-based effect: raise a toast when the shared activity query yields rows this
 // hook has not seen. (`**/hooks/**` is exempt from the useEffect import ban - see eslint.config.js.)

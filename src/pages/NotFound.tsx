@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 import { FileQuestion } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';

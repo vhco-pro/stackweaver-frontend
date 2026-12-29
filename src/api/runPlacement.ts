@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The run placement resources of an organization: run images, the identity bindings of its pools,
 // and the effective settings of a launching object, each the client of its /api/v2 route.

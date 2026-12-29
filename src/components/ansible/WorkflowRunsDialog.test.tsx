@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The runs dialog of a workflow (the workflow run control spec, AC-16): Cancel and Relaunch follow the
 // run's `permissions`, a run says who launched it and what it was relaunched from, and against an API

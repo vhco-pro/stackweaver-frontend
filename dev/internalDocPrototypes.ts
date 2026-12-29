@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { rmSync } from 'node:fs';
 import path from 'node:path';

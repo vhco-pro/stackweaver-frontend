@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The job template's Variables section (#1312, AC-03 and AC-09): one row per name in All from the
 // effective-variables preview, per-source views, the Template variables view with its actions, and

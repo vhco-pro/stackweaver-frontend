@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Pins the standard names on the pool settings view (one-launcher spec, B1, AC27): the kind row
 // reads "Hosted capacity" or "Agent pool" for the wire values hosted and customer, the

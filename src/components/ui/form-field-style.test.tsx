@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Pins the two control styles for form fields: modern (the schedules lab's .inp, .fld label and
 // .sw recipes) is the default for Input, Textarea, Label and Switch, and classic reproduces the

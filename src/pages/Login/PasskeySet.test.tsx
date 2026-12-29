@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Once a passkey is registered the page offers the way on: "Continue to sign in" takes the user to
 // the sign-in page with the same auth request, where RegisterPassword sends a user who set a first

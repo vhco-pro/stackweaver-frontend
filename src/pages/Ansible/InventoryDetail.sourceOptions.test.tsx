@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The address and grouping options of an inventory source in the create and edit dialogs. An AWS,
 // Azure or GCP source reads them, so its dialog says what each choice does; a VMware source only

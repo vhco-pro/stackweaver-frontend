@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The Git credentials panel on a workspace's Variables tab (private Git module credentials, AC-12):
 // it lists the credentials that reach the workspace with the scope that grants each one, and its

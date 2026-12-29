@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 // Each SMS or email challenge makes Zitadel send a new code and void the previous one, so the page
 // must ask for exactly one code per visit. React's StrictMode mounts the page twice in development;
 // two challenges then raced, and a reader of the newest message could get the voided code.

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Wire-shape tests for the two write calls whose endpoints accept a JSON:API document and
 // nothing else: organization create and run create. Both reject a body without `data`, and run

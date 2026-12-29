@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 // After `vite build`: the base-aware app shell and the nginx files the product image installs (#1143).
 //
 //   dist/app-shell.html            index.html with <base href="__SW_BASE_PATH__/">; nginx fills the mount

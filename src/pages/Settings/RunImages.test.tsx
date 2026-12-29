@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The Run Images page lists the organization's run images and creates one through the run-images
 // route (#933, D6, D15): the image, its engine and the registry credential it is pulled with.

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Saving a variable set applies it to its new targets before it leaves the old ones, so a refused target
 // does not cost the set the ones it had. An answer for one set that arrives after another was opened does

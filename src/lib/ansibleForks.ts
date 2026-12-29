@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 /** Label shown wherever a template or job displays forks when the value is 0 (not set). */
 export const FORKS_UNSET_LABEL = "set by ansible.cfg, or Ansible's default of 5";

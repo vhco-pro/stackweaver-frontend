@@ -1,4 +1,4 @@
-// Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Net for WorkspaceDetail's `purity` warnings: calculateRunDuration called Date.now()
 // during render. It was extracted here as a pure function taking `now`, so the value

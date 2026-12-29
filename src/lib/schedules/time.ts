@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Times on the Schedules pages: a run's local time in its schedule's zone, how far away it is, and
 // the clock-change sentences (the Schedules spec, Pages). Upcoming runs carry their own offset

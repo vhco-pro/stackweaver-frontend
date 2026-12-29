@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The run placement resources read and write their JSON:API shapes (#933, D6, D8, D0): what an
 // empty choice puts on the wire, and how a resolved setting and its level read back.

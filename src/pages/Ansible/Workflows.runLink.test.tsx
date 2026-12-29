@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // ?workflow=<id>&run=<id> opens the run history of a workflow on that exact run, which says the
 // schedule that started it and when it was due, and the browser's back action returns to the page

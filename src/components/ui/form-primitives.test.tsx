@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Behaviour and look of the form primitives that have no earlier shared component: Field,
 // Combobox, SegmentedControl, ToggleChips, RadioGroup and the modern Checkbox.

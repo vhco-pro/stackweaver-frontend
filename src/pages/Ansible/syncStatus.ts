@@ -1,4 +1,4 @@
-// Copyright (c) 2025 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The six real sync states collapse to a small UI vocabulary. The raw API
 // strings come from several writers (ansible-runner, the playbook/inventory

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The refresh requirement in an inventory's edit form. The form offers it only when the inventory the
 // page loaded carries `require-refresh`, whatever its value, and sends it only when the switch changed.

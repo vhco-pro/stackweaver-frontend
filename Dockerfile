@@ -19,12 +19,14 @@ COPY ${BUILD_ROOT}/ .
 # carry across stages).
 COPY ${BUILD_ROOT}/nginx.conf /frontend/nginx.conf
 COPY ${BUILD_ROOT}/security-headers.conf /frontend/security-headers.conf
-RUN npm run build
+RUN node scripts/build-image.mjs
 
 # Runtime stage - Chainguard nginx: zero CVEs, non-root by default
 FROM cgr.dev/chainguard/nginx@sha256:cfd045c63b7ff6c038f8039e8d2ac09b4c40213ff1505a6834852c6460ec8d2d
 
 COPY --from=builder /frontend/dist /usr/share/nginx/html
+COPY --from=builder /frontend/LICENSE /frontend/NOTICE /usr/share/licenses/stackweaver/
+COPY --from=builder /frontend/src/assets/fonts/*-OFL.txt /usr/share/licenses/stackweaver/fonts/
 # Chainguard nginx ships nginx.default.conf - overwrite it with our SPA config.
 # The security-headers snippet lives OUTSIDE conf.d/ (the top-level nginx.conf
 # does `include /etc/nginx/conf.d/*.conf`, so a snippet in conf.d/ would be
@@ -37,7 +39,7 @@ COPY --from=builder /frontend/.app-build/public-site-settings.conf /etc/nginx/pu
 COPY --from=builder /frontend/.app-build/app-routes.conf /etc/nginx/app-routes.conf
 
 LABEL org.opencontainers.image.source="https://github.com/vhco-pro/stackweaver-frontend"
-LABEL org.opencontainers.image.licenses="BUSL-1.1"
+LABEL org.opencontainers.image.licenses="Apache-2.0"
 LABEL org.opencontainers.image.description="Stackweaver Frontend - React SPA for the Stackweaver DevOps platform"
 
 EXPOSE 8080

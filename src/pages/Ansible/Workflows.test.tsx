@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The workflows page (#1118, AC-22): Edit changes a workflow and whether it prompts for variables,
 // Launch asks for variables exactly when it does, and the options that did nothing are gone.

@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The Git credentials settings page (private Git module credentials, AC-12): it lists the
 // organization's credentials with their kind, host, path prefix and grants, and creates, edits,

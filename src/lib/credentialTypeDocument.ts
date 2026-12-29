@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The inputs and injectors of a credential type as text (#991). AWX shows and exports them in JSON or
 // YAML; YAML reads both. The API checks what they mean, and names the member it refuses.

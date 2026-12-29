@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // Where the run page shows why a run errored. A run can error after its plan finished and before
 // any apply started (an empty apply whose plan could not be read, a failed pre-apply stage); the

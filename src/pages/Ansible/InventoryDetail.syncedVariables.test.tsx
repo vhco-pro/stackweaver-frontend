@@ -1,4 +1,4 @@
-// Copyright (c) 2026 VH & Co BV. Licensed under the Business Source License 1.1. See LICENSE for details.
+// Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // The variables a sync set on a group and on the whole inventory are listed under "From sync",
 // apart from the ones a person set (#1478, AC-08). An API that does not send them shows no such list.
