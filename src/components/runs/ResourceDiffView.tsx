@@ -4,11 +4,14 @@ import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import { JsonSyntaxHighlighter } from '@/components/code/JsonSyntaxHighlighter';
 import { jsonTokenColors } from '@/lib/jsonTokenColors';
+import { planValueJson, presentPlanValues, sameValue, UNKNOWN, UNKNOWN_TEXT } from './planValues';
 
 interface ResourceDiffViewProps {
   before: unknown;
   after: unknown;
-  afterUnknown?: Record<string, unknown>;
+  afterUnknown?: unknown;
+  beforeSensitive?: unknown;
+  afterSensitive?: unknown;
   isCreate?: boolean;
   isDelete?: boolean;
   resourceAddress?: string;
@@ -23,400 +26,118 @@ interface DiffLine {
   afterValue?: string;
   unchangedKeys?: string[];
   unchangedCount?: number;
-  unchangedValues?: Array<{ key: string; value: unknown; isUnknown?: boolean }>;
+  unchangedValues?: Array<{ key: string; value: unknown }>;
   isCreate?: boolean; // Track if this is a create operation (no tilde needed)
 }
 
 /**
- * Build diff lines with metadata for rendering
+ * Build diff lines with metadata for rendering, from values presentPlanValues prepared: an unknown
+ * value is the UNKNOWN marker, so comparing the two sides is enough to find every change.
  */
 function buildDiffLines(
   before: unknown,
   after: unknown,
-  afterUnknown?: Record<string, unknown>,
   indent: number = 0,
   showUnchanged: boolean = false,
   isCreate: boolean = false
 ): DiffLine[] {
   const indentStr = '  '.repeat(indent);
-  const lines: DiffLine[] = [];
 
   // Handle create (only after exists)
   if ((before === null || before === undefined) && after !== null && after !== undefined) {
-    return formatObjectLines(after, afterUnknown, indent, isCreate);
+    return formatObjectLines(after, indent, isCreate);
   }
 
   // Handle delete (only before exists)
   if ((after === null || after === undefined) && before !== null && before !== undefined) {
-    lines.push({ type: 'normal', line: JSON.stringify(before, null, 2), indent: '' });
-    return lines;
+    return [{ type: 'normal', line: planValueJson(before), indent: '' }];
   }
 
-  // Handle update (both exist)
-  if (typeof before === 'object' && typeof after === 'object' && before !== null && after !== null) {
-    if (Array.isArray(before) && Array.isArray(after)) {
-      lines.push({ type: 'normal', line: JSON.stringify(after, null, 2), indent: '' });
-      return lines;
-    }
+  if (!isPlainObject(before) || !isPlainObject(after)) {
+    return [{ type: 'normal', line: planValueJson(after), indent: indentStr }];
+  }
 
-    const beforeObj = before as Record<string, unknown>;
-    const afterObj = after as Record<string, unknown>;
-    // Include keys from afterUnknown that might not be in afterObj
-    const unknownKeys = afterUnknown ? Object.keys(afterUnknown) : [];
-    const allKeys = new Set([...Object.keys(beforeObj), ...Object.keys(afterObj), ...unknownKeys]);
-    const changedKeys = new Set<string>();
-    const unchangedKeys: string[] = [];
-    const unchangedValues: Array<{ key: string; value: unknown; isUnknown?: boolean }> = [];
-    
-      // Find changed keys
-      for (const key of allKeys) {
-        const inBefore = key in beforeObj;
-        const inAfter = key in afterObj;
-        const isUnknown = afterUnknown && key in afterUnknown;
-        
-        // If key is only in afterUnknown (not in afterObj), it's a new unknown field
-        if (!inBefore && !inAfter && isUnknown) {
-          changedKeys.add(key);
-        } 
-        // If key is in before and becomes unknown, it's ALWAYS a change (known -> unknown)
-        // Even if the value in afterObj is the same, if it's in after_unknown, it will be recomputed
-        else if (inBefore && isUnknown) {
-          changedKeys.add(key);
-        }
-        // Standard change detection
-        else if (!inBefore || !inAfter || JSON.stringify(beforeObj[key]) !== JSON.stringify(afterObj[key])) {
-          changedKeys.add(key);
-        } else {
-          unchangedKeys.push(key);
-          unchangedValues.push({ key, value: beforeObj[key], isUnknown });
-        }
+  const lines: DiffLine[] = [{ type: 'normal', line: '{', indent: indentStr }];
+  const unchangedValues: Array<{ key: string; value: unknown }> = [];
+  const keyIndent = indentStr + '  ';
+
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    const beforeVal = before[key];
+    const afterVal = after[key];
+
+    if (key in before && key in after && sameValue(beforeVal, afterVal)) {
+      unchangedValues.push({ key, value: beforeVal });
+      if (showUnchanged) {
+        lines.push({ type: 'normal', line: `"${key}": ${formatValue(beforeVal, indent + 1)}`, indent: keyIndent, isCreate });
       }
-
-    lines.push({ type: 'normal', line: '{', indent: indentStr });
-
-    // Show changed keys
-    for (const key of allKeys) {
-      if (!changedKeys.has(key) && !showUnchanged) continue;
-
-      const beforeVal = beforeObj[key];
-      const afterVal = afterObj[key];
-      const isUnknown = afterUnknown && key in afterUnknown;
-
-      if (!(key in beforeObj)) {
-        // Added - check if it's in afterObj or only in afterUnknown
-        if (isUnknown) {
-          lines.push({
-            type: 'unknown',
-            line: `"${key}": → unknown (computed at apply time)`,
-            indent: indentStr + '  ',
-            key
-          });
-        } else if (key in afterObj) {
-          lines.push({
-            type: 'normal',
-            line: `"${key}": ${formatValue(afterVal, indent + 1)}`,
-            indent: indentStr + '  '
-          });
-        }
-        // If key is only in afterUnknown (not in afterObj), it's already handled above
-      } else if (!(key in afterObj)) {
-        // Removed
-        lines.push({
-          type: 'normal',
-          line: `"${key}": ${formatValue(beforeVal, indent + 1)}`,
-          indent: indentStr + '  '
-        });
-      } else if (isUnknown && (key in beforeObj)) {
-        // Changed from known value to unknown - show inline with arrow (and tilde if not create)
-        // Handle both primitive and complex values
-        if (isPrimitive(beforeVal)) {
-          const beforeStr = formatPrimitive(beforeVal);
-          lines.push({
-            type: 'changed',
-            line: `"${key}": ${beforeStr} → unknown (computed at apply time)`,
-            indent: indentStr + '  ',
-            key,
-            beforeValue: beforeStr,
-            afterValue: 'unknown (computed at apply time)',
-            isCreate
-          });
-        } else {
-          // Complex value becoming unknown - recurse into it to show each field that will change
-          // Extract the unknown subset for nested fields
-          const unknownSubset = afterUnknown && typeof afterUnknown[key] === 'object' && afterUnknown[key] !== null
-            ? afterUnknown[key] as Record<string, unknown>
-            : undefined;
-          
-        // Show the key with opening brace - mark as changed if it's a change (not create)
-        lines.push({
-          type: isCreate ? 'normal' : 'changed',
-          line: `"${key}": {`,
-          indent: indentStr + '  ',
-          key,
-          isCreate
-        });
-          
-          // Recurse into the before value to show each field
-          if (typeof beforeVal === 'object' && beforeVal !== null && !Array.isArray(beforeVal)) {
-            const beforeObj = beforeVal as Record<string, unknown>;
-            const allNestedKeys = new Set([...Object.keys(beforeObj), ...(unknownSubset ? Object.keys(unknownSubset) : [])]);
-            
-            // Sort keys for consistent display
-            const sortedNestedKeys = Array.from(allNestedKeys).sort();
-            
-            sortedNestedKeys.forEach((nestedKey) => {
-              const nestedBeforeVal = beforeObj[nestedKey];
-              const nestedIsUnknown = unknownSubset && nestedKey in unknownSubset;
-              
-              if (nestedIsUnknown) {
-                // This nested field is unknown - show it with → indicator
-                if (isPrimitive(nestedBeforeVal)) {
-                  const nestedBeforeStr = formatPrimitive(nestedBeforeVal);
-                  lines.push({
-                    type: 'changed',
-                    line: `"${nestedKey}": ${nestedBeforeStr} → unknown (computed at apply time)`,
-                    indent: indentStr + '    ', // 4 spaces for nested level
-                    key: nestedKey,
-                    beforeValue: nestedBeforeStr,
-                    afterValue: 'unknown (computed at apply time)',
-                    isCreate
-                  });
-                } else {
-                  // Nested complex value - recurse further
-                  const nestedUnknownSubset = unknownSubset && typeof unknownSubset[nestedKey] === 'object' && unknownSubset[nestedKey] !== null
-                    ? unknownSubset[nestedKey] as Record<string, unknown>
-                    : undefined;
-                  const nestedNestedLines = buildDiffLines(nestedBeforeVal, nestedBeforeVal, nestedUnknownSubset, indent + 2, showUnchanged, isCreate);
-                  // Skip the opening brace from nested lines since we're already in an object
-                  const nestedLinesToAdd = nestedNestedLines.filter((line, idx) => {
-                    // Skip first '{' and last '}'
-                    if (idx === 0 && line.line === '{') return false;
-                    if (idx === nestedNestedLines.length - 1 && line.line === '}') return false;
-                    return true;
-                  });
-                  
-                  nestedLinesToAdd.forEach(nestedNested => {
-                    lines.push({
-                      ...nestedNested,
-                      indent: indentStr + '    ' + nestedNested.indent.substring((indent + 2) * 2),
-                      isCreate: nestedNested.isCreate ?? isCreate
-                    });
-                  });
-                }
-              } else if (nestedBeforeVal !== undefined) {
-                // Nested field is not unknown - show it normally
-                lines.push({
-                  type: 'normal',
-                  line: `"${nestedKey}": ${formatValue(nestedBeforeVal, indent + 2)}`,
-                  indent: indentStr + '    ',
-                  isCreate
-                });
-              }
-            });
-          }
-          
-          // Close the object
-          lines.push({
-            type: 'normal',
-            line: '}',
-            indent: indentStr + '  ',
-            isCreate
-          });
-        }
-      } else if (isPrimitive(beforeVal) && isPrimitive(afterVal) && beforeVal !== afterVal) {
-        // Changed primitive - show inline with arrow (and tilde if not create)
-        const beforeStr = formatPrimitive(beforeVal);
-        const afterStr = isUnknown 
-          ? 'unknown (computed at apply time)'
-          : formatPrimitive(afterVal);
-        lines.push({
-          type: 'changed',
-            line: `"${key}": ${beforeStr} → ${afterStr}`,
-          indent: indentStr + '  ',
-          key,
-          beforeValue: beforeStr,
-          afterValue: afterStr,
-          isCreate
-        });
-      } else if (beforeVal !== afterVal) {
-        // Changed complex - recurse
-        // Extract the unknown subset for this key if it exists
-        const unknownSubset = isUnknown && afterUnknown && typeof afterUnknown[key] === 'object' && afterUnknown[key] !== null
-          ? afterUnknown[key] as Record<string, unknown>
-          : (isUnknown ? afterUnknown : undefined);
-        
-        const nestedLines = buildDiffLines(beforeVal, afterVal, unknownSubset, indent + 1, showUnchanged, isCreate);
-        
-        // Check if any nested lines are actually changed or unknown (not just normal)
-        const hasNestedChanges = nestedLines.some(nested => 
-          nested.type === 'changed' || nested.type === 'unknown'
-        );
-        
-        // Show the key with opening brace
-        // Mark parent as changed if:
-        // 1. It's not a create operation, AND
-        // 2. Either nested content has changes OR the object itself changed
-        // This ensures parent blocks show tilde when their children change
-        const shouldMarkAsChanged = !isCreate && (hasNestedChanges || beforeVal !== afterVal);
-        lines.push({
-          type: shouldMarkAsChanged ? 'changed' : 'normal',
-          line: `"${key}": {`,
-          indent: indentStr + '  ',
-          key,
-          isCreate
-        });
-        
-        // Add nested lines with proper indentation
-        // Nested content should be indented 4 spaces from the parent key (2 for parent level + 2 for nested level)
-        const nestedIndentBase = indentStr + '    '; // 4 spaces total for first level of nesting
-        
-        nestedLines.forEach((nested, nestedIdx) => {
-          // Skip the first line if it's just '{'
-          if (nestedIdx === 0 && nested.line === '{') {
-            return;
-          }
-          // Skip the last line if it's just '}'
-          if (nestedIdx === nestedLines.length - 1 && nested.line === '}') {
-            // Add the closing brace with proper indent (2 spaces from parent key)
-            lines.push({
-              type: 'normal',
-              line: '}',
-              indent: indentStr + '  ',
-              isCreate
-            });
-            return;
-          }
-          
-          // For nested lines, the indent from buildDiffLines is relative to indent+1
-          // We need to convert it to be relative to our current level
-          // nested.indent has (indent+1)*2 spaces as base, we want to replace that with nestedIndentBase
-          const nestedBaseIndentLength = (indent + 1) * 2;
-          
-          // Extract any additional indentation beyond the base
-          let nestedRelativeIndent = '';
-          if (nested.indent.length > nestedBaseIndentLength) {
-            nestedRelativeIndent = nested.indent.substring(nestedBaseIndentLength);
-          }
-          
-          // Combine: base indent for nested level (4 spaces from parent key) + any additional relative indent
-          const finalIndent = nestedIndentBase + nestedRelativeIndent;
-          
-          lines.push({
-            ...nested,
-            indent: finalIndent,
-            isCreate: nested.isCreate ?? isCreate
-          });
-        });
-      } else {
-        // Unchanged - but only if it's not in after_unknown
-        // If it's in after_unknown, it should have been caught as a change above
-        if (isUnknown) {
-          // This shouldn't happen if logic is correct, but handle it just in case
-          // Don't show it as unchanged if it's unknown - it should be a change
-          continue; // Skip this key, it should have been handled as a change
-        } else {
-          lines.push({
-            type: 'normal',
-            line: `"${key}": ${formatValue(beforeVal, indent + 1)}`,
-            indent: indentStr + '  ',
-            isCreate
-          });
-        }
-      }
-    }
-
-    // Add unchanged marker if there are hidden unchanged keys
-    if (unchangedKeys.length > 0 && !showUnchanged) {
+    } else if (!(key in before)) {
+      lines.push(afterVal === UNKNOWN
+        ? { type: 'unknown', line: `"${key}": → ${UNKNOWN_TEXT}`, indent: keyIndent, key }
+        : { type: 'normal', line: `"${key}": ${formatValue(afterVal, indent + 1)}`, indent: keyIndent });
+    } else if (!(key in after)) {
+      lines.push({ type: 'normal', line: `"${key}": ${formatValue(beforeVal, indent + 1)}`, indent: keyIndent });
+    } else if (isPrimitive(beforeVal) && isPrimitive(afterVal)) {
+      const beforeStr = formatPrimitive(beforeVal);
+      const afterStr = formatPrimitive(afterVal);
       lines.push({
-        type: 'unchanged-marker',
-        line: `... ${unchangedKeys.length} unchanged attribute${unchangedKeys.length !== 1 ? 's' : ''} hidden`,
-        indent: indentStr + '  ',
-        unchangedKeys,
-        unchangedCount: unchangedKeys.length,
-        unchangedValues
+        type: 'changed',
+        line: `"${key}": ${beforeStr} → ${afterStr}`,
+        indent: keyIndent,
+        key,
+        beforeValue: beforeStr,
+        afterValue: afterStr,
+        isCreate,
       });
+    } else if (isPlainObject(beforeVal) && isPlainObject(afterVal)) {
+      lines.push({ type: isCreate ? 'normal' : 'changed', line: `"${key}": {`, indent: keyIndent, key, isCreate });
+      // The nested lines bring their own braces; the key line replaces the opening one.
+      lines.push(...buildDiffLines(beforeVal, afterVal, indent + 1, showUnchanged, isCreate).slice(1));
+    } else {
+      // A list, or a value that changes shape or becomes unknown as a whole: the old value, then the new.
+      const [opening, ...rest] = `${planValueJson(beforeVal)} → ${planValueJson(afterVal)}`.split('\n');
+      lines.push({ type: isCreate ? 'normal' : 'changed', line: `"${key}": ${opening}`, indent: keyIndent, key, isCreate });
+      lines.push(...rest.map((line): DiffLine => ({ type: 'normal', line, indent: keyIndent, isCreate })));
     }
-
-    lines.push({ type: 'normal', line: '}', indent: indentStr });
-    return lines;
   }
 
-  // Primitives
-  if (before !== after) {
+  // Add unchanged marker if there are hidden unchanged keys
+  if (unchangedValues.length > 0 && !showUnchanged) {
     lines.push({
-      type: 'changed',
-      line: `${formatPrimitive(before)} → ${formatPrimitive(after)}`,
-      indent: indentStr,
-      beforeValue: formatPrimitive(before),
-      afterValue: formatPrimitive(after)
+      type: 'unchanged-marker',
+      line: `... ${unchangedValues.length} unchanged attribute${unchangedValues.length !== 1 ? 's' : ''} hidden`,
+      indent: keyIndent,
+      unchangedKeys: unchangedValues.map(({ key }) => key),
+      unchangedCount: unchangedValues.length,
+      unchangedValues,
     });
-  } else {
-    lines.push({ type: 'normal', line: formatPrimitive(before), indent: indentStr });
   }
 
+  lines.push({ type: 'normal', line: '}', indent: indentStr });
   return lines;
 }
 
 /**
  * Format an object into lines with unknown markers
  */
-function formatObjectLines(
-  obj: unknown,
-  afterUnknown?: Record<string, unknown>,
-  indent: number = 0,
-  isCreate: boolean = false
-): DiffLine[] {
-  const lines: DiffLine[] = [];
+function formatObjectLines(obj: unknown, indent: number = 0, isCreate: boolean = false): DiffLine[] {
   const indentStr = '  '.repeat(indent);
+  if (!isPlainObject(obj)) return [{ type: 'normal', line: planValueJson(obj), indent: '' }];
 
-  if (typeof obj !== 'object' || obj === null) {
-    lines.push({ type: 'normal', line: JSON.stringify(obj), indent: '' });
-    return lines;
-  }
-
-  if (Array.isArray(obj)) {
-    lines.push({ type: 'normal', line: JSON.stringify(obj, null, 2), indent: '' });
-    return lines;
-  }
-
-  const objRecord = obj as Record<string, unknown>;
-  const objKeys = Object.keys(objRecord);
-  // Include keys from afterUnknown that might not be in the object
-  const unknownKeys = afterUnknown ? Object.keys(afterUnknown) : [];
-  const allKeys = new Set([...objKeys, ...unknownKeys]);
-  
-  if (allKeys.size === 0) {
-    lines.push({ type: 'normal', line: '{}', indent: indentStr });
-    return lines;
-  }
-
-  lines.push({ type: 'normal', line: '{', indent: indentStr });
-  
   // Sort keys for consistent display
-  const sortedKeys = Array.from(allKeys).sort();
-  
-  sortedKeys.forEach((key) => {
-    const isUnknown = afterUnknown && key in afterUnknown;
-    if (isUnknown) {
-      lines.push({
-        type: 'unknown',
-        line: `"${key}": → unknown (computed at apply time)`,
-        indent: indentStr + '  ',
-        key,
-        isCreate
-      });
-    } else if (key in objRecord) {
-      lines.push({
-        type: 'normal',
-        line: `"${key}": ${formatValue(objRecord[key], indent + 1)}`,
-        indent: indentStr + '  ',
-        isCreate
-      });
-    }
-  });
+  const keys = Object.keys(obj).sort();
+  if (keys.length === 0) return [{ type: 'normal', line: '{}', indent: indentStr }];
 
-  lines.push({ type: 'normal', line: '}', indent: indentStr });
-  return lines;
+  return [
+    { type: 'normal', line: '{', indent: indentStr },
+    ...keys.map((key): DiffLine => obj[key] === UNKNOWN
+      ? { type: 'unknown', line: `"${key}": → ${UNKNOWN_TEXT}`, indent: indentStr + '  ', key, isCreate }
+      : { type: 'normal', line: `"${key}": ${formatValue(obj[key], indent + 1)}`, indent: indentStr + '  ', isCreate }),
+    { type: 'normal', line: '}', indent: indentStr },
+  ];
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function isPrimitive(value: unknown): boolean {
@@ -428,7 +149,7 @@ function isPrimitive(value: unknown): boolean {
 function formatPrimitive(value: unknown): string {
   if (value === null) return 'null';
   if (value === undefined) return 'undefined';
-  if (typeof value === 'string') return JSON.stringify(value);
+  if (typeof value === 'string') return planValueJson(value);
   // eslint-disable-next-line @typescript-eslint/no-base-to-string
   return String(value);
 }
@@ -444,7 +165,7 @@ function formatValue(value: unknown, indent: number): string {
     return `[\n${items}\n${indentStr}]`;
   }
   if (typeof value === 'object' && value !== null) {
-    return JSON.stringify(value, null, 2);
+    return planValueJson(value);
   }
   return String(value);
 }
@@ -484,18 +205,10 @@ function DiffLinesRenderer({
       
       // If expanded, add the unchanged attributes inline with proper indentation
       if (isExpanded) {
-        line.unchangedValues.forEach(({ key, value, isUnknown }) => {
+        line.unchangedValues.forEach(({ key, value }) => {
           // Use the same indent as the marker line (which is already at the correct level)
           const valueIndent = line.indent;
-          
-          if (isUnknown) {
-            expandedLines.push({
-              type: 'unknown',
-              line: `"${key}": → unknown (computed at apply time)`,
-              indent: valueIndent,
-              key
-            });
-          } else {
+
             // For primitive values, format inline; for complex, use JSON.stringify with proper indentation
             if (isPrimitive(value)) {
               expandedLines.push({
@@ -518,7 +231,7 @@ function DiffLinesRenderer({
                 });
               } else {
                 // Multi-line value - format it properly using JSON.stringify
-                const jsonString = JSON.stringify(value, null, 2);
+                const jsonString = planValueJson(value);
                 const jsonLines = jsonString.split('\n');
                 
                 if (jsonLines.length === 1) {
@@ -547,7 +260,6 @@ function DiffLinesRenderer({
                 }
               }
             }
-          }
         });
       }
     } else {
@@ -609,10 +321,10 @@ function DiffLinesRenderer({
           }
 
           // Changed line - check if it's a key with opening brace first (parent blocks)
-          if (line.type === 'changed' && line.line.match(/^"([^"]+)":\s*\{$/)) {
-            const keyMatch = line.line.match(/^"([^"]+)":\s*\{$/);
+          if (line.type === 'changed' && line.line.match(/^"([^"]+)":\s*[{[]$/)) {
+            const keyMatch = line.line.match(/^"([^"]+)":\s*([{[])$/);
             if (keyMatch) {
-              const [, key] = keyMatch;
+              const [, key, bracket] = keyMatch;
               const showTilde = !line.isCreate;
               return (
                 <div key={idx} className="flex items-center">
@@ -625,7 +337,7 @@ function DiffLinesRenderer({
                   </span>
                   <span className={jsonTokenColors.key}>"{key}"</span>
                   <span className="text-muted-foreground">: </span>
-                  <span className="text-blue-600 dark:text-blue-400">{'{'}</span>
+                  <span className="text-blue-600 dark:text-blue-400">{bracket}</span>
                 </div>
               );
             }
@@ -661,7 +373,7 @@ function DiffLinesRenderer({
                   </span>
                   <span className="text-blue-500 dark:text-blue-400 mx-1">→</span>
                   <span className="inline-block">
-                    {afterVal.includes('unknown') ? (
+                    {afterVal.includes(UNKNOWN_TEXT) ? (
                       <span className="text-yellow-600 dark:text-yellow-400 italic">{afterVal}</span>
                     ) : (
                       <JsonSyntaxHighlighter 
@@ -696,7 +408,7 @@ function DiffLinesRenderer({
                   </span>
                   <span className="text-blue-500 dark:text-blue-400 mx-1">→</span>
                   <span className="inline-block">
-                    {line.afterValue.includes('unknown') ? (
+                    {line.afterValue.includes(UNKNOWN_TEXT) ? (
                       <span className="text-yellow-600 dark:text-yellow-400 italic">{line.afterValue}</span>
                     ) : (
                       <JsonSyntaxHighlighter 
@@ -753,7 +465,7 @@ function DiffLinesRenderer({
                     </span>
                     <span className="text-blue-500 dark:text-blue-400 mx-1">→</span>
                     <span className="inline-block">
-                      {parts[1].includes('unknown') ? (
+                      {parts[1].includes(UNKNOWN_TEXT) ? (
                         <span className="text-yellow-600 dark:text-yellow-400 italic">{parts[1]}</span>
                       ) : (
                         <JsonSyntaxHighlighter 
@@ -799,13 +511,16 @@ export function ResourceDiffView({
   before, 
   after, 
   afterUnknown,
+  beforeSensitive,
+  afterSensitive,
   isCreate = false
 }: ResourceDiffViewProps) {
   const [showUnchanged, setShowUnchanged] = useState(false);
 
   const diffLines = useMemo(() => {
-    return buildDiffLines(before, after, afterUnknown, 0, showUnchanged, isCreate);
-  }, [before, after, afterUnknown, showUnchanged, isCreate]);
+    const [shownBefore, shownAfter] = presentPlanValues(before, after, { afterUnknown, beforeSensitive, afterSensitive });
+    return buildDiffLines(shownBefore, shownAfter, 0, showUnchanged, isCreate);
+  }, [before, after, afterUnknown, beforeSensitive, afterSensitive, showUnchanged, isCreate]);
 
   const handleToggleUnchanged = () => {
     // Toggle showUnchanged to show/hide the unchanged attributes

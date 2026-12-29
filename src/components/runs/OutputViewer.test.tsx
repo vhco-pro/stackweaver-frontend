@@ -5,7 +5,7 @@
 // those resources and must not tell the user the plan makes no changes next to the Apply button.
 
 import { describe, it, expect } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { RunDisplayPreferencesProvider } from '@/contexts/RunDisplayPreferencesContext';
 import { OutputViewer } from './OutputViewer';
 
@@ -84,5 +84,27 @@ describe('OutputViewer', () => {
 
     expect(screen.getByText('No changes detected')).toBeTruthy();
     expect(screen.queryByText('terraform_data.same')).toBeNull();
+  });
+
+  it('hides sensitive outputs and data source values and shows known ones', () => {
+    const { container } = renderPlan({
+      resource_changes: [{
+        address: 'data.vault_secret.app', type: 'vault_secret', name: 'app', mode: 'data',
+        change: { actions: ['read'], before: null, after: { path: 'app/db', value: 'canary-data' }, after_unknown: {}, after_sensitive: { value: true } },
+      }],
+      output_changes: {
+        password: { actions: ['update'], before: 'canary-old', after: 'canary-new', after_unknown: false, before_sensitive: true, after_sensitive: true },
+        region: { actions: ['create'], before: null, after: 'eu-west-1', after_unknown: false, before_sensitive: false, after_sensitive: false },
+      },
+    });
+    const dataSources = screen.queryByText('Show data sources');
+    if (dataSources) fireEvent.click(dataSources);
+    for (const button of screen.getAllByRole('button', { name: /^Expand details/ })) fireEvent.click(button);
+
+    expect(screen.getByText('data.vault_secret.app')).toBeVisible();
+    expect(container.textContent).toContain('app/db');
+    expect(container.textContent).toContain('eu-west-1');
+    expect(container.textContent).toContain('(sensitive value, changed)');
+    expect(container.textContent).not.toContain('canary');
   });
 });

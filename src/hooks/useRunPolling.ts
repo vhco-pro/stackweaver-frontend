@@ -106,7 +106,9 @@ export function useRunPolling({
     active && planOperation, pollInterval, finalAt,
   );
   const apply = useQuery({
-    queryKey: ['run-apply-state', runId],
+    // The state read while the run applies names resources that have not finished. A key of its own reads
+    // it again once the run has ended, and never shows the earlier one as the result.
+    queryKey: ['run-apply-state', runId, finalAt === undefined ? 'applying' : 'final'],
     queryFn: async () => {
       try {
         const response = await runsApi.getApply(runId!);

@@ -216,6 +216,32 @@ describe('ApplyOutputViewer: the statuses the other outcomes keep', () => {
   });
 });
 
+describe('ApplyOutputViewer: a run that finishes while its page is open', () => {
+  const done = { 'terraform_data.first': 'completed', 'terraform_data.second': 'completed' };
+  const pending = storedState({ 'terraform_data.first': 'pending', 'terraform_data.second': 'pending' });
+  const viewer = (props: Partial<ViewerProps>) => (
+    <RunDisplayPreferencesProvider>
+      <ApplyOutputViewer logs="" planOutput={planOutput} showJsonViewer={false} isApplied={false} {...props} />
+    </RunDisplayPreferencesProvider>
+  );
+
+  // The stored state read when the apply began still says pending when the run finishes.
+  it.each([
+    ['says pending', pending],
+    ['is empty', storedState({})],
+  ])('shows every resource completed when the stored state %s', (_, applyState) => {
+    const { rerender } = render(viewer({ isApplying: true, applyState, logs: 'terraform_data.first: Creating...\n' }));
+    rerender(viewer({ isApplied: true, applyState, logs: successfulApply }));
+    expect(statuses()).toEqual(done);
+  });
+
+  it('keeps a resource that failed before the run stopped', () => {
+    const { rerender } = render(viewer({ isApplying: true, applyState: pending, logs: 'terraform_data.first: Creating...\n' }));
+    rerender(viewer({ isFailed: true, applyState: storedState({ 'terraform_data.first': 'failed', 'terraform_data.second': 'pending' }), logs: provisionerFailure }));
+    expect(statuses()).toEqual({ 'terraform_data.first': 'failed', 'terraform_data.second': 'pending' });
+  });
+});
+
 describe('ApplyOutputViewer phone controls', () => {
   it.each(['Copy address terraform_data.first', 'Expand details for terraform_data.first'])(
     'gives %s a 44px square on phones', (name) => {
