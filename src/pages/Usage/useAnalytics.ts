@@ -64,7 +64,7 @@ export function useAnalytics(orgName: string | undefined, range: TimeRange) {
   }, [range]);
 
   const query = useQuery<Analytics>({
-    queryKey: ['analytics', orgName, range, window.since.toISOString()],
+    queryKey: ['analytics', orgName, range, window.since.toISOString(), window.until.toISOString()],
     queryFn: () => analyticsApi.getForOrganization(orgName!, window.since, window.until),
     enabled: Boolean(orgName),
     staleTime: 60_000,

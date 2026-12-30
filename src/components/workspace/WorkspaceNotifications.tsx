@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Bell, Plus, Trash2, Loader2, Send, Webhook } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { dangerGhostIcon } from '@/lib/surfaces';
+import { ReadError } from '@/components/layout/ReadError';
 
 // Triggers are scope-specific, matching the provider: workspace and project configs fire on the run
 // lifecycle, while a team config's ONLY valid trigger is change_request:created. Offering run triggers
@@ -57,7 +58,7 @@ export function WorkspaceNotifications({ scope = 'workspaces', id }: { scope?: N
   const [pendingDelete, setPendingDelete] = useState<NotificationConfig | null>(null);
   const availableTriggers = triggersForScope(scope);
 
-  const { data: configs = [], isLoading } = useQuery({
+  const { data: configs = [], isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ['notifications', scope, id],
     queryFn: () => notificationsApi.list(scope, id),
     enabled: !!id,
@@ -84,6 +85,7 @@ export function WorkspaceNotifications({ scope = 'workspaces', id }: { scope?: N
   const deleteMutation = useMutation({
     mutationFn: (id: string) => notificationsApi.delete(id),
     onSuccess: () => { void invalidate(); toast.success('Notification deleted'); },
+    onError: (e: unknown) => { toast.error(e instanceof Error ? e.message : 'Could not delete notification'); },
   });
 
   const verifyMutation = useMutation({
@@ -165,6 +167,8 @@ export function WorkspaceNotifications({ scope = 'workspaces', id }: { scope?: N
 
       {isLoading ? (
         <div className="flex items-center gap-2 text-muted-foreground text-sm"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</div>
+      ) : isError ? (
+        <ReadError message="Could not load notifications" retry={() => { void refetch(); }} fetching={isFetching} />
       ) : configs.length === 0 ? (
         <p className="text-sm text-muted-foreground">No notifications yet. Add one to get alerted on run events.</p>
       ) : (

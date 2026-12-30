@@ -7,9 +7,34 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { toast } from '@/lib/toast';
 import { WorkspaceNotifications } from './WorkspaceNotifications';
 
-vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => {
+  vi.clearAllMocks();
+  vi.unstubAllGlobals();
+});
+
+it('shows a failed notification list read and reloads the list on retry', async () => {
+  const fetchMock = vi.fn()
+    .mockResolvedValueOnce(Response.json({ errors: [{ detail: 'Could not list notifications' }] }, { status: 500 }))
+    .mockResolvedValueOnce(Response.json({ data: [{
+      id: 'nc-1', type: 'notification-configurations',
+      attributes: { name: 'Webhook', url: 'https://example.test/hook', enabled: true, 'destination-type': 'generic', triggers: ['run:completed'] },
+    }] }));
+  vi.stubGlobal('fetch', fetchMock);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={client}>
+      <WorkspaceNotifications id="ws-1" />
+    </QueryClientProvider>,
+  );
+
+  expect(await screen.findByText('Could not load notifications')).toBeInTheDocument();
+  expect(screen.queryByText(/No notifications yet/)).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('Webhook')).toBeInTheDocument();
+});
 
 it('shows a disable conflict and reloads the enabled notification at its current URL', async () => {
   const previousURL = 'https://example.test/old';
@@ -43,4 +68,33 @@ it('shows a disable conflict and reloads the enabled notification at its current
   await waitFor(() => { expect(toast.error).toHaveBeenCalledWith(detail); });
   expect(await screen.findByText(currentURL)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Disable' })).toBeEnabled();
+});
+
+it('shows the error when deleting a notification is refused', async () => {
+  const detail = 'You do not have permission to delete this notification.';
+  const fetchMock = vi.fn((_input: string, init?: RequestInit) => {
+    if (init?.method === 'DELETE') {
+      return Promise.resolve(Response.json({ errors: [{ detail }] }, { status: 403 }));
+    }
+    return Promise.resolve(Response.json({ data: [{
+      id: 'nc-1', type: 'notification-configurations',
+      attributes: { name: 'Webhook', url: 'https://example.test/hook', enabled: true, 'destination-type': 'generic', triggers: ['run:completed'] },
+    }] }));
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={client}>
+      <WorkspaceNotifications id="ws-1" />
+    </QueryClientProvider>,
+  );
+
+  await user.click(await screen.findByRole('button', { name: 'Delete Webhook' }));
+  await user.click(screen.getByRole('button', { name: 'Delete' }));
+  expect(fetchMock).toHaveBeenCalledWith(expect.stringMatching(/\/notification-configurations\/nc-1$/),
+    expect.objectContaining({ method: 'DELETE' }));
+  await waitFor(() => { expect(toast.error).toHaveBeenCalledWith(detail); });
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(screen.getByText('Webhook')).toBeInTheDocument();
 });

@@ -33,8 +33,7 @@ vi.mock('@/api/client', () => ({
 }));
 
 vi.mock('@/utils/jsonapi', () => ({
-  getRunFromJsonApi: (resource: { id: string; status: string }) =>
-    ({ operation: 'plan-only', ...resource }) as unknown as Run,
+  getRunFromJsonApi: (resource: Partial<Run>) => ({ ...resource, operation: resource.operation ?? 'plan-only' }),
 }));
 
 import { useRunPolling } from './useRunPolling';
@@ -196,5 +195,34 @@ describe('useRunPolling', () => {
       await vi.advanceTimersByTimeAsync(10000);
     });
     expect(mocks.get).toHaveBeenCalledTimes(calls);
+  });
+
+  it('reads delayed apply diagnostics at the same offset after a cancel', async () => {
+    mocks.get.mockImplementation((id: string) => Promise.resolve({ data: {
+      id, status: mocks.status.value, operation: 'plan-and-apply',
+      'status-timestamps': { 'applying-at': '2026-12-30T12:00:00Z' },
+    } }));
+    mocks.status.value = 'applying';
+    mocks.getApply.mockResolvedValue({});
+    mocks.getApplyLogs
+      .mockResolvedValueOnce({ bytes: 15, text: 'opening\n', done: false })
+      .mockResolvedValue({ bytes: 0, text: '', done: false });
+    const { result } = renderHook(() => useRunPolling({ runId: 'run-1', pollInterval: 2000 }), { wrapper });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2); });
+    expect(result.current.logs).toBe('opening\n');
+
+    mocks.status.value = 'canceled';
+    await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+    expect(result.current.run?.status).toBe('canceled');
+    expect(result.current.logs).toBe('opening\n');
+
+    mocks.getApplyLogs.mockResolvedValue({ bytes: 13, text: 'diagnostics\n', done: true });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(result.current.logs).toBe('opening\ndiagnostics\n');
+    expect(mocks.getApplyLogs).toHaveBeenLastCalledWith('run-1', { offset: 15 });
+
+    const reads = mocks.getApplyLogs.mock.calls.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
+    expect(mocks.getApplyLogs).toHaveBeenCalledTimes(reads);
   });
 });

@@ -1,7 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Loader2, Trash2, Tag } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
@@ -9,6 +9,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Page, PageDialogContent } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
+import { ReadError } from '@/components/layout/ReadError';
 import { Input } from '@/components/ui/input';
 import { Field } from '@/components/ui/field';
 import { SearchField } from '@/components/ui/search-field';
@@ -32,6 +33,7 @@ import { compareVersionsDesc } from '@/lib/semver';
 // The install-wide OpenTofu versions, a platform settings page. An organization's default
 // version is an organization setting and lives on Settings -> Organization.
 export default function TofuVersions() {
+  const queryClient = useQueryClient();
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [newVersion, setNewVersion] = useState('');
   const [newURL, setNewURL] = useState('');
@@ -44,7 +46,9 @@ export default function TofuVersions() {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   // Fetch paginated versions for the table
-  const { data: versionsData, isLoading: loading, isError: loadFailed, error: loadError, refetch: refetchVersions } = useQuery({
+  const {
+    data: versionsData, isPending, isSuccess, fetchStatus, isError: loadFailed, error: loadError, refetch,
+  } = useQuery({
     queryKey: ['tofuVersions', currentPage, searchQuery],
     queryFn: async () => {
       const res = await adminTerraformVersionsApi.list({
@@ -66,11 +70,30 @@ export default function TofuVersions() {
   const versions = versionsData?.versions ?? [];
   const totalPages = versionsData?.totalPages ?? 1;
   const totalCount = versionsData?.totalCount ?? 0;
+  const pageOutOfRange = versionsData !== undefined && currentPage > totalPages;
+  // Only a successful, settled read can tell us that a page is gone.
+  if (pageOutOfRange && isSuccess && fetchStatus === 'idle') {
+    setCurrentPage(totalPages);
+  }
+  const loading = isPending || (pageOutOfRange && fetchStatus !== 'idle');
   // The installation default (TOFU_DEFAULT_VERSION), which the API refuses to disable or delete.
   const installationDefault = versionsData?.installationDefault ?? '';
 
+  const goToPage = (page: number) => {
+    const queryKey = ['tofuVersions', page, searchQuery];
+    const cachedPage = queryClient.getQueryData<typeof versionsData>(queryKey);
+    if (page <= totalPages && cachedPage && page > cachedPage.totalPages) {
+      // The current page reports that this page exists. Read it again on navigation.
+      void queryClient.invalidateQueries({ queryKey, exact: true, refetchType: 'none' });
+    }
+    setCurrentPage(page);
+  };
+
   const refreshAll = () => {
-    void refetchVersions();
+    const lists = { queryKey: ['tofuVersions'] };
+    // Invalidation alone can reuse a first read that started before the write finished.
+    void queryClient.cancelQueries(lists);
+    void queryClient.invalidateQueries(lists);
   };
 
   const handleToggleEnabled = async (version: TerraformVersionResource) => {
@@ -171,12 +194,19 @@ export default function TofuVersions() {
       />
 
       {/* Versions table */}
-      {loading ? (
+      {loadFailed && (
+        <ReadError message="Could not load OpenTofu versions" retry={() => { void refetch(); }} fetching={fetchStatus === 'fetching'} />
+      )}
+      {loading && fetchStatus === 'paused' ? (
+        <p role="status" className="py-12 text-center text-sm text-muted-foreground">
+          Waiting for a connection to load OpenTofu versions
+        </p>
+      ) : loading ? (
         <div className="flex items-center justify-center py-12">
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
         </div>
       ) : versions.length === 0 ? (
-        filtered ? (
+        !isSuccess ? null : filtered ? (
           <PageEmptyState
             icon={Tag}
             title="No OpenTofu versions"
@@ -189,7 +219,7 @@ export default function TofuVersions() {
             icon={Tag}
             title="No OpenTofu versions"
             description="Add a version to get started."
-            action={loadFailed ? undefined : addVersionAction}
+            action={addVersionAction}
           />
         )
       ) : (
@@ -297,7 +327,7 @@ export default function TofuVersions() {
                   variant="outline"
                   size="sm"
                   disabled={currentPage <= 1}
-                  onClick={() => { setCurrentPage(p => p - 1); }}
+                  onClick={() => { goToPage(currentPage - 1); }}
                 >
                   Previous
                 </Button>
@@ -306,7 +336,7 @@ export default function TofuVersions() {
                   variant="outline"
                   size="sm"
                   disabled={currentPage >= totalPages}
-                  onClick={() => { setCurrentPage(p => p + 1); }}
+                  onClick={() => { goToPage(currentPage + 1); }}
                 >
                   Next
                 </Button>

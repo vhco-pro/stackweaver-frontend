@@ -8,6 +8,7 @@ import { GradientButton } from '@/components/ui/gradient-button';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
+import { ReadError } from '@/components/layout/ReadError';
 import { ClipboardList, Check, Loader2, FolderOpen } from 'lucide-react';
 import { toast } from '@/lib/toast';
 
@@ -26,7 +27,7 @@ export default function ChangeRequests() {
   const { orgName } = useParams<{ orgName: string }>();
   const queryClient = useQueryClient();
 
-  const { data: requests = [], isLoading, isError } = useQuery({
+  const { data: requests = [], isPending, isPaused, isSuccess, isError, isFetching, refetch } = useQuery({
     queryKey: ['changeRequests', 'org', orgName],
     queryFn: () => changeRequestsApi.listByOrg(orgName ?? ''),
     enabled: !!orgName,
@@ -59,7 +60,7 @@ export default function ChangeRequests() {
       </Link>
     </GradientButton>
   );
-  const listState = isLoading ? 'loading' : isError ? 'error' : requests.length === 0 ? 'empty' : 'ready';
+  const listState = isPending ? 'loading' : isError ? 'error' : requests.length === 0 ? 'empty' : 'ready';
 
   return (
     <Page ramp="changeRequests" className="space-y-8">
@@ -69,7 +70,7 @@ export default function ChangeRequests() {
         subtitle="Open action items filed against workspaces in this organization"
         backTo={{ to: orgName ? `/app/${orgName}/settings` : '/settings', label: 'Back to Settings' }}
         stats={
-          !isLoading && requests.length > 0 && (
+          requests.length > 0 && (
             <>
               <span className="text-muted-foreground">
                 <span className="font-medium text-foreground">{requests.length}</span> open
@@ -85,18 +86,25 @@ export default function ChangeRequests() {
         listState={listState}
       />
 
-      {isLoading ? (
+      {isPending && isPaused ? (
+        <p role="status" className="py-12 text-center text-sm text-muted-foreground">
+          Waiting for a connection to load change requests
+        </p>
+      ) : isPending ? (
         <div className="flex items-center justify-center py-12">
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
         </div>
       ) : (
         <div className="space-y-6">
+          {isError && (
+            <ReadError message="Could not load change requests" retry={() => { void refetch(); }} fetching={isFetching} />
+          )}
           {requests.length === 0 ? (
-            <PageEmptyState
+            isSuccess && <PageEmptyState
               icon={ClipboardList}
               title="No open change requests"
               description="File one from a workspace's actions menu on the Workspaces list."
-              action={isError ? undefined : fileRequestAction}
+              action={fileRequestAction}
             />
           ) : (
             workspaceNames.map(name => (
