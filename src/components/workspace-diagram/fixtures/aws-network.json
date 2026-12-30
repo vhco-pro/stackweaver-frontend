@@ -1,0 +1,993 @@
+{
+ "nodes": [
+  {
+   "id": "aws_db_instance.main → aws_vpc.main",
+   "name": "main",
+   "type": "aws_db_instance",
+   "label": "RDS database",
+   "icon": "aws/Arch_Databases/Arch_Amazon-RDS_64.png",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "RDS",
+   "category": "Database",
+   "parent": "aws_vpc.main",
+   "instances": [
+    "aws_db_instance.main"
+   ]
+  },
+  {
+   "id": "aws_db_subnet_group.main → aws_vpc.main",
+   "name": "main",
+   "type": "aws_db_subnet_group",
+   "label": "DB subnet group",
+   "icon": "aws/Arch_Databases/Arch_Amazon-RDS_64.png",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "DB Subnet Group",
+   "category": "Database",
+   "parent": "aws_vpc.main",
+   "instances": [
+    "aws_db_subnet_group.main"
+   ]
+  },
+  {
+   "id": "aws_eip.nat",
+   "name": "nat",
+   "type": "aws_eip",
+   "label": "Elastic IP",
+   "icon": "aws/Resources/Res_Compute/Res_Amazon-EC2_Elastic-IP-Address_48.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Elastic IP",
+   "category": "Networking",
+   "instances": [
+    "aws_eip.nat"
+   ]
+  },
+  {
+   "id": "aws_iam_instance_profile.web + aws_iam_role.web",
+   "name": "web",
+   "type": "aws_iam_instance_profile",
+   "label": "IAM instance profile",
+   "icon": "aws/Arch_Security-Identity/Arch_AWS-Identity-and-Access-Management_64.png",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Instance Profile",
+   "category": "Security",
+   "partOf": "aws_iam_role.web",
+   "instances": [
+    "aws_iam_instance_profile.web"
+   ]
+  },
+  {
+   "id": "aws_iam_role.web",
+   "name": "web",
+   "type": "aws_iam_role",
+   "label": "IAM role",
+   "icon": "aws/Arch_Security-Identity/Arch_AWS-Identity-and-Access-Management_64.png",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "IAM Role",
+   "category": "Security",
+   "instances": [
+    "aws_iam_role.web"
+   ]
+  },
+  {
+   "id": "aws_iam_role_policy.assets + aws_iam_role.web",
+   "name": "assets",
+   "type": "aws_iam_role_policy",
+   "label": "IAM role policy",
+   "icon": "aws/Arch_Security-Identity/Arch_AWS-Identity-and-Access-Management_64.png",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "IAM Inline Policy",
+   "category": "Security",
+   "partOf": "aws_iam_role.web",
+   "instances": [
+    "aws_iam_role_policy.assets"
+   ]
+  },
+  {
+   "id": "aws_instance.web → aws_subnet.private[0]",
+   "name": "web",
+   "type": "aws_instance",
+   "label": "EC2 instance",
+   "icon": "aws/Arch_Compute/Arch_Amazon-EC2_64.png",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "EC2",
+   "category": "Compute",
+   "parent": "aws_subnet.private[0]",
+   "instances": [
+    "aws_instance.web[0]"
+   ]
+  },
+  {
+   "id": "aws_instance.web → aws_subnet.private[1]",
+   "name": "web",
+   "type": "aws_instance",
+   "label": "EC2 instance",
+   "icon": "aws/Arch_Compute/Arch_Amazon-EC2_64.png",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "EC2",
+   "category": "Compute",
+   "parent": "aws_subnet.private[1]",
+   "instances": [
+    "aws_instance.web[1]"
+   ]
+  },
+  {
+   "id": "aws_internet_gateway.main → aws_vpc.main",
+   "name": "main",
+   "type": "aws_internet_gateway",
+   "label": "Internet gateway",
+   "icon": "aws/Resources/Res_Networking-Content-Delivery/Res_Amazon-VPC_Internet-Gateway_48.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Internet Gateway",
+   "category": "Networking",
+   "parent": "aws_vpc.main",
+   "instances": [
+    "aws_internet_gateway.main"
+   ]
+  },
+  {
+   "id": "aws_lb.web → aws_vpc.main",
+   "name": "web",
+   "type": "aws_lb",
+   "label": "Load balancer",
+   "icon": "aws/Resources/Res_Networking-Content-Delivery/Res_Elastic-Load-Balancing_Application-Load-Balancer_48.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "ALB",
+   "category": "Networking",
+   "parent": "aws_vpc.main",
+   "instances": [
+    "aws_lb.web"
+   ]
+  },
+  {
+   "id": "aws_lb_listener.http → aws_vpc.main + aws_lb.web → aws_vpc.main",
+   "name": "http",
+   "type": "aws_lb_listener",
+   "label": "Listener",
+   "icon": "aws/Arch_Networking-Content-Delivery/Arch_Elastic-Load-Balancing_64.png",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "LB Listener",
+   "category": "Networking",
+   "parent": "aws_vpc.main",
+   "partOf": "aws_lb.web → aws_vpc.main",
+   "instances": [
+    "aws_lb_listener.http"
+   ]
+  },
+  {
+   "id": "aws_lb_target_group.web → aws_vpc.main",
+   "name": "web",
+   "type": "aws_lb_target_group",
+   "label": "Target group",
+   "icon": "aws/Arch_Networking-Content-Delivery/Arch_Elastic-Load-Balancing_64.png",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Target Group",
+   "category": "Networking",
+   "parent": "aws_vpc.main",
+   "instances": [
+    "aws_lb_target_group.web"
+   ]
+  },
+  {
+   "id": "aws_lb_target_group_attachment.web → aws_vpc.main + aws_lb_target_group.web → aws_vpc.main",
+   "name": "web",
+   "type": "aws_lb_target_group_attachment",
+   "label": "Target group attachment",
+   "icon": "aws/Arch_Networking-Content-Delivery/Arch_Elastic-Load-Balancing_64.png",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Target Attachment",
+   "category": "Networking",
+   "parent": "aws_vpc.main",
+   "partOf": "aws_lb_target_group.web → aws_vpc.main",
+   "instances": [
+    "aws_lb_target_group_attachment.web[0]",
+    "aws_lb_target_group_attachment.web[1]"
+   ]
+  },
+  {
+   "id": "aws_nat_gateway.main → aws_subnet.public[0]",
+   "name": "main",
+   "type": "aws_nat_gateway",
+   "label": "NAT gateway",
+   "icon": "aws/Resources/Res_Networking-Content-Delivery/Res_Amazon-VPC_NAT-Gateway_48.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "NAT Gateway",
+   "category": "Networking",
+   "parent": "aws_subnet.public[0]",
+   "instances": [
+    "aws_nat_gateway.main"
+   ]
+  },
+  {
+   "id": "aws_route.internet → aws_vpc.main + aws_route_table.public → aws_vpc.main",
+   "name": "internet",
+   "type": "aws_route",
+   "label": "Route",
+   "icon": "aws/Resources/Res_Networking-Content-Delivery/Res_Amazon-Route-53_Route-Table_48.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Route",
+   "category": "Networking",
+   "parent": "aws_vpc.main",
+   "partOf": "aws_route_table.public → aws_vpc.main",
+   "instances": [
+    "aws_route.internet"
+   ]
+  },
+  {
+   "id": "aws_route.nat → aws_vpc.main + aws_route_table.private → aws_vpc.main",
+   "name": "nat",
+   "type": "aws_route",
+   "label": "Route",
+   "icon": "aws/Resources/Res_Networking-Content-Delivery/Res_Amazon-Route-53_Route-Table_48.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Route",
+   "category": "Networking",
+   "parent": "aws_vpc.main",
+   "partOf": "aws_route_table.private → aws_vpc.main",
+   "instances": [
+    "aws_route.nat"
+   ]
+  },
+  {
+   "id": "aws_route_table.private → aws_vpc.main",
+   "name": "private",
+   "type": "aws_route_table",
+   "label": "Route table",
+   "icon": "aws/Resources/Res_Networking-Content-Delivery/Res_Amazon-Route-53_Route-Table_48.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Route Table",
+   "category": "Networking",
+   "parent": "aws_vpc.main",
+   "instances": [
+    "aws_route_table.private"
+   ]
+  },
+  {
+   "id": "aws_route_table.public → aws_vpc.main",
+   "name": "public",
+   "type": "aws_route_table",
+   "label": "Route table",
+   "icon": "aws/Resources/Res_Networking-Content-Delivery/Res_Amazon-Route-53_Route-Table_48.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Route Table",
+   "category": "Networking",
+   "parent": "aws_vpc.main",
+   "instances": [
+    "aws_route_table.public"
+   ]
+  },
+  {
+   "id": "aws_route_table_association.private → aws_vpc.main + aws_route_table.private → aws_vpc.main",
+   "name": "private",
+   "type": "aws_route_table_association",
+   "label": "Route table association",
+   "icon": "aws/Resources/Res_Networking-Content-Delivery/Res_Amazon-Route-53_Route-Table_48.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Route Association",
+   "category": "Networking",
+   "parent": "aws_vpc.main",
+   "partOf": "aws_route_table.private → aws_vpc.main",
+   "instances": [
+    "aws_route_table_association.private[0]",
+    "aws_route_table_association.private[1]"
+   ]
+  },
+  {
+   "id": "aws_route_table_association.public → aws_vpc.main + aws_route_table.public → aws_vpc.main",
+   "name": "public",
+   "type": "aws_route_table_association",
+   "label": "Route table association",
+   "icon": "aws/Resources/Res_Networking-Content-Delivery/Res_Amazon-Route-53_Route-Table_48.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Route Association",
+   "category": "Networking",
+   "parent": "aws_vpc.main",
+   "partOf": "aws_route_table.public → aws_vpc.main",
+   "instances": [
+    "aws_route_table_association.public[0]",
+    "aws_route_table_association.public[1]"
+   ]
+  },
+  {
+   "id": "aws_s3_bucket.assets",
+   "name": "assets",
+   "type": "aws_s3_bucket",
+   "label": "S3 bucket",
+   "icon": "aws/Arch_Storage/Arch_Amazon-Simple-Storage-Service_64.png",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "S3",
+   "category": "Storage",
+   "instances": [
+    "aws_s3_bucket.assets"
+   ]
+  },
+  {
+   "id": "aws_s3_bucket_public_access_block.assets + aws_s3_bucket.assets",
+   "name": "assets",
+   "type": "aws_s3_bucket_public_access_block",
+   "label": "S3 bucket public access block",
+   "icon": "aws/Arch_Storage/Arch_Amazon-Simple-Storage-Service_64.png",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "S3 Access Block",
+   "category": "Storage",
+   "partOf": "aws_s3_bucket.assets",
+   "instances": [
+    "aws_s3_bucket_public_access_block.assets"
+   ]
+  },
+  {
+   "id": "aws_s3_bucket_versioning.assets + aws_s3_bucket.assets",
+   "name": "assets",
+   "type": "aws_s3_bucket_versioning",
+   "label": "S3 bucket versioning",
+   "icon": "aws/Arch_Storage/Arch_Amazon-Simple-Storage-Service_64.png",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "S3 Versioning",
+   "category": "Storage",
+   "partOf": "aws_s3_bucket.assets",
+   "instances": [
+    "aws_s3_bucket_versioning.assets"
+   ]
+  },
+  {
+   "id": "aws_security_group.alb → aws_vpc.main",
+   "name": "alb",
+   "type": "aws_security_group",
+   "label": "Security group",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Security Group",
+   "category": "Security",
+   "parent": "aws_vpc.main",
+   "instances": [
+    "aws_security_group.alb"
+   ]
+  },
+  {
+   "id": "aws_security_group.database → aws_vpc.main",
+   "name": "database",
+   "type": "aws_security_group",
+   "label": "Security group",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Security Group",
+   "category": "Security",
+   "parent": "aws_vpc.main",
+   "instances": [
+    "aws_security_group.database"
+   ]
+  },
+  {
+   "id": "aws_security_group.web → aws_vpc.main",
+   "name": "web",
+   "type": "aws_security_group",
+   "label": "Security group",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Security Group",
+   "category": "Security",
+   "parent": "aws_vpc.main",
+   "instances": [
+    "aws_security_group.web"
+   ]
+  },
+  {
+   "id": "aws_subnet.private[0]",
+   "name": "private",
+   "type": "aws_subnet",
+   "label": "Subnet",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Subnet",
+   "category": "Networking",
+   "parent": "aws_vpc.main",
+   "group": true,
+   "instances": [
+    "aws_subnet.private[0]"
+   ]
+  },
+  {
+   "id": "aws_subnet.private[1]",
+   "name": "private",
+   "type": "aws_subnet",
+   "label": "Subnet",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Subnet",
+   "category": "Networking",
+   "parent": "aws_vpc.main",
+   "group": true,
+   "instances": [
+    "aws_subnet.private[1]"
+   ]
+  },
+  {
+   "id": "aws_subnet.public[0]",
+   "name": "public",
+   "type": "aws_subnet",
+   "label": "Subnet",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Subnet",
+   "category": "Networking",
+   "parent": "aws_vpc.main",
+   "group": true,
+   "instances": [
+    "aws_subnet.public[0]"
+   ]
+  },
+  {
+   "id": "aws_subnet.public[1]",
+   "name": "public",
+   "type": "aws_subnet",
+   "label": "Subnet",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Subnet",
+   "category": "Networking",
+   "parent": "aws_vpc.main",
+   "group": true,
+   "instances": [
+    "aws_subnet.public[1]"
+   ]
+  },
+  {
+   "id": "aws_vpc.main",
+   "name": "main",
+   "type": "aws_vpc",
+   "label": "VPC",
+   "icon": "aws/Arch_Networking-Content-Delivery/Arch_Amazon-Virtual-Private-Cloud_64.png",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "VPC",
+   "category": "Networking",
+   "group": true,
+   "instances": [
+    "aws_vpc.main"
+   ]
+  },
+  {
+   "id": "aws_vpc_security_group_ingress_rule.database → aws_vpc.main + aws_security_group.database → aws_vpc.main",
+   "name": "database",
+   "type": "aws_vpc_security_group_ingress_rule",
+   "label": "Security group ingress rule",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "SG Ingress Rule",
+   "category": "Security",
+   "parent": "aws_vpc.main",
+   "partOf": "aws_security_group.database → aws_vpc.main",
+   "instances": [
+    "aws_vpc_security_group_ingress_rule.database"
+   ]
+  },
+  {
+   "id": "aws_vpc_security_group_ingress_rule.https → aws_vpc.main + aws_security_group.alb → aws_vpc.main",
+   "name": "https",
+   "type": "aws_vpc_security_group_ingress_rule",
+   "label": "Security group ingress rule",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "SG Ingress Rule",
+   "category": "Security",
+   "parent": "aws_vpc.main",
+   "partOf": "aws_security_group.alb → aws_vpc.main",
+   "instances": [
+    "aws_vpc_security_group_ingress_rule.https"
+   ]
+  },
+  {
+   "id": "aws_vpc_security_group_ingress_rule.web → aws_vpc.main + aws_security_group.web → aws_vpc.main",
+   "name": "web",
+   "type": "aws_vpc_security_group_ingress_rule",
+   "label": "Security group ingress rule",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "SG Ingress Rule",
+   "category": "Security",
+   "parent": "aws_vpc.main",
+   "partOf": "aws_security_group.web → aws_vpc.main",
+   "instances": [
+    "aws_vpc_security_group_ingress_rule.web"
+   ]
+  },
+  {
+   "id": "data.aws_availability_zones.available",
+   "name": "available",
+   "type": "aws_availability_zones",
+   "label": "Availability zones",
+   "mode": "data",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "lookup": true,
+   "instances": [
+    "data.aws_availability_zones.available"
+   ]
+  },
+  {
+   "id": "data.aws_iam_policy_document.assume",
+   "name": "assume",
+   "type": "aws_iam_policy_document",
+   "label": "IAM policy document",
+   "icon": "aws/Arch_Security-Identity/Arch_AWS-Identity-and-Access-Management_64.png",
+   "mode": "data",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "IAM Policy Document",
+   "category": "Security",
+   "lookup": true,
+   "instances": [
+    "data.aws_iam_policy_document.assume"
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "source": "aws_db_instance.main → aws_vpc.main",
+   "target": "aws_db_subnet_group.main → aws_vpc.main",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_db_instance.main → aws_vpc.main",
+   "target": "aws_security_group.database → aws_vpc.main",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_db_subnet_group.main → aws_vpc.main",
+   "target": "aws_subnet.private[0]",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_db_subnet_group.main → aws_vpc.main",
+   "target": "aws_subnet.private[1]",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_iam_instance_profile.web + aws_iam_role.web",
+   "target": "aws_iam_role.web",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_iam_role_policy.assets + aws_iam_role.web",
+   "target": "aws_iam_role.web",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_instance.web → aws_subnet.private[0]",
+   "target": "aws_iam_instance_profile.web + aws_iam_role.web",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_instance.web → aws_subnet.private[0]",
+   "target": "aws_security_group.web → aws_vpc.main",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_instance.web → aws_subnet.private[1]",
+   "target": "aws_iam_instance_profile.web + aws_iam_role.web",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_instance.web → aws_subnet.private[1]",
+   "target": "aws_security_group.web → aws_vpc.main",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_lb.web → aws_vpc.main",
+   "target": "aws_security_group.alb → aws_vpc.main",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_lb.web → aws_vpc.main",
+   "target": "aws_subnet.public[1]",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_lb.web → aws_vpc.main",
+   "target": "aws_subnet.public[0]",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_lb_listener.http → aws_vpc.main + aws_lb.web → aws_vpc.main",
+   "target": "aws_lb_target_group.web → aws_vpc.main",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_lb_listener.http → aws_vpc.main + aws_lb.web → aws_vpc.main",
+   "target": "aws_lb.web → aws_vpc.main",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_lb_target_group_attachment.web → aws_vpc.main + aws_lb_target_group.web → aws_vpc.main",
+   "target": "aws_lb_target_group.web → aws_vpc.main",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_lb_target_group_attachment.web → aws_vpc.main + aws_lb_target_group.web → aws_vpc.main",
+   "target": "aws_instance.web → aws_subnet.private[0]",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_lb_target_group_attachment.web → aws_vpc.main + aws_lb_target_group.web → aws_vpc.main",
+   "target": "aws_instance.web → aws_subnet.private[1]",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_nat_gateway.main → aws_subnet.public[0]",
+   "target": "aws_eip.nat",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route.internet → aws_vpc.main + aws_route_table.public → aws_vpc.main",
+   "target": "aws_internet_gateway.main → aws_vpc.main",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route.internet → aws_vpc.main + aws_route_table.public → aws_vpc.main",
+   "target": "aws_route_table.public → aws_vpc.main",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route.nat → aws_vpc.main + aws_route_table.private → aws_vpc.main",
+   "target": "aws_nat_gateway.main → aws_subnet.public[0]",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route.nat → aws_vpc.main + aws_route_table.private → aws_vpc.main",
+   "target": "aws_route_table.private → aws_vpc.main",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route_table_association.private → aws_vpc.main + aws_route_table.private → aws_vpc.main",
+   "target": "aws_route_table.private → aws_vpc.main",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route_table_association.private → aws_vpc.main + aws_route_table.private → aws_vpc.main",
+   "target": "aws_subnet.private[0]",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route_table_association.private → aws_vpc.main + aws_route_table.private → aws_vpc.main",
+   "target": "aws_subnet.private[1]",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route_table_association.public → aws_vpc.main + aws_route_table.public → aws_vpc.main",
+   "target": "aws_route_table.public → aws_vpc.main",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route_table_association.public → aws_vpc.main + aws_route_table.public → aws_vpc.main",
+   "target": "aws_subnet.public[0]",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route_table_association.public → aws_vpc.main + aws_route_table.public → aws_vpc.main",
+   "target": "aws_subnet.public[1]",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_s3_bucket_public_access_block.assets + aws_s3_bucket.assets",
+   "target": "aws_s3_bucket.assets",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_s3_bucket_versioning.assets + aws_s3_bucket.assets",
+   "target": "aws_s3_bucket.assets",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_vpc_security_group_ingress_rule.database → aws_vpc.main + aws_security_group.database → aws_vpc.main",
+   "target": "aws_security_group.web → aws_vpc.main",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_vpc_security_group_ingress_rule.database → aws_vpc.main + aws_security_group.database → aws_vpc.main",
+   "target": "aws_security_group.database → aws_vpc.main",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_vpc_security_group_ingress_rule.https → aws_vpc.main + aws_security_group.alb → aws_vpc.main",
+   "target": "aws_security_group.alb → aws_vpc.main",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_vpc_security_group_ingress_rule.web → aws_vpc.main + aws_security_group.web → aws_vpc.main",
+   "target": "aws_security_group.alb → aws_vpc.main",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_vpc_security_group_ingress_rule.web → aws_vpc.main + aws_security_group.web → aws_vpc.main",
+   "target": "aws_security_group.web → aws_vpc.main",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_iam_role.web",
+   "target": "data.aws_iam_policy_document.assume",
+   "kind": "ordering"
+  },
+  {
+   "source": "aws_iam_role_policy.assets + aws_iam_role.web",
+   "target": "aws_s3_bucket.assets",
+   "kind": "ordering"
+  },
+  {
+   "source": "aws_nat_gateway.main → aws_subnet.public[0]",
+   "target": "aws_internet_gateway.main → aws_vpc.main",
+   "kind": "ordering"
+  },
+  {
+   "source": "aws_subnet.private[0]",
+   "target": "data.aws_availability_zones.available",
+   "kind": "ordering"
+  },
+  {
+   "source": "aws_subnet.private[1]",
+   "target": "data.aws_availability_zones.available",
+   "kind": "ordering"
+  },
+  {
+   "source": "aws_subnet.public[0]",
+   "target": "data.aws_availability_zones.available",
+   "kind": "ordering"
+  },
+  {
+   "source": "aws_subnet.public[1]",
+   "target": "data.aws_availability_zones.available",
+   "kind": "ordering"
+  }
+ ],
+ "instanceEdges": [
+  {
+   "source": "aws_db_instance.main",
+   "target": "aws_db_subnet_group.main",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_db_instance.main",
+   "target": "aws_security_group.database",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_db_subnet_group.main",
+   "target": "aws_subnet.private[0]",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_db_subnet_group.main",
+   "target": "aws_subnet.private[1]",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_iam_instance_profile.web",
+   "target": "aws_iam_role.web",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_iam_role_policy.assets",
+   "target": "aws_iam_role.web",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_instance.web[0]",
+   "target": "aws_iam_instance_profile.web",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_instance.web[0]",
+   "target": "aws_security_group.web",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_instance.web[1]",
+   "target": "aws_iam_instance_profile.web",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_instance.web[1]",
+   "target": "aws_security_group.web",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_lb.web",
+   "target": "aws_security_group.alb",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_lb.web",
+   "target": "aws_subnet.public[1]",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_lb.web",
+   "target": "aws_subnet.public[0]",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_lb_listener.http",
+   "target": "aws_lb_target_group.web",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_lb_listener.http",
+   "target": "aws_lb.web",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_lb_target_group_attachment.web[0]",
+   "target": "aws_lb_target_group.web",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_lb_target_group_attachment.web[0]",
+   "target": "aws_instance.web[0]",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_lb_target_group_attachment.web[1]",
+   "target": "aws_lb_target_group.web",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_lb_target_group_attachment.web[1]",
+   "target": "aws_instance.web[1]",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_nat_gateway.main",
+   "target": "aws_eip.nat",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route.internet",
+   "target": "aws_internet_gateway.main",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route.internet",
+   "target": "aws_route_table.public",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route.nat",
+   "target": "aws_nat_gateway.main",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route.nat",
+   "target": "aws_route_table.private",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route_table_association.private[0]",
+   "target": "aws_route_table.private",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route_table_association.private[0]",
+   "target": "aws_subnet.private[0]",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route_table_association.private[1]",
+   "target": "aws_route_table.private",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route_table_association.private[1]",
+   "target": "aws_subnet.private[1]",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route_table_association.public[0]",
+   "target": "aws_route_table.public",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route_table_association.public[0]",
+   "target": "aws_subnet.public[0]",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route_table_association.public[1]",
+   "target": "aws_route_table.public",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route_table_association.public[1]",
+   "target": "aws_subnet.public[1]",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_s3_bucket_public_access_block.assets",
+   "target": "aws_s3_bucket.assets",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_s3_bucket_versioning.assets",
+   "target": "aws_s3_bucket.assets",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_vpc_security_group_ingress_rule.database",
+   "target": "aws_security_group.web",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_vpc_security_group_ingress_rule.database",
+   "target": "aws_security_group.database",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_vpc_security_group_ingress_rule.https",
+   "target": "aws_security_group.alb",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_vpc_security_group_ingress_rule.web",
+   "target": "aws_security_group.alb",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_vpc_security_group_ingress_rule.web",
+   "target": "aws_security_group.web",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_iam_role.web",
+   "target": "data.aws_iam_policy_document.assume",
+   "kind": "ordering"
+  },
+  {
+   "source": "aws_iam_role_policy.assets",
+   "target": "aws_s3_bucket.assets",
+   "kind": "ordering"
+  },
+  {
+   "source": "aws_nat_gateway.main",
+   "target": "aws_internet_gateway.main",
+   "kind": "ordering"
+  },
+  {
+   "source": "aws_subnet.private[0]",
+   "target": "data.aws_availability_zones.available",
+   "kind": "ordering"
+  },
+  {
+   "source": "aws_subnet.private[1]",
+   "target": "data.aws_availability_zones.available",
+   "kind": "ordering"
+  },
+  {
+   "source": "aws_subnet.public[0]",
+   "target": "data.aws_availability_zones.available",
+   "kind": "ordering"
+  },
+  {
+   "source": "aws_subnet.public[1]",
+   "target": "data.aws_availability_zones.available",
+   "kind": "ordering"
+  }
+ ]
+}

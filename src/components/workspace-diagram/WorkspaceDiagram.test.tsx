@@ -1,11 +1,17 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { workspaceDiagramApi } from '@/api/workspaceDiagram';
+import { workspaceDiagramApi, type DiagramGraph } from '@/api/workspaceDiagram';
 import WorkspaceDiagram from './WorkspaceDiagram';
+
+// The worker is a file of a package, which a linked node_modules keeps the test server from reading.
+// No graph is arranged here.
+vi.mock('./startLayout', () => ({ startLayout: () => ({ result: new Promise(() => {}), stop: () => {} }) }));
 
 const message = 'Save a Terraform or OpenTofu state to see a diagram.';
 
@@ -56,5 +62,30 @@ describe('WorkspaceDiagram access freshness', () => {
     await wait(31000);
     expect(screen.queryByText(message)).toBeNull();
     expect(screen.getByText('Checking Diagram access…')).toBeVisible();
+  });
+});
+
+describe('WorkspaceDiagram inspector', () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  // The record is what this state adds to the zone it looks up. What the record needs is not something
+  // the zone depends on.
+  it('keeps the links of a looked-up resource apart from those of what is attached to it', async () => {
+    const graph = JSON.parse(readFileSync(join(import.meta.dirname, 'fixtures', 'aws-existing.json'), 'utf8')) as DiagramGraph;
+    vi.spyOn(workspaceDiagramApi, 'graph').mockResolvedValue({ status: 'ready', version: { id: 'v', number: 1, createdAt: '2026-12-20T09:40:00Z' }, graph });
+    vi.spyOn(workspaceDiagramApi, 'versions').mockResolvedValue({ versions: [], next: undefined });
+    render(<QueryClientProvider client={new QueryClient()}>
+      <WorkspaceDiagram workspaceID="ws" sessionID="s" confirmedAt={Date.now()} renew={() => {}} showStates={() => {}} />
+    </QueryClientProvider>);
+    const list = await screen.findByRole('region', { name: 'Resources in the diagram' });
+    fireEvent.click(within(list).getByRole('button', { name: /Route 53 zone/ }));
+    const inspector = screen.getByRole('complementary', { name: 'Resource inspector' });
+    expect(within(inspector).queryByText('Depends on')).toBeNull();
+    expect(within(inspector).queryByText('Includes')).toBeNull();
+    const users = within(inspector).getByText('Depended on by').parentElement!;
+    expect(within(users).getAllByRole('button').map(button => button.textContent)).toEqual(['Route 53 recordapp']);
   });
 });

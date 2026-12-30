@@ -7,6 +7,10 @@ export interface DiagramNode {
   id: string;
   name: string;
   type: string;
+  /** The type in words. */
+  label: string;
+  /** The path of the type's icon in the resource mappings. */
+  icon?: string;
   mode: string;
   module?: string;
   provider: string;
@@ -14,14 +18,21 @@ export interface DiagramNode {
   category?: string;
   parent?: string;
   group?: boolean;
+  /** A data source with nothing managed in it or on it. The default view leaves it out. */
+  lookup?: boolean;
+  /** The card of the resource this one only adds to or connects. */
+  partOf?: string;
   instances: string[];
 }
 
+/** Points from a resource to what it uses. */
 export interface DiagramEdge {
   source: string;
   target: string;
   kind: 'reference' | 'ordering';
   scope?: 'configuration';
+  /** A link the default view leaves out, because the drawn links and boxes already lead there. */
+  implied?: boolean;
 }
 
 export interface DiagramGraph {

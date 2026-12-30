@@ -1,25 +1,35 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
-import ELK, { type ElkExtendedEdge, type ElkNode } from 'elkjs/lib/elk-api.js';
-import workerURL from 'elkjs/lib/elk-worker.min.js?url';
-import type { DiagramEdge, DiagramGraph, DiagramNode } from '@/api/workspaceDiagram';
+import type { ElkExtendedEdge, ElkNode, LayoutOptions } from 'elkjs/lib/elk-api.js';
+import type { DiagramEdge, DiagramNode } from '@/api/workspaceDiagram';
+import { resourceName } from './drawing';
 
-export const cardWidth = 188;
-export const cardHeight = 62;
+export const titleHeight = 42;
+const cardHeight = 54;
+const moduleLine = 14;
 
 type Point = { x: number; y: number };
+
+export interface DrawnGraph {
+  nodes: DiagramNode[];
+  edges: DiagramEdge[];
+}
 
 export interface PositionedNode extends Point {
   node: DiagramNode;
   width: number;
   height: number;
   depth: number;
-  container: boolean;
+  /** A network, subnet or group: a box with a title bar, also when nothing lies in it. */
+  box: boolean;
+  /** The module, when the box around the card does not already show it. */
+  module?: string;
 }
 
 export interface PositionedEdge {
   edge: DiagramEdge;
   id: string;
+  points: Point[];
   path: string;
 }
 
@@ -30,44 +40,105 @@ export interface DiagramLayout {
   edges: PositionedEdge[];
 }
 
-function graphInput(graph: DiagramGraph): ElkNode {
-  const boxes = new Map<string, ElkNode>(graph.nodes.map(node => [node.id, { id: node.id, width: cardWidth, height: cardHeight }]));
+const spacing: LayoutOptions = {
+  'elk.spacing.nodeNode': '26',
+  'elk.spacing.edgeNode': '16',
+  'elk.spacing.edgeEdge': '14',
+  'elk.layered.spacing.nodeNodeBetweenLayers': '36',
+  'elk.layered.spacing.edgeNodeBetweenLayers': '16',
+  'elk.layered.spacing.edgeEdgeBetweenLayers': '13',
+};
+
+/**
+ * Where a type stands from left to right: who may enter, what traffic enters by, what serves it and
+ * where data is kept. Only the order of the picture; an arrow keeps its own direction.
+ */
+function column(node: DiagramNode) {
+  if (isFirewall(node)) return 0;
+  if (/internet_gateway|cloudfront|route53_zone|public_ip$/.test(node.type)) return 1;
+  if (/_role$|kms_key/.test(node.type)) return 5;
+  if (/db_instance|rds_cluster|elasticache|dynamodb|sql_|_database|managed_disk|storage_account|s3_bucket$|storage_bucket$/.test(node.type)) return 4;
+  return /subnet_group$/.test(node.type) ? 3 : 2;
+}
+
+const isFirewall = (node: DiagramNode) => /security_group$|security_list$/.test(node.type);
+
+function shownModule(node: DiagramNode, records: Map<string, DiagramNode>) {
+  return node.module && node.module !== (node.parent && records.get(node.parent)?.module) ? node.module : undefined;
+}
+
+// Text is measured before it is drawn, so by its length. Longer names end in an ellipsis.
+function textWidth(node: DiagramNode, module: string | undefined, box: boolean) {
+  const name = resourceName(node).length * 8.3;
+  const label = node.label.length * 7.4;
+  const words = box ? name + label + 10 : Math.max(name, label);
+  const count = node.instances.length > 1 ? 34 : 0;
+  return Math.ceil(Math.min(box ? 420 : 280, Math.max(box ? 150 : 140, 66 + count + Math.max(words, (module?.length ?? 0) * 5.9))));
+}
+
+function cardSize(node: DiagramNode, records: Map<string, DiagramNode>) {
+  const module = shownModule(node, records);
+  const height = (node.group ? titleHeight : cardHeight) + (module ? moduleLine : 0);
+  return { width: textWidth(node, module, !!node.group), height };
+}
+
+/** Cards outside every box and without a line. They stand in rows below the rest. */
+function looseCards(graph: DrawnGraph) {
+  const tied = new Set(graph.edges.flatMap(edge => [edge.source, edge.target]));
+  for (const node of graph.nodes) if (node.parent) tied.add(node.id).add(node.parent);
+  return graph.nodes.filter(node => !tied.has(node.id))
+    .sort((a, b) => (a.module ?? '').localeCompare(b.module ?? '') || a.id.localeCompare(b.id));
+}
+
+export function graphInput(graph: DrawnGraph): ElkNode {
+  const records = new Map(graph.nodes.map(node => [node.id, node]));
+  const loose = new Set(looseCards(graph));
+  const placed = graph.nodes.filter(node => !loose.has(node));
+  const boxes = new Map<string, ElkNode>(placed.map(node => [node.id, { id: node.id, ...cardSize(node, records) }]));
   const root: ElkNode = {
     id: 'workspace',
     layoutOptions: {
+      ...spacing,
       'elk.algorithm': 'layered',
       'elk.direction': 'RIGHT',
       'elk.edgeRouting': 'ORTHOGONAL',
       'elk.hierarchyHandling': 'INCLUDE_CHILDREN',
-      'elk.spacing.nodeNode': '28',
-      'elk.layered.spacing.nodeNodeBetweenLayers': '65',
-      'elk.padding': '[top=26,left=28,bottom=26,right=28]',
+      'elk.padding': '[top=24,left=24,bottom=24,right=24]',
     },
     children: [],
-    edges: graph.edges.map((edge, index) => ({ id: String(index), sources: [edge.source], targets: [edge.target] })),
+    edges: graph.edges.map((edge, index) => {
+      const ends = [edge.source, edge.target];
+      if (leftToRight(edge, records)) ends.reverse();
+      return { id: String(index), sources: [ends[0]], targets: [ends[1]] };
+    }),
   };
-  for (const node of graph.nodes) {
+  for (const node of placed) {
     const box = boxes.get(node.id)!;
     const container = (node.parent && boxes.get(node.parent)) || root;
     container.children ??= [];
     container.children.push(box);
     if (container !== root) {
-      container.layoutOptions = { 'elk.padding': '[top=72,left=26,bottom=25,right=26]' };
+      container.layoutOptions ??= {
+        ...spacing,
+        'elk.padding': `[top=${container.height! + 18},left=20,bottom=20,right=20]`,
+        'elk.nodeSize.constraints': 'MINIMUM_SIZE',
+        'elk.nodeSize.minimum': `(${container.width},${container.height})`,
+      };
     }
   }
   return root;
 }
 
-function bendPath(points: Point[], offset: Point, lane: number) {
-  return points.map((point, index) => {
-    const end = index === 0 || index === points.length - 1;
-    return (index === 0 ? 'M ' : 'L ') + (point.x + offset.x) + ' ' + (point.y + offset.y + (end ? lane : 0));
-  }).join(' ');
+/** Whether a line is laid out from its arrowhead back, so that the picture reads in the usual order. */
+function leftToRight(edge: DiagramEdge, records: Map<string, DiagramNode>) {
+  const source = records.get(edge.source), target = records.get(edge.target);
+  if (!source || !target) return false;
+  // Security groups follow the traffic they admit: the one a rule names stands first.
+  return column(source) > column(target) || (isFirewall(source) && isFirewall(target));
 }
 
-export function projectLayout(root: ElkNode, graph: DiagramGraph): DiagramLayout {
+export function projectLayout(root: ElkNode, graph: DrawnGraph): DiagramLayout {
   const nodes: PositionedNode[] = [];
-  const paths = new Map<string, string>();
   const origins = new Map<string, Point>();
   // Links are placed once every container's position is known.
   const routes: { edge: ElkExtendedEdge & { container?: string }; listedOn: string }[] = [];
@@ -76,108 +147,44 @@ export function projectLayout(root: ElkNode, graph: DiagramGraph): DiagramLayout
     const offset = { x: origin.x + (box.x ?? 0), y: origin.y + (box.y ?? 0) };
     const node = records.get(box.id);
     if (node) {
-      nodes.push({ node, ...offset, depth, width: box.width ?? cardWidth, height: box.height ?? cardHeight, container: !!box.children?.length });
+      nodes.push({ node, ...offset, depth, width: box.width ?? 0, height: box.height ?? 0, box: !!node.group, module: shownModule(node, records) });
     }
     for (const child of box.children ?? []) visit(child, offset, depth + 1);
     origins.set(box.id, offset);
     for (const edge of box.edges ?? []) routes.push({ edge, listedOn: box.id });
   }
-  visit(root, {x: 0, y: 0}, 0);
-  for (const { edge, listedOn } of routes) {
+  visit(root, { x: 0, y: 0 }, 0);
+
+  const edges: PositionedEdge[] = [];
+  for (const { edge: route, listedOn } of routes) {
+    const edge = graph.edges[Number(route.id)];
+    const section = route.sections?.[0];
+    if (!edge || !section) continue;
     // ELK measures a link from its container, not from the node that lists it.
-    const offset = origins.get(edge.container ?? listedOn) ?? { x: 0, y: 0 };
-    const lane = graph.edges[Number(edge.id)]?.kind === 'reference' ? -3 : 3;
-    const path = (edge.sections ?? []).map(section => bendPath(
-      [section.startPoint, ...(section.bendPoints ?? []), section.endPoint], offset, lane,
-    )).join(' ');
-    if (path) paths.set(edge.id, path);
+    const offset = origins.get(route.container ?? listedOn) ?? { x: 0, y: 0 };
+    const points = [section.startPoint, ...(section.bendPoints ?? []), section.endPoint]
+      .map(point => ({ x: point.x + offset.x, y: point.y + offset.y }));
+    if (leftToRight(edge, records)) points.reverse();
+    edges.push({ edge, id: route.id, points, path: 'M ' + points.map(point => `${point.x} ${point.y}`).join(' L ') });
   }
-
-  const positions = new Map(nodes.map(node => [node.node.id, node]));
-  const edges = graph.edges.flatMap((edge, index) => {
-    const id = String(index);
-    const routed = paths.get(id);
-    if (routed) return [{ edge, id, path: routed }];
-    const source = positions.get(edge.source);
-    const target = positions.get(edge.target);
-    if (!source || !target) return [];
-    const startX = source.x + Math.min(source.width, cardWidth);
-    const endX = target.x;
-    const startY = source.y + cardHeight / 2;
-    const endY = target.y + cardHeight / 2;
-    const offset = (endX - startX) / 2;
-    return [{ edge, id, path: `M ${startX} ${startY} C ${startX + offset} ${startY} ${endX - offset} ${endY} ${endX} ${endY}` }];
-  });
-  return { width: root.width ?? 0, height: root.height ?? 0, nodes, edges };
-}
-
-export function startLayout(graph: DiagramGraph) {
-  const worker = new Worker(workerURL);
-  const elk = new ELK({ workerFactory: () => worker });
-  return {
-    result: elk.layout(graphInput(graph)).then(result => projectLayout(result, graph)),
-    stop: () => worker.terminate(),
-  };
-}
-
-export function relationshipPath(nodes: DiagramNode[], edges: DiagramEdge[], selected: string[]) {
-  const visible = new Set(selected);
-  const relations = new Set<DiagramEdge>();
-  for (const side of ['source', 'target'] as const) {
-    const visited = new Set(selected);
-    const pending = [...selected];
-    const byID = new Map<string, DiagramEdge[]>();
-    for (const edge of edges) {
-      const items = byID.get(edge[side]) ?? [];
-      if (items.length === 0) byID.set(edge[side], items);
-      items.push(edge);
+  const loose = looseCards(graph);
+  const connected = graph.nodes.length > loose.length;
+  const gap = 20, edge = 24;
+  let width = connected ? root.width ?? 0 : 0;
+  // About as wide as the page when there is nothing else to line up with.
+  const limit = Math.max(width, 1000) - edge;
+  let x = edge, y = connected ? root.height ?? 0 : edge, row = 0;
+  for (const node of loose) {
+    const size = cardSize(node, records);
+    if (x > edge && x + size.width > limit) {
+      x = edge;
+      y += row + gap;
+      row = 0;
     }
-    while (pending.length) {
-      const id = pending.pop()!;
-      for (const edge of byID.get(id) ?? []) {
-        relations.add(edge);
-        const next = side === 'source' ? edge.target : edge.source;
-        visible.add(next);
-        if (!visited.has(next)) {
-          visited.add(next);
-          pending.push(next);
-        }
-      }
-    }
+    nodes.push({ node, x, y, ...size, depth: 1, box: !!node.group, module: shownModule(node, records) });
+    x += size.width + gap;
+    row = Math.max(row, size.height);
+    width = Math.max(width, x - gap + edge);
   }
-  const parents = new Map(nodes.map(node => [node.id, node.parent]));
-  for (const id of visible) {
-    let parent = parents.get(id);
-    while (parent && !visible.has(parent)) {
-      visible.add(parent);
-      parent = parents.get(parent);
-    }
-  }
-  return { visible, relations };
-}
-
-// Preserve each recorded relationship in the graph and inspector. For the
-// default drawing hide ordering links already represented by a longer path.
-export function removeRedundantOrdering(edges: DiagramEdge[]) {
-  if (edges.length > 1500) return edges;
-  const outgoing = new Map<string, DiagramEdge[]>();
-  for (const edge of edges) {
-    if (edge.kind !== 'ordering') continue;
-    const entries = outgoing.get(edge.source) ?? [];
-    entries.push(edge);
-    outgoing.set(edge.source, entries);
-  }
-  return edges.filter(edge => {
-    if (edge.kind !== 'ordering') return true;
-    const visited = new Set([edge.source]);
-    const stack = (outgoing.get(edge.source) ?? []).filter(other => other !== edge).map(other => other.target);
-    while (stack.length) {
-      const current = stack.pop()!;
-      if (current === edge.target) return false;
-      if (visited.has(current)) continue;
-      visited.add(current);
-      for (const next of outgoing.get(current) ?? []) stack.push(next.target);
-    }
-    return true;
-  });
+  return { width, height: loose.length ? y + row + edge : root.height ?? 0, nodes, edges };
 }

@@ -1,0 +1,434 @@
+{
+ "nodes": [
+  {
+   "id": "aws_cloudwatch_log_group.network",
+   "name": "network",
+   "type": "aws_cloudwatch_log_group",
+   "label": "CloudWatch log group",
+   "icon": "aws/Arch_Management-Tools/Arch_Amazon-CloudWatch_64.png",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "CloudWatch Logs",
+   "category": "Monitoring",
+   "instances": [
+    "aws_cloudwatch_log_group.network"
+   ]
+  },
+  {
+   "id": "aws_iam_role_policy.read",
+   "name": "read",
+   "type": "aws_iam_role_policy",
+   "label": "IAM role policy",
+   "icon": "aws/Arch_Security-Identity/Arch_AWS-Identity-and-Access-Management_64.png",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "IAM Inline Policy",
+   "category": "Security",
+   "instances": [
+    "aws_iam_role_policy.read"
+   ]
+  },
+  {
+   "id": "aws_instance.app → data.aws_subnet.app",
+   "name": "app",
+   "type": "aws_instance",
+   "label": "EC2 instance",
+   "icon": "aws/Arch_Compute/Arch_Amazon-EC2_64.png",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "EC2",
+   "category": "Compute",
+   "parent": "data.aws_subnet.app",
+   "instances": [
+    "aws_instance.app"
+   ]
+  },
+  {
+   "id": "aws_route53_record.app",
+   "name": "app",
+   "type": "aws_route53_record",
+   "label": "Route 53 record",
+   "icon": "aws/Arch_Networking-Content-Delivery/Arch_Amazon-Route-53_64.png",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Route 53",
+   "category": "Networking",
+   "instances": [
+    "aws_route53_record.app"
+   ]
+  },
+  {
+   "id": "aws_security_group.app → data.aws_vpc.company",
+   "name": "app",
+   "type": "aws_security_group",
+   "label": "Security group",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Security Group",
+   "category": "Security",
+   "parent": "data.aws_vpc.company",
+   "instances": [
+    "aws_security_group.app"
+   ]
+  },
+  {
+   "id": "aws_security_group.cache → data.aws_vpc.company",
+   "name": "cache",
+   "type": "aws_security_group",
+   "label": "Security group",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Security Group",
+   "category": "Security",
+   "parent": "data.aws_vpc.company",
+   "instances": [
+    "aws_security_group.cache"
+   ]
+  },
+  {
+   "id": "aws_vpc_security_group_ingress_rule.app → data.aws_vpc.company + aws_security_group.app → data.aws_vpc.company",
+   "name": "app",
+   "type": "aws_vpc_security_group_ingress_rule",
+   "label": "Security group ingress rule",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "SG Ingress Rule",
+   "category": "Security",
+   "parent": "data.aws_vpc.company",
+   "partOf": "aws_security_group.app → data.aws_vpc.company",
+   "instances": [
+    "aws_vpc_security_group_ingress_rule.app"
+   ]
+  },
+  {
+   "id": "aws_vpc_security_group_ingress_rule.cache → data.aws_vpc.company + aws_security_group.cache → data.aws_vpc.company",
+   "name": "cache",
+   "type": "aws_vpc_security_group_ingress_rule",
+   "label": "Security group ingress rule",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "SG Ingress Rule",
+   "category": "Security",
+   "parent": "data.aws_vpc.company",
+   "partOf": "aws_security_group.cache → data.aws_vpc.company",
+   "instances": [
+    "aws_vpc_security_group_ingress_rule.cache"
+   ]
+  },
+  {
+   "id": "aws_vpc_security_group_ingress_rule.https → data.aws_vpc.company",
+   "name": "https",
+   "type": "aws_vpc_security_group_ingress_rule",
+   "label": "Security group ingress rule",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "SG Ingress Rule",
+   "category": "Security",
+   "parent": "data.aws_vpc.company",
+   "instances": [
+    "aws_vpc_security_group_ingress_rule.https"
+   ]
+  },
+  {
+   "id": "data.aws_iam_role.company",
+   "name": "company",
+   "type": "aws_iam_role",
+   "label": "IAM role",
+   "icon": "aws/Arch_Security-Identity/Arch_AWS-Identity-and-Access-Management_64.png",
+   "mode": "data",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "IAM Role",
+   "category": "Security",
+   "instances": [
+    "data.aws_iam_role.company"
+   ]
+  },
+  {
+   "id": "data.aws_route53_zone.company",
+   "name": "company",
+   "type": "aws_route53_zone",
+   "label": "Route 53 zone",
+   "icon": "aws/Arch_Networking-Content-Delivery/Arch_Amazon-Route-53_64.png",
+   "mode": "data",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Route 53",
+   "category": "Networking",
+   "instances": [
+    "data.aws_route53_zone.company"
+   ]
+  },
+  {
+   "id": "data.aws_security_group.ingress → data.aws_vpc.company",
+   "name": "ingress",
+   "type": "aws_security_group",
+   "label": "Security group",
+   "mode": "data",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Security Group",
+   "category": "Security",
+   "parent": "data.aws_vpc.company",
+   "instances": [
+    "data.aws_security_group.ingress"
+   ]
+  },
+  {
+   "id": "data.aws_subnet.app",
+   "name": "app",
+   "type": "aws_subnet",
+   "label": "Subnet",
+   "mode": "data",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Subnet",
+   "category": "Networking",
+   "parent": "data.aws_vpc.company",
+   "group": true,
+   "instances": [
+    "data.aws_subnet.app"
+   ]
+  },
+  {
+   "id": "data.aws_subnet.unused → data.aws_vpc.company",
+   "name": "unused",
+   "type": "aws_subnet",
+   "label": "Subnet",
+   "mode": "data",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Subnet",
+   "category": "Networking",
+   "parent": "data.aws_vpc.company",
+   "lookup": true,
+   "instances": [
+    "data.aws_subnet.unused"
+   ]
+  },
+  {
+   "id": "data.aws_vpc.company",
+   "name": "company",
+   "type": "aws_vpc",
+   "label": "VPC",
+   "icon": "aws/Arch_Networking-Content-Delivery/Arch_Amazon-Virtual-Private-Cloud_64.png",
+   "mode": "data",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "VPC",
+   "category": "Networking",
+   "group": true,
+   "instances": [
+    "data.aws_vpc.company"
+   ]
+  },
+  {
+   "id": "module.storage.aws_kms_key.this",
+   "name": "this",
+   "type": "aws_kms_key",
+   "label": "KMS key",
+   "icon": "aws/Arch_Security-Identity/Arch_AWS-Key-Management-Service_64.png",
+   "mode": "managed",
+   "module": "module.storage",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "KMS",
+   "category": "Security",
+   "instances": [
+    "module.storage.aws_kms_key.this"
+   ]
+  },
+  {
+   "id": "module.storage.aws_s3_bucket.documents",
+   "name": "documents",
+   "type": "aws_s3_bucket",
+   "label": "S3 bucket",
+   "icon": "aws/Arch_Storage/Arch_Amazon-Simple-Storage-Service_64.png",
+   "mode": "managed",
+   "module": "module.storage",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "S3",
+   "category": "Storage",
+   "instances": [
+    "module.storage.aws_s3_bucket.documents"
+   ]
+  },
+  {
+   "id": "module.worker.aws_iam_role.worker",
+   "name": "worker",
+   "type": "aws_iam_role",
+   "label": "IAM role",
+   "icon": "aws/Arch_Security-Identity/Arch_AWS-Identity-and-Access-Management_64.png",
+   "mode": "managed",
+   "module": "module.worker",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "IAM Role",
+   "category": "Security",
+   "instances": [
+    "module.worker.aws_iam_role.worker"
+   ]
+  },
+  {
+   "id": "module.worker.aws_lambda_function.worker",
+   "name": "worker",
+   "type": "aws_lambda_function",
+   "label": "Lambda function",
+   "icon": "aws/Arch_Compute/Arch_AWS-Lambda_64.png",
+   "mode": "managed",
+   "module": "module.worker",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Lambda",
+   "category": "Compute",
+   "instances": [
+    "module.worker.aws_lambda_function.worker"
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "source": "aws_iam_role_policy.read",
+   "target": "data.aws_iam_role.company",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_instance.app → data.aws_subnet.app",
+   "target": "aws_security_group.app → data.aws_vpc.company",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_instance.app → data.aws_subnet.app",
+   "target": "data.aws_security_group.ingress → data.aws_vpc.company",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route53_record.app",
+   "target": "data.aws_route53_zone.company",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_vpc_security_group_ingress_rule.app → data.aws_vpc.company + aws_security_group.app → data.aws_vpc.company",
+   "target": "aws_security_group.cache → data.aws_vpc.company",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_vpc_security_group_ingress_rule.app → data.aws_vpc.company + aws_security_group.app → data.aws_vpc.company",
+   "target": "aws_security_group.app → data.aws_vpc.company",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_vpc_security_group_ingress_rule.cache → data.aws_vpc.company + aws_security_group.cache → data.aws_vpc.company",
+   "target": "aws_security_group.app → data.aws_vpc.company",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_vpc_security_group_ingress_rule.cache → data.aws_vpc.company + aws_security_group.cache → data.aws_vpc.company",
+   "target": "aws_security_group.cache → data.aws_vpc.company",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_vpc_security_group_ingress_rule.https → data.aws_vpc.company",
+   "target": "data.aws_security_group.ingress → data.aws_vpc.company",
+   "kind": "reference"
+  },
+  {
+   "source": "module.worker.aws_lambda_function.worker",
+   "target": "module.storage.aws_kms_key.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.worker.aws_lambda_function.worker",
+   "target": "module.worker.aws_iam_role.worker",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route53_record.app",
+   "target": "aws_instance.app → data.aws_subnet.app",
+   "kind": "ordering"
+  },
+  {
+   "source": "aws_security_group.app → data.aws_vpc.company",
+   "target": "aws_cloudwatch_log_group.network",
+   "kind": "ordering"
+  },
+  {
+   "source": "aws_security_group.cache → data.aws_vpc.company",
+   "target": "aws_cloudwatch_log_group.network",
+   "kind": "ordering"
+  },
+  {
+   "source": "module.worker.aws_lambda_function.worker",
+   "target": "module.storage.aws_s3_bucket.documents",
+   "kind": "ordering"
+  }
+ ],
+ "instanceEdges": [
+  {
+   "source": "aws_iam_role_policy.read",
+   "target": "data.aws_iam_role.company",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_instance.app",
+   "target": "aws_security_group.app",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_instance.app",
+   "target": "data.aws_security_group.ingress",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route53_record.app",
+   "target": "data.aws_route53_zone.company",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_vpc_security_group_ingress_rule.app",
+   "target": "aws_security_group.cache",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_vpc_security_group_ingress_rule.app",
+   "target": "aws_security_group.app",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_vpc_security_group_ingress_rule.cache",
+   "target": "aws_security_group.app",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_vpc_security_group_ingress_rule.cache",
+   "target": "aws_security_group.cache",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_vpc_security_group_ingress_rule.https",
+   "target": "data.aws_security_group.ingress",
+   "kind": "reference"
+  },
+  {
+   "source": "module.worker.aws_lambda_function.worker",
+   "target": "module.storage.aws_kms_key.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.worker.aws_lambda_function.worker",
+   "target": "module.worker.aws_iam_role.worker",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_route53_record.app",
+   "target": "aws_instance.app",
+   "kind": "ordering"
+  },
+  {
+   "source": "aws_security_group.app",
+   "target": "aws_cloudwatch_log_group.network",
+   "kind": "ordering"
+  },
+  {
+   "source": "aws_security_group.cache",
+   "target": "aws_cloudwatch_log_group.network",
+   "kind": "ordering"
+  },
+  {
+   "source": "module.worker.aws_lambda_function.worker",
+   "target": "module.storage.aws_s3_bucket.documents",
+   "kind": "ordering"
+  }
+ ]
+}

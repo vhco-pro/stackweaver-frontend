@@ -1,0 +1,1386 @@
+{
+ "nodes": [
+  {
+   "id": "module.app[\"production\"].aws_autoscaling_group.web → module.network[\"production\"].aws_vpc.this",
+   "name": "web",
+   "type": "aws_autoscaling_group",
+   "label": "Auto Scaling group",
+   "icon": "aws/Arch_Compute/Arch_Amazon-EC2-Auto-Scaling_64.png",
+   "mode": "managed",
+   "module": "module.app[\"production\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Auto Scaling",
+   "category": "Compute",
+   "parent": "module.network[\"production\"].aws_vpc.this",
+   "instances": [
+    "module.app[\"production\"].aws_autoscaling_group.web"
+   ]
+  },
+  {
+   "id": "module.app[\"production\"].aws_db_instance.this → module.network[\"production\"].aws_vpc.this",
+   "name": "this",
+   "type": "aws_db_instance",
+   "label": "RDS database",
+   "icon": "aws/Arch_Databases/Arch_Amazon-RDS_64.png",
+   "mode": "managed",
+   "module": "module.app[\"production\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "RDS",
+   "category": "Database",
+   "parent": "module.network[\"production\"].aws_vpc.this",
+   "instances": [
+    "module.app[\"production\"].aws_db_instance.this"
+   ]
+  },
+  {
+   "id": "module.app[\"production\"].aws_db_subnet_group.this → module.network[\"production\"].aws_vpc.this",
+   "name": "this",
+   "type": "aws_db_subnet_group",
+   "label": "DB subnet group",
+   "icon": "aws/Arch_Databases/Arch_Amazon-RDS_64.png",
+   "mode": "managed",
+   "module": "module.app[\"production\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "DB Subnet Group",
+   "category": "Database",
+   "parent": "module.network[\"production\"].aws_vpc.this",
+   "instances": [
+    "module.app[\"production\"].aws_db_subnet_group.this"
+   ]
+  },
+  {
+   "id": "module.app[\"production\"].aws_iam_instance_profile.web + module.app[\"production\"].aws_iam_role.web",
+   "name": "web",
+   "type": "aws_iam_instance_profile",
+   "label": "IAM instance profile",
+   "icon": "aws/Arch_Security-Identity/Arch_AWS-Identity-and-Access-Management_64.png",
+   "mode": "managed",
+   "module": "module.app[\"production\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Instance Profile",
+   "category": "Security",
+   "partOf": "module.app[\"production\"].aws_iam_role.web",
+   "instances": [
+    "module.app[\"production\"].aws_iam_instance_profile.web"
+   ]
+  },
+  {
+   "id": "module.app[\"production\"].aws_iam_role.web",
+   "name": "web",
+   "type": "aws_iam_role",
+   "label": "IAM role",
+   "icon": "aws/Arch_Security-Identity/Arch_AWS-Identity-and-Access-Management_64.png",
+   "mode": "managed",
+   "module": "module.app[\"production\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "IAM Role",
+   "category": "Security",
+   "instances": [
+    "module.app[\"production\"].aws_iam_role.web"
+   ]
+  },
+  {
+   "id": "module.app[\"production\"].aws_launch_template.web",
+   "name": "web",
+   "type": "aws_launch_template",
+   "label": "Launch template",
+   "icon": "aws/Arch_Compute/Arch_Amazon-EC2_64.png",
+   "mode": "managed",
+   "module": "module.app[\"production\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "EC2",
+   "category": "Compute",
+   "instances": [
+    "module.app[\"production\"].aws_launch_template.web"
+   ]
+  },
+  {
+   "id": "module.app[\"production\"].aws_lb.web → module.network[\"production\"].aws_vpc.this",
+   "name": "web",
+   "type": "aws_lb",
+   "label": "Load balancer",
+   "icon": "aws/Resources/Res_Networking-Content-Delivery/Res_Elastic-Load-Balancing_Application-Load-Balancer_48.svg",
+   "mode": "managed",
+   "module": "module.app[\"production\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "ALB",
+   "category": "Networking",
+   "parent": "module.network[\"production\"].aws_vpc.this",
+   "instances": [
+    "module.app[\"production\"].aws_lb.web"
+   ]
+  },
+  {
+   "id": "module.app[\"production\"].aws_lb_listener.http → module.network[\"production\"].aws_vpc.this + module.app[\"production\"].aws_lb.web → module.network[\"production\"].aws_vpc.this",
+   "name": "http",
+   "type": "aws_lb_listener",
+   "label": "Listener",
+   "icon": "aws/Arch_Networking-Content-Delivery/Arch_Elastic-Load-Balancing_64.png",
+   "mode": "managed",
+   "module": "module.app[\"production\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "LB Listener",
+   "category": "Networking",
+   "parent": "module.network[\"production\"].aws_vpc.this",
+   "partOf": "module.app[\"production\"].aws_lb.web → module.network[\"production\"].aws_vpc.this",
+   "instances": [
+    "module.app[\"production\"].aws_lb_listener.http"
+   ]
+  },
+  {
+   "id": "module.app[\"production\"].aws_lb_target_group.web → module.network[\"production\"].aws_vpc.this",
+   "name": "web",
+   "type": "aws_lb_target_group",
+   "label": "Target group",
+   "icon": "aws/Arch_Networking-Content-Delivery/Arch_Elastic-Load-Balancing_64.png",
+   "mode": "managed",
+   "module": "module.app[\"production\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Target Group",
+   "category": "Networking",
+   "parent": "module.network[\"production\"].aws_vpc.this",
+   "instances": [
+    "module.app[\"production\"].aws_lb_target_group.web"
+   ]
+  },
+  {
+   "id": "module.app[\"production\"].aws_s3_bucket.assets",
+   "name": "assets",
+   "type": "aws_s3_bucket",
+   "label": "S3 bucket",
+   "icon": "aws/Arch_Storage/Arch_Amazon-Simple-Storage-Service_64.png",
+   "mode": "managed",
+   "module": "module.app[\"production\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "S3",
+   "category": "Storage",
+   "instances": [
+    "module.app[\"production\"].aws_s3_bucket.assets"
+   ]
+  },
+  {
+   "id": "module.app[\"production\"].aws_security_group.alb → module.network[\"production\"].aws_vpc.this",
+   "name": "alb",
+   "type": "aws_security_group",
+   "label": "Security group",
+   "mode": "managed",
+   "module": "module.app[\"production\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Security Group",
+   "category": "Security",
+   "parent": "module.network[\"production\"].aws_vpc.this",
+   "instances": [
+    "module.app[\"production\"].aws_security_group.alb"
+   ]
+  },
+  {
+   "id": "module.app[\"production\"].aws_security_group.database → module.network[\"production\"].aws_vpc.this",
+   "name": "database",
+   "type": "aws_security_group",
+   "label": "Security group",
+   "mode": "managed",
+   "module": "module.app[\"production\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Security Group",
+   "category": "Security",
+   "parent": "module.network[\"production\"].aws_vpc.this",
+   "instances": [
+    "module.app[\"production\"].aws_security_group.database"
+   ]
+  },
+  {
+   "id": "module.app[\"production\"].aws_security_group.web → module.network[\"production\"].aws_vpc.this",
+   "name": "web",
+   "type": "aws_security_group",
+   "label": "Security group",
+   "mode": "managed",
+   "module": "module.app[\"production\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Security Group",
+   "category": "Security",
+   "parent": "module.network[\"production\"].aws_vpc.this",
+   "instances": [
+    "module.app[\"production\"].aws_security_group.web"
+   ]
+  },
+  {
+   "id": "module.app[\"staging\"].aws_autoscaling_group.web → module.network[\"staging\"].aws_vpc.this",
+   "name": "web",
+   "type": "aws_autoscaling_group",
+   "label": "Auto Scaling group",
+   "icon": "aws/Arch_Compute/Arch_Amazon-EC2-Auto-Scaling_64.png",
+   "mode": "managed",
+   "module": "module.app[\"staging\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Auto Scaling",
+   "category": "Compute",
+   "parent": "module.network[\"staging\"].aws_vpc.this",
+   "instances": [
+    "module.app[\"staging\"].aws_autoscaling_group.web"
+   ]
+  },
+  {
+   "id": "module.app[\"staging\"].aws_db_instance.this → module.network[\"staging\"].aws_vpc.this",
+   "name": "this",
+   "type": "aws_db_instance",
+   "label": "RDS database",
+   "icon": "aws/Arch_Databases/Arch_Amazon-RDS_64.png",
+   "mode": "managed",
+   "module": "module.app[\"staging\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "RDS",
+   "category": "Database",
+   "parent": "module.network[\"staging\"].aws_vpc.this",
+   "instances": [
+    "module.app[\"staging\"].aws_db_instance.this"
+   ]
+  },
+  {
+   "id": "module.app[\"staging\"].aws_db_subnet_group.this → module.network[\"staging\"].aws_vpc.this",
+   "name": "this",
+   "type": "aws_db_subnet_group",
+   "label": "DB subnet group",
+   "icon": "aws/Arch_Databases/Arch_Amazon-RDS_64.png",
+   "mode": "managed",
+   "module": "module.app[\"staging\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "DB Subnet Group",
+   "category": "Database",
+   "parent": "module.network[\"staging\"].aws_vpc.this",
+   "instances": [
+    "module.app[\"staging\"].aws_db_subnet_group.this"
+   ]
+  },
+  {
+   "id": "module.app[\"staging\"].aws_iam_instance_profile.web + module.app[\"staging\"].aws_iam_role.web",
+   "name": "web",
+   "type": "aws_iam_instance_profile",
+   "label": "IAM instance profile",
+   "icon": "aws/Arch_Security-Identity/Arch_AWS-Identity-and-Access-Management_64.png",
+   "mode": "managed",
+   "module": "module.app[\"staging\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Instance Profile",
+   "category": "Security",
+   "partOf": "module.app[\"staging\"].aws_iam_role.web",
+   "instances": [
+    "module.app[\"staging\"].aws_iam_instance_profile.web"
+   ]
+  },
+  {
+   "id": "module.app[\"staging\"].aws_iam_role.web",
+   "name": "web",
+   "type": "aws_iam_role",
+   "label": "IAM role",
+   "icon": "aws/Arch_Security-Identity/Arch_AWS-Identity-and-Access-Management_64.png",
+   "mode": "managed",
+   "module": "module.app[\"staging\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "IAM Role",
+   "category": "Security",
+   "instances": [
+    "module.app[\"staging\"].aws_iam_role.web"
+   ]
+  },
+  {
+   "id": "module.app[\"staging\"].aws_launch_template.web",
+   "name": "web",
+   "type": "aws_launch_template",
+   "label": "Launch template",
+   "icon": "aws/Arch_Compute/Arch_Amazon-EC2_64.png",
+   "mode": "managed",
+   "module": "module.app[\"staging\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "EC2",
+   "category": "Compute",
+   "instances": [
+    "module.app[\"staging\"].aws_launch_template.web"
+   ]
+  },
+  {
+   "id": "module.app[\"staging\"].aws_lb.web → module.network[\"staging\"].aws_vpc.this",
+   "name": "web",
+   "type": "aws_lb",
+   "label": "Load balancer",
+   "icon": "aws/Resources/Res_Networking-Content-Delivery/Res_Elastic-Load-Balancing_Application-Load-Balancer_48.svg",
+   "mode": "managed",
+   "module": "module.app[\"staging\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "ALB",
+   "category": "Networking",
+   "parent": "module.network[\"staging\"].aws_vpc.this",
+   "instances": [
+    "module.app[\"staging\"].aws_lb.web"
+   ]
+  },
+  {
+   "id": "module.app[\"staging\"].aws_lb_listener.http → module.network[\"staging\"].aws_vpc.this + module.app[\"staging\"].aws_lb.web → module.network[\"staging\"].aws_vpc.this",
+   "name": "http",
+   "type": "aws_lb_listener",
+   "label": "Listener",
+   "icon": "aws/Arch_Networking-Content-Delivery/Arch_Elastic-Load-Balancing_64.png",
+   "mode": "managed",
+   "module": "module.app[\"staging\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "LB Listener",
+   "category": "Networking",
+   "parent": "module.network[\"staging\"].aws_vpc.this",
+   "partOf": "module.app[\"staging\"].aws_lb.web → module.network[\"staging\"].aws_vpc.this",
+   "instances": [
+    "module.app[\"staging\"].aws_lb_listener.http"
+   ]
+  },
+  {
+   "id": "module.app[\"staging\"].aws_lb_target_group.web → module.network[\"staging\"].aws_vpc.this",
+   "name": "web",
+   "type": "aws_lb_target_group",
+   "label": "Target group",
+   "icon": "aws/Arch_Networking-Content-Delivery/Arch_Elastic-Load-Balancing_64.png",
+   "mode": "managed",
+   "module": "module.app[\"staging\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Target Group",
+   "category": "Networking",
+   "parent": "module.network[\"staging\"].aws_vpc.this",
+   "instances": [
+    "module.app[\"staging\"].aws_lb_target_group.web"
+   ]
+  },
+  {
+   "id": "module.app[\"staging\"].aws_s3_bucket.assets",
+   "name": "assets",
+   "type": "aws_s3_bucket",
+   "label": "S3 bucket",
+   "icon": "aws/Arch_Storage/Arch_Amazon-Simple-Storage-Service_64.png",
+   "mode": "managed",
+   "module": "module.app[\"staging\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "S3",
+   "category": "Storage",
+   "instances": [
+    "module.app[\"staging\"].aws_s3_bucket.assets"
+   ]
+  },
+  {
+   "id": "module.app[\"staging\"].aws_security_group.alb → module.network[\"staging\"].aws_vpc.this",
+   "name": "alb",
+   "type": "aws_security_group",
+   "label": "Security group",
+   "mode": "managed",
+   "module": "module.app[\"staging\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Security Group",
+   "category": "Security",
+   "parent": "module.network[\"staging\"].aws_vpc.this",
+   "instances": [
+    "module.app[\"staging\"].aws_security_group.alb"
+   ]
+  },
+  {
+   "id": "module.app[\"staging\"].aws_security_group.database → module.network[\"staging\"].aws_vpc.this",
+   "name": "database",
+   "type": "aws_security_group",
+   "label": "Security group",
+   "mode": "managed",
+   "module": "module.app[\"staging\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Security Group",
+   "category": "Security",
+   "parent": "module.network[\"staging\"].aws_vpc.this",
+   "instances": [
+    "module.app[\"staging\"].aws_security_group.database"
+   ]
+  },
+  {
+   "id": "module.app[\"staging\"].aws_security_group.web → module.network[\"staging\"].aws_vpc.this",
+   "name": "web",
+   "type": "aws_security_group",
+   "label": "Security group",
+   "mode": "managed",
+   "module": "module.app[\"staging\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Security Group",
+   "category": "Security",
+   "parent": "module.network[\"staging\"].aws_vpc.this",
+   "instances": [
+    "module.app[\"staging\"].aws_security_group.web"
+   ]
+  },
+  {
+   "id": "module.network[\"production\"].aws_eip.nat",
+   "name": "nat",
+   "type": "aws_eip",
+   "label": "Elastic IP",
+   "icon": "aws/Resources/Res_Compute/Res_Amazon-EC2_Elastic-IP-Address_48.svg",
+   "mode": "managed",
+   "module": "module.network[\"production\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Elastic IP",
+   "category": "Networking",
+   "instances": [
+    "module.network[\"production\"].aws_eip.nat"
+   ]
+  },
+  {
+   "id": "module.network[\"production\"].aws_internet_gateway.this → module.network[\"production\"].aws_vpc.this",
+   "name": "this",
+   "type": "aws_internet_gateway",
+   "label": "Internet gateway",
+   "icon": "aws/Resources/Res_Networking-Content-Delivery/Res_Amazon-VPC_Internet-Gateway_48.svg",
+   "mode": "managed",
+   "module": "module.network[\"production\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Internet Gateway",
+   "category": "Networking",
+   "parent": "module.network[\"production\"].aws_vpc.this",
+   "instances": [
+    "module.network[\"production\"].aws_internet_gateway.this"
+   ]
+  },
+  {
+   "id": "module.network[\"production\"].aws_nat_gateway.this → module.network[\"production\"].aws_subnet.public[\"eu-west-1a\"]",
+   "name": "this",
+   "type": "aws_nat_gateway",
+   "label": "NAT gateway",
+   "icon": "aws/Resources/Res_Networking-Content-Delivery/Res_Amazon-VPC_NAT-Gateway_48.svg",
+   "mode": "managed",
+   "module": "module.network[\"production\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "NAT Gateway",
+   "category": "Networking",
+   "parent": "module.network[\"production\"].aws_subnet.public[\"eu-west-1a\"]",
+   "instances": [
+    "module.network[\"production\"].aws_nat_gateway.this"
+   ]
+  },
+  {
+   "id": "module.network[\"production\"].aws_route_table.private → module.network[\"production\"].aws_vpc.this",
+   "name": "private",
+   "type": "aws_route_table",
+   "label": "Route table",
+   "icon": "aws/Resources/Res_Networking-Content-Delivery/Res_Amazon-Route-53_Route-Table_48.svg",
+   "mode": "managed",
+   "module": "module.network[\"production\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Route Table",
+   "category": "Networking",
+   "parent": "module.network[\"production\"].aws_vpc.this",
+   "instances": [
+    "module.network[\"production\"].aws_route_table.private"
+   ]
+  },
+  {
+   "id": "module.network[\"production\"].aws_route_table.public → module.network[\"production\"].aws_vpc.this",
+   "name": "public",
+   "type": "aws_route_table",
+   "label": "Route table",
+   "icon": "aws/Resources/Res_Networking-Content-Delivery/Res_Amazon-Route-53_Route-Table_48.svg",
+   "mode": "managed",
+   "module": "module.network[\"production\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Route Table",
+   "category": "Networking",
+   "parent": "module.network[\"production\"].aws_vpc.this",
+   "instances": [
+    "module.network[\"production\"].aws_route_table.public"
+   ]
+  },
+  {
+   "id": "module.network[\"production\"].aws_route_table_association.private → module.network[\"production\"].aws_vpc.this + module.network[\"production\"].aws_route_table.private → module.network[\"production\"].aws_vpc.this",
+   "name": "private",
+   "type": "aws_route_table_association",
+   "label": "Route table association",
+   "icon": "aws/Resources/Res_Networking-Content-Delivery/Res_Amazon-Route-53_Route-Table_48.svg",
+   "mode": "managed",
+   "module": "module.network[\"production\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Route Association",
+   "category": "Networking",
+   "parent": "module.network[\"production\"].aws_vpc.this",
+   "partOf": "module.network[\"production\"].aws_route_table.private → module.network[\"production\"].aws_vpc.this",
+   "instances": [
+    "module.network[\"production\"].aws_route_table_association.private[\"eu-west-1a\"]",
+    "module.network[\"production\"].aws_route_table_association.private[\"eu-west-1b\"]"
+   ]
+  },
+  {
+   "id": "module.network[\"production\"].aws_route_table_association.public → module.network[\"production\"].aws_vpc.this + module.network[\"production\"].aws_route_table.public → module.network[\"production\"].aws_vpc.this",
+   "name": "public",
+   "type": "aws_route_table_association",
+   "label": "Route table association",
+   "icon": "aws/Resources/Res_Networking-Content-Delivery/Res_Amazon-Route-53_Route-Table_48.svg",
+   "mode": "managed",
+   "module": "module.network[\"production\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Route Association",
+   "category": "Networking",
+   "parent": "module.network[\"production\"].aws_vpc.this",
+   "partOf": "module.network[\"production\"].aws_route_table.public → module.network[\"production\"].aws_vpc.this",
+   "instances": [
+    "module.network[\"production\"].aws_route_table_association.public[\"eu-west-1a\"]",
+    "module.network[\"production\"].aws_route_table_association.public[\"eu-west-1b\"]"
+   ]
+  },
+  {
+   "id": "module.network[\"production\"].aws_subnet.private[\"eu-west-1a\"]",
+   "name": "private",
+   "type": "aws_subnet",
+   "label": "Subnet",
+   "mode": "managed",
+   "module": "module.network[\"production\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Subnet",
+   "category": "Networking",
+   "parent": "module.network[\"production\"].aws_vpc.this",
+   "group": true,
+   "instances": [
+    "module.network[\"production\"].aws_subnet.private[\"eu-west-1a\"]"
+   ]
+  },
+  {
+   "id": "module.network[\"production\"].aws_subnet.private[\"eu-west-1b\"]",
+   "name": "private",
+   "type": "aws_subnet",
+   "label": "Subnet",
+   "mode": "managed",
+   "module": "module.network[\"production\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Subnet",
+   "category": "Networking",
+   "parent": "module.network[\"production\"].aws_vpc.this",
+   "group": true,
+   "instances": [
+    "module.network[\"production\"].aws_subnet.private[\"eu-west-1b\"]"
+   ]
+  },
+  {
+   "id": "module.network[\"production\"].aws_subnet.public[\"eu-west-1a\"]",
+   "name": "public",
+   "type": "aws_subnet",
+   "label": "Subnet",
+   "mode": "managed",
+   "module": "module.network[\"production\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Subnet",
+   "category": "Networking",
+   "parent": "module.network[\"production\"].aws_vpc.this",
+   "group": true,
+   "instances": [
+    "module.network[\"production\"].aws_subnet.public[\"eu-west-1a\"]"
+   ]
+  },
+  {
+   "id": "module.network[\"production\"].aws_subnet.public[\"eu-west-1b\"]",
+   "name": "public",
+   "type": "aws_subnet",
+   "label": "Subnet",
+   "mode": "managed",
+   "module": "module.network[\"production\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Subnet",
+   "category": "Networking",
+   "parent": "module.network[\"production\"].aws_vpc.this",
+   "group": true,
+   "instances": [
+    "module.network[\"production\"].aws_subnet.public[\"eu-west-1b\"]"
+   ]
+  },
+  {
+   "id": "module.network[\"production\"].aws_vpc.this",
+   "name": "this",
+   "type": "aws_vpc",
+   "label": "VPC",
+   "icon": "aws/Arch_Networking-Content-Delivery/Arch_Amazon-Virtual-Private-Cloud_64.png",
+   "mode": "managed",
+   "module": "module.network[\"production\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "VPC",
+   "category": "Networking",
+   "group": true,
+   "instances": [
+    "module.network[\"production\"].aws_vpc.this"
+   ]
+  },
+  {
+   "id": "module.network[\"staging\"].aws_eip.nat",
+   "name": "nat",
+   "type": "aws_eip",
+   "label": "Elastic IP",
+   "icon": "aws/Resources/Res_Compute/Res_Amazon-EC2_Elastic-IP-Address_48.svg",
+   "mode": "managed",
+   "module": "module.network[\"staging\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Elastic IP",
+   "category": "Networking",
+   "instances": [
+    "module.network[\"staging\"].aws_eip.nat"
+   ]
+  },
+  {
+   "id": "module.network[\"staging\"].aws_internet_gateway.this → module.network[\"staging\"].aws_vpc.this",
+   "name": "this",
+   "type": "aws_internet_gateway",
+   "label": "Internet gateway",
+   "icon": "aws/Resources/Res_Networking-Content-Delivery/Res_Amazon-VPC_Internet-Gateway_48.svg",
+   "mode": "managed",
+   "module": "module.network[\"staging\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Internet Gateway",
+   "category": "Networking",
+   "parent": "module.network[\"staging\"].aws_vpc.this",
+   "instances": [
+    "module.network[\"staging\"].aws_internet_gateway.this"
+   ]
+  },
+  {
+   "id": "module.network[\"staging\"].aws_nat_gateway.this → module.network[\"staging\"].aws_subnet.public[\"eu-west-1a\"]",
+   "name": "this",
+   "type": "aws_nat_gateway",
+   "label": "NAT gateway",
+   "icon": "aws/Resources/Res_Networking-Content-Delivery/Res_Amazon-VPC_NAT-Gateway_48.svg",
+   "mode": "managed",
+   "module": "module.network[\"staging\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "NAT Gateway",
+   "category": "Networking",
+   "parent": "module.network[\"staging\"].aws_subnet.public[\"eu-west-1a\"]",
+   "instances": [
+    "module.network[\"staging\"].aws_nat_gateway.this"
+   ]
+  },
+  {
+   "id": "module.network[\"staging\"].aws_route_table.private → module.network[\"staging\"].aws_vpc.this",
+   "name": "private",
+   "type": "aws_route_table",
+   "label": "Route table",
+   "icon": "aws/Resources/Res_Networking-Content-Delivery/Res_Amazon-Route-53_Route-Table_48.svg",
+   "mode": "managed",
+   "module": "module.network[\"staging\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Route Table",
+   "category": "Networking",
+   "parent": "module.network[\"staging\"].aws_vpc.this",
+   "instances": [
+    "module.network[\"staging\"].aws_route_table.private"
+   ]
+  },
+  {
+   "id": "module.network[\"staging\"].aws_route_table.public → module.network[\"staging\"].aws_vpc.this",
+   "name": "public",
+   "type": "aws_route_table",
+   "label": "Route table",
+   "icon": "aws/Resources/Res_Networking-Content-Delivery/Res_Amazon-Route-53_Route-Table_48.svg",
+   "mode": "managed",
+   "module": "module.network[\"staging\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Route Table",
+   "category": "Networking",
+   "parent": "module.network[\"staging\"].aws_vpc.this",
+   "instances": [
+    "module.network[\"staging\"].aws_route_table.public"
+   ]
+  },
+  {
+   "id": "module.network[\"staging\"].aws_route_table_association.private → module.network[\"staging\"].aws_vpc.this + module.network[\"staging\"].aws_route_table.private → module.network[\"staging\"].aws_vpc.this",
+   "name": "private",
+   "type": "aws_route_table_association",
+   "label": "Route table association",
+   "icon": "aws/Resources/Res_Networking-Content-Delivery/Res_Amazon-Route-53_Route-Table_48.svg",
+   "mode": "managed",
+   "module": "module.network[\"staging\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Route Association",
+   "category": "Networking",
+   "parent": "module.network[\"staging\"].aws_vpc.this",
+   "partOf": "module.network[\"staging\"].aws_route_table.private → module.network[\"staging\"].aws_vpc.this",
+   "instances": [
+    "module.network[\"staging\"].aws_route_table_association.private[\"eu-west-1a\"]",
+    "module.network[\"staging\"].aws_route_table_association.private[\"eu-west-1b\"]"
+   ]
+  },
+  {
+   "id": "module.network[\"staging\"].aws_route_table_association.public → module.network[\"staging\"].aws_vpc.this + module.network[\"staging\"].aws_route_table.public → module.network[\"staging\"].aws_vpc.this",
+   "name": "public",
+   "type": "aws_route_table_association",
+   "label": "Route table association",
+   "icon": "aws/Resources/Res_Networking-Content-Delivery/Res_Amazon-Route-53_Route-Table_48.svg",
+   "mode": "managed",
+   "module": "module.network[\"staging\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Route Association",
+   "category": "Networking",
+   "parent": "module.network[\"staging\"].aws_vpc.this",
+   "partOf": "module.network[\"staging\"].aws_route_table.public → module.network[\"staging\"].aws_vpc.this",
+   "instances": [
+    "module.network[\"staging\"].aws_route_table_association.public[\"eu-west-1a\"]",
+    "module.network[\"staging\"].aws_route_table_association.public[\"eu-west-1b\"]"
+   ]
+  },
+  {
+   "id": "module.network[\"staging\"].aws_subnet.private[\"eu-west-1a\"]",
+   "name": "private",
+   "type": "aws_subnet",
+   "label": "Subnet",
+   "mode": "managed",
+   "module": "module.network[\"staging\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Subnet",
+   "category": "Networking",
+   "parent": "module.network[\"staging\"].aws_vpc.this",
+   "group": true,
+   "instances": [
+    "module.network[\"staging\"].aws_subnet.private[\"eu-west-1a\"]"
+   ]
+  },
+  {
+   "id": "module.network[\"staging\"].aws_subnet.private[\"eu-west-1b\"]",
+   "name": "private",
+   "type": "aws_subnet",
+   "label": "Subnet",
+   "mode": "managed",
+   "module": "module.network[\"staging\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Subnet",
+   "category": "Networking",
+   "parent": "module.network[\"staging\"].aws_vpc.this",
+   "group": true,
+   "instances": [
+    "module.network[\"staging\"].aws_subnet.private[\"eu-west-1b\"]"
+   ]
+  },
+  {
+   "id": "module.network[\"staging\"].aws_subnet.public[\"eu-west-1a\"]",
+   "name": "public",
+   "type": "aws_subnet",
+   "label": "Subnet",
+   "mode": "managed",
+   "module": "module.network[\"staging\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Subnet",
+   "category": "Networking",
+   "parent": "module.network[\"staging\"].aws_vpc.this",
+   "group": true,
+   "instances": [
+    "module.network[\"staging\"].aws_subnet.public[\"eu-west-1a\"]"
+   ]
+  },
+  {
+   "id": "module.network[\"staging\"].aws_subnet.public[\"eu-west-1b\"]",
+   "name": "public",
+   "type": "aws_subnet",
+   "label": "Subnet",
+   "mode": "managed",
+   "module": "module.network[\"staging\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Subnet",
+   "category": "Networking",
+   "parent": "module.network[\"staging\"].aws_vpc.this",
+   "group": true,
+   "instances": [
+    "module.network[\"staging\"].aws_subnet.public[\"eu-west-1b\"]"
+   ]
+  },
+  {
+   "id": "module.network[\"staging\"].aws_vpc.this",
+   "name": "this",
+   "type": "aws_vpc",
+   "label": "VPC",
+   "icon": "aws/Arch_Networking-Content-Delivery/Arch_Amazon-Virtual-Private-Cloud_64.png",
+   "mode": "managed",
+   "module": "module.network[\"staging\"]",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "VPC",
+   "category": "Networking",
+   "group": true,
+   "instances": [
+    "module.network[\"staging\"].aws_vpc.this"
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "source": "module.app[\"production\"].aws_autoscaling_group.web → module.network[\"production\"].aws_vpc.this",
+   "target": "module.app[\"production\"].aws_launch_template.web",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_autoscaling_group.web → module.network[\"production\"].aws_vpc.this",
+   "target": "module.app[\"production\"].aws_lb_target_group.web → module.network[\"production\"].aws_vpc.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_autoscaling_group.web → module.network[\"production\"].aws_vpc.this",
+   "target": "module.network[\"production\"].aws_subnet.private[\"eu-west-1a\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_autoscaling_group.web → module.network[\"production\"].aws_vpc.this",
+   "target": "module.network[\"production\"].aws_subnet.private[\"eu-west-1b\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_db_instance.this → module.network[\"production\"].aws_vpc.this",
+   "target": "module.app[\"production\"].aws_db_subnet_group.this → module.network[\"production\"].aws_vpc.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_db_instance.this → module.network[\"production\"].aws_vpc.this",
+   "target": "module.app[\"production\"].aws_security_group.database → module.network[\"production\"].aws_vpc.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_db_subnet_group.this → module.network[\"production\"].aws_vpc.this",
+   "target": "module.network[\"production\"].aws_subnet.private[\"eu-west-1a\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_db_subnet_group.this → module.network[\"production\"].aws_vpc.this",
+   "target": "module.network[\"production\"].aws_subnet.private[\"eu-west-1b\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_iam_instance_profile.web + module.app[\"production\"].aws_iam_role.web",
+   "target": "module.app[\"production\"].aws_iam_role.web",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_launch_template.web",
+   "target": "module.app[\"production\"].aws_iam_instance_profile.web + module.app[\"production\"].aws_iam_role.web",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_launch_template.web",
+   "target": "module.app[\"production\"].aws_security_group.web → module.network[\"production\"].aws_vpc.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_lb.web → module.network[\"production\"].aws_vpc.this",
+   "target": "module.app[\"production\"].aws_security_group.alb → module.network[\"production\"].aws_vpc.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_lb.web → module.network[\"production\"].aws_vpc.this",
+   "target": "module.network[\"production\"].aws_subnet.public[\"eu-west-1b\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_lb.web → module.network[\"production\"].aws_vpc.this",
+   "target": "module.network[\"production\"].aws_subnet.public[\"eu-west-1a\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_lb_listener.http → module.network[\"production\"].aws_vpc.this + module.app[\"production\"].aws_lb.web → module.network[\"production\"].aws_vpc.this",
+   "target": "module.app[\"production\"].aws_lb_target_group.web → module.network[\"production\"].aws_vpc.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_lb_listener.http → module.network[\"production\"].aws_vpc.this + module.app[\"production\"].aws_lb.web → module.network[\"production\"].aws_vpc.this",
+   "target": "module.app[\"production\"].aws_lb.web → module.network[\"production\"].aws_vpc.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_security_group.database → module.network[\"production\"].aws_vpc.this",
+   "target": "module.app[\"production\"].aws_security_group.web → module.network[\"production\"].aws_vpc.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_security_group.web → module.network[\"production\"].aws_vpc.this",
+   "target": "module.app[\"production\"].aws_security_group.alb → module.network[\"production\"].aws_vpc.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_autoscaling_group.web → module.network[\"staging\"].aws_vpc.this",
+   "target": "module.app[\"staging\"].aws_launch_template.web",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_autoscaling_group.web → module.network[\"staging\"].aws_vpc.this",
+   "target": "module.app[\"staging\"].aws_lb_target_group.web → module.network[\"staging\"].aws_vpc.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_autoscaling_group.web → module.network[\"staging\"].aws_vpc.this",
+   "target": "module.network[\"staging\"].aws_subnet.private[\"eu-west-1a\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_autoscaling_group.web → module.network[\"staging\"].aws_vpc.this",
+   "target": "module.network[\"staging\"].aws_subnet.private[\"eu-west-1b\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_db_instance.this → module.network[\"staging\"].aws_vpc.this",
+   "target": "module.app[\"staging\"].aws_db_subnet_group.this → module.network[\"staging\"].aws_vpc.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_db_instance.this → module.network[\"staging\"].aws_vpc.this",
+   "target": "module.app[\"staging\"].aws_security_group.database → module.network[\"staging\"].aws_vpc.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_db_subnet_group.this → module.network[\"staging\"].aws_vpc.this",
+   "target": "module.network[\"staging\"].aws_subnet.private[\"eu-west-1a\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_db_subnet_group.this → module.network[\"staging\"].aws_vpc.this",
+   "target": "module.network[\"staging\"].aws_subnet.private[\"eu-west-1b\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_iam_instance_profile.web + module.app[\"staging\"].aws_iam_role.web",
+   "target": "module.app[\"staging\"].aws_iam_role.web",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_launch_template.web",
+   "target": "module.app[\"staging\"].aws_iam_instance_profile.web + module.app[\"staging\"].aws_iam_role.web",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_launch_template.web",
+   "target": "module.app[\"staging\"].aws_security_group.web → module.network[\"staging\"].aws_vpc.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_lb.web → module.network[\"staging\"].aws_vpc.this",
+   "target": "module.app[\"staging\"].aws_security_group.alb → module.network[\"staging\"].aws_vpc.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_lb.web → module.network[\"staging\"].aws_vpc.this",
+   "target": "module.network[\"staging\"].aws_subnet.public[\"eu-west-1b\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_lb.web → module.network[\"staging\"].aws_vpc.this",
+   "target": "module.network[\"staging\"].aws_subnet.public[\"eu-west-1a\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_lb_listener.http → module.network[\"staging\"].aws_vpc.this + module.app[\"staging\"].aws_lb.web → module.network[\"staging\"].aws_vpc.this",
+   "target": "module.app[\"staging\"].aws_lb_target_group.web → module.network[\"staging\"].aws_vpc.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_lb_listener.http → module.network[\"staging\"].aws_vpc.this + module.app[\"staging\"].aws_lb.web → module.network[\"staging\"].aws_vpc.this",
+   "target": "module.app[\"staging\"].aws_lb.web → module.network[\"staging\"].aws_vpc.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_security_group.database → module.network[\"staging\"].aws_vpc.this",
+   "target": "module.app[\"staging\"].aws_security_group.web → module.network[\"staging\"].aws_vpc.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_security_group.web → module.network[\"staging\"].aws_vpc.this",
+   "target": "module.app[\"staging\"].aws_security_group.alb → module.network[\"staging\"].aws_vpc.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"production\"].aws_nat_gateway.this → module.network[\"production\"].aws_subnet.public[\"eu-west-1a\"]",
+   "target": "module.network[\"production\"].aws_eip.nat",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"production\"].aws_route_table.private → module.network[\"production\"].aws_vpc.this",
+   "target": "module.network[\"production\"].aws_nat_gateway.this → module.network[\"production\"].aws_subnet.public[\"eu-west-1a\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"production\"].aws_route_table.public → module.network[\"production\"].aws_vpc.this",
+   "target": "module.network[\"production\"].aws_internet_gateway.this → module.network[\"production\"].aws_vpc.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"production\"].aws_route_table_association.private → module.network[\"production\"].aws_vpc.this + module.network[\"production\"].aws_route_table.private → module.network[\"production\"].aws_vpc.this",
+   "target": "module.network[\"production\"].aws_route_table.private → module.network[\"production\"].aws_vpc.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"production\"].aws_route_table_association.private → module.network[\"production\"].aws_vpc.this + module.network[\"production\"].aws_route_table.private → module.network[\"production\"].aws_vpc.this",
+   "target": "module.network[\"production\"].aws_subnet.private[\"eu-west-1a\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"production\"].aws_route_table_association.private → module.network[\"production\"].aws_vpc.this + module.network[\"production\"].aws_route_table.private → module.network[\"production\"].aws_vpc.this",
+   "target": "module.network[\"production\"].aws_subnet.private[\"eu-west-1b\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"production\"].aws_route_table_association.public → module.network[\"production\"].aws_vpc.this + module.network[\"production\"].aws_route_table.public → module.network[\"production\"].aws_vpc.this",
+   "target": "module.network[\"production\"].aws_route_table.public → module.network[\"production\"].aws_vpc.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"production\"].aws_route_table_association.public → module.network[\"production\"].aws_vpc.this + module.network[\"production\"].aws_route_table.public → module.network[\"production\"].aws_vpc.this",
+   "target": "module.network[\"production\"].aws_subnet.public[\"eu-west-1a\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"production\"].aws_route_table_association.public → module.network[\"production\"].aws_vpc.this + module.network[\"production\"].aws_route_table.public → module.network[\"production\"].aws_vpc.this",
+   "target": "module.network[\"production\"].aws_subnet.public[\"eu-west-1b\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"staging\"].aws_nat_gateway.this → module.network[\"staging\"].aws_subnet.public[\"eu-west-1a\"]",
+   "target": "module.network[\"staging\"].aws_eip.nat",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"staging\"].aws_route_table.private → module.network[\"staging\"].aws_vpc.this",
+   "target": "module.network[\"staging\"].aws_nat_gateway.this → module.network[\"staging\"].aws_subnet.public[\"eu-west-1a\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"staging\"].aws_route_table.public → module.network[\"staging\"].aws_vpc.this",
+   "target": "module.network[\"staging\"].aws_internet_gateway.this → module.network[\"staging\"].aws_vpc.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"staging\"].aws_route_table_association.private → module.network[\"staging\"].aws_vpc.this + module.network[\"staging\"].aws_route_table.private → module.network[\"staging\"].aws_vpc.this",
+   "target": "module.network[\"staging\"].aws_route_table.private → module.network[\"staging\"].aws_vpc.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"staging\"].aws_route_table_association.private → module.network[\"staging\"].aws_vpc.this + module.network[\"staging\"].aws_route_table.private → module.network[\"staging\"].aws_vpc.this",
+   "target": "module.network[\"staging\"].aws_subnet.private[\"eu-west-1a\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"staging\"].aws_route_table_association.private → module.network[\"staging\"].aws_vpc.this + module.network[\"staging\"].aws_route_table.private → module.network[\"staging\"].aws_vpc.this",
+   "target": "module.network[\"staging\"].aws_subnet.private[\"eu-west-1b\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"staging\"].aws_route_table_association.public → module.network[\"staging\"].aws_vpc.this + module.network[\"staging\"].aws_route_table.public → module.network[\"staging\"].aws_vpc.this",
+   "target": "module.network[\"staging\"].aws_route_table.public → module.network[\"staging\"].aws_vpc.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"staging\"].aws_route_table_association.public → module.network[\"staging\"].aws_vpc.this + module.network[\"staging\"].aws_route_table.public → module.network[\"staging\"].aws_vpc.this",
+   "target": "module.network[\"staging\"].aws_subnet.public[\"eu-west-1a\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"staging\"].aws_route_table_association.public → module.network[\"staging\"].aws_vpc.this + module.network[\"staging\"].aws_route_table.public → module.network[\"staging\"].aws_vpc.this",
+   "target": "module.network[\"staging\"].aws_subnet.public[\"eu-west-1b\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"production\"].aws_nat_gateway.this → module.network[\"production\"].aws_subnet.public[\"eu-west-1a\"]",
+   "target": "module.network[\"production\"].aws_internet_gateway.this → module.network[\"production\"].aws_vpc.this",
+   "kind": "ordering"
+  },
+  {
+   "source": "module.network[\"staging\"].aws_nat_gateway.this → module.network[\"staging\"].aws_subnet.public[\"eu-west-1a\"]",
+   "target": "module.network[\"staging\"].aws_internet_gateway.this → module.network[\"staging\"].aws_vpc.this",
+   "kind": "ordering"
+  }
+ ],
+ "instanceEdges": [
+  {
+   "source": "module.app[\"production\"].aws_autoscaling_group.web",
+   "target": "module.app[\"production\"].aws_launch_template.web",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_autoscaling_group.web",
+   "target": "module.app[\"production\"].aws_lb_target_group.web",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_autoscaling_group.web",
+   "target": "module.network[\"production\"].aws_subnet.private[\"eu-west-1a\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_autoscaling_group.web",
+   "target": "module.network[\"production\"].aws_subnet.private[\"eu-west-1b\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_db_instance.this",
+   "target": "module.app[\"production\"].aws_db_subnet_group.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_db_instance.this",
+   "target": "module.app[\"production\"].aws_security_group.database",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_db_subnet_group.this",
+   "target": "module.network[\"production\"].aws_subnet.private[\"eu-west-1a\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_db_subnet_group.this",
+   "target": "module.network[\"production\"].aws_subnet.private[\"eu-west-1b\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_iam_instance_profile.web",
+   "target": "module.app[\"production\"].aws_iam_role.web",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_launch_template.web",
+   "target": "module.app[\"production\"].aws_iam_instance_profile.web",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_launch_template.web",
+   "target": "module.app[\"production\"].aws_security_group.web",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_lb.web",
+   "target": "module.app[\"production\"].aws_security_group.alb",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_lb.web",
+   "target": "module.network[\"production\"].aws_subnet.public[\"eu-west-1b\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_lb.web",
+   "target": "module.network[\"production\"].aws_subnet.public[\"eu-west-1a\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_lb_listener.http",
+   "target": "module.app[\"production\"].aws_lb_target_group.web",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_lb_listener.http",
+   "target": "module.app[\"production\"].aws_lb.web",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_security_group.database",
+   "target": "module.app[\"production\"].aws_security_group.web",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"production\"].aws_security_group.web",
+   "target": "module.app[\"production\"].aws_security_group.alb",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_autoscaling_group.web",
+   "target": "module.app[\"staging\"].aws_launch_template.web",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_autoscaling_group.web",
+   "target": "module.app[\"staging\"].aws_lb_target_group.web",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_autoscaling_group.web",
+   "target": "module.network[\"staging\"].aws_subnet.private[\"eu-west-1a\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_autoscaling_group.web",
+   "target": "module.network[\"staging\"].aws_subnet.private[\"eu-west-1b\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_db_instance.this",
+   "target": "module.app[\"staging\"].aws_db_subnet_group.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_db_instance.this",
+   "target": "module.app[\"staging\"].aws_security_group.database",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_db_subnet_group.this",
+   "target": "module.network[\"staging\"].aws_subnet.private[\"eu-west-1a\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_db_subnet_group.this",
+   "target": "module.network[\"staging\"].aws_subnet.private[\"eu-west-1b\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_iam_instance_profile.web",
+   "target": "module.app[\"staging\"].aws_iam_role.web",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_launch_template.web",
+   "target": "module.app[\"staging\"].aws_iam_instance_profile.web",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_launch_template.web",
+   "target": "module.app[\"staging\"].aws_security_group.web",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_lb.web",
+   "target": "module.app[\"staging\"].aws_security_group.alb",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_lb.web",
+   "target": "module.network[\"staging\"].aws_subnet.public[\"eu-west-1b\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_lb.web",
+   "target": "module.network[\"staging\"].aws_subnet.public[\"eu-west-1a\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_lb_listener.http",
+   "target": "module.app[\"staging\"].aws_lb_target_group.web",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_lb_listener.http",
+   "target": "module.app[\"staging\"].aws_lb.web",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_security_group.database",
+   "target": "module.app[\"staging\"].aws_security_group.web",
+   "kind": "reference"
+  },
+  {
+   "source": "module.app[\"staging\"].aws_security_group.web",
+   "target": "module.app[\"staging\"].aws_security_group.alb",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"production\"].aws_nat_gateway.this",
+   "target": "module.network[\"production\"].aws_eip.nat",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"production\"].aws_route_table.private",
+   "target": "module.network[\"production\"].aws_nat_gateway.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"production\"].aws_route_table.public",
+   "target": "module.network[\"production\"].aws_internet_gateway.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"production\"].aws_route_table_association.private[\"eu-west-1a\"]",
+   "target": "module.network[\"production\"].aws_route_table.private",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"production\"].aws_route_table_association.private[\"eu-west-1a\"]",
+   "target": "module.network[\"production\"].aws_subnet.private[\"eu-west-1a\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"production\"].aws_route_table_association.private[\"eu-west-1b\"]",
+   "target": "module.network[\"production\"].aws_route_table.private",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"production\"].aws_route_table_association.private[\"eu-west-1b\"]",
+   "target": "module.network[\"production\"].aws_subnet.private[\"eu-west-1b\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"production\"].aws_route_table_association.public[\"eu-west-1a\"]",
+   "target": "module.network[\"production\"].aws_route_table.public",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"production\"].aws_route_table_association.public[\"eu-west-1a\"]",
+   "target": "module.network[\"production\"].aws_subnet.public[\"eu-west-1a\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"production\"].aws_route_table_association.public[\"eu-west-1b\"]",
+   "target": "module.network[\"production\"].aws_route_table.public",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"production\"].aws_route_table_association.public[\"eu-west-1b\"]",
+   "target": "module.network[\"production\"].aws_subnet.public[\"eu-west-1b\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"staging\"].aws_nat_gateway.this",
+   "target": "module.network[\"staging\"].aws_eip.nat",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"staging\"].aws_route_table.private",
+   "target": "module.network[\"staging\"].aws_nat_gateway.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"staging\"].aws_route_table.public",
+   "target": "module.network[\"staging\"].aws_internet_gateway.this",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"staging\"].aws_route_table_association.private[\"eu-west-1a\"]",
+   "target": "module.network[\"staging\"].aws_route_table.private",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"staging\"].aws_route_table_association.private[\"eu-west-1a\"]",
+   "target": "module.network[\"staging\"].aws_subnet.private[\"eu-west-1a\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"staging\"].aws_route_table_association.private[\"eu-west-1b\"]",
+   "target": "module.network[\"staging\"].aws_route_table.private",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"staging\"].aws_route_table_association.private[\"eu-west-1b\"]",
+   "target": "module.network[\"staging\"].aws_subnet.private[\"eu-west-1b\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"staging\"].aws_route_table_association.public[\"eu-west-1a\"]",
+   "target": "module.network[\"staging\"].aws_route_table.public",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"staging\"].aws_route_table_association.public[\"eu-west-1a\"]",
+   "target": "module.network[\"staging\"].aws_subnet.public[\"eu-west-1a\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"staging\"].aws_route_table_association.public[\"eu-west-1b\"]",
+   "target": "module.network[\"staging\"].aws_route_table.public",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"staging\"].aws_route_table_association.public[\"eu-west-1b\"]",
+   "target": "module.network[\"staging\"].aws_subnet.public[\"eu-west-1b\"]",
+   "kind": "reference"
+  },
+  {
+   "source": "module.network[\"production\"].aws_nat_gateway.this",
+   "target": "module.network[\"production\"].aws_internet_gateway.this",
+   "kind": "ordering",
+   "scope": "configuration"
+  },
+  {
+   "source": "module.network[\"staging\"].aws_nat_gateway.this",
+   "target": "module.network[\"staging\"].aws_internet_gateway.this",
+   "kind": "ordering",
+   "scope": "configuration"
+  }
+ ]
+}

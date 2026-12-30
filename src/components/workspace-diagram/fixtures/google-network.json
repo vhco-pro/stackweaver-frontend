@@ -1,0 +1,238 @@
+{
+ "nodes": [
+  {
+   "id": "google_compute_firewall.web → google_compute_network.shop",
+   "name": "web",
+   "type": "google_compute_firewall",
+   "label": "Firewall",
+   "icon": "gcp/virtual_private_cloud/virtual_private_cloud.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/google\"]",
+   "service": "Firewall Rule",
+   "category": "Networking",
+   "parent": "google_compute_network.shop",
+   "instances": [
+    "google_compute_firewall.web"
+   ]
+  },
+  {
+   "id": "google_compute_instance.web → google_compute_subnetwork.web",
+   "name": "web",
+   "type": "google_compute_instance",
+   "label": "VM instance",
+   "icon": "gcp/compute_engine/compute_engine.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/google\"]",
+   "service": "Compute Engine",
+   "category": "Compute",
+   "parent": "google_compute_subnetwork.web",
+   "instances": [
+    "google_compute_instance.web[\"blue\"]",
+    "google_compute_instance.web[\"green\"]"
+   ]
+  },
+  {
+   "id": "google_compute_network.shop",
+   "name": "shop",
+   "type": "google_compute_network",
+   "label": "VPC network",
+   "icon": "gcp/virtual_private_cloud/virtual_private_cloud.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/google\"]",
+   "service": "VPC Network",
+   "category": "Networking",
+   "group": true,
+   "instances": [
+    "google_compute_network.shop"
+   ]
+  },
+  {
+   "id": "google_compute_router.shop → google_compute_network.shop",
+   "name": "shop",
+   "type": "google_compute_router",
+   "label": "Router",
+   "icon": "gcp/cloud_router/cloud_router.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/google\"]",
+   "service": "Cloud Router",
+   "category": "Networking",
+   "parent": "google_compute_network.shop",
+   "instances": [
+    "google_compute_router.shop"
+   ]
+  },
+  {
+   "id": "google_compute_router_nat.shop → google_compute_network.shop + google_compute_router.shop → google_compute_network.shop",
+   "name": "shop",
+   "type": "google_compute_router_nat",
+   "label": "Router NAT",
+   "icon": "gcp/cloud_nat/cloud_nat.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/google\"]",
+   "service": "Cloud NAT",
+   "category": "Networking",
+   "parent": "google_compute_network.shop",
+   "partOf": "google_compute_router.shop → google_compute_network.shop",
+   "instances": [
+    "google_compute_router_nat.shop"
+   ]
+  },
+  {
+   "id": "google_compute_subnetwork.web",
+   "name": "web",
+   "type": "google_compute_subnetwork",
+   "label": "Subnet",
+   "icon": "gcp/virtual_private_cloud/virtual_private_cloud.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/google\"]",
+   "service": "Subnet",
+   "category": "Networking",
+   "parent": "google_compute_network.shop",
+   "group": true,
+   "instances": [
+    "google_compute_subnetwork.web"
+   ]
+  },
+  {
+   "id": "google_service_account.web",
+   "name": "web",
+   "type": "google_service_account",
+   "label": "Service account",
+   "icon": "gcp/identity_and_access_management/identity_and_access_management.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/google\"]",
+   "service": "Service Account",
+   "category": "Security",
+   "instances": [
+    "google_service_account.web"
+   ]
+  },
+  {
+   "id": "google_sql_database.orders + google_sql_database_instance.shop",
+   "name": "orders",
+   "type": "google_sql_database",
+   "label": "SQL database",
+   "icon": "gcp/cloud_sql/cloud_sql.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/google\"]",
+   "service": "SQL Database",
+   "category": "Database",
+   "partOf": "google_sql_database_instance.shop",
+   "instances": [
+    "google_sql_database.orders"
+   ]
+  },
+  {
+   "id": "google_sql_database_instance.shop",
+   "name": "shop",
+   "type": "google_sql_database_instance",
+   "label": "SQL database instance",
+   "icon": "gcp/cloud_sql/cloud_sql.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/google\"]",
+   "service": "Cloud SQL",
+   "category": "Database",
+   "instances": [
+    "google_sql_database_instance.shop"
+   ]
+  },
+  {
+   "id": "google_storage_bucket.assets",
+   "name": "assets",
+   "type": "google_storage_bucket",
+   "label": "Storage bucket",
+   "icon": "gcp/cloud_storage/cloud_storage.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/google\"]",
+   "service": "Cloud Storage",
+   "category": "Storage",
+   "instances": [
+    "google_storage_bucket.assets"
+   ]
+  },
+  {
+   "id": "google_storage_bucket_iam_member.assets + google_storage_bucket.assets",
+   "name": "assets",
+   "type": "google_storage_bucket_iam_member",
+   "label": "Storage bucket IAM member",
+   "icon": "gcp/cloud_storage/cloud_storage.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/google\"]",
+   "service": "Bucket IAM",
+   "category": "Storage",
+   "partOf": "google_storage_bucket.assets",
+   "instances": [
+    "google_storage_bucket_iam_member.assets"
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "source": "google_compute_instance.web → google_compute_subnetwork.web",
+   "target": "google_service_account.web",
+   "kind": "reference"
+  },
+  {
+   "source": "google_compute_router_nat.shop → google_compute_network.shop + google_compute_router.shop → google_compute_network.shop",
+   "target": "google_compute_router.shop → google_compute_network.shop",
+   "kind": "reference"
+  },
+  {
+   "source": "google_sql_database.orders + google_sql_database_instance.shop",
+   "target": "google_sql_database_instance.shop",
+   "kind": "reference"
+  },
+  {
+   "source": "google_sql_database_instance.shop",
+   "target": "google_compute_network.shop",
+   "kind": "reference"
+  },
+  {
+   "source": "google_storage_bucket_iam_member.assets + google_storage_bucket.assets",
+   "target": "google_storage_bucket.assets",
+   "kind": "reference"
+  },
+  {
+   "source": "google_storage_bucket_iam_member.assets + google_storage_bucket.assets",
+   "target": "google_service_account.web",
+   "kind": "reference"
+  }
+ ],
+ "instanceEdges": [
+  {
+   "source": "google_compute_instance.web[\"blue\"]",
+   "target": "google_service_account.web",
+   "kind": "reference"
+  },
+  {
+   "source": "google_compute_instance.web[\"green\"]",
+   "target": "google_service_account.web",
+   "kind": "reference"
+  },
+  {
+   "source": "google_compute_router_nat.shop",
+   "target": "google_compute_router.shop",
+   "kind": "reference"
+  },
+  {
+   "source": "google_sql_database.orders",
+   "target": "google_sql_database_instance.shop",
+   "kind": "reference"
+  },
+  {
+   "source": "google_sql_database_instance.shop",
+   "target": "google_compute_network.shop",
+   "kind": "reference"
+  },
+  {
+   "source": "google_storage_bucket_iam_member.assets",
+   "target": "google_storage_bucket.assets",
+   "kind": "reference"
+  },
+  {
+   "source": "google_storage_bucket_iam_member.assets",
+   "target": "google_service_account.web",
+   "kind": "reference"
+  }
+ ]
+}
