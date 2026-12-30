@@ -34,6 +34,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { RecentJobsTable } from '@/components/ansible/RecentJobsTable';
 import { useTemplateAccess, useTemplateCredentials, useTemplateNotifications } from '@/components/ansible/templateQueries';
 import { IdentityCard } from '@/components/ansible/job-template-detail/IdentityCard';
+import { InventoryLaunchError } from '@/components/ansible/job-template-detail/InventoryLaunchError';
 import { TemplateBanner } from '@/components/ansible/job-template-detail/TemplateBanner';
 import { TemplateTiles } from '@/components/ansible/job-template-detail/TemplateTiles';
 import { SchedulesSection, SettingsSection } from '@/components/ansible/job-template-detail/sections';
@@ -174,13 +175,15 @@ const EMPTY_EDIT_FORM = {
   job_slice_count: 1,
   allow_callbacks: false,
   launch_on_webhook: false,
+  launch_on_inventory_change: false,
 };
 
 /** The values the edit dialog saves, as the API takes them. */
-function templateEdit(form: typeof EMPTY_EDIT_FORM, runMode: TemplateRunMode, prompts: TemplateLaunchPrompts) {
-  const { forks, timeout_minutes, retention_days, ...values } = form;
+function templateEdit(form: typeof EMPTY_EDIT_FORM, runMode: TemplateRunMode, prompts: TemplateLaunchPrompts, supportsInventoryTrigger: boolean) {
+  const { forks, timeout_minutes, retention_days, launch_on_inventory_change, ...values } = form;
   return {
     ...values,
+    ...(supportsInventoryTrigger ? { launch_on_inventory_change } : {}),
     forks: parseForks(forks).forks ?? 0,
     timeout_seconds: parseTimeoutMinutes(timeout_minutes).seconds ?? 0,
     // '' = inherit org setting; the API clears the override on -1
@@ -339,6 +342,10 @@ function JobTemplatePage({ orgName, templateId }: { orgName?: string; templateId
     const details = variableSetDetails[index].data;
     return details ?? { id: set.id, name: set.name };
   });
+  // Unknown counts as possible: the API decides for an inventory the list does not hold.
+  const editInventory = inventories.find((inv) => inv.id === editForm.inventory_id)
+    ?? (inventory?.id === editForm.inventory_id ? inventory : undefined);
+  const editInventoryNotVcs = editInventory !== undefined && editInventory.type !== 'vcs';
 
   // The pools a launch in the template's project may use (#1376): the edit dialog's pool choices
   // and the names the identity card shows, readable without pool management. Null is an API
@@ -437,6 +444,7 @@ function JobTemplatePage({ orgName, templateId }: { orgName?: string; templateId
         job_slice_count: template.job_slice_count || 1,
         allow_callbacks: template.allow_callbacks,
         launch_on_webhook: template.launch_on_webhook,
+        launch_on_inventory_change: template.launch_on_inventory_change ?? false,
       };
       const runMode: TemplateRunMode = {
         job_type: template.job_type ?? 'run',
@@ -448,7 +456,7 @@ function JobTemplatePage({ orgName, templateId }: { orgName?: string; templateId
       setEditForm(form);
       setEditRunMode(runMode);
       setEditPrompts(prompts);
-      setEditOpened({ ...templateEdit(form, runMode, prompts), playbook_id: template.playbook_id });
+      setEditOpened({ ...templateEdit(form, runMode, prompts, template.launch_on_inventory_change !== undefined), playbook_id: template.playbook_id });
       setEditPlaybookSelection(template.playbook_id ? { kind: 'registered', playbookId: template.playbook_id } : null);
     }
   }
@@ -493,7 +501,10 @@ function JobTemplatePage({ orgName, templateId }: { orgName?: string; templateId
     try {
       // A repository-file selection registers the playbook now (find-or-create).
       const { playbookId } = await resolvePlaybookSelection(orgName || '', editPlaybookSelection, template.project_id);
-      const edit: TemplateEdit = { ...templateEdit(editForm, editRunMode, editPrompts), playbook_id: playbookId };
+      const edit: TemplateEdit = { ...templateEdit(editForm, editRunMode, editPrompts, template.launch_on_inventory_change !== undefined), playbook_id: playbookId };
+      if (template.launch_on_inventory_change !== undefined) {
+        edit.launch_on_inventory_change = editForm.launch_on_inventory_change && !editInventoryNotVcs;
+      }
       // An emptied field differs from what it held, so it is sent empty and cleared.
       const updateData: Partial<TemplateEdit> = Object.fromEntries(
         Object.entries(edit).filter(([key, value]) => value !== editOpened[key as keyof TemplateEdit]),
@@ -644,6 +655,9 @@ function JobTemplatePage({ orgName, templateId }: { orgName?: string; templateId
     ['Concurrent jobs', template.allow_simultaneous ? 'allowed' : 'not allowed'],
     ['Provisioning callbacks', template.allow_callbacks ? 'on' : 'off'],
     ['Launch on push', template.launch_on_webhook ? 'on' : 'off'],
+    ...(template.launch_on_inventory_change !== undefined
+      ? [['Launch on inventory change', template.launch_on_inventory_change ? 'on' : 'off'] as [string, React.ReactNode]]
+      : []),
     ['Job retention', template.retention_days == null ? <>organization default</> : `${template.retention_days} days`],
     ['Runs on', <>{poolName === null ? 'hosted capacity' : (poolName ?? '')}{inherited(effective?.agent_pool_id?.level)}</>],
     ['Run image', <>{runImageLabel(runImages, effective?.run_image_id?.value ?? null)}{inherited(effective?.run_image_id?.level)}</>],
@@ -698,6 +712,9 @@ function JobTemplatePage({ orgName, templateId }: { orgName?: string; templateId
             canEdit={canManageJobTemplates}
             onEdit={() => setEditDialogOpen(true)}
           />
+        )}
+        {template.launch_on_inventory_change !== undefined && template.inventory_change_launch_error && (
+          <InventoryLaunchError error={template.inventory_change_launch_error} />
         )}
 
         <IdentityCard
@@ -1234,6 +1251,25 @@ function JobTemplatePage({ orgName, templateId }: { orgName?: string; templateId
                 onCheckedChange={(checked) => setEditForm({ ...editForm, launch_on_webhook: checked })}
               />
             </div>
+            {template.launch_on_inventory_change !== undefined && (
+              <div className="flex items-center justify-between rounded-md border p-3">
+                <div className="min-w-0">
+                  <Label htmlFor="launch_on_inventory_change">Launch when the inventory changes</Label>
+                  <FieldHint id="launch_on_inventory_change_hint" size="sm">
+                    {editInventoryNotVcs
+                      ? 'Needs an inventory synced from a repository.'
+                      : "Runs this template after a commit changes its repository inventory's hosts or variables."}
+                  </FieldHint>
+                </div>
+                <Switch
+                  id="launch_on_inventory_change"
+                  aria-describedby="launch_on_inventory_change_hint"
+                  checked={editForm.launch_on_inventory_change && !editInventoryNotVcs}
+                  disabled={editInventoryNotVcs}
+                  onCheckedChange={(checked) => setEditForm({ ...editForm, launch_on_inventory_change: checked })}
+                />
+              </div>
+            )}
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-2">
                 <Label htmlFor="tags">Tags</Label>

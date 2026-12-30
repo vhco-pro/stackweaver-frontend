@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ansibleInventorySyncsApi } from '@/api/ansible';
+import { shortSha } from '@/components/ansible/playbook-detail/model';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
@@ -25,6 +26,8 @@ interface SyncRun {
   id: string;
   status: string;
   triggeredBy: string;
+  /** The commit an applied file sync brought; empty for any other sync. */
+  commit: string;
   hostsDiscovered: number;
   groupsDiscovered: number;
   sourceName?: string;
@@ -64,6 +67,7 @@ export function InventorySyncsCard({ inventoryId }: InventorySyncsCardProps) {
         id: r.id,
         status: (r.attributes?.status as string) || '',
         triggeredBy: (r.attributes?.['triggered-by'] as string) || 'manual',
+        commit: (r.attributes?.commit as string | undefined) ?? '',
         hostsDiscovered: (r.attributes?.['hosts-discovered'] as number) || 0,
         groupsDiscovered: (r.attributes?.['groups-discovered'] as number) || 0,
         sourceName: r.attributes?.['source-name'] as string | undefined,
@@ -129,7 +133,8 @@ export function InventorySyncsCard({ inventoryId }: InventorySyncsCardProps) {
               <div key={sync.id}>
                 <button
                   type="button"
-                  className="flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-3 text-left text-sm hover:bg-muted/50"
+                  data-testid={`inventory-sync-${sync.id}`}
+                  className="flex w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4 px-4 py-3 text-left text-sm hover:bg-muted/50"
                   onClick={() => { setSelectedSyncId(sync.id); }}
                 >
                   <div className="flex items-center gap-3 min-w-0">
@@ -137,7 +142,8 @@ export function InventorySyncsCard({ inventoryId }: InventorySyncsCardProps) {
                     <span className="truncate font-medium">{sync.sourceName || 'Inventory file'}</span>
                     <Badge variant="secondary" className="shrink-0">{sync.triggeredBy}</Badge>
                   </div>
-                  <div className="flex shrink-0 items-center gap-4 text-muted-foreground">
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground sm:shrink-0 sm:flex-nowrap">
+                    {sync.commit && <span className="font-mono text-xs" title={sync.commit}>{shortSha(sync.commit)}</span>}
                     <span>{sync.hostsDiscovered} hosts</span>
                     <span>{formatDuration(sync.startedAt, sync.finishedAt)}</span>
                     <span>{sync.createdAt ? new Date(sync.createdAt).toLocaleString() : ''}</span>

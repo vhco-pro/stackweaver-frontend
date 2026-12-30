@@ -656,7 +656,9 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
     setEditForm(form);
     setOpenedForm(form);
     setInlineDescription(inventory.description || '');
-    if (inventory.type === 'dynamic') {
+    if (inventory.type !== 'static' && searchParams.get('tab') === 'syncs') {
+      setActiveTab('syncs'); // a job links to the sync history that explains it
+    } else if (inventory.type === 'dynamic') {
       setActiveTab('sources');
     }
     if (hasAzureOIDC) {

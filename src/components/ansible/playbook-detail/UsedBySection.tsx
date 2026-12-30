@@ -106,19 +106,32 @@ export function UsedBySection({
                 </TableCell>
                 <TableCell className={cn(td, `whitespace-nowrap ${pageText.bodySm}`)}>
                   {phoneLabel('Next')}
-                  {next ? (
-                    <span className="inline-flex items-center gap-1.5" title={next.next_run_at}>
-                      <CalendarClock aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />
-                      {formatWhen(next.next_run_at)}
-                      <span className="text-muted-foreground">{next.timezone}</span>
-                    </span>
-                  ) : t.launch_on_webhook ? (
-                    <span className="inline-flex items-center gap-1.5">
-                      <Zap aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />
-                      On push to {branch}
-                    </span>
+                  {!t.enabled ? (
+                    <span className="text-muted-foreground">Disabled</span>
                   ) : (
-                    <span className="text-muted-foreground">Manual</span>
+                    <span className="inline-flex flex-col items-start gap-1">
+                      {next ? (
+                        <span className="inline-flex items-center gap-1.5" title={next.next_run_at}>
+                          <CalendarClock aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />
+                          {formatWhen(next.next_run_at)}
+                          <span className="text-muted-foreground">{next.timezone}</span>
+                        </span>
+                      ) : t.launch_on_webhook && (
+                        <span className="inline-flex items-center gap-1.5">
+                          <Zap aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />
+                          On push to {branch}
+                        </span>
+                      )}
+                      {t.launch_on_inventory_change && (
+                        <span className="inline-flex items-center gap-1.5">
+                          <Zap aria-hidden="true" className="h-3.5 w-3.5 text-muted-foreground" />
+                          On inventory change
+                        </span>
+                      )}
+                      {!next && !t.launch_on_webhook && !t.launch_on_inventory_change && (
+                        <span className="text-muted-foreground">Manual</span>
+                      )}
+                    </span>
                   )}
                 </TableCell>
                 <TableCell className={cn(td, tdRight, 'text-right max-sm:row-span-4')}>

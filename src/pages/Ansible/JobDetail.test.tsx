@@ -11,7 +11,7 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { ansibleInventoriesApi, ansibleJobsApi, ansiblePlaybooksApi, ansibleWorkflowsApi } from '@/api/ansible';
+import { ansibleInventoriesApi, ansibleInventorySyncsApi, ansibleJobsApi, ansiblePlaybooksApi, ansibleWorkflowsApi } from '@/api/ansible';
 import { toast } from '@/lib/toast';
 import { parseJobDocument } from '@/utils/ansible-jsonapi';
 import JobDetail from './JobDetail';
@@ -26,6 +26,7 @@ vi.mock('@/api/ansible', () => ({
   },
   ansiblePlaybooksApi: { get: vi.fn().mockRejectedValue(new Error('not needed')) },
   ansibleInventoriesApi: { get: vi.fn().mockRejectedValue(new Error('not needed')) },
+  ansibleInventorySyncsApi: { get: vi.fn() },
   ansibleWorkflowsApi: { getJob: vi.fn() },
 }));
 
@@ -96,6 +97,21 @@ it('shows exact extra vars again when returning to the cached job', async () => 
   await user.click(await screen.findByRole('link', { name: 'Return to job' }));
   expect(await openExtraVars()).toBe(vars);
   expect(ansibleJobsApi.get).toHaveBeenCalledTimes(1);
+});
+
+it.each([{}, { region: 'eu' }])('shows the withheld notice with visible extra variables %j', async (visible) => {
+  vi.mocked(ansibleJobsApi.get).mockResolvedValue({
+    data: finishedJob({ 'extra-vars': visible, 'extra-vars-withheld': true }),
+  });
+  vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
+  renderPage();
+  await userEvent.click(await screen.findByRole('tab', { name: 'Details' }));
+  expect(screen.getByText('Some variables are hidden based on your access to variable sets. The job still uses them.')).toBeVisible();
+  if ('region' in visible) {
+    expect(screen.getByRole('region', { name: 'Extra variables' })).toHaveTextContent('region');
+  } else {
+    expect(screen.queryByRole('region', { name: 'Extra variables' })).not.toBeInTheDocument();
+  }
 });
 
 describe('JobDetail inventory sync warnings', () => {
@@ -340,6 +356,48 @@ describe('JobDetail running job duration', () => {
   });
 });
 
+describe('JobDetail started by an inventory change (#1398, AC-11)', () => {
+  const triggered = (syncId?: string) => {
+    const job = finishedJob({ 'job-type': 'run' });
+    return { ...job, relationships: { ...job.relationships, ...(syncId ? { 'inventory-sync': { data: { id: syncId, type: 'inventory-syncs' } } } : {}) } };
+  };
+  const openDetails = async () => {
+    renderPage();
+    await screen.findByText('deploy web');
+    await userEvent.setup().click(screen.getByRole('tab', { name: /details/i }));
+  };
+  beforeEach(() => {
+    vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
+    vi.mocked(ansibleInventorySyncsApi.get).mockReset();
+    vi.mocked(ansibleInventoriesApi.get).mockResolvedValue({ data: { id: 'inv-1', type: 'ansible-inventories', attributes: { name: 'production' } } });
+  });
+
+  it('names the inventory and the commit and links to the sync history', async () => {
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: triggered('sync-1') });
+    vi.mocked(ansibleInventorySyncsApi.get).mockResolvedValue({
+      data: { id: 'sync-1', type: 'inventory-syncs', attributes: { commit: '4f2c9e1a7b3d5e8f0a1b2c3d4e5f6a7b8c9d0e1f' } },
+    });
+    await openDetails();
+    const link = await screen.findByRole('link', { name: 'Change to production at 4f2c9e1' });
+    expect(link).toHaveAttribute('href', '/app/acme/ansible/inventories/inv-1?tab=syncs');
+    expect(ansibleInventorySyncsApi.get).toHaveBeenCalledWith('sync-1');
+  });
+
+  it('leaves the commit out when the sync is gone', async () => {
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: triggered('sync-1') });
+    vi.mocked(ansibleInventorySyncsApi.get).mockRejectedValue(new Error('Not Found'));
+    await openDetails();
+    expect(await screen.findByRole('link', { name: 'Change to production' })).toBeInTheDocument();
+  });
+
+  it('shows no such row for a job without the relationship', async () => {
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: triggered() });
+    await openDetails();
+    expect(await screen.findByText('Started', { selector: 'dt' })).toBeInTheDocument();
+    expect(screen.queryByText('Started by', { selector: 'dt' })).not.toBeInTheDocument();
+    expect(ansibleInventorySyncsApi.get).not.toHaveBeenCalled();
+  });
+});
 // #1376, AC-12: a check or syntax job is marked as one, and the details name where its pool came
 // from. A job from before the pool source was stored shows its pool alone.
 describe('JobDetail job type and pool source', () => {
@@ -665,6 +723,7 @@ describe('JobDetail launch', () => {
     ['scheduled', 'Launched by a schedule'],
     ['workflow', 'Launched by a workflow'],
     ['webhook', 'Launched by a push'],
+    ['inventory-change', 'Launched by an inventory change'],
     ['callback', 'Launched by a provisioning callback'],
     ['x', 'Unknown'],
     ['', 'Unknown'],

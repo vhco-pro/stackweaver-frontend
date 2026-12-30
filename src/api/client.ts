@@ -463,6 +463,8 @@ export interface Workspace extends RepositoryIdentity {
   auto_queue_runs?: boolean;
   auto_apply?: boolean;
   auto_apply_policy?: AutoApplyPolicy;
+  /** Whether runs queued by a run trigger apply without a confirmation (TFE auto-apply-run-trigger). */
+  auto_apply_run_trigger?: boolean;
   plan_expiry_hours?: number;
   // Whether destroy plans can be queued on the workspace (on unless turned off). The API refuses
   // a destroy run when it is false, and the new-run dialog disables its Destroy choice.
@@ -935,6 +937,12 @@ export const projectsApi = {
         `/organizations/${encodeURIComponent(organizationName)}/projects?filter[permissions][update]=true&page[number]=${page}&page[size]=${pageSize}`));
     return items.map(projectFromJsonApi);
   },
+  listVariableSetOwners: async (organizationName: string): Promise<Pick<Project, 'id' | 'name'>[]> => {
+    const { items } = await fetchAllPages((page, pageSize) =>
+      apiClient.get<JsonApiListResponse>(
+        `/organizations/${encodeURIComponent(organizationName)}/projects?filter[permissions][create-variable-sets]=true&page[number]=${page}&page[size]=${pageSize}`));
+    return items.map(item => ({ id: item.id, name: item.attributes?.name ?? '' }));
+  },
   get: (organizationName: string, projectName: string) =>
     apiClient.get<{ data: JsonApiResource }>(`/organizations/${encodeURIComponent(organizationName)}/projects/${encodeURIComponent(projectName)}`).then(res => projectFromJsonApi(res.data)),
   getById: (projectId: string) =>
@@ -1047,6 +1055,7 @@ function workspaceFromJsonApi(item: JsonApiResource, included?: JsonApiResource[
     auto_queue_runs: attrs['auto-queue-runs'] as boolean | undefined,
     auto_apply: attrs['auto-apply'] as boolean | undefined,
     auto_apply_policy: attrs['auto-apply-policy'] as AutoApplyPolicy | undefined,
+    auto_apply_run_trigger: attrs['auto-apply-run-trigger'] as boolean | undefined,
     plan_expiry_hours: attrs['plan-expiry-hours'] as number | undefined,
     allow_destroy_plan: attrs['allow-destroy-plan'] as boolean | undefined,
     execution_mode: attrs['execution-mode'] ? String(attrs['execution-mode']) : undefined,
@@ -1329,6 +1338,7 @@ export const workspacesApi = {
     terraform_version?: string | null;
     auto_queue_runs?: boolean;
     auto_apply?: boolean;
+    auto_apply_run_trigger?: boolean;
     auto_apply_policy?: AutoApplyPolicy;
     plan_expiry_hours?: number;
     allow_destroy_plan?: boolean;
@@ -1358,6 +1368,7 @@ export const workspacesApi = {
           ...(data.working_directory !== undefined && { 'working-directory': data.working_directory }),
           ...(data.auto_queue_runs !== undefined && { 'auto-queue-runs': data.auto_queue_runs }),
           ...(data.auto_apply !== undefined && { 'auto-apply': data.auto_apply }),
+          ...(data.auto_apply_run_trigger !== undefined && { 'auto-apply-run-trigger': data.auto_apply_run_trigger }),
           ...(data.auto_apply_policy !== undefined && { 'auto-apply-policy': data.auto_apply_policy }),
           ...(data.plan_expiry_hours !== undefined && { 'plan-expiry-hours': data.plan_expiry_hours }),
           ...(data.allow_destroy_plan !== undefined && { 'allow-destroy-plan': data.allow_destroy_plan }),
@@ -3145,6 +3156,7 @@ export interface VariableSet {
   description?: string;
   scope: 'organization' | 'workspace';
   priority?: boolean; // TFE priority field - when true, overrides other variables
+  project_id?: string;
   variables?: VariableSetVariable[];
   projects?: Project[];
   workspaces?: Workspace[];
@@ -3281,168 +3293,77 @@ export const variablesApi = {
     apiClient.get<{ meta?: { 'platform-variable-keys'?: string[] } }>(`/workspaces/${workspaceId}/platform-variables`).then(res => res.meta?.['platform-variable-keys'] ?? []),
 };
 
+function variableSetFromResource(item: JsonApiResource): VariableSet {
+  const parent = getRelationship(item, 'parent');
+  const variableSet: VariableSet = {
+    id: item.id,
+    organization_id: '', // Will be set from organization context
+    name: item.attributes?.name || '',
+    description: item.attributes?.description || '',
+    // TFE uses "global" instead of "scope"
+    scope: (item.attributes?.global ? 'organization' : 'workspace'),
+    priority: item.attributes?.priority || false, // TFE priority field
+    project_id: parent?.type === 'projects' ? parent.id : undefined,
+    created_at: item.attributes?.created_at || '',
+    updated_at: item.attributes?.updated_at || '',
+  };
+
+  // The API embeds variables, while attachment relationships can contain only identifiers.
+  const variables = getRelationships(item, 'vars') as JsonApiResource[];
+  type Attachment = JsonApiResourceIdentifier & { attributes?: { name?: string; description?: string } };
+  const projects = getRelationships(item, 'projects') as Attachment[];
+  const workspaces = getRelationships(item, 'workspaces') as Attachment[];
+
+  variableSet.variables = variables.map(v => ({
+    id: v.id,
+    variable_set_id: item.id,
+    key: v.attributes?.key || '',
+    value: v.attributes?.value || '',
+    description: v.attributes?.description || '',
+    category: v.attributes?.category || 'terraform',
+    hcl: v.attributes?.hcl || false,
+    sensitive: v.attributes?.sensitive || false,
+    encrypted: false, // Legacy field
+    created_at: '',
+    updated_at: '',
+  }));
+  variableSet.projects = projects.map(p => ({
+    id: p.id,
+    organization_id: '',
+    name: p.attributes?.name || '',
+    description: p.attributes?.description || '',
+    created_at: '',
+    updated_at: '',
+  }));
+  variableSet.workspaces = workspaces.map(w => ({
+    id: w.id,
+    name: w.attributes?.name || '',
+    description: w.attributes?.description || '',
+    project_id: '',
+    vcs_repository: '',
+    vcs_branch: '',
+    execution_mode: '',
+    auto_apply: false,
+    created_at: '',
+    updated_at: '',
+  }));
+  return variableSet;
+}
+
 export const variableSetsApi = {
-  // TFE-compatible: List variable sets
-  // TFE spec: GET /api/v2/organizations/:organization_name/varsets
-  // Reference: https://developer.hashicorp.com/terraform/enterprise/api-docs/variable-sets#list-variable-sets
-  list: (organizationName: string) => {
-    type VariableSetListResponse = JsonApiResource & {
-      relationships?: {
-        vars?: { data: Array<{ id: string; type: string; attributes: { key: string; value: string; sensitive: boolean; category: string; hcl: boolean; description?: string } }> };
-        projects?: { data: Array<{ id: string; type: string; attributes: { name: string; description?: string } }> };
-        workspaces?: { data: Array<{ id: string; type: string; attributes: { name: string; description?: string } }> };
-      };
-    };
-    return apiClient.get<{ data: Array<VariableSetListResponse> }>(`/organizations/${encodeURIComponent(organizationName)}/varsets`).then(res => {
-      // Parse JSON:API response to VariableSet format
-      return (res.data || []).map((item: VariableSetListResponse) => {
-        const variableSet: VariableSet = {
-          id: item.id,
-          organization_id: '', // Will be set from organization context
-          name: item.attributes?.name || '',
-          description: item.attributes?.description || '',
-          // TFE uses "global" instead of "scope"
-          scope: (item.attributes?.global ? 'organization' : 'workspace'),
-          priority: item.attributes?.priority || false, // TFE priority field
-          variables: [],
-          projects: [],
-          workspaces: [],
-          created_at: item.attributes?.created_at || '',
-          updated_at: item.attributes?.updated_at || '',
-        };
-
-        // Parse relationships
-        if (item.relationships) {
-          // TFE uses "vars" not "variables" in relationships
-          if (item.relationships.vars?.data) {
-            variableSet.variables = (item.relationships.vars.data as unknown as JsonApiResource[]).map((v: JsonApiResource) => ({
-              id: v.id,
-              variable_set_id: item.id,
-              key: v.attributes?.key || '',
-              value: v.attributes?.value || '',
-              sensitive: v.attributes?.sensitive || false,
-              encrypted: false, // Legacy field
-              category: v.attributes?.category || 'terraform',
-              hcl: v.attributes?.hcl || false,
-              description: v.attributes?.description || '',
-              created_at: '',
-              updated_at: '',
-            }));
-          }
-          if (item.relationships.projects?.data) {
-            variableSet.projects = item.relationships.projects.data.map((p) => {
-              const project: Project = {
-                id: p.id,
-                organization_id: '', // Will be set from context
-                name: p.attributes?.name || '',
-                description: p.attributes?.description || '',
-                created_at: '',
-                updated_at: '',
-              };
-              return project;
-            });
-          }
-          if (item.relationships.workspaces?.data) {
-            variableSet.workspaces = item.relationships.workspaces.data.map((w) => {
-              const workspace: Workspace = {
-                id: w.id,
-                name: w.attributes?.name || '',
-                description: w.attributes?.description || '',
-                project_id: '',
-                vcs_repository: '',
-                vcs_branch: '',
-                execution_mode: '',
-                auto_apply: false,
-                created_at: '',
-                updated_at: '',
-              };
-              return workspace;
-            });
-          }
-        }
-        return variableSet;
-      });
-    });
+  list: (organizationName: string) =>
+    apiClient.get<JsonApiListResponse<JsonApiResource>>(`/organizations/${encodeURIComponent(organizationName)}/varsets`)
+      .then(res => (res.data ?? []).map(variableSetFromResource)),
+  listForWorkspace: async (workspaceId: string) => {
+    const { items } = await fetchAllPages((page, size) =>
+      apiClient.get<JsonApiListResponse<JsonApiResource>>(
+        `/workspaces/${encodeURIComponent(workspaceId)}/varsets?page[number]=${page}&page[size]=${size}`,
+      ),
+    );
+    return items.map(variableSetFromResource);
   },
-  get: (_organizationName: string, id: string) => {
-    type VariableSetResponse = JsonApiResource & {
-      relationships?: {
-        vars?: { data: Array<{ id: string; type: string; attributes: { key: string; value: string; sensitive: boolean; encrypted: boolean; category: string; description?: string; hcl?: boolean } }> };
-        projects?: { data: Array<{ id: string; type: string; attributes: { name: string; description?: string } }> };
-        workspaces?: { data: Array<{ id: string; type: string; attributes: { name: string; description?: string } }> };
-      };
-    };
-    // TFE spec: GET /api/v2/varsets/:varset_id
-    return apiClient.get<{ data: VariableSetResponse }>(`/varsets/${id}`).then(res => {
-      const item = res.data;
-      // Parse JSON:API response to VariableSet format
-      const variableSet: VariableSet = {
-        id: item.id,
-        organization_id: '', // Will be set from organization context
-        name: item.attributes?.name || '',
-        description: item.attributes?.description || '',
-        // TFE uses "global" instead of "scope"
-        scope: (item.attributes?.global ? 'organization' : 'workspace'),
-        priority: item.attributes?.priority || false, // TFE priority field
-        variables: [],
-        projects: [],
-        workspaces: [],
-        created_at: item.attributes?.created_at || '',
-        updated_at: item.attributes?.updated_at || '',
-      };
-
-      // Parse relationships if present
-      if (item.relationships) {
-        // TFE uses "vars" not "variables" in relationships
-        if (item.relationships.vars?.data) {
-            variableSet.variables = (item.relationships.vars.data as unknown as JsonApiResource[]).map((v: JsonApiResource) => ({
-              id: v.id,
-              variable_set_id: item.id,
-              key: v.attributes?.key || '',
-              value: v.attributes?.value || '',
-              description: v.attributes?.description || '',
-              category: v.attributes?.category || 'terraform',
-              hcl: v.attributes?.hcl || false,
-              sensitive: v.attributes?.sensitive || false,
-              encrypted: false, // Legacy field
-              created_at: '',
-              updated_at: '',
-            }));
-        }
-        if (item.relationships.projects?.data) {
-          variableSet.projects = item.relationships.projects.data.map((p) => {
-            const project: Project = {
-              id: p.id,
-              organization_id: '', // Will be set from context
-              name: p.attributes?.name || '',
-              description: p.attributes?.description || '',
-              created_at: '',
-              updated_at: '',
-            };
-            return project;
-          });
-        }
-        if (item.relationships.workspaces?.data) {
-          variableSet.workspaces = item.relationships.workspaces.data.map((w) => {
-            const workspace: Workspace = {
-              id: w.id,
-              name: w.attributes?.name || '',
-              description: w.attributes?.description || '',
-              project_id: '',
-              vcs_repository: '',
-              vcs_branch: '',
-              execution_mode: '',
-              auto_apply: false,
-              created_at: '',
-              updated_at: '',
-            };
-            return workspace;
-          });
-        }
-      }
-      return variableSet;
-    });
-  },
+  get: (_organizationName: string, id: string) =>
+    apiClient.get<JsonApiResponse<JsonApiResource>>(`/varsets/${id}`).then(res => variableSetFromResource(res.data)),
   create: (organizationName: string, data: {
     name: string;
     description?: string;
@@ -3450,10 +3371,11 @@ export const variableSetsApi = {
     priority?: boolean;
     parentType?: 'organizations' | 'projects';
     parentId?: string;
+    projectIds?: string[];
+    workspaceIds?: string[];
+    variables?: Pick<VariableSetVariable, 'key' | 'value' | 'sensitive' | 'category' | 'description'>[];
   }) => {
     // TFE spec: POST /api/v2/organizations/:organization_name/varsets
-    // Parent is inferred from context: creating from org settings = org-owned
-    // If parentType is not provided, default to organization-owned
     const parentType = data.parentType || 'organizations';
     const parentId = data.parentId || organizationName;
     
@@ -3473,6 +3395,15 @@ export const variableSetsApi = {
               id: parentId,
             },
           },
+          ...(data.projectIds?.length && {
+            projects: { data: data.projectIds.map(id => ({ id, type: 'projects' })) },
+          }),
+          ...(data.workspaceIds?.length && {
+            workspaces: { data: data.workspaceIds.map(id => ({ id, type: 'workspaces' })) },
+          }),
+          ...(data.variables?.length && {
+            vars: { data: data.variables.map(attributes => ({ type: 'vars', attributes })) },
+          }),
         },
       },
     }).then(res => res.data);
@@ -3484,11 +3415,27 @@ export const variableSetsApi = {
     priority?: boolean;
     parentType?: 'organizations' | 'projects';
     parentId?: string;
-  }) =>
-    // TFE spec: PATCH /api/v2/varsets/:varset_id
-    // Note: Parent cannot be changed in TFE - it's inferred from creation context
-    // Only send parent if explicitly provided (for future project settings support)
-    apiClient.patch<{ data: VariableSet }>(`/varsets/${id}`, {
+    projectIds?: string[];
+    workspaceIds?: string[];
+    expectedProjectIds?: string[];
+    expectedWorkspaceIds?: string[];
+  }) => {
+    const relationships = {
+      ...(data.parentType && data.parentId && {
+        parent: { data: { type: data.parentType, id: data.parentId } },
+      }),
+      ...(data.projectIds !== undefined && {
+        projects: { data: data.projectIds.map(id => ({ id, type: 'projects' })) },
+      }),
+      ...(data.workspaceIds !== undefined && {
+        workspaces: { data: data.workspaceIds.map(id => ({ id, type: 'workspaces' })) },
+      }),
+    };
+    const meta = {
+      ...(data.expectedProjectIds !== undefined && { 'expected-project-ids': data.expectedProjectIds }),
+      ...(data.expectedWorkspaceIds !== undefined && { 'expected-workspace-ids': data.expectedWorkspaceIds }),
+    };
+    return apiClient.patch<{ data: VariableSet }>(`/varsets/${id}`, {
       data: {
         type: 'varsets', // TFE uses "varsets" not "variable-sets"
         attributes: {
@@ -3497,20 +3444,11 @@ export const variableSetsApi = {
           ...(data.scope && { global: data.scope === 'organization' }), // TFE uses "global" instead of "scope"
           ...(data.priority !== undefined && { priority: data.priority }),
         },
-        // Only include parent relationship if explicitly provided (for future project settings)
-        // In TFE, parent cannot be changed after creation
-        ...(data.parentType && data.parentId ? {
-          relationships: {
-            parent: {
-              data: {
-                type: data.parentType,
-                id: data.parentId,
-              },
-            },
-          },
-        } : {}),
+        ...(Object.keys(relationships).length > 0 && { relationships }),
+        ...(Object.keys(meta).length > 0 && { meta }),
       },
-    }).then(res => res.data),
+    }).then(res => res.data);
+  },
   delete: (_organizationName: string, id: string) =>
     // TFE spec: DELETE /api/v2/varsets/:varset_id
     apiClient.delete(`/varsets/${id}`),
@@ -4906,10 +4844,13 @@ export const registryApi = {
     // The go-tfe surface is /organizations/:name/registry-providers, not .../registry/providers.
     // #446 moved it there and reshaped the resource; the client was never updated, so every one
     // of these calls 404'd and the Providers page rendered empty (#772).
-    list: (organizationName: string) =>
-      apiClient.get<{ data: JsonApiResource[] }>(
-        `/organizations/${encodeURIComponent(organizationName)}/registry-providers`
-      ).then(res => (res.data || []).map(toProvider)),
+    list: async (organizationName: string) => {
+      const path = `/organizations/${encodeURIComponent(organizationName)}/registry-providers`;
+      const { items } = await fetchAllPages((page, pageSize) =>
+        apiClient.get<JsonApiListResponse>(`${path}?page%5Bnumber%5D=${page}&page%5Bsize%5D=${pageSize}`),
+      );
+      return items.map(toProvider);
+    },
 
     // A provider is addressed by the composite (registry_name, namespace, name). The name alone
     // is not unique: the same name can exist under `private` and under `public`.

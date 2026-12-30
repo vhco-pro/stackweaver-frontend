@@ -12,6 +12,7 @@ const LAUNCH_WORDS = new Map<string, string>([
   ['scheduled', 'Launched by a schedule'],
   ['workflow', 'Launched by a workflow'],
   ['webhook', 'Launched by a push'],
+  ['inventory-change', 'Launched by an inventory change'],
   ['callback', 'Launched by a provisioning callback'],
 ]);
 

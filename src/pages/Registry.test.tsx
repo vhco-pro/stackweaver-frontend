@@ -164,3 +164,24 @@ describe('Registry: a module row', () => {
     expect(screen.queryByText('a minute ago')).not.toBeInTheDocument();
   });
 });
+
+describe('Registry module read failure', () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.mocked(organizationsApi.list).mockResolvedValue(responseFor());
+  });
+
+  afterEach(() => {
+    for (const client of clients.splice(0)) client.clear();
+  });
+
+  it('offers a retry instead of saying that there are no modules', async () => {
+    vi.mocked(registryApi.modules.list).mockRejectedValueOnce(new Error('page two failed'))
+      .mockImplementation(orgName => Promise.resolve([moduleFor(orgName)]));
+    renderRegistry(newClient(true), ['/app/bravo/registry']);
+    expect(await screen.findByText('Could not load modules')).toBeInTheDocument();
+    expect(screen.queryByText('No Modules Found')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { name: 'bravo-module' })).toBeInTheDocument();
+  });
+});

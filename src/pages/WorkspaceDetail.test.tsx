@@ -376,3 +376,54 @@ it('opens the Team access tab from the workspace URL', async () => {
   expect(get).toHaveBeenCalledWith('/workspaces/ws-one/effective-team-access');
   expect(screen.queryByRole('button', { name: 'Add team' })).not.toBeInTheDocument();
 });
+
+it('shows only the sets returned for this workspace, with their owner, attachments and priority', async () => {
+  const set = (id: string, parentType: string, parentId: string, projectIds: string[], workspaceIds: string[]) => ({
+    id, type: 'varsets', attributes: { name: id, priority: true },
+    relationships: {
+      parent: { data: { type: parentType, id: parentId } },
+      projects: { data: projectIds.map(id => ({ id, type: 'projects' })) },
+      workspaces: { data: workspaceIds.map(id => ({ id, type: 'workspaces' })) },
+    },
+  });
+  vi.spyOn(apiClient, 'get').mockImplementation(path => {
+    if (path === '/organizations/acme/workspaces/sample') {
+      return Promise.resolve({ data: { id: 'ws-one', type: 'workspaces', attributes: { name: 'sample' } } });
+    }
+    if (path.startsWith('/workspaces/ws-one/varsets?')) {
+      const page = new URL(path, 'https://stackweaver.example').searchParams.get('page[number]');
+      return Promise.resolve(page === '1' ? {
+        data: [set('Project defaults', 'projects', 'prj-1', ['prj-1'], ['ws-one', 'ws-two'])],
+        meta: { pagination: { 'next-page': 2 } },
+      } : {
+        data: [set('Shared credentials', 'organizations', 'acme', [], ['ws-one'])],
+        meta: { pagination: { 'next-page': null } },
+      });
+    }
+    if (path === '/organizations/acme/varsets') {
+      return Promise.resolve({ data: [set('Detached', 'projects', 'prj-1', [], [])] });
+    }
+    return Promise.resolve({ data: [] });
+  });
+
+  renderWorkspace({ seedWorkspace: false });
+  await userEvent.click(await screen.findByRole('tab', { name: 'Variables' }));
+  expect(await screen.findByText('Project defaults')).toBeVisible();
+  expect(screen.getByText('Owned by project')).toBeVisible();
+  expect(screen.getByText('1 project, 2 workspaces')).toBeVisible();
+  expect(screen.getByText('Shared credentials')).toBeVisible();
+  expect(screen.getByText('Owned by organization')).toBeVisible();
+  expect(screen.queryByText('Detached')).not.toBeInTheDocument();
+  expect(screen.getByText(/unless that set has priority/)).toBeVisible();
+});
+
+it.each([[true, 'On'], [false, 'Off']])('shows a stored run-trigger auto-apply of %s', async (stored, label) => {
+  vi.spyOn(apiClient, 'get').mockImplementation(path => {
+    if (path === '/organizations/acme/workspaces/sample') {
+      return Promise.resolve({ data: { id: 'ws-one', type: 'workspaces', attributes: { name: 'sample', 'auto-apply-run-trigger': stored } } });
+    }
+    return Promise.resolve({ data: [] });
+  });
+  renderWorkspace({ seedWorkspace: false });
+  expect(await screen.findByText(`Auto-apply run triggers: ${label}`)).toBeInTheDocument();
+});

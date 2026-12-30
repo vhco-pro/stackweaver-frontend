@@ -372,6 +372,13 @@ export interface AnsibleJobTemplate {
   job_slice_count: number;
   allow_callbacks: boolean;
   launch_on_webhook: boolean;
+  /**
+   * Whether a commit that changes the template's VCS inventory launches it; undefined when the API
+   * does not know the setting, and then nothing about it is shown or sent.
+   */
+  launch_on_inventory_change?: boolean;
+  /** Why the last launch an inventory change started was refused; null when it was not. */
+  inventory_change_launch_error?: { message: string; at: string } | null;
   host_config_key?: string;
   /**
    * The template's job type and whether a launch may change it or diff mode (#1376). The job type
@@ -444,6 +451,7 @@ export interface CreateJobTemplateInput {
   job_slice_count?: number;
   allow_callbacks?: boolean;
   launch_on_webhook?: boolean;
+  launch_on_inventory_change?: boolean;
   /** Sent only to an API that reports a template's job type (#1376). */
   job_type?: AnsibleTemplateJobType;
   diff_mode?: boolean;
@@ -478,6 +486,8 @@ export interface AnsibleJob {
   job_template_id?: string;
   /** The schedule that started the job, by cron or Run now (the `schedule` relationship). */
   schedule_id?: string;
+  /** The inventory sync whose applied change started the job (the `inventory-sync` relationship). */
+  inventory_sync_id?: string;
   /** The slot the schedule's tick dispatched the job for; null for Run now. */
   scheduled_for?: string | null;
   /** How the job was launched, such as `manual`; undefined when the API does not report it. */
@@ -489,6 +499,7 @@ export interface AnsibleJob {
   name: string;
   status: AnsibleJobStatus;
   extra_vars?: Record<string, unknown>;
+  extra_vars_withheld?: boolean;
   limit?: string;
   tags?: string;
   skip_tags?: string;
@@ -1248,6 +1259,7 @@ export const ansibleJobTemplatesApi = {
             verbosity: data.verbosity ?? 0,
             forks: data.forks ?? 0,
             'become-enabled': data.become ?? false,
+            'launch-on-inventory-change': data.launch_on_inventory_change,
             ...templateRunModeAttributes(data),
           },
           relationships: {
@@ -1318,6 +1330,7 @@ export const ansibleJobTemplatesApi = {
             'job-slice-count': data.job_slice_count,
             'allow-callbacks': data.allow_callbacks,
             'launch-on-webhook': data.launch_on_webhook,
+            'launch-on-inventory-change': data.launch_on_inventory_change,
             ...templateRunModeAttributes(data),
           },
           ...(data.playbook_id !== undefined || data.inventory_id !== undefined || data.credential_ids !== undefined || data.agent_pool_id !== undefined ? {

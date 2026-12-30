@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { ReadError } from '@/components/layout/ReadError';
 import { Link, Navigate, useParams, useNavigate } from 'react-router-dom';
 import { Package, Plus, Clock, Download, GitBranch, ChevronDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -220,6 +221,8 @@ export default function Registry() {
             <div className="flex items-center justify-center py-12">
               <div className="text-muted-foreground">Loading modules...</div>
             </div>
+          ) : loadFailed && modules.length === 0 ? (
+            <ReadError message="Could not load modules" retry={() => { void refetchModules(); }} />
           ) : filteredModules.length === 0 ? (
             filtersActive ? (
               <PageEmptyState
@@ -234,7 +237,7 @@ export default function Registry() {
                 icon={Package}
                 title="No Modules Found"
                 description="Get started by publishing your first module."
-                action={loadFailed ? undefined : addModuleAction}
+                action={addModuleAction}
               />
             )
           ) : (

@@ -7,6 +7,8 @@ import { WorkspaceNotifications } from '@/components/workspace/WorkspaceNotifica
 import { TeamToken } from '@/components/settings/TeamToken';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { ReadError } from '@/components/layout/ReadError';
+import { hasStatus } from '@/lib/apiError';
 import { Loader2, Users } from 'lucide-react';
 
 /**
@@ -25,7 +27,7 @@ export default function TeamDetail() {
 
 function TeamPage({ orgName, teamId }: { orgName?: string; teamId?: string }) {
 
-  const { data: team, isLoading, error } = useQuery({
+  const { data: team, isLoading, error, isFetching, refetch } = useQuery({
     queryKey: ['team', teamId],
     queryFn: () => teamsApi.get(teamId ?? ''),
     enabled: !!teamId,
@@ -43,6 +45,8 @@ function TeamPage({ orgName, teamId }: { orgName?: string; teamId?: string }) {
         <div className="flex items-center justify-center py-12">
           <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
         </div>
+      ) : error && !hasStatus(error, 404) ? (
+        <ReadError message="Could not load team." retry={() => { void refetch(); }} fetching={isFetching} />
       ) : error || !team ? (
         <div className="rounded-2xl border border-dashed border-gray-300 dark:border-white/10 p-8 text-center text-muted-foreground">
           <Users className="h-12 w-12 mx-auto mb-4 opacity-50" />

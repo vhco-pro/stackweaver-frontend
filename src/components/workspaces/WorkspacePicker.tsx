@@ -16,9 +16,10 @@ import { useWorkspaceChoices } from './useWorkspaceChoices';
 import { useWorkspaceSearchText } from './useWorkspaceSearchText';
 
 export function WorkspacePicker({
-  org, id, selectedIds, onToggle, onClear, removalLabel, excludedIds = [], disabled, legacy,
+  org, projectId, id, selectedIds, onToggle, onClear, removalLabel, excludedIds = [], disabled, legacy,
 }: {
   org: string;
+  projectId?: string;
   id: string;
   selectedIds: string[];
   onToggle: (id: string) => void;
@@ -34,9 +35,9 @@ export function WorkspacePicker({
   const trigger = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLDivElement>(null);
-  const initial = useWorkspaceChoices(org);
+  const initial = useWorkspaceChoices(org, '', true, projectId);
   const fleet = initial.data?.pages[0]?.meta['fleet-search'] === true;
-  const searched = useWorkspaceChoices(org, q, open && fleet && !!q);
+  const searched = useWorkspaceChoices(org, q, open && fleet && !!q, projectId);
   const choices = q && fleet ? searched : initial;
   const loaded = choices.data?.pages.flatMap(page => page.data) ?? [];
   const names = new Map([

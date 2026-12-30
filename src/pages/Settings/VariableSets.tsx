@@ -66,11 +66,28 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { PickerBox } from '@/components/ui/select';
 import { cn } from '@/lib/utils';
+import { variableSetAttachmentSummary } from '@/lib/variableSets';
 import { dangerGhostIcon } from '@/lib/surfaces';
 import { AnsibleValueHint } from '@/components/variables/AnsibleValueHint';
 import { ImportEnvDialog, type ImportedVariable, type ImportAction } from '@/components/variables/ImportEnvDialog';
 
 type Assignments = Record<'projects' | 'workspaces', string[]>;
+
+type Settings = { name: string; description: string; scope: 'organization' | 'workspace'; priority: boolean };
+
+const sameAssignments = (left: string[], right: string[]) =>
+  left.length === right.length && left.every(id => right.includes(id));
+
+const organizationOwner = 'organization';
+const emptyForm = {
+  name: '',
+  description: '',
+  projectOwner: undefined as string | undefined,
+  wholeOwner: true,
+  priority: false,
+  selectedProjects: [] as string[],
+  selectedWorkspaces: [] as string[],
+};
 
 /** Everything here, an open dialog and a save under way included, belongs to one organization. */
 export default function VariableSets() {
@@ -91,20 +108,26 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
 
   const scopeQuery = useQuery({
     queryKey: ['variable-sets-scope', orgName],
-    queryFn: async () => (await projectsApi.list(orgName!)).data ?? [],
+    queryFn: () => projectsApi.listAll(orgName!),
     enabled: !!orgName,
   });
   const projects = scopeQuery.data ?? [];
-  const workspaceChoices = useWorkspaceChoices(orgName ?? '');
-  const workspaces = workspaceChoices.data?.pages.flatMap(page => page.data) ?? [];
+  const ownerQuery = useQuery({
+    queryKey: ['variable-set-project-owners', orgName],
+    queryFn: () => projectsApi.listVariableSetOwners(orgName!),
+    enabled: !!orgName,
+  });
+  const projectOwners = ownerQuery.data ?? [];
 
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [manageDialogOpen, setManageDialogOpen] = useState(false);
   const [selectedVariableSet, setSelectedVariableSet] = useState<VariableSet | null>(null);
-  // The assignments that the manage dialog knows to be saved: those it was opened with, moved only by
-  // its own writes. What somebody else changed meanwhile is not an edit made here.
-  const [savedAssignments, setSavedAssignments] = useState<Assignments>({ projects: [], workspaces: [] });
+  const [savedSettings, setSavedSettings] = useState<Partial<Settings>>({});
+  const [originalAssignments, setOriginalAssignments] = useState<Assignments>({ projects: [], workspaces: [] });
+  // A set can cover the whole owner and have direct attachments that affect precedence.
+  const [originalWholeOwnerAssignments, setOriginalWholeOwnerAssignments] = useState<Assignments | null>(null);
   const [saving, setSaving] = useState(false);
+  const [assignmentsNeedReload, setAssignmentsNeedReload] = useState(false);
   const [manageDialogTab, setManageDialogTab] = useState<'general' | 'variables' | 'assignment'>('general');
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [deleteVariableDialogOpen, setDeleteVariableDialogOpen] = useState(false);
@@ -115,16 +138,29 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
   const [assignedProjects, setAssignedProjects] = useState<string[]>([]);
   const [assignedWorkspaces, setAssignedWorkspaces] = useState<string[]>([]);
 
-  const [variableSetForm, setVariableSetForm] = useState({
-    name: '',
-    description: '',
-    global: true, // TFE: true = apply to all, false = apply to specific projects/workspaces
-    priority: false, // TFE priority field
-    selectedProjects: [] as string[], // Selected project IDs when global=false
-    selectedWorkspaces: [] as string[], // Selected workspace IDs when global=false
-    // Parent is always 'organizations' when creating from org settings (inferred from context)
-    // Project-owned sets will be created from project settings (future feature)
-  });
+  const [variableSetForm, setVariableSetForm] = useState(emptyForm);
+  const { projectOwner, wholeOwner } = variableSetForm;
+  const workspaceChoices = useWorkspaceChoices(orgName ?? '', '', true, projectOwner);
+  const workspaces = workspaceChoices.data?.pages.flatMap(page => page.data) ?? [];
+
+  const ownerLabel = (projectId?: string) => {
+    if (!projectId) return 'Organization';
+    const project = projects.find(project => project.id === projectId) ?? projectOwners.find(project => project.id === projectId);
+    return `Project: ${project?.name ?? projectId}`;
+  };
+  const allLabel = projectOwner ? 'Apply to the entire project' : 'Apply to all projects and workspaces';
+  const specificLabel = projectOwner ? 'Apply to specific workspaces' : 'Apply to specific projects and workspaces';
+  const allDescription = projectOwner
+    ? 'All current and future workspaces in the owning project will access this variable set.'
+    : 'All current and future workspaces in this organization will access this variable set.';
+  const specificDescription = projectOwner
+    ? 'Only selected workspaces in the owning project will access this variable set.'
+    : 'This variable set applies to the selected projects and workspaces.';
+  const scopeSummary = wholeOwner
+    ? projectOwner
+      ? 'This set also applies to Ansible job templates in the owning project.'
+      : 'This set also applies to Ansible job templates throughout the organization.'
+    : 'A scoped set without attachments applies nowhere.';
   const [showSelectedProjects, setShowSelectedProjects] = useState(false);
   const [showSelectedWorkspaces, setShowSelectedWorkspaces] = useState(false);
 
@@ -154,12 +190,20 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
   // never swaps the set under a dialog that was opened for another.
   const dialogNumber = useRef(0);
   const selectedId = useRef<string | null>(null);
+  // What a save with an unknown outcome wrote. It can still commit after the reread, so later saves
+  // state it again, the lists with their originals, which the server refuses once it has.
+  const unconfirmed = useRef(new Set<keyof Assignments | keyof Settings>());
   const [selectedDialog, setSelectedDialog] = useState(0);
+
+  const invalidateWorkspaceDetails = () => {
+    void queryClient.invalidateQueries({ queryKey: ['workspace-detail', orgName] });
+  };
 
   /** The set that the manage and delete dialogs write to. Every choice of a set goes through here. */
   const selectSet = (set: VariableSet | null) => {
     dialogNumber.current++;
     selectedId.current = set?.id ?? null;
+    unconfirmed.current.clear();
     setSelectedDialog(dialogNumber.current);
     setSelectedVariableSet(set);
   };
@@ -175,13 +219,49 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
     if (dialog === dialogNumber.current) {
       setSelectedVariableSet(fresh);
       void queryClient.resetQueries({ queryKey: ['variable-set-import', orgName, setId, dialog], exact: true });
+      return fresh;
+    }
+  };
+
+  const resetAssignments = (assignments: Assignments, wholeOwner: boolean) => {
+    setOriginalAssignments(assignments);
+    setOriginalWholeOwnerAssignments(wholeOwner ? assignments : null);
+    setAssignedProjects(assignments.projects);
+    setAssignedWorkspaces(assignments.workspaces);
+    setShowSelectedProjects(false);
+    setShowSelectedWorkspaces(false);
+  };
+
+  const reloadManageAssignments = async (setId: string) => {
+    try {
+      const fresh = await refreshSet(setId);
+      if (!fresh) return;
+      const isWholeOwner = fresh.project_id
+        ? Boolean(fresh.projects?.some(project => project.id === fresh.project_id))
+        : fresh.scope === 'organization';
+      const assignments: Assignments = {
+        projects: fresh.projects?.map(project => project.id) ?? [],
+        workspaces: fresh.workspaces?.map(workspace => workspace.id) ?? [],
+      };
+      if (isWholeOwner !== (originalWholeOwnerAssignments !== null) ||
+        !sameAssignments(assignments.projects, originalAssignments.projects) ||
+        !sameAssignments(assignments.workspaces, originalAssignments.workspaces)) {
+        resetAssignments(assignments, isWholeOwner);
+        setVariableSetForm(form => ({ ...form, wholeOwner: isWholeOwner }));
+        toast.info('Assignments reloaded. Review them before saving.');
+      }
+      setAssignmentsNeedReload(false);
+    } catch {
+      setAssignmentsNeedReload(true);
+      toast.error('Could not reload assignments. Reload them before saving.');
     }
   };
 
   const closeManage = () => {
     selectSet(null);
     setManageDialogOpen(false);
-    setVariableSetForm({ name: '', description: '', global: true, priority: false, selectedProjects: [], selectedWorkspaces: [] });
+    setAssignmentsNeedReload(false);
+    setVariableSetForm(emptyForm);
     setVariableForm({ key: '', value: '', sensitive: false, encrypted: false, category: 'terraform', description: '' });
     setShowSelectedProjects(false);
     setShowSelectedWorkspaces(false);
@@ -201,61 +281,35 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
 
     setCreating(true);
     try {
-      const newSet = await variableSetsApi.create(orgName, {
+      const projectIds = projectOwner
+        ? (wholeOwner ? [projectOwner] : [])
+        : (wholeOwner ? [] : variableSetForm.selectedProjects);
+      await variableSetsApi.create(orgName, {
         name: variableSetForm.name.trim(),
         description: variableSetForm.description.trim() || undefined,
-        scope: variableSetForm.global ? 'organization' : 'workspace', // AUD-150: maps to global flag; 'workspace' = non-global (scoped to specific projects/workspaces), still org-owned via parent
+        scope: wholeOwner && !projectOwner ? 'organization' : 'workspace',
         priority: variableSetForm.priority,
-        // Parent is always organization when creating from org settings
-        parentType: 'organizations',
-        parentId: orgName,
+        parentType: projectOwner ? 'projects' : 'organizations',
+        parentId: projectOwner ?? orgName,
+        projectIds,
+        workspaceIds: wholeOwner ? [] : variableSetForm.selectedWorkspaces,
+        variables: initialVariables.map(variable => ({
+          key: variable.key.trim(),
+          value: variable.value.trim(),
+          sensitive: variable.sensitive,
+          category: variable.category,
+          description: variable.description.trim() || undefined,
+        })),
       });
-      
-      // Add initial variables if any
-      if (initialVariables.length > 0) {
-        const variablePromises = initialVariables.map(variable =>
-          variableSetsApi.createVariable(orgName, newSet.id, {
-            key: variable.key.trim(),
-            value: variable.value.trim(),
-            sensitive: variable.sensitive,
-            encrypted: variable.encrypted,
-            category: variable.category,
-            description: variable.description.trim() || undefined,
-          })
-        );
-        await Promise.all(variablePromises);
-      }
 
-      // Assign to projects and workspaces if specified
-      if (!variableSetForm.global) {
-        const assignmentPromises: Promise<unknown>[] = [];
-        
-        // Assign to selected projects
-        if (variableSetForm.selectedProjects.length > 0) {
-          assignmentPromises.push(...variableSetForm.selectedProjects.map(projectId =>
-            variableSetsApi.assignProject(orgName, newSet.id, projectId)
-          ));
-        }
-        
-        // Assign to selected workspaces
-        if (variableSetForm.selectedWorkspaces.length > 0) {
-          assignmentPromises.push(...variableSetForm.selectedWorkspaces.map(workspaceId =>
-            variableSetsApi.assignWorkspace(orgName, newSet.id, workspaceId)
-          ));
-        }
-        
-        if (assignmentPromises.length > 0) {
-          await Promise.all(assignmentPromises);
-        }
-      }
-      
       toast.success('Variable set created successfully');
+      invalidateWorkspaceDetails();
       
       // Always reload to get the full set with variables
       void refetchVariableSets();
       
       setCreateDialogOpen(false);
-      setVariableSetForm({ name: '', description: '', global: true, priority: false, selectedProjects: [], selectedWorkspaces: [] }); // Default to global (apply to all)
+      setVariableSetForm(emptyForm);
       setInitialVariables([]);
       setShowSelectedProjects(false);
       setShowSelectedWorkspaces(false);
@@ -291,59 +345,54 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
     setInitialVariables(initialVariables.filter((_, i) => i !== index));
   };
 
-  const [savedSettings, setSavedSettings] = useState<Parameters<typeof variableSetsApi.update>[2]>({});
-
   const handleSaveVariableSet = async () => {
     if (!orgName || !selectedVariableSet) return;
 
-    if (!variableSetForm.name.trim()) {
+    if (!assignmentsNeedReload && !variableSetForm.name.trim()) {
       toast.error('Variable set name is required');
       return;
     }
 
     setSaving(true);
+    const sent: Array<keyof Assignments | keyof Settings> = [];
     try {
-      const setId = selectedVariableSet.id;
-      const wanted: Assignments = variableSetForm.global
-        ? { projects: [], workspaces: [] }
-        : { projects: assignedProjects, workspaces: assignedWorkspaces };
-      const added = (list: keyof Assignments) => wanted[list].filter(id => !savedAssignments[list].includes(id));
-      const removed = (list: keyof Assignments) => savedAssignments[list].filter(id => !wanted[list].includes(id));
+      if (assignmentsNeedReload) {
+        await reloadManageAssignments(selectedVariableSet.id);
+        return;
+      }
+      const wanted: Assignments = wholeOwner
+        ? originalWholeOwnerAssignments ?? { projects: projectOwner ? [projectOwner] : [], workspaces: [] }
+        : { projects: projectOwner ? [] : assignedProjects, workspaces: assignedWorkspaces };
+      // Omitted lists preserve the stored attachments, including edits made while this dialog was open.
+      const changed = (list: keyof Assignments) =>
+        unconfirmed.current.has(list) || !sameAssignments(wanted[list], originalAssignments[list]);
 
-      // Every write ends before the dialog can be used again, and the ones that succeeded are
-      // remembered, so the next save sends only what is still missing.
-      const settle = async (writes: { list: keyof Assignments; id: string; assigned: boolean; sent: Promise<unknown> }[]) => {
-        const results = await Promise.allSettled(writes.map(write => write.sent));
-        const done = writes.filter((_, i) => results[i].status === 'fulfilled');
-        setSavedAssignments(saved => done.reduce((next, { list, id, assigned }) => {
-          const others = next[list].filter(other => other !== id);
-          return { ...next, [list]: assigned ? [...others, id] : others };
-        }, saved));
-        const refused = results.find(result => result.status === 'rejected');
-        if (refused) throw refused.reason;
-      };
-
-      // The set reaches its new targets before it leaves the old ones, so a refused target does not
-      // cost it the ones it had.
-      await settle([
-        ...added('projects').map(id => ({ list: 'projects' as const, id, assigned: true, sent: variableSetsApi.assignProject(orgName, setId, id) })),
-        ...added('workspaces').map(id => ({ list: 'workspaces' as const, id, assigned: true, sent: variableSetsApi.assignWorkspace(orgName, setId, id) })),
-      ]);
-      const settings: typeof savedSettings = {
+      const lists = (['projects', 'workspaces'] as const).filter(changed);
+      const settings: Settings = {
         name: variableSetForm.name.trim(),
         description: variableSetForm.description.trim(),
-        scope: variableSetForm.global ? 'organization' : 'workspace',
+        scope: wholeOwner && !projectOwner ? 'organization' : 'workspace',
         priority: variableSetForm.priority,
       };
-      const changes = changedFields(savedSettings, settings);
-      if (Object.keys(changes).length > 0) {
-        await variableSetsApi.update(orgName, setId, changes);
-        setSavedSettings(settings);
+      // Only what was changed here is written, so an edit made elsewhere to another setting stays.
+      const baseline: Partial<Settings> = { ...savedSettings };
+      for (const key of Object.keys(settings) as (keyof Settings)[]) {
+        if (unconfirmed.current.has(key)) delete baseline[key];
       }
-      await settle([
-        ...removed('projects').map(id => ({ list: 'projects' as const, id, assigned: false, sent: variableSetsApi.unassignProject(orgName, setId, id) })),
-        ...removed('workspaces').map(id => ({ list: 'workspaces' as const, id, assigned: false, sent: variableSetsApi.unassignWorkspace(orgName, setId, id) })),
-      ]);
+      const changes = changedFields<Partial<Settings>>(baseline, settings);
+      const update = {
+        ...changes,
+        // An assignment is made for the scope the dialog shows, so it states that scope.
+        ...(lists.length > 0 && { scope: settings.scope }),
+        ...(changed('projects') && { projectIds: wanted.projects, expectedProjectIds: originalAssignments.projects }),
+        ...(changed('workspaces') && { workspaceIds: wanted.workspaces, expectedWorkspaceIds: originalAssignments.workspaces }),
+        // A project's set can become project-wide under a workspace edit, so that edit states what it saw.
+        ...(projectOwner && changed('workspaces') && { expectedProjectIds: originalAssignments.projects }),
+      };
+      sent.push(...lists, ...(Object.keys(changes) as (keyof Settings)[]));
+      if (Object.keys(update).length > 0) {
+        await variableSetsApi.update(orgName, selectedVariableSet.id, update);
+      }
       toast.success('Variable set updated successfully');
       closeManage();
     } catch (err: unknown) {
@@ -351,9 +400,16 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
         ? String((err).message)
         : 'Failed to update variable set';
       toast.error(errorMessage);
+      const status = (err as { status?: number } | null)?.status;
+      const unknown = status === undefined || status === 408 || status >= 500;
+      if (unknown) sent.forEach(key => unconfirmed.current.add(key));
+      if (unknown || status === 409) {
+        await reloadManageAssignments(selectedVariableSet.id);
+      }
     } finally {
-      // A save that failed can have changed the set too.
+      // A lost response can leave the result of the write unknown.
       void refetchVariableSets();
+      invalidateWorkspaceDetails();
       setSaving(false);
     }
   };
@@ -365,6 +421,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
     try {
       await variableSetsApi.delete(orgName, selectedVariableSet.id);
       toast.success('Variable set deleted successfully');
+      invalidateWorkspaceDetails();
       selectSet(null);
       void refetchVariableSets();
       setDeleteDialogOpen(false);
@@ -389,10 +446,13 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
         projects: fullSet.projects?.map(p => p.id) ?? [],
         workspaces: fullSet.workspaces?.map(w => w.id) ?? [],
       };
+      const projectOwner = fullSet.project_id;
+      const wholeOwner = projectOwner ? assignments.projects.includes(projectOwner) : fullSet.scope === 'organization';
       setVariableSetForm({
         name: fullSet.name,
         description: fullSet.description || '',
-        global: fullSet.scope === 'organization',
+        projectOwner,
+        wholeOwner,
         priority: fullSet.priority || false,
         selectedProjects: assignments.projects,
         selectedWorkspaces: assignments.workspaces,
@@ -404,9 +464,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
         scope: fullSet.scope === 'organization' ? 'organization' : 'workspace',
         priority: fullSet.priority ?? false,
       });
-      setSavedAssignments(assignments);
-      setAssignedProjects(assignments.projects);
-      setAssignedWorkspaces(assignments.workspaces);
+      resetAssignments(assignments, wholeOwner);
 
       setVariableForm({ key: '', value: '', sensitive: false, encrypted: false, category: 'terraform', description: '' });
       setManageDialogTab('general');
@@ -444,6 +502,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
         description: variableForm.description.trim() || undefined,
       });
       toast.success('Variable added successfully');
+      invalidateWorkspaceDetails();
       if (dialog === dialogNumber.current) setVariableForm({ key: '', value: '', sensitive: false, encrypted: false, category: 'terraform', description: '' });
       // Reload variable set to get updated variables
       await refreshSet(selectedVariableSet.id);
@@ -522,6 +581,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
     try {
       await variableSetsApi.deleteVariable(orgName, selectedVariableSet.id, variableId);
       toast.success('Variable deleted successfully');
+      invalidateWorkspaceDetails();
       // Reload variable set
       await refreshSet(selectedVariableSet.id);
       setDeleteVariableDialogOpen(false);
@@ -544,7 +604,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
     <GradientButton
       ramp="app"
       onClick={() => {
-        setVariableSetForm({ name: '', description: '', global: true, priority: false, selectedProjects: [], selectedWorkspaces: [] });
+        setVariableSetForm(emptyForm);
         setShowSelectedProjects(false);
         setShowSelectedWorkspaces(false);
         selectSet(null);
@@ -590,6 +650,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
             <TableHeader>
               <TableRow>
                 <TableHead>Name</TableHead>
+                <TableHead>Owner</TableHead>
                 <TableHead>Scope</TableHead>
                 <TableHead>Variables</TableHead>
                 <TableHead>Applied To</TableHead>
@@ -601,6 +662,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
               {variableSets.map((variableSet) => (
                 <TableRow key={variableSet.id}>
                   <TableCell className="font-medium">{variableSet.name}</TableCell>
+                  <TableCell>{ownerLabel(variableSet.project_id)}</TableCell>
                   <TableCell>
                     {variableSet.scope === 'organization' ? (
                       <Badge variant="outline" className="bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20">
@@ -616,19 +678,9 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                     {variableSet.variables ? variableSet.variables.length : 0} var{variableSet.variables?.length !== 1 ? 's' : ''}
                   </TableCell>
                   <TableCell className="text-muted-foreground">
-                    {(() => {
-                      // AUD-150: scope==='organization' is the client-derived global flag. A global set
-                      // applies to All; a scoped set lists its attached projects and/or workspaces.
-                      const projectCount = variableSet.projects?.length ?? 0;
-                      const workspaceCount = variableSet.workspaces?.length ?? 0;
-                      if (variableSet.scope === 'organization') {
-                        return 'All';
-                      }
-                      const parts: string[] = [];
-                      if (projectCount > 0) parts.push(`${projectCount} project${projectCount !== 1 ? 's' : ''}`);
-                      if (workspaceCount > 0) parts.push(`${workspaceCount} workspace${workspaceCount !== 1 ? 's' : ''}`);
-                      return parts.length > 0 ? parts.join(', ') : 'None';
-                    })()}
+                    {!variableSet.project_id && variableSet.scope === 'organization'
+                      ? 'All'
+                      : variableSetAttachmentSummary(variableSet) || 'No visible attachments'}
                   </TableCell>
                   <TableCell className="text-muted-foreground">
                     {variableSet.description || '-'}
@@ -670,7 +722,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
         if (creating) return;
         setCreateDialogOpen(open);
         if (!open) {
-          setVariableSetForm({ name: '', description: '', global: true, priority: false, selectedProjects: [], selectedWorkspaces: [] });
+          setVariableSetForm(emptyForm);
           setInitialVariables([]);
           setVariableForm({ key: '', value: '', sensitive: false, encrypted: false, category: 'terraform', description: '' });
           setShowSelectedProjects(false);
@@ -687,6 +739,9 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
             </DialogHeader>
             {(scopeQuery.isError || workspaceChoices.isError) && (
               <ReadError message="Could not load assignment projects and workspaces" retry={() => { void scopeQuery.refetch(); void workspaceChoices.refetch(); }} fetching={scopeQuery.isFetching || workspaceChoices.isFetching} />
+            )}
+            {ownerQuery.isError && (
+              <ReadError message="Could not load project owners" retry={() => { void ownerQuery.refetch(); }} fetching={ownerQuery.isFetching} />
             )}
             <div className="space-y-6 py-4">
               <div className="space-y-4">
@@ -713,156 +768,186 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                   />
                 </div>
                 <div>
+                  <Label htmlFor="variable-set-owner">Owner</Label>
+                  <Select
+                    value={projectOwner ?? organizationOwner}
+                    onValueChange={(owner) => {
+                      setVariableSetForm(form => ({
+                        ...form,
+                        projectOwner: owner === organizationOwner ? undefined : owner,
+                        wholeOwner: true,
+                        selectedProjects: [],
+                        selectedWorkspaces: [],
+                      }));
+                      setShowSelectedProjects(false);
+                      setShowSelectedWorkspaces(false);
+                    }}
+                    disabled={creating}
+                  >
+                    <SelectTrigger id="variable-set-owner">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={organizationOwner}>Organization</SelectItem>
+                      {projectOwners.map(project => (
+                        <SelectItem key={project.id} value={project.id}>Project: {project.name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div>
                   <Label id="scope-label">Variable set scope</Label>
                   <RadioGroup
                     aria-labelledby="scope-label"
-                    value={variableSetForm.global ? 'all' : 'specific'}
-                    onValueChange={(value) => setVariableSetForm({ ...variableSetForm, global: value === 'all' })}
+                    value={wholeOwner ? 'all' : 'specific'}
+                    onValueChange={(value) => setVariableSetForm({ ...variableSetForm, wholeOwner: value === 'all' })}
                     disabled={creating}
                     className="mt-2"
                   >
                     <RadioOption
                       id="scope-all"
                       value="all"
-                      label="Apply to all projects and workspaces"
-                      description="All current and future workspaces in this organization will access this variable set."
+                      label={allLabel}
+                      description={allDescription}
                     />
                     <RadioOption
                       id="scope-specific"
                       value="specific"
-                      label="Apply to specific projects and workspaces"
-                      description="You can assign this variable set to specific projects or workspaces after creation."
+                      label={specificLabel}
+                      description={specificDescription}
                     />
                   </RadioGroup>
                   <div className={cn(
                     "p-3 rounded-lg border mt-3",
-                    variableSetForm.global
+                    wholeOwner
                       ? "bg-blue-50 dark:bg-blue-950/20 border-blue-200 dark:border-blue-800"
                       : "bg-purple-50 dark:bg-purple-950/20 border-purple-200 dark:border-purple-800"
                   )}>
                     <div className={cn(
                       "flex items-center gap-2 text-sm",
-                      variableSetForm.global
+                      wholeOwner
                         ? "text-blue-600 dark:text-blue-400"
                         : "text-purple-600 dark:text-purple-400"
                     )}>
                       <Users className="h-4 w-4" />
                       <span className={cn(
                         "font-medium",
-                        variableSetForm.global
+                        wholeOwner
                           ? "text-blue-900 dark:text-blue-100"
                           : "text-purple-900 dark:text-purple-100"
                       )}>
-                        {variableSetForm.global 
-                          ? 'Organization-wide Variable Set' 
+                        {wholeOwner
+                          ? (projectOwner ? 'Project-wide Variable Set' : 'Organization-wide Variable Set')
                           : 'Scoped Variable Set'}
                       </span>
                     </div>
                     <p className={cn(
                       "text-xs mt-1",
-                      variableSetForm.global
+                      wholeOwner
                         ? "text-blue-700 dark:text-blue-300"
                         : "text-purple-700 dark:text-purple-300"
                     )}>
-                      {variableSetForm.global 
-                        ? 'This variable set applies to all workspaces in the organization. You can optionally assign it to specific projects after creation.'
-                        : 'This variable set will be assigned to specific projects or workspaces. Configure assignments below.'}
+                      {scopeSummary}
                     </p>
                   </div>
                 </div>
-                {!variableSetForm.global && (
+                {!wholeOwner && (
                   <div className="space-y-4 mt-4">
-                    <div>
-                      <Label id="variable-set-create-projects-label" htmlFor="variable-set-create-projects">Apply to projects</Label>
-                      <FieldHint className="mt-1 mb-2">
-                        All current and future workspaces in the selected projects will access this variable set.
-                      </FieldHint>
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <PickerBox id="variable-set-create-projects" aria-labelledby="variable-set-create-projects-label variable-set-create-projects-value">
-                            <ChevronDown className="mr-2 h-4 w-4 shrink-0" />
-                            {variableSetForm.selectedProjects.length > 0 ? (
-                              <span id="variable-set-create-projects-value" className="flex flex-wrap gap-1.5 flex-1">
-                                {variableSetForm.selectedProjects.map((projectId) => {
-                                  const project = projects.find(p => p.id === projectId);
-                                  return project ? (
-                                    <Badge key={projectId} variant="secondary" className="text-xs">
-                                      {project.name}
-                                    </Badge>
-                                  ) : null;
-                                })}
-                              </span>
-                            ) : (
-                              <span id="variable-set-create-projects-value" className="flex-1">Select projects</span>
-                            )}
-                          </PickerBox>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent aria-labelledby="variable-set-create-projects-label" emptyMessage="No projects available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
-                          {(showSelectedProjects && variableSetForm.selectedProjects.length > 0
-                            ? projects.filter(p => variableSetForm.selectedProjects.includes(p.id))
-                            : projects
-                          ).map((project) => (
-                            <DropdownMenuCheckboxItem
-                              key={project.id}
-                              checked={variableSetForm.selectedProjects.includes(project.id)}
-                              onSelect={(e) => {
-                                e.preventDefault();
-                              }}
-                              onCheckedChange={(checked) => {
-                                if (checked) {
-                                  setVariableSetForm({
-                                    ...variableSetForm,
-                                    selectedProjects: [...variableSetForm.selectedProjects, project.id],
-                                  });
-                                } else {
-                                  const selectedProjects = variableSetForm.selectedProjects.filter(id => id !== project.id);
-                                  setVariableSetForm({
-                                    ...variableSetForm,
-                                    selectedProjects,
-                                  });
-                                  if (selectedProjects.length === 0) setShowSelectedProjects(false);
-                                }
-                              }}
-                            >
-                              {project.name}
-                            </DropdownMenuCheckboxItem>
-                          ))}
-                          {variableSetForm.selectedProjects.length > 0 && (
-                            <>
-                              <DropdownMenuSeparator />
-                              <div className="px-2 py-1 text-xs text-muted-foreground">{variableSetForm.selectedProjects.length} selected</div>
+                    {!projectOwner && (
+                      <div>
+                        <Label id="variable-set-create-projects-label" htmlFor="variable-set-create-projects">Apply to projects</Label>
+                        <FieldHint className="mt-1 mb-2">
+                          All current and future workspaces in the selected projects will access this variable set.
+                        </FieldHint>
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <PickerBox id="variable-set-create-projects" aria-labelledby="variable-set-create-projects-label variable-set-create-projects-value">
+                              <ChevronDown className="mr-2 h-4 w-4 shrink-0" />
+                              {variableSetForm.selectedProjects.length > 0 ? (
+                                <span id="variable-set-create-projects-value" className="flex flex-wrap gap-1.5 flex-1">
+                                  {variableSetForm.selectedProjects.map((projectId) => {
+                                    const project = projects.find(p => p.id === projectId);
+                                    return project ? (
+                                      <Badge key={projectId} variant="secondary" className="text-xs">
+                                        {project.name}
+                                      </Badge>
+                                    ) : null;
+                                  })}
+                                </span>
+                              ) : (
+                                <span id="variable-set-create-projects-value" className="flex-1">Select projects</span>
+                              )}
+                            </PickerBox>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent aria-labelledby="variable-set-create-projects-label" emptyMessage="No projects available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
+                            {(showSelectedProjects && variableSetForm.selectedProjects.length > 0
+                              ? projects.filter(p => variableSetForm.selectedProjects.includes(p.id))
+                              : projects
+                            ).map((project) => (
                               <DropdownMenuCheckboxItem
-                                checked={showSelectedProjects}
-                                onSelect={(event) => event.preventDefault()}
-                                onCheckedChange={setShowSelectedProjects}
-                              >
-                                Show selected
-                              </DropdownMenuCheckboxItem>
-                              <DropdownMenuItem
-                                className="max-sm:min-h-11"
-                                onSelect={() => {
-                                  setVariableSetForm({ ...variableSetForm, selectedProjects: [] });
-                                  setShowSelectedProjects(false);
+                                key={project.id}
+                                checked={variableSetForm.selectedProjects.includes(project.id)}
+                                onSelect={(e) => {
+                                  e.preventDefault();
+                                }}
+                                onCheckedChange={(checked) => {
+                                  if (checked) {
+                                    setVariableSetForm({
+                                      ...variableSetForm,
+                                      selectedProjects: [...variableSetForm.selectedProjects, project.id],
+                                    });
+                                  } else {
+                                    const selectedProjects = variableSetForm.selectedProjects.filter(id => id !== project.id);
+                                    setVariableSetForm({
+                                      ...variableSetForm,
+                                      selectedProjects,
+                                    });
+                                    if (selectedProjects.length === 0) setShowSelectedProjects(false);
+                                  }
                                 }}
                               >
-                                Clear selected
-                              </DropdownMenuItem>
-                            </>
-                          )}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                    {projects.length > 0 && (
-                      <p className="text-xs text-muted-foreground mt-1">{projects.length} total</p>
+                                {project.name}
+                              </DropdownMenuCheckboxItem>
+                            ))}
+                            {variableSetForm.selectedProjects.length > 0 && (
+                              <>
+                                <DropdownMenuSeparator />
+                                <div className="px-2 py-1 text-xs text-muted-foreground">{variableSetForm.selectedProjects.length} selected</div>
+                                <DropdownMenuCheckboxItem
+                                  checked={showSelectedProjects}
+                                  onSelect={(event) => event.preventDefault()}
+                                  onCheckedChange={setShowSelectedProjects}
+                                >
+                                  Show selected
+                                </DropdownMenuCheckboxItem>
+                                <DropdownMenuItem
+                                  className="max-sm:min-h-11"
+                                  onSelect={() => {
+                                    setVariableSetForm({ ...variableSetForm, selectedProjects: [] });
+                                    setShowSelectedProjects(false);
+                                  }}
+                                >
+                                  Clear selected
+                                </DropdownMenuItem>
+                              </>
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                        {projects.length > 0 && (
+                          <p className="text-xs text-muted-foreground mt-1">{projects.length} total</p>
+                        )}
+                      </div>
                     )}
                     <div>
                       <Label id="variable-set-create-workspaces-label" htmlFor="variable-set-create-workspaces">Apply to workspaces</Label>
                       <FieldHint className="mt-1 mb-2">
-                        Only the selected workspaces will access this variable set.
+                        Choose workspaces to attach directly.
                       </FieldHint>
                       <WorkspacePicker
                         org={orgName ?? ''}
+                        projectId={projectOwner}
                         id="variable-set-create-workspaces"
+                        disabled={creating}
                         selectedIds={variableSetForm.selectedWorkspaces}
                         onClear={() => setVariableSetForm(form => ({ ...form, selectedWorkspaces: [] }))}
                         onToggle={id => setVariableSetForm(form => ({
@@ -873,7 +958,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                         }))}
                         legacy={
                           <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
+                            <DropdownMenuTrigger asChild disabled={creating}>
                               <PickerBox id="variable-set-create-workspaces" aria-labelledby="variable-set-create-workspaces-label variable-set-create-workspaces-value">
                                 <ChevronDown className="mr-2 h-4 w-4 shrink-0" />
                                 {variableSetForm.selectedWorkspaces.length > 0 ? (
@@ -910,10 +995,9 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                                         selectedWorkspaces: [...variableSetForm.selectedWorkspaces, workspace.id],
                                       });
                                     } else {
-                                      setVariableSetForm({
-                                        ...variableSetForm,
-                                        selectedWorkspaces: variableSetForm.selectedWorkspaces.filter(id => id !== workspace.id),
-                                      });
+                                      const selectedWorkspaces = variableSetForm.selectedWorkspaces.filter(id => id !== workspace.id);
+                                      setVariableSetForm({ ...variableSetForm, selectedWorkspaces });
+                                      if (selectedWorkspaces.length === 0) setShowSelectedWorkspaces(false);
                                     }
                                   }}
                                 >
@@ -935,6 +1019,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                                     className="max-sm:min-h-11"
                                     onSelect={() => {
                                       setVariableSetForm({ ...variableSetForm, selectedWorkspaces: [] });
+                                      setShowSelectedWorkspaces(false);
                                       setShowSelectedWorkspaces(false);
                                     }}
                                   >
@@ -1152,6 +1237,11 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
 
             <TabsContent value="general" className="space-y-4 py-4">
               <div>
+                <p className="text-sm font-medium">Owner</p>
+                <p className="text-sm text-muted-foreground">{ownerLabel(projectOwner)}</p>
+                <FieldHint>Ownership cannot be changed after creation.</FieldHint>
+              </div>
+              <div>
                 <Label htmlFor="manage-vs-name">Name *</Label>
                 <Input
                   id="manage-vs-name"
@@ -1189,18 +1279,6 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                   />
                 </div>
               </div>
-              {/* Note: Parent is inferred from creation context and cannot be changed */}
-              {selectedVariableSet && (
-                <div className="text-sm text-muted-foreground p-2 bg-muted rounded-sm">
-                  <p>
-                    <strong>Ownership:</strong> This variable set is{' '}
-                    {selectedVariableSet.projects && selectedVariableSet.projects.length > 0
-                      ? 'project-owned' 
-                      : 'organization-owned'}.
-                    Ownership cannot be changed after creation.
-                  </p>
-                </div>
-              )}
             </TabsContent>
 
             <TabsContent value="variables" className="space-y-4 py-4">
@@ -1361,14 +1439,16 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                 <Label id="manage-scope-label">Variable set scope</Label>
                 <RadioGroup
                   aria-labelledby="manage-scope-label"
-                  value={variableSetForm.global ? 'all' : 'specific'}
+                  value={wholeOwner ? 'all' : 'specific'}
                   onValueChange={(value) => {
                     if (value === 'all') {
-                      setVariableSetForm({ ...variableSetForm, global: true });
+                      setVariableSetForm({ ...variableSetForm, wholeOwner: true });
                       setAssignedProjects([]);
                       setAssignedWorkspaces([]);
+                      setShowSelectedProjects(false);
+                      setShowSelectedWorkspaces(false);
                     } else {
-                      setVariableSetForm({ ...variableSetForm, global: false });
+                      setVariableSetForm({ ...variableSetForm, wholeOwner: false });
                     }
                   }}
                   disabled={saving}
@@ -1377,138 +1457,139 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                   <RadioOption
                     id="manage-scope-all"
                     value="all"
-                    label="Apply to all projects and workspaces"
-                    description="All current and future workspaces in this organization will access this variable set."
+                    label={allLabel}
+                    description={allDescription}
                   />
                   <RadioOption
                     id="manage-scope-specific"
                     value="specific"
-                    label="Apply to specific projects and workspaces"
-                    description="This variable set will be assigned to specific projects or workspaces. Configure assignments below."
+                    label={specificLabel}
+                    description={specificDescription}
                   />
                 </RadioGroup>
                 <div className={cn(
                   "p-3 rounded-lg border mt-3",
-                  variableSetForm.global
+                  wholeOwner
                     ? "bg-blue-50 dark:bg-blue-950/20 border-blue-200 dark:border-blue-800"
                     : "bg-purple-50 dark:bg-purple-950/20 border-purple-200 dark:border-purple-800"
                 )}>
                   <div className={cn(
                     "flex items-center gap-2 text-sm",
-                    variableSetForm.global
+                    wholeOwner
                       ? "text-blue-600 dark:text-blue-400"
                       : "text-purple-600 dark:text-purple-400"
                   )}>
                     <Users className="h-4 w-4" />
                     <span className={cn(
                       "font-medium",
-                      variableSetForm.global
+                      wholeOwner
                         ? "text-blue-900 dark:text-blue-100"
                         : "text-purple-900 dark:text-purple-100"
                     )}>
-                      {variableSetForm.global 
-                        ? 'Organization-wide Variable Set' 
+                      {wholeOwner
+                        ? (projectOwner ? 'Project-wide Variable Set' : 'Organization-wide Variable Set')
                         : 'Scoped Variable Set'}
                     </span>
                   </div>
                   <p className={cn(
                     "text-xs mt-1",
-                    variableSetForm.global
+                    wholeOwner
                       ? "text-blue-700 dark:text-blue-300"
                       : "text-purple-700 dark:text-purple-300"
                   )}>
-                    {variableSetForm.global 
-                      ? 'This variable set applies to all workspaces in the organization. You can optionally assign it to specific projects after creation.'
-                      : 'This variable set will be assigned to specific projects or workspaces. Configure assignments below.'}
+                    {scopeSummary}
                   </p>
                 </div>
               </div>
-              {!variableSetForm.global && (
+              {!wholeOwner && (
                 <div className="space-y-4 mt-4">
-                  <div>
-                    <Label id="variable-set-edit-projects-label" htmlFor="variable-set-edit-projects">Apply to projects</Label>
-                    <FieldHint className="mt-1 mb-2">
-                      All current and future workspaces in the selected projects will access this variable set.
-                    </FieldHint>
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild disabled={saving}>
-                        <PickerBox id="variable-set-edit-projects" aria-labelledby="variable-set-edit-projects-label variable-set-edit-projects-value">
-                          <ChevronDown className="mr-2 h-4 w-4 shrink-0" />
-                          {assignedProjects.length > 0 ? (
-                            <span id="variable-set-edit-projects-value" className="flex flex-wrap gap-1.5 flex-1">
-                              {assignedProjects.map((projectId) => {
-                                const project = projects.find(p => p.id === projectId);
-                                return project ? (
-                                  <Badge key={projectId} variant="secondary" className="text-xs">
-                                    {project.name}
-                                  </Badge>
-                                ) : null;
-                              })}
-                            </span>
-                          ) : (
-                            <span id="variable-set-edit-projects-value" className="flex-1">Select projects</span>
-                          )}
-                        </PickerBox>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent aria-labelledby="variable-set-edit-projects-label" emptyMessage="No projects available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
-                        {(showSelectedProjects && assignedProjects.length > 0
-                          ? projects.filter(p => assignedProjects.includes(p.id))
-                          : projects
-                        ).map((project) => (
-                          <DropdownMenuCheckboxItem
-                            key={project.id}
-                            checked={assignedProjects.includes(project.id)}
-                            onSelect={(e) => {
-                              e.preventDefault();
-                            }}
-                            onCheckedChange={(checked) => {
-                              if (checked) {
-                                setAssignedProjects([...assignedProjects, project.id]);
-                              } else {
-                                const selectedProjects = assignedProjects.filter(id => id !== project.id);
-                                setAssignedProjects(selectedProjects);
-                                if (selectedProjects.length === 0) setShowSelectedProjects(false);
-                              }
-                            }}
-                          >
-                            {project.name}
-                          </DropdownMenuCheckboxItem>
-                        ))}
-                        {assignedProjects.length > 0 && (
-                          <>
-                            <DropdownMenuSeparator />
-                            <div className="px-2 py-1 text-xs text-muted-foreground">{assignedProjects.length} selected</div>
+                  {!projectOwner && (
+                    <div>
+                      <Label id="variable-set-edit-projects-label" htmlFor="variable-set-edit-projects">Apply to projects</Label>
+                      <FieldHint className="mt-1 mb-2">
+                        All current and future workspaces in the selected projects will access this variable set.
+                      </FieldHint>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild disabled={saving}>
+                          <PickerBox id="variable-set-edit-projects" aria-labelledby="variable-set-edit-projects-label variable-set-edit-projects-value">
+                            <ChevronDown className="mr-2 h-4 w-4 shrink-0" />
+                            {assignedProjects.length > 0 ? (
+                              <span id="variable-set-edit-projects-value" className="flex flex-wrap gap-1.5 flex-1">
+                                {assignedProjects.map((projectId) => {
+                                  const project = projects.find(p => p.id === projectId);
+                                  return project ? (
+                                    <Badge key={projectId} variant="secondary" className="text-xs">
+                                      {project.name}
+                                    </Badge>
+                                  ) : null;
+                                })}
+                              </span>
+                            ) : (
+                              <span id="variable-set-edit-projects-value" className="flex-1">Select projects</span>
+                            )}
+                          </PickerBox>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent aria-labelledby="variable-set-edit-projects-label" emptyMessage="No projects available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
+                          {(showSelectedProjects && assignedProjects.length > 0
+                            ? projects.filter(p => assignedProjects.includes(p.id))
+                            : projects
+                          ).map((project) => (
                             <DropdownMenuCheckboxItem
-                              checked={showSelectedProjects}
-                              onSelect={(event) => event.preventDefault()}
-                              onCheckedChange={setShowSelectedProjects}
-                            >
-                              Show selected
-                            </DropdownMenuCheckboxItem>
-                            <DropdownMenuItem
-                              className="max-sm:min-h-11"
-                              onSelect={() => {
-                                setAssignedProjects([]);
-                                setShowSelectedProjects(false);
+                              key={project.id}
+                              checked={assignedProjects.includes(project.id)}
+                              onSelect={(e) => {
+                                e.preventDefault();
+                              }}
+                              onCheckedChange={(checked) => {
+                                if (checked) {
+                                  setAssignedProjects([...assignedProjects, project.id]);
+                                } else {
+                                  const selectedProjects = assignedProjects.filter(id => id !== project.id);
+                                  setAssignedProjects(selectedProjects);
+                                  if (selectedProjects.length === 0) setShowSelectedProjects(false);
+                                }
                               }}
                             >
-                              Clear selected
-                            </DropdownMenuItem>
-                          </>
-                        )}
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                  {projects.length > 0 && (
-                    <p className="text-xs text-muted-foreground mt-1">{projects.length} total</p>
+                              {project.name}
+                            </DropdownMenuCheckboxItem>
+                          ))}
+                          {assignedProjects.length > 0 && (
+                            <>
+                              <DropdownMenuSeparator />
+                              <div className="px-2 py-1 text-xs text-muted-foreground">{assignedProjects.length} selected</div>
+                              <DropdownMenuCheckboxItem
+                                checked={showSelectedProjects}
+                                onSelect={(event) => event.preventDefault()}
+                                onCheckedChange={setShowSelectedProjects}
+                              >
+                                Show selected
+                              </DropdownMenuCheckboxItem>
+                              <DropdownMenuItem
+                                className="max-sm:min-h-11"
+                                onSelect={() => {
+                                  setAssignedProjects([]);
+                                  setShowSelectedProjects(false);
+                                }}
+                              >
+                                Clear selected
+                              </DropdownMenuItem>
+                            </>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                      {projects.length > 0 && (
+                        <p className="text-xs text-muted-foreground mt-1">{projects.length} total</p>
+                      )}
+                    </div>
                   )}
                   <div>
                     <Label id="variable-set-edit-workspaces-label" htmlFor="variable-set-edit-workspaces">Apply to workspaces</Label>
                     <FieldHint className="mt-1 mb-2">
-                      Only the selected workspaces will access this variable set.
+                      Choose workspaces to attach directly.
                     </FieldHint>
                     <WorkspacePicker
                       org={orgName ?? ''}
+                      projectId={projectOwner}
                       id="variable-set-edit-workspaces"
                       selectedIds={assignedWorkspaces}
                       onClear={() => setAssignedWorkspaces([])}
@@ -1551,7 +1632,9 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                                   if (checked) {
                                     setAssignedWorkspaces([...assignedWorkspaces, workspace.id]);
                                   } else {
-                                    setAssignedWorkspaces(assignedWorkspaces.filter(id => id !== workspace.id));
+                                    const selectedWorkspaces = assignedWorkspaces.filter(id => id !== workspace.id);
+                                    setAssignedWorkspaces(selectedWorkspaces);
+                                    if (selectedWorkspaces.length === 0) setShowSelectedWorkspaces(false);
                                   }
                                 }}
                               >
@@ -1604,7 +1687,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
               className="w-auto px-4 py-2"
             >
               {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-              Save Changes
+              {assignmentsNeedReload ? 'Reload assignments' : 'Save Changes'}
             </GradientButton>
           </DialogFooter>
         </PageDialogContent>
@@ -1676,7 +1759,10 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
         existingKeys={selectedVariableSet?.variables?.map((v) => v.key) ?? []}
         targetLabel="variable set"
         onImportVariable={handleImportVariable}
-        onImported={() => { void handleImportedVariables(); }}
+        onImported={() => {
+          invalidateWorkspaceDetails();
+          void handleImportedVariables();
+        }}
       />
     </Page>
   );

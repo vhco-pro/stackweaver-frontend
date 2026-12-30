@@ -6,6 +6,11 @@ import path from 'path'
 import tailwindcss from '@tailwindcss/vite'
 import { internalDocPrototypes, excludeInternalDocs } from './dev/internalDocPrototypes.ts'
 
+// Compose sets VITE_API_URL. Worktree slots can still set an explicit source.
+const apiUrl = URL.parse(process.env.VITE_API_URL ?? '')
+const extraConnectSrc = process.env.VITE_EXTRA_CONNECT_SRC ||
+  (apiUrl?.protocol === 'http:' && apiUrl.hostname === 'localhost' ? apiUrl.origin : '')
+
 // Security response headers for the dev + preview servers. Real deployments serve
 // the built SPA via nginx with the full, strict header set (frontend/nginx.conf +
 // frontend/security-headers.conf); this only affects the dev server, which also
@@ -30,12 +35,7 @@ const securityHeaders: Record<string, string> = {
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: https:",
     "font-src 'self' data:",
-    // VITE_EXTRA_CONNECT_SRC is the parallel-worktree escape hatch: a worktree Vite
-    // instance pointing at a worktree API on another localhost port (plain http, so
-    // blocked by the https-only cross-origin default) sets it to that origin, e.g.
-    // "http://localhost:8023". Never set on the tunnel-facing instance - unset keeps
-    // the header byte-identical. See docs/internal/setup/worktree-parallel-dev.md.
-    `connect-src 'self' https: ws: wss:${process.env.VITE_EXTRA_CONNECT_SRC ? ` ${process.env.VITE_EXTRA_CONNECT_SRC}` : ''}`,
+    `connect-src 'self' https: ws: wss:${extraConnectSrc ? ` ${extraConnectSrc}` : ''}`,
     "worker-src 'self' blob:",
     "frame-ancestors 'none'",
     "base-uri 'self'",

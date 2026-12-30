@@ -144,6 +144,9 @@ function EditWorkspaceFormBody({
   const [ingressSubmodules, setIngressSubmodules] = useState(originalVcs.ingressSubmodules);
   const [autoApplyChoice, setAutoApplyChoice] = useState<boolean>();
   const storedAutoApply = workspace.auto_apply ?? false;
+  const [runTriggerChoice, setRunTriggerChoice] = useState<boolean>();
+  const storedRunTrigger = workspace.auto_apply_run_trigger ?? false;
+  const autoApplyRunTrigger = runTriggerChoice ?? storedRunTrigger;
   const [policyChoice, setPolicyChoice] = useState<AutoApplyPolicy>();
   const [expiryChoice, setExpiryChoice] = useState<string>();
   const policySupported = workspace.auto_apply_policy !== undefined;
@@ -327,6 +330,7 @@ function EditWorkspaceFormBody({
         terraform_version: versionChoice === null ? undefined : versionChoice.value || null,
         auto_queue_runs: linksFirstRepository || autoQueueRuns !== storedAutoQueueRuns ? autoQueueRuns : undefined,
         auto_apply: autoApply !== storedAutoApply ? autoApply : undefined,
+        auto_apply_run_trigger: autoApplyRunTrigger !== storedRunTrigger ? autoApplyRunTrigger : undefined,
         auto_apply_policy: policySupported && policyChoice !== workspace.auto_apply_policy ? policyChoice : undefined,
         plan_expiry_hours: expiry !== workspace.plan_expiry_hours ? expiry : undefined,
         allow_destroy_plan: allowDestroyPlan,
@@ -766,6 +770,22 @@ function EditWorkspaceFormBody({
           <Label variant="choice" htmlFor="edit-auto-apply">
             Auto-apply runs
           </Label>
+        </div>
+
+        <div className="flex items-start space-x-2">
+          <Checkbox
+            id="edit-auto-apply-run-trigger"
+            checked={autoApplyRunTrigger}
+            onCheckedChange={(checked) => setRunTriggerChoice(checked === true)}
+            aria-describedby="edit-auto-apply-run-trigger-help"
+          />
+          <div className="space-y-1">
+            <Label variant="choice" htmlFor="edit-auto-apply-run-trigger">Auto-apply run triggers</Label>
+            <p id="edit-auto-apply-run-trigger-help" className="text-xs text-muted-foreground">
+              Applies to triggered runs on configurations from version control. Triggered runs on uploaded
+              configurations wait for confirmation.
+            </p>
+          </div>
         </div>
 
         {policySupported && (
