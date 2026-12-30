@@ -6,7 +6,7 @@
 // that the API has them.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -142,7 +142,7 @@ describe('a machine credential', () => {
       await userEvent.click(dialog.getByRole('combobox', { name: 'Type' }));
       await userEvent.click(await screen.findByRole('option', { name: type }));
     }
-    await userEvent.type(dialog.getByLabelText('Name'), 'new-key');
+    fireEvent.change(dialog.getByLabelText('Name'), { target: { value: 'new-key' } });
     await userEvent.click(dialog.getByRole('combobox', { name: 'Available to' }));
     await userEvent.click(await screen.findByRole('option', { name: 'Whole organization' }));
     return dialog;
@@ -166,10 +166,10 @@ describe('a machine credential', () => {
       const dialog = await openNew(capable, type);
       await userEvent.click(dialog.getByLabelText(/private key/i));
       await userEvent.paste(key);
-      await userEvent.type(dialog.getByLabelText(/key passphrase \(optional\)/i), 'phrase');
+      fireEvent.change(dialog.getByLabelText(/key passphrase \(optional\)/i), { target: { value: 'phrase' } });
       await chooseMethod(dialog, 'su');
-      await userEvent.type(dialog.getByLabelText('Become user'), 'app');
-      await userEvent.type(dialog.getByLabelText('SSH port'), '2222');
+      fireEvent.change(dialog.getByLabelText('Become user'), { target: { value: 'app' } });
+      fireEvent.change(dialog.getByLabelText('SSH port'), { target: { value: '2222' } });
       await userEvent.click(dialog.getByRole('button', { name: 'Create' }));
       await waitFor(() => expect(http.post).toHaveBeenCalledTimes(1));
       expect(sentBy(http.post.mock.calls[0][1])).toMatchObject({

@@ -105,6 +105,23 @@ describe('ModuleDetail cached selection', () => {
     }
   });
 
+  it('displays and copies a string default containing cty. verbatim', async () => {
+    const defaultValue = 'https://cty.example.com';
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue(undefined);
+    try {
+      mount([{
+        ...version(1),
+        inputs: { inputs: [{ name: 'endpoint', type: 'string', default: defaultValue, required: false }] },
+      }], true);
+
+      expect(screen.getByText(defaultValue)).toBeVisible();
+      fireEvent.click(screen.getByRole('button', { name: 'Copy default value' }));
+      await waitFor(() => { expect(write).toHaveBeenCalledWith(defaultValue); });
+    } finally {
+      write.mockRestore();
+    }
+  });
+
   it('shows the first cached version metadata without requesting the fresh cache again', async () => {
     mount([version(1), version(2)], true);
     expect(await screen.findByText('input_1')).toBeInTheDocument();
@@ -272,6 +289,58 @@ describe('ModuleDetail cached selection', () => {
     await screen.findByRole('heading', { name: 'Registry' });
     expect(registryApi.modules.delete).toHaveBeenCalledWith('fixture', 'network', 'aws');
     expect(client.getQueryState(registryKey)).toBeUndefined();
+  });
+
+  it('can upload a second module release from the Versions tab', async () => {
+    mount([version(1)], true);
+    tab('Versions');
+    fireEvent.click(screen.getByRole('button', { name: 'Upload Version' }));
+    const dialog = screen.getByRole('dialog', { name: 'Upload Module Version' });
+    const file = new File(['archive'], 'module.tar.gz');
+    fireEvent.change(within(dialog).getByLabelText('Version *'), { target: { value: '2.0.0' } });
+    fireEvent.change(within(dialog).getByLabelText('Tarball File *'), { target: { files: [file] } });
+    vi.mocked(registryApi.modules.getVersions).mockResolvedValue([version(2), version(1)]);
+    const form = within(dialog).getByRole('button', { name: 'Upload' }).closest('form');
+    if (!form) throw new Error('Upload form is missing');
+    fireEvent.submit(form);
+
+    expect(await screen.findByRole('button', { name: /2\.0\.0 Latest/ })).toHaveAttribute('aria-current', 'true');
+    expect(registryApi.modules.publishVersion).toHaveBeenCalledWith('fixture', 'network', 'aws', '2.0.0', file);
+  });
+
+  it.each(['publish', 'delete'])('refreshes the catalogue and storage on return after a version %s', async (action) => {
+    const previous = action === 'publish' ? [] : [version(1)];
+    const client = mount(previous, true);
+    const modulesKey = ['modules', 'fixture'];
+    const storageKey = ['registry-storage', 'fixture'];
+    const otherOrgKey = ['modules', 'other'];
+    client.setQueryData(modulesKey, [{ ...module, latest_version: previous[0]?.version }]);
+    client.setQueryData(storageKey, { usedBytes: 100 });
+    client.setQueryData(otherOrgKey, []);
+
+    if (action === 'publish') {
+      vi.mocked(registryApi.modules.getVersions).mockResolvedValue([version(2)]);
+      fireEvent.click(screen.getByRole('button', { name: 'Upload Version' }));
+      const dialog = screen.getByRole('dialog', { name: 'Upload Module Version' });
+      fireEvent.change(within(dialog).getByLabelText('Version *'), { target: { value: '2.0.0' } });
+      fireEvent.change(within(dialog).getByLabelText('Tarball File *'), {
+        target: { files: [new File(['archive'], 'module.tar.gz')] },
+      });
+      const form = within(dialog).getByRole('button', { name: 'Upload' }).closest('form');
+      if (!form) throw new Error('Upload form is missing');
+      fireEvent.submit(form);
+      await screen.findByRole('button', { name: 'Versions 1' });
+      tab('Inputs');
+      expect(await screen.findByText('input_2')).toBeVisible();
+    } else {
+      vi.mocked(registryApi.modules.getVersions).mockResolvedValue([]);
+      await deleteSelected('1.0.0');
+      expect(await screen.findByText('No versions published yet')).toBeVisible();
+    }
+
+    expect(client.getQueryState(modulesKey)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(storageKey)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(otherOrgKey)?.isInvalidated).toBe(false);
   });
 
   it('opens the empty Versions view after deleting the last version through mocked APIs', async () => {

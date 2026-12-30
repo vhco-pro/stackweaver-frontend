@@ -6,7 +6,7 @@
 // addition read as absent against an older API, a refused launch, and the delete confirmation.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -194,7 +194,7 @@ describe('Schedules list', () => {
     expect(await screen.findByRole('cell', { name: /Every day at 16:00/ })).toBeInTheDocument();
     expect(screen.queryByRole('cell', { name: /Every day at 12:00/ })).not.toBeInTheDocument();
     expect(screen.queryByTitle('12:00 CET, next')).not.toBeInTheDocument();
-  }, 15_000);
+  });
 
   it("stands a skipped occurrence at its due time on today's lane, apart from the runs", async () => {
     upcoming = 'absent';
@@ -312,10 +312,10 @@ describe('Schedules list', () => {
   });
 
   it('asks the upcoming runs of 150 enabled schedules in two requests', async () => {
-    schedules = Array.from({ length: 150 }, (_, i) => schedule(`s-${String(i).padStart(3, '0')}`, {}));
+    schedules = Array.from({ length: 150 }, (_, i) => schedule(`s-${String(i).padStart(3, '0')}`, { 'next-run-at': null }));
+    upcoming = () => ({});
     renderPage();
-    await screen.findByRole('link', { name: 's-000' });
-    await vi.waitFor(() => { expect(get).toHaveBeenCalledTimes(2); });
+    await waitFor(() => { expect(get).toHaveBeenCalledTimes(2); });
     const asked = get.mock.calls.map(([url]) => decodeURIComponent(String(url).split('filter[schedule-id]=')[1].split('&')[0]).split(',').length);
     expect(asked.sort()).toEqual([100, 50]);
   });

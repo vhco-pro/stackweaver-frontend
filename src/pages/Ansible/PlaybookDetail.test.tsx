@@ -948,6 +948,32 @@ describe('branch state banner', () => {
     await waitFor(() => { expect(screen.queryByTestId('sync-banner')).toBeNull(); }, { timeout: 4000 });
   });
 
+  it('clears the previous comparison after saving a different playbook path', async () => {
+    const user = userEvent.setup();
+    serve(playbookResource({ 'snapshot-current': true }));
+    vi.mocked(ansiblePlaybooksApi.sourceStatus).mockResolvedValue(status('ahead', 1, 0) as never);
+    renderPage();
+    await screen.findByTestId('sync-banner');
+    const edited = playbookResource({ 'playbook-path': 'patch.yml', 'snapshot-current': false });
+    vi.mocked(ansiblePlaybooksApi.update).mockImplementationOnce(() => {
+      vi.mocked(ansiblePlaybooksApi.get).mockResolvedValue({ data: edited });
+      vi.mocked(ansiblePlaybooksApi.sourceStatus).mockResolvedValue(status('not-applicable', 0, 0) as never);
+      return Promise.resolve({ data: edited });
+    });
+
+    await user.click(screen.getByRole('button', { name: /^Edit$/ }));
+    const edit = within(screen.getByRole('dialog', { name: 'Edit Playbook' }));
+    const path = await edit.findByRole('textbox', { name: 'Playbook Path' });
+    await user.clear(path);
+    await user.type(path, 'patch.yml');
+    await user.click(edit.getByRole('button', { name: 'Save Changes' }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('source-card')).toHaveTextContent('patch.yml');
+    });
+    expect(screen.queryByTestId('sync-banner')).toBeNull();
+  });
+
   it('never shows a comparison that was in flight when a sync published a new snapshot', async () => {
     const user = userEvent.setup();
     let answerFirst: (v: unknown) => void = () => undefined;

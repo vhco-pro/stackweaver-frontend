@@ -245,13 +245,13 @@ describe('InventoryDetail source address and grouping options', () => {
   it('requires GCP project IDs and sends them in the source config', async () => {
     const user = userEvent.setup();
     const dialog = within(await openCreate(user, 'Google Cloud Compute'));
-    await user.type(dialog.getByRole('textbox', { name: 'Name *' }), 'fleet');
+    fireEvent.change(dialog.getByRole('textbox', { name: 'Name *' }), { target: { value: 'fleet' } });
     const save = dialog.getByRole('button', { name: 'Add Source' });
     expect(save).toBeDisabled();
     const projects = dialog.getByRole('textbox', { name: /GCP Project IDs/i });
-    await user.type(projects, '  ');
+    fireEvent.change(projects, { target: { value: '  ' } });
     expect(save).toBeDisabled();
-    await user.type(projects, 'example-prod  {Enter}{Enter} example-dev');
+    fireEvent.change(projects, { target: { value: '  example-prod  \n\n example-dev' } });
     await user.click(save);
     await waitFor(() => expect(ansibleInventorySourcesApi.create).toHaveBeenCalledWith('inv-1', expect.objectContaining({
       type: 'gcp', config: { projects: ['example-prod', 'example-dev'] },
