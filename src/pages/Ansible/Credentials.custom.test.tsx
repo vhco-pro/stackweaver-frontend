@@ -4,7 +4,7 @@
 // secret is kept, replaced or cleared and never shown. The requests go through the real client functions.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -12,7 +12,7 @@ import { toast } from '@/lib/toast';
 import Credentials from './Credentials';
 
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), delete: vi.fn() }));
-vi.mock('@/api/client', () => ({ projectsApi: { listAll: vi.fn().mockResolvedValue([]) }, apiClient: http }));
+vi.mock('@/api/client', () => ({ projectsApi: { listAll: vi.fn(() => Promise.resolve([])) }, apiClient: http }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ currentOrg: { id: 'org-1', name: 'acme' } }) }));
 vi.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ canManageCredentials: true, canManageAnsible: true }) }));
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -80,7 +80,7 @@ const choose = async (label: string | RegExp, option: string) => {
 async function openNew() {
   await renderPage();
   await userEvent.click(screen.getByRole('button', { name: /new credential/i }));
-  await userEvent.type(screen.getByLabelText('Name'), 'cloud');
+  fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'cloud' } });
   await choose('Available to', 'Whole organization');
   await choose('Type', 'My Cloud');
 }
@@ -122,8 +122,8 @@ describe('a new credential of a custom type', () => {
 
   it('sends a value for each field, and null for one left empty', async () => {
     await openNew();
-    await userEvent.type(screen.getByLabelText(/^Server URL/), 'https://b');
-    await userEvent.type(screen.getByLabelText(/^API Token/), ' s3cret ');
+    fireEvent.change(screen.getByLabelText(/^Server URL/), { target: { value: 'https://b' } });
+    fireEvent.change(screen.getByLabelText(/^API Token/), { target: { value: ' s3cret ' } });
     await choose('Region', 'Not set');
     await userEvent.click(screen.getByRole('checkbox', { name: 'Verify TLS' }));
     await create();
@@ -144,10 +144,10 @@ describe('a new credential of a custom type', () => {
     expect(key).not.toHaveClass(MASKED);
     await userEvent.click(screen.getByRole('button', { name: 'Hide Certificate key' }));
     expect(key).toHaveClass(MASKED);
-    await userEvent.type(screen.getByLabelText('Notes'), 'public');
+    fireEvent.change(screen.getByLabelText('Notes'), { target: { value: 'public' } });
     expect(screen.getByLabelText('Notes')).not.toHaveClass(MASKED);
-    await userEvent.type(screen.getByLabelText(/^Server URL/), 'https://b');
-    await userEvent.type(screen.getByLabelText(/^API Token/), 'x');
+    fireEvent.change(screen.getByLabelText(/^Server URL/), { target: { value: 'https://b' } });
+    fireEvent.change(screen.getByLabelText(/^API Token/), { target: { value: 'x' } });
     await create();
     await waitFor(() => { expect(http.post).toHaveBeenCalledTimes(1); });
     expect(inputsOf(http.post.mock.calls[0])).toMatchObject({ cert_key: 'line one\nline two' });

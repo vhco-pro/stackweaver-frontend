@@ -153,9 +153,10 @@ async function openDialog({ connections, projects, repositories, projectId, clie
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  // Under load, the dialog can still show the VCS connections spinner after the shared 10 s wait.
   await waitFor(() => {
     expect(screen.queryByText('Loading VCS connections...')).toBeNull();
-  });
+  }, { timeout: 30_000 });
   return { user: userEvent.setup(), unmount: view.unmount };
 }
 
@@ -245,10 +246,7 @@ beforeEach(() => {
 // organization's or the installation default (#1069, D2). The choice reads "Inherit", as it does in
 // the edit dialog, and creating with it sends no terraform-version.
 describe('CreateWorkspaceDialog: OpenTofu version', () => {
-  // The first test of the file also pays its one-time first render of the dialog and of a Radix
-  // Select, about half of its time on an idle machine, so on a loaded host it needs more than
-  // Vitest's five seconds. The same steps take half as long in every test after it.
-  it('offers Inherit first, shows it by default, and creates with no terraform-version', { timeout: 15_000 }, async () => {
+  it('offers Inherit first, shows it by default, and creates with no terraform-version', async () => {
     const user = await setup();
     const versionSelect = dialog().getByRole('combobox', { name: 'OpenTofu Version' });
     expect(versionSelect).toHaveTextContent('Inherit');

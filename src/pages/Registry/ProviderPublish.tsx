@@ -7,6 +7,7 @@ import { Loader2, MoreVertical, Trash2, Upload } from 'lucide-react';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { ReadError } from '@/components/layout/ReadError';
 import { Badge } from '@/components/ui/badge';
 import { organizationsApi, registryApi, registryGPGKeysApi, registryProvidersApi } from '@/api/client';
 import { toast } from '@/lib/toast';
@@ -123,13 +124,14 @@ function ProviderPage(
   const storageKey = ['registry-storage', orgName];
   const signingKeysKey = ['registry-signing-keys', orgName];
 
-  const { data: provider = null, isLoading: loading } = useQuery({
+  const providerQuery = useQuery({
     queryKey: providerKey,
     queryFn: async () => {
       return await registryApi.providers.get(orgName!, registryName!, namespace!, providerName!);
     },
     enabled: !!orgName && !!registryName && !!namespace && !!providerName,
   });
+  const provider = providerQuery.data;
 
   const organization = useQuery({
     queryKey: ['organization', orgName],
@@ -318,7 +320,7 @@ function ProviderPage(
     }
   };
 
-  if (loading) {
+  if (providerQuery.isLoading) {
     return (
       <div className="p-8">
         <div className="flex items-center gap-2 text-muted-foreground">
@@ -330,6 +332,13 @@ function ProviderPage(
   }
 
   if (!provider) {
+    const error = providerQuery.error;
+    if (error && !('status' in error && error.status === 404)) {
+      return (
+        <ReadError message="Could not load provider"
+          retry={() => { void providerQuery.refetch(); }} fetching={providerQuery.isFetching} />
+      );
+    }
     return (
       <div className="p-8">
         <p className="text-muted-foreground">Provider not found</p>

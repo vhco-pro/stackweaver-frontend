@@ -3,7 +3,7 @@
 // The welcome page in place of the dashboard, against an API that keeps state (src/test/welcomeApi.ts).
 
 import { lazy, Suspense, type ReactNode } from 'react';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
@@ -12,6 +12,7 @@ import { apiClient, vcsConnectionsApi } from '@/api/client';
 import type { WelcomeVariant } from '@/api/welcome';
 import WelcomeGate from '@/components/routes/WelcomeGate';
 import { serveWelcome, type WelcomeServer } from '@/test/welcomeApi';
+import '@/pages/Welcome';
 
 const { logout, refreshOrganizations } = vi.hoisted(() => ({ logout: vi.fn(), refreshOrganizations: vi.fn(() => Promise.resolve()) }));
 vi.mock('@/contexts/AuthContext', () => ({
@@ -70,8 +71,6 @@ async function skipToEnd(variant: WelcomeVariant) {
 
 const created = (server: WelcomeServer) => server.writes.filter(({ route }) => route === 'POST /organizations').map(({ attributes }) => attributes.name);
 
-// The gate loads the page's code on demand. The first load takes longer than a query waits for.
-beforeAll(async () => { await import('@/pages/Welcome'); });
 beforeEach(() => { sessionStorage.clear(); logout.mockClear(); refreshOrganizations.mockClear(); });
 afterEach(() => { vi.restoreAllMocks(); });
 

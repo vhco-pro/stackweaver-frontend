@@ -119,6 +119,30 @@ function renderVersions() {
   return { client, router };
 }
 
+it('can retry loading a provider after the registry is unavailable', async () => {
+  const user = userEvent.setup();
+  vi.mocked(organizationsApi.get).mockResolvedValue(organization);
+  vi.mocked(registryApi.providers.get)
+    .mockRejectedValueOnce(Object.assign(new Error('Registry unavailable'), { status: 503 }));
+  renderVersions();
+
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Could not load provider');
+  expect(screen.queryByText('Provider not found')).not.toBeInTheDocument();
+  await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByRole('heading', { name: 'Publish Provider Binary' })).toBeVisible();
+});
+
+it('shows provider not found for a 404 response', async () => {
+  vi.mocked(organizationsApi.get).mockResolvedValue(organization);
+  vi.mocked(registryApi.providers.get)
+    .mockRejectedValueOnce(Object.assign(new Error('Provider missing'), { status: 404 }));
+  renderVersions();
+
+  expect(await screen.findByText('Provider not found')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+});
+
 it.each([
   ['version', 'Version *', 'The version is invalid'],
   ['key_id', 'Signing key *', 'The signing key was removed'],

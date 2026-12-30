@@ -1,7 +1,7 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { TeamPicker } from './TeamPicker';
@@ -36,8 +36,20 @@ it('searches beyond the unfiltered first page, excludes direct grants, and pages
 
   const search = screen.getByRole('textbox', { name: 'Search teams' });
   expect(search).toHaveFocus();
-  await user.type(search, 'network');
-  expect(await screen.findByRole('menuitem', { name: 'network-inherited' })).toBeVisible();
+  vi.useFakeTimers();
+  try {
+    fireEvent.change(search, { target: { value: 'net' } });
+    await act(() => vi.advanceTimersByTimeAsync(200));
+    fireEvent.change(search, { target: { value: 'network' } });
+    await act(() => vi.advanceTimersByTimeAsync(299));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    // Let React Query publish the result before restoring real timers.
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(screen.getByRole('menuitem', { name: 'network-inherited' })).toBeVisible();
+  } finally {
+    vi.useRealTimers();
+  }
   expect(screen.queryByRole('menuitem', { name: 'network-direct' })).not.toBeInTheDocument();
 
   const results = screen.getByRole('group', { name: 'Team results' });

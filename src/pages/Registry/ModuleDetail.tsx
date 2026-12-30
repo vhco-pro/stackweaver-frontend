@@ -332,6 +332,11 @@ function ModulePage({ orgName, moduleName, provider }: { orgName?: string; modul
     }
   }
 
+  const invalidateVersionSummaries = () => {
+    void queryClient.invalidateQueries({ queryKey: ['modules', orgName], exact: true });
+    void queryClient.invalidateQueries({ queryKey: ['registry-storage', orgName], exact: true });
+  };
+
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     if (uploading) return;
@@ -346,6 +351,7 @@ function ModulePage({ orgName, moduleName, provider }: { orgName?: string; modul
     setUploading(true);
     try {
       await registryApi.modules.publishVersion(orgName, moduleName, provider, version, file);
+      invalidateVersionSummaries();
       toast.success('Version published successfully');
       setUploadDialogOpen(false);
       setVersion('');
@@ -420,6 +426,12 @@ function ModulePage({ orgName, moduleName, provider }: { orgName?: string; modul
   const inputsList = inputs?.inputs ?? [];
   const requiredInputs: InputDefinition[] = inputsList.filter((input) => input.required);
   const optionalInputs: InputDefinition[] = inputsList.filter((input) => !input.required);
+  const uploadVersionAction = (
+    <GradientButton ramp="app" emphasis="secondary" className="w-auto min-h-11 lg:min-h-0" onClick={() => setUploadDialogOpen(true)}>
+      <Upload className="h-4 w-4 mr-2" />
+      Upload Version
+    </GradientButton>
+  );
 
   return (
     <Page className="min-h-screen bg-background space-y-0">
@@ -738,24 +750,11 @@ function ModulePage({ orgName, moduleName, provider }: { orgName?: string; modul
                             )}
                             {input.default !== undefined && (() => {
                               const defaultId = `default-${input.name}-${index}`;
-                              // Handle string values that might be Go string representations
                               let defaultStr: string;
                               if (input.default === null) {
                                 defaultStr = 'null';
                               } else if (typeof input.default === 'string') {
-                                const strVal = input.default;
-                                // Check if it's a Go string representation like "cty.NullVal(...)"
-                                if (strVal.startsWith('cty.') || strVal.includes('cty.')) {
-                                  // If it's null, show null
-                                  if (strVal.includes('NullVal') || strVal.includes('NilVal')) {
-                                    defaultStr = 'null';
-                                  } else {
-                                    // For other cty values, try to extract meaningful info or show null
-                                    defaultStr = 'null';
-                                  }
-                                } else {
-                                  defaultStr = strVal;
-                                }
+                                defaultStr = input.default;
                               } else if (typeof input.default === 'object') {
                                 defaultStr = JSON.stringify(input.default, null, 2);
                               } else if (typeof input.default === 'number') {
@@ -875,6 +874,7 @@ function ModulePage({ orgName, moduleName, provider }: { orgName?: string; modul
                 <div>
                   {versions.length > 0 ? (
                     <div className="space-y-4">
+                      {uploadVersionAction}
                       {versions.map((v) => (
                         <button
                           type="button"
@@ -933,10 +933,7 @@ function ModulePage({ orgName, moduleName, provider }: { orgName?: string; modul
                       <p className="text-sm text-muted-foreground mb-4">
                         Upload a version manually or push a Git tag to auto-publish
                       </p>
-                      <GradientButton ramp="app" emphasis="secondary" className="w-auto min-h-11 lg:min-h-0" onClick={() => setUploadDialogOpen(true)}>
-                        <Upload className="h-4 w-4 mr-2" />
-                        Upload Version
-                      </GradientButton>
+                      {uploadVersionAction}
                     </div>
                   )}
                 </div>
@@ -1106,6 +1103,7 @@ function ModulePage({ orgName, moduleName, provider }: { orgName?: string; modul
           try {
             if (confirmDialog.kind === 'version' && confirmDialog.version) {
               await registryApi.modules.deleteVersion(orgName, moduleName, provider, confirmDialog.version);
+              invalidateVersionSummaries();
               toast.success(`Version ${confirmDialog.version} deleted successfully`);
               setSelectedVersion(null);
               await Promise.all([

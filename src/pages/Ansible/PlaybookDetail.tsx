@@ -276,11 +276,14 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
   const missing = useMemo(() => missingPrompts(variables, templates), [variables, templates]);
 
   // The branch compared with the published snapshot: a live provider read, so it is kept for a
-  // minute and refreshed when a sync settles. It is keyed by the snapshot it compares, so a
-  // comparison still in flight when a sync publishes a new one never stands for the new snapshot.
+  // minute and refreshed when a sync settles. The snapshot's currency and source mode also
+  // change whether the comparison applies, even when the saved commit stays the same.
   // An API without the route answers 404: no banner.
   const { data: sourceStatus = null } = useQuery({
-    queryKey: ['playbook-source-status', playbookId, playbook?.cached_commit, playbook?.cached_at, settledSyncs],
+    queryKey: [
+      'playbook-source-status', playbookId, playbook?.cached_commit, playbook?.cached_at,
+      playbook?.snapshot_current, playbook?.source_mode, settledSyncs,
+    ],
     queryFn: async (): Promise<SourceStatus | null> => {
       try {
         const res = await ansiblePlaybooksApi.sourceStatus(playbookId!);

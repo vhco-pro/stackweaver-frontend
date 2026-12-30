@@ -83,9 +83,7 @@ beforeEach(() => {
 
 afterEach(() => { vi.useRealTimers(); });
 
-// The editor's tests drive the form through userEvent: about 1 s each alone, and past vitest's 5 s
-// default under the full suite on a loaded host, so each gets 15 s.
-describe('Schedule editor', { timeout: 15_000 }, () => {
+describe('Schedule editor', () => {
   it.each([
     ['Ends', 'Enter the date and time as YYYY-MM-DD HH:MM.'],
     ['Run time', 'Enter the time as HH:MM.'],
@@ -111,7 +109,7 @@ describe('Schedule editor', { timeout: 15_000 }, () => {
     const user = userEvent.setup();
     renderAt('/app/acme/ansible/schedules/sched-1/edit');
     const field = await screen.findByLabelText(label);
-    await user.clear(field);
+    fireEvent.change(field, { target: { value: '' } });
     const switchToCron = () => user.click(screen.getByRole('button', { name: entry }));
     await switchToCron();
     expect(screen.queryByRole('textbox', { name: 'Cron expression' })).not.toBeInTheDocument();
@@ -119,7 +117,7 @@ describe('Schedule editor', { timeout: 15_000 }, () => {
     await user.click(screen.getByRole('button', { name: 'Save schedule' }));
     expect(ansibleSchedulesApi.update).not.toHaveBeenCalled();
 
-    await user.type(field, '08:00');
+    fireEvent.change(field, { target: { value: '08:00' } });
     await switchToCron();
     expect(screen.getByRole('textbox', { name: 'Cron expression' })).toHaveValue(corrected);
   });
@@ -148,13 +146,13 @@ describe('Schedule editor', { timeout: 15_000 }, () => {
     const user = userEvent.setup();
     renderAt('/app/acme/ansible/schedules/sched-1/edit');
     const field = await screen.findByLabelText(label);
-    await user.clear(field);
+    fireEvent.change(field, { target: { value: '' } });
     await user.click(screen.getByRole('button', { name: /^Save/ }));
     expect(ansibleSchedulesApi.update).not.toHaveBeenCalled();
     expect(screen.getByText('Enter a time.')).toBeInTheDocument();
     expect(field).toHaveValue('');
 
-    await user.type(field, '08:00');
+    fireEvent.change(field, { target: { value: '08:00' } });
     await user.click(screen.getByRole('button', { name: /^Save/ }));
     expect(ansibleSchedulesApi.update).toHaveBeenCalledWith('sched-1', { cron: corrected });
   });
@@ -167,7 +165,7 @@ describe('Schedule editor', { timeout: 15_000 }, () => {
     const field = await screen.findByLabelText('Ends');
     Object.defineProperty(field, 'validity', { value: { badInput: true, customError: false } });
     Object.defineProperty(field, 'validationMessage', { value: 'Please enter a valid value.' });
-    await user.type(screen.getByLabelText(/^Name/), ' two');
+    fireEvent.change(screen.getByLabelText(/^Name/), { target: { value: 'web-baseline-check two' } });
     await user.click(screen.getByRole('button', { name: /^Save/ }));
     expect(await screen.findByText('Please enter a valid value.')).toBeInTheDocument();
     expect(ansibleSchedulesApi.update).not.toHaveBeenCalled();
@@ -337,16 +335,17 @@ describe('Schedule editor', { timeout: 15_000 }, () => {
     const user = userEvent.setup();
     vi.mocked(ansibleSchedulesApi.create).mockResolvedValue(schedule({ name: 'quarter-to' }));
     renderAt('/app/acme/ansible/schedules/new?type=job_template&target=tpl-1');
-    await user.type(await screen.findByLabelText(/Name/), 'quarter-to');
+    const name = await screen.findByLabelText(/Name/);
+    fireEvent.change(name, { target: { value: 'quarter-to' } });
     const first = screen.getByLabelText('First run');
     const last = screen.getByLabelText('Last run');
-    await user.clear(first);
-    await user.type(first, '06:45');
-    await user.click(screen.getByLabelText(/Name/));
+    await user.click(first);
+    fireEvent.change(first, { target: { value: '06:45' } });
+    await user.click(name);
     expect(last).toHaveValue('20:45');
-    await user.clear(last);
-    await user.type(last, '19:15');
-    await user.click(screen.getByLabelText(/Name/));
+    await user.click(last);
+    fireEvent.change(last, { target: { value: '19:15' } });
+    await user.click(name);
     // Every 2 hours from 06:45 reaches 18:45, not 19:45: the field shows the last run that fires.
     expect(last).toHaveValue('18:45');
     await user.click(screen.getByRole('button', { name: 'Create schedule' }));
@@ -359,8 +358,9 @@ describe('Schedule editor', { timeout: 15_000 }, () => {
     vi.mocked(ansibleSchedulesApi.update).mockResolvedValue(schedule());
     renderAt('/app/acme/ansible/schedules/sched-1/edit');
     const every = await screen.findByLabelText('Hours between runs');
-    await user.clear(every);
-    await user.type(every, '3');
+    fireEvent.change(every, { target: { value: '' } });
+    expect(screen.getByLabelText('Last run')).toHaveValue('20:00');
+    fireEvent.change(every, { target: { value: '3' } });
     expect(screen.getByLabelText('Last run')).toHaveValue('18:00');
     await user.click(screen.getByRole('button', { name: 'Save schedule' }));
     await waitFor(() => { expect(ansibleSchedulesApi.update).toHaveBeenCalled(); });
@@ -459,7 +459,7 @@ describe('Schedule editor', { timeout: 15_000 }, () => {
 // #1324: a schedule can be created disabled, offered when the API lists status in the schedule
 // list's schedule-create-attributes. #1333: the VCS inventory picker offers only inventories whose
 // read says sync-schedulable, and every VCS inventory against an API without that attribute.
-describe('Schedule editor create status and schedulable inventories', { timeout: 15_000 }, () => {
+describe('Schedule editor create status and schedulable inventories', () => {
   async function createTemplateSchedule(user: ReturnType<typeof userEvent.setup>) {
     vi.mocked(ansibleSchedulesApi.create).mockResolvedValue(schedule({ name: 'staged' }));
     await user.click(screen.getByRole('button', { name: 'Create schedule' }));
@@ -541,7 +541,7 @@ describe('Schedule editor create status and schedulable inventories', { timeout:
 // #1118, AC-22: the launch values follow the prompts of the chosen template. The config is sent
 // only when a launch value changed, and a stored empty value, which clears the template's own, is
 // not the same as no value.
-describe('Schedule editor launch values and prompts', { timeout: 15_000 }, () => {
+describe('Schedule editor launch values and prompts', () => {
   const prompts = (on: string[]) => Object.fromEntries(
     ['variables', 'limit', 'tags', 'skip-tags'].map((field) => [`ask-${field}-on-launch`, on.includes(field)]),
   );
@@ -745,7 +745,7 @@ describe('Schedule editor launch values and prompts', { timeout: 15_000 }, () =>
 });
 
 // How late an occurrence may still be launched (schedule-late-and-overlapping-occurrences.md, AC-15).
-describe('Schedule editor: the limit on a late occurrence', { timeout: 15_000 }, () => {
+describe('Schedule editor: the limit on a late occurrence', () => {
   const LIMIT = 'Skip an occurrence that is more than';
   const limitField = () => screen.findByRole('combobox', { name: LIMIT });
   const pick = async (user: ReturnType<typeof userEvent.setup>, option: string) => {
@@ -778,7 +778,7 @@ describe('Schedule editor: the limit on a late occurrence', { timeout: 15_000 },
       '5 minutes', '15 minutes', '1 hour', '6 hours', '24 hours', 'Never skip a late occurrence',
     ]);
     await user.click(screen.getByRole('option', { name: 'Never skip a late occurrence' }));
-    await user.type(screen.getByLabelText(/Name/), 'new-one');
+    fireEvent.change(screen.getByLabelText(/Name/), { target: { value: 'new-one' } });
     await user.click(screen.getByRole('button', { name: 'Create schedule' }));
     await waitFor(() => { expect(ansibleSchedulesApi.create).toHaveBeenCalled(); });
     expect(vi.mocked(ansibleSchedulesApi.create).mock.calls[0][1]).toMatchObject({ misfire_grace: 0 });
