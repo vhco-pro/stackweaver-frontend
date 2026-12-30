@@ -142,6 +142,7 @@ import {
 import { Field, FieldHint } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
 import { StatusPill } from '@/components/ui/status-pill';
+import { countNoun } from '@/pages/Ansible/run-viewer/status';
 
 /** A card's actions, shown while the card is hovered, an action has keyboard focus or its menu is open. */
 const REVEALED_ON_HOVER = 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 data-[state=open]:opacity-100';
@@ -3174,7 +3175,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                             ) : null}
                           </div>
                           <div className="text-sm text-muted-foreground flex flex-wrap items-center gap-x-2">
-                            {source.hosts_count} hosts discovered
+                            {source.hosts_count} {countNoun(source.hosts_count, 'host')} discovered
                             {source.last_sync_at && (
                               <>
                                 <span>•</span>

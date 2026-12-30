@@ -15,7 +15,7 @@
 // file, and a status is a status.
 export { HOST_STATUS_META as STATUS_META, DID_NOT_RUN_GLYPH } from '@/components/ansible/hostStatus';
 
-export function countNoun(count: number, noun: 'host' | 'task' | 'line'): string {
+export function countNoun(count: number, noun: 'host' | 'task' | 'line' | 'job' | 'member' | 'playbook' | 'project' | 'run' | 'variable' | 'workspace'): string {
   return count === 1 ? noun : `${noun}s`;
 }
 

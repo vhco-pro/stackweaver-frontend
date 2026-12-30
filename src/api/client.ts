@@ -1204,6 +1204,13 @@ function workspacePageParams({ q = '', page = 1, pageSize = 20 }: WorkspacePageO
 }
 
 export const workspacesApi = {
+  /** The names of the workspaces whose applies a run trigger passes on to this one. */
+  runTriggerSources: (id: string): Promise<string[]> => {
+    const params = new URLSearchParams({ 'filter[run-trigger][type]': 'inbound' });
+    return apiClient
+      .get<{ data: { attributes: { 'sourceable-name': string } }[] }>(`/workspaces/${encodeURIComponent(id)}/run-triggers?${params}`)
+      .then(res => res.data.map(trigger => trigger.attributes['sourceable-name']));
+  },
   // TFE-compatible endpoints - always JSON:API format. Request effective tags so the list can offer a
   // tag filter (own + project-inherited tags per workspace).
   list: (organizationName: string, page?: number) : Promise<{ data: Workspace[]; meta: WorkspaceListDocument['meta'] }> => {
@@ -2575,6 +2582,21 @@ export const vcsConnectionsApi = {
     apiClient.get<{ meta: { 'install-url': string } }>(
       `/organizations/${encodeURIComponent(organizationName)}/vcs-connections/github/install?redirect=${encodeURIComponent(redirectUrl)}&return=${encodeURIComponent(returnPath)}`
     ).then(res => res.meta['install-url']),
+  // Connecting an installation that exists already: `code` and `state` are the ones GitHub
+  // returned after the start's authorization. Answers the accounts the person administers.
+  listAvailableGitHubInstallations: (organizationName: string, code: string, state: string) =>
+    apiClient.post<{
+      data: { id: string; attributes: { name: string; 'installation-type': string } }[];
+      meta: { state: string; 'install-url': string; 'unchecked-count': number };
+    }>(
+      `/organizations/${encodeURIComponent(organizationName)}/vcs-connections/github/available-installations?state=${encodeURIComponent(state)}`,
+      { data: { type: 'vcs-connections', attributes: { code } } }
+    ).then(res => ({
+      installations: res.data.map(item => ({ id: item.id, name: item.attributes.name, type: item.attributes['installation-type'] })),
+      state: res.meta.state,
+      installUrl: res.meta['install-url'],
+      unchecked: res.meta['unchecked-count'],
+    })),
   // The second step of connecting a GitHub App installation: `state` is the one GitHub's Setup
   // URL returned with the installation, passed through unchanged. Resolves to GitHub's page for
   // authorizing the App.

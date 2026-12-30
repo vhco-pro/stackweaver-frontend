@@ -5,6 +5,7 @@ import { FileCode } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { MetaChip } from '@/components/runs/MetaChip';
 import { metaIconTone } from '@/lib/metaChip';
+import { inlineLink } from '@/lib/surfaces';
 import { cn } from '@/lib/utils';
 import type { JobPlaybookState } from './jobPlaybook';
 
@@ -57,7 +58,7 @@ export function JobPlaybookLabel({ state, orgName, variant }: JobPlaybookLabelPr
       <button
         type="button"
         onClick={openPlaybook}
-        className="text-primary hover:underline max-sm:flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:text-left"
+        className={cn(inlineLink, 'max-sm:flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:text-left')}
       >
         <span className="break-all">{name}</span>
       </button>

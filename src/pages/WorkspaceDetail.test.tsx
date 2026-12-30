@@ -427,3 +427,31 @@ it.each([[true, 'On'], [false, 'Off']])('shows a stored run-trigger auto-apply o
   renderWorkspace({ seedWorkspace: false });
   expect(await screen.findByText(`Auto-apply run triggers: ${label}`)).toBeInTheDocument();
 });
+
+it.each([
+  ['a repository workspace a run trigger targets', 'conn-1', ['network'], true],
+  ['a repository workspace without a run trigger', 'conn-1', [], false],
+  ['a workspace without a repository', undefined, ['network'], false],
+])('says on the empty run list that run triggers wait for a configuration: %s', async (_name, connection, sources, said) => {
+  const read = vi.spyOn(apiClient, 'get').mockImplementation(path => {
+    if (path === '/organizations/acme/workspaces/sample') {
+      return Promise.resolve({ data: { id: 'ws-one', type: 'workspaces', attributes: {
+        name: 'sample', ...(connection ? { 'vcs-connection-id': connection, 'vcs-repo': { identifier: 'acme/infra' } } : {}),
+      } } });
+    }
+    if (path === '/workspaces/ws-one/run-triggers?filter%5Brun-trigger%5D%5Btype%5D=inbound') {
+      return Promise.resolve({ data: sources.map(name => ({ id: `rt-${name}`, type: 'run-triggers', attributes: { 'sourceable-name': name } })) });
+    }
+    return Promise.resolve({ data: [] });
+  });
+  renderWorkspace({ seedWorkspace: false, search: '?tab=runs' });
+  expect(await screen.findByText('No runs found.')).toBeInTheDocument();
+  const notice = /An apply of network queues no run here until this workspace has a configuration/;
+  if (said) {
+    expect(await screen.findByText(notice)).toBeInTheDocument();
+  } else {
+    await waitFor(() => { expect(read.mock.calls.length).toBeGreaterThan(2); });
+    expect(screen.queryByText(notice)).not.toBeInTheDocument();
+    expect(screen.getByText('Create a run to get started.')).toBeInTheDocument();
+  }
+});

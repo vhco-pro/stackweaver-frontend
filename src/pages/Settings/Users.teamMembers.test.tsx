@@ -125,3 +125,30 @@ describe('Users: the team members dialog', () => {
     expect(teamsApi.addOrganizationMemberships).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('Users: the teams table', () => {
+  it('counts one member in the singular', async () => {
+    await openTeams();
+    expect(await screen.findAllByText('1 member')).toHaveLength(2);
+  });
+});
+
+describe('Users: retrying the team members dialog', () => {
+  it('repeats both failed reads in one retry', async () => {
+    vi.mocked(teamsApi.listOrganizationMemberships)
+      .mockRejectedValueOnce(new Error('unavailable'))
+      .mockResolvedValue({ data: [membership('ann')] });
+    const list = vi.mocked(organizationMembershipsApi.list);
+    const answer = await list('acme');
+    list.mockReset();
+    list.mockRejectedValue(new Error('unavailable'));
+    const user = await openTeams();
+    const dialog = await openMembers(user, 'beta');
+    await dialog.findByText('Could not load the team members');
+    list.mockResolvedValue(answer);
+    await user.click(dialog.getByRole('button', { name: 'Try again' }));
+
+    expect(await dialog.findByRole('checkbox', { name: 'Select ann@example.com' })).toBeChecked();
+    expect(dialog.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});

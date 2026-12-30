@@ -364,7 +364,7 @@ describe('Schedules list', () => {
     expect(await tiles.findByText('1 in progress')).toBeInTheDocument();
     expect(tiles.getByText('Pending')).toBeInTheDocument();
     expect(tiles.queryByText('All successful')).not.toBeInTheDocument();
-    expect(tiles.getByText('0 of 1 runs successful')).toBeInTheDocument();
+    expect(tiles.getByText('0 of 1 run successful')).toBeInTheDocument();
   });
 
   it('asks again while a run is pending and stops once every run has settled', async () => {

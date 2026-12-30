@@ -250,6 +250,34 @@ export function readGitHubInstallState(state: string | null | undefined): Instal
   return fields ? installState(fields, 1) : null;
 }
 
+/**
+ * Reads the organization and return path out of the `state` of an authorization that lists the
+ * accounts a person can connect. Its payload is `orgName|returnPath|userID|choose|nonce`.
+ */
+export function readGitHubChooseState(state: string | null | undefined): InstallState | null {
+  const fields = readStateFields(state, 5);
+  return fields && fields[3] === 'choose' ? installState(fields, 1) : null;
+}
+
+/** A GitHub account the signed-in person administers and can connect. */
+export interface GitHubAccountChoice {
+  /** The installation id of the GitHub App on the account. */
+  id: string;
+  name: string;
+  type: string;
+}
+
+/** What the App's callback page hands the page a connection was started from, in history state. */
+export interface GitHubInstallationChoices {
+  organization: string;
+  installations: GitHubAccountChoice[];
+  /** The state the authorize step takes for any of the installations. */
+  state: string;
+  installUrl: string;
+  /** Installations GitHub would not say the person's role for. They are not listed. */
+  unchecked: number;
+}
+
 /** What the App's callback page reads from the state a GitHub App authorization comes back with. */
 export interface GitHubAuthorizeState extends InstallState {
   installationId: string;

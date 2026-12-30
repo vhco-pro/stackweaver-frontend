@@ -47,6 +47,7 @@ import { Field, FieldHint } from '@/components/ui/field';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
 import { dangerGhostIcon } from '@/lib/surfaces';
+import { countNoun } from '@/pages/Ansible/run-viewer/status';
 
 // The Teams tab owns this list. The page reads the same cache entry to know whether that tab
 // has anything to list, which decides where the "Create Team" action shows.
@@ -834,7 +835,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                   <TableCell>
                     <div className="flex items-center gap-2">
                       <UsersIcon className="h-4 w-4 text-muted-foreground" />
-                      <span className="text-sm">{team['users-count'] ?? 0} members</span>
+                      <span className="text-sm">{team['users-count'] ?? 0} {countNoun(team['users-count'] ?? 0, 'member')}</span>
                     </div>
                   </TableCell>
                   <TableCell className="text-right">
@@ -1674,12 +1675,18 @@ function TeamMembersManager({
 
   if (!team) return null;
 
+  // The dialog shows one error at a time, so its retry repeats every read that failed.
+  const retryReads = () => {
+    if (membersFailed) onRetry();
+    if (membershipsFailed) void refetch();
+  };
+
   return (
     <div className="space-y-4">
       {membersFailed ? (
-        <ReadError message="Could not load the team members" fetching={fetchingMembers} retry={onRetry} />
+        <ReadError message="Could not load the team members" fetching={fetchingMembers || isFetching} retry={retryReads} />
       ) : membershipsFailed ? (
-        <ReadError message="Could not load organization members." retry={() => { void refetch(); }} fetching={isFetching} />
+        <ReadError message="Could not load organization members." retry={retryReads} fetching={fetchingMembers || isFetching} />
       ) : loadingMembers || membershipsPending ? (
         <div className="flex items-center justify-center py-8">
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
