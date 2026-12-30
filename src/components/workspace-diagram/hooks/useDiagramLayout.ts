@@ -1,12 +1,12 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { useEffect, useState } from 'react';
-import type { DiagramGraph } from '@/api/workspaceDiagram';
-import { startLayout, type DiagramLayout } from '../layout';
+import type { DiagramLayout, DrawnGraph } from '../layout';
+import { startLayout } from '../startLayout';
 
-export function useDiagramLayout(graph: DiagramGraph) {
+export function useDiagramLayout(graph: DrawnGraph) {
   const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState<{ attempt: number; graph: DiagramGraph; layout?: DiagramLayout; error?: string }>();
+  const [result, setResult] = useState<{ attempt: number; graph: DrawnGraph; layout?: DiagramLayout; error?: string }>();
   useEffect(() => {
     let current = true;
     let timer: ReturnType<typeof setTimeout>;

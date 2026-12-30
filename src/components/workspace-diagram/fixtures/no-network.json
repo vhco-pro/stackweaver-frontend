@@ -1,0 +1,91 @@
+{
+ "nodes": [
+  {
+   "id": "aws_iam_role.report",
+   "name": "report",
+   "type": "aws_iam_role",
+   "label": "IAM role",
+   "icon": "aws/Arch_Security-Identity/Arch_AWS-Identity-and-Access-Management_64.png",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "IAM Role",
+   "category": "Security",
+   "instances": [
+    "aws_iam_role.report"
+   ]
+  },
+  {
+   "id": "aws_lambda_function.report",
+   "name": "report",
+   "type": "aws_lambda_function",
+   "label": "Lambda function",
+   "icon": "aws/Arch_Compute/Arch_AWS-Lambda_64.png",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "Lambda",
+   "category": "Compute",
+   "instances": [
+    "aws_lambda_function.report"
+   ]
+  },
+  {
+   "id": "aws_s3_bucket.reports",
+   "name": "reports",
+   "type": "aws_s3_bucket",
+   "label": "S3 bucket",
+   "icon": "aws/Arch_Storage/Arch_Amazon-Simple-Storage-Service_64.png",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/aws\"]",
+   "service": "S3",
+   "category": "Storage",
+   "instances": [
+    "aws_s3_bucket.reports"
+   ]
+  },
+  {
+   "id": "random_password.api",
+   "name": "api",
+   "type": "random_password",
+   "label": "Random password",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/random\"]",
+   "instances": [
+    "random_password.api"
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "source": "aws_lambda_function.report",
+   "target": "aws_iam_role.report",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_lambda_function.report",
+   "target": "aws_s3_bucket.reports",
+   "kind": "ordering"
+  },
+  {
+   "source": "aws_lambda_function.report",
+   "target": "random_password.api",
+   "kind": "ordering"
+  }
+ ],
+ "instanceEdges": [
+  {
+   "source": "aws_lambda_function.report",
+   "target": "aws_iam_role.report",
+   "kind": "reference"
+  },
+  {
+   "source": "aws_lambda_function.report",
+   "target": "aws_s3_bucket.reports",
+   "kind": "ordering"
+  },
+  {
+   "source": "aws_lambda_function.report",
+   "target": "random_password.api",
+   "kind": "ordering"
+  }
+ ]
+}

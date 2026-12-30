@@ -1,0 +1,109 @@
+{
+ "nodes": [
+  {
+   "id": "kubernetes_cluster_role_v1.reader",
+   "name": "reader",
+   "type": "kubernetes_cluster_role_v1",
+   "label": "Cluster role",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/kubernetes\"]",
+   "instances": [
+    "kubernetes_cluster_role_v1.reader"
+   ]
+  },
+  {
+   "id": "kubernetes_config_map_v1.shop → kubernetes_namespace_v1.shop",
+   "name": "shop",
+   "type": "kubernetes_config_map_v1",
+   "label": "Config map",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/kubernetes\"]",
+   "parent": "kubernetes_namespace_v1.shop",
+   "instances": [
+    "kubernetes_config_map_v1.shop"
+   ]
+  },
+  {
+   "id": "kubernetes_deployment_v1.web → kubernetes_namespace_v1.shop",
+   "name": "web",
+   "type": "kubernetes_deployment_v1",
+   "label": "Deployment",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/kubernetes\"]",
+   "parent": "kubernetes_namespace_v1.shop",
+   "instances": [
+    "kubernetes_deployment_v1.web"
+   ]
+  },
+  {
+   "id": "kubernetes_ingress_v1.web → kubernetes_namespace_v1.shop",
+   "name": "web",
+   "type": "kubernetes_ingress_v1",
+   "label": "Ingress",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/kubernetes\"]",
+   "parent": "kubernetes_namespace_v1.shop",
+   "instances": [
+    "kubernetes_ingress_v1.web"
+   ]
+  },
+  {
+   "id": "kubernetes_namespace_v1.shop",
+   "name": "shop",
+   "type": "kubernetes_namespace_v1",
+   "label": "Namespace",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/kubernetes\"]",
+   "group": true,
+   "instances": [
+    "kubernetes_namespace_v1.shop"
+   ]
+  },
+  {
+   "id": "kubernetes_service_v1.web → kubernetes_namespace_v1.shop",
+   "name": "web",
+   "type": "kubernetes_service_v1",
+   "label": "Service",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/kubernetes\"]",
+   "parent": "kubernetes_namespace_v1.shop",
+   "instances": [
+    "kubernetes_service_v1.web"
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "source": "kubernetes_deployment_v1.web → kubernetes_namespace_v1.shop",
+   "target": "kubernetes_config_map_v1.shop → kubernetes_namespace_v1.shop",
+   "kind": "ordering"
+  },
+  {
+   "source": "kubernetes_ingress_v1.web → kubernetes_namespace_v1.shop",
+   "target": "kubernetes_service_v1.web → kubernetes_namespace_v1.shop",
+   "kind": "ordering"
+  },
+  {
+   "source": "kubernetes_service_v1.web → kubernetes_namespace_v1.shop",
+   "target": "kubernetes_deployment_v1.web → kubernetes_namespace_v1.shop",
+   "kind": "ordering"
+  }
+ ],
+ "instanceEdges": [
+  {
+   "source": "kubernetes_deployment_v1.web",
+   "target": "kubernetes_config_map_v1.shop",
+   "kind": "ordering"
+  },
+  {
+   "source": "kubernetes_ingress_v1.web",
+   "target": "kubernetes_service_v1.web",
+   "kind": "ordering"
+  },
+  {
+   "source": "kubernetes_service_v1.web",
+   "target": "kubernetes_deployment_v1.web",
+   "kind": "ordering"
+  }
+ ]
+}

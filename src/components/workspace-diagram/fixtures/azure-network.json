@@ -1,0 +1,413 @@
+{
+ "nodes": [
+  {
+   "id": "azurerm_lb.web → azurerm_resource_group.orders",
+   "name": "web",
+   "type": "azurerm_lb",
+   "label": "Load balancer",
+   "icon": "azure/networking/10062-icon-service-Load-Balancers.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/azurerm\"]",
+   "service": "Load Balancer",
+   "category": "Networking",
+   "parent": "azurerm_resource_group.orders",
+   "instances": [
+    "azurerm_lb.web"
+   ]
+  },
+  {
+   "id": "azurerm_lb_backend_address_pool.web → azurerm_resource_group.orders + azurerm_lb.web → azurerm_resource_group.orders",
+   "name": "web",
+   "type": "azurerm_lb_backend_address_pool",
+   "label": "Load balancer backend address pool",
+   "icon": "azure/networking/10062-icon-service-Load-Balancers.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/azurerm\"]",
+   "service": "LB Backend Pool",
+   "category": "Networking",
+   "parent": "azurerm_resource_group.orders",
+   "partOf": "azurerm_lb.web → azurerm_resource_group.orders",
+   "instances": [
+    "azurerm_lb_backend_address_pool.web"
+   ]
+  },
+  {
+   "id": "azurerm_linux_virtual_machine.web → azurerm_subnet.web",
+   "name": "web",
+   "type": "azurerm_linux_virtual_machine",
+   "label": "Linux virtual machine",
+   "icon": "azure/compute/10021-icon-service-Virtual-Machine.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/azurerm\"]",
+   "service": "Linux VM",
+   "category": "Compute",
+   "parent": "azurerm_subnet.web",
+   "instances": [
+    "azurerm_linux_virtual_machine.web[0]",
+    "azurerm_linux_virtual_machine.web[1]"
+   ]
+  },
+  {
+   "id": "azurerm_managed_disk.web → azurerm_resource_group.orders",
+   "name": "web",
+   "type": "azurerm_managed_disk",
+   "label": "Managed disk",
+   "icon": "azure/compute/10032-icon-service-Disks.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/azurerm\"]",
+   "service": "Managed Disk",
+   "category": "Storage",
+   "parent": "azurerm_resource_group.orders",
+   "instances": [
+    "azurerm_managed_disk.web[0]",
+    "azurerm_managed_disk.web[1]"
+   ]
+  },
+  {
+   "id": "azurerm_network_interface.web → azurerm_subnet.web",
+   "name": "web",
+   "type": "azurerm_network_interface",
+   "label": "Network interface",
+   "icon": "azure/networking/10080-icon-service-Network-Interfaces.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/azurerm\"]",
+   "service": "Network Interface",
+   "category": "Networking",
+   "parent": "azurerm_subnet.web",
+   "instances": [
+    "azurerm_network_interface.web[0]",
+    "azurerm_network_interface.web[1]"
+   ]
+  },
+  {
+   "id": "azurerm_network_interface_backend_address_pool_association.web → azurerm_resource_group.orders + azurerm_lb.web → azurerm_resource_group.orders",
+   "name": "web",
+   "type": "azurerm_network_interface_backend_address_pool_association",
+   "label": "Network interface backend address pool association",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/azurerm\"]",
+   "parent": "azurerm_resource_group.orders",
+   "partOf": "azurerm_lb.web → azurerm_resource_group.orders",
+   "instances": [
+    "azurerm_network_interface_backend_address_pool_association.web[0]",
+    "azurerm_network_interface_backend_address_pool_association.web[1]"
+   ]
+  },
+  {
+   "id": "azurerm_network_security_group.web → azurerm_resource_group.orders",
+   "name": "web",
+   "type": "azurerm_network_security_group",
+   "label": "Network security group",
+   "icon": "azure/networking/10067-icon-service-Network-Security-Groups.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/azurerm\"]",
+   "service": "NSG",
+   "category": "Networking",
+   "parent": "azurerm_resource_group.orders",
+   "instances": [
+    "azurerm_network_security_group.web"
+   ]
+  },
+  {
+   "id": "azurerm_network_security_rule.https → azurerm_resource_group.orders + azurerm_network_security_group.web → azurerm_resource_group.orders",
+   "name": "https",
+   "type": "azurerm_network_security_rule",
+   "label": "Network security rule",
+   "icon": "azure/networking/10067-icon-service-Network-Security-Groups.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/azurerm\"]",
+   "service": "NSG Rule",
+   "category": "Networking",
+   "parent": "azurerm_resource_group.orders",
+   "partOf": "azurerm_network_security_group.web → azurerm_resource_group.orders",
+   "instances": [
+    "azurerm_network_security_rule.https"
+   ]
+  },
+  {
+   "id": "azurerm_public_ip.web → azurerm_resource_group.orders",
+   "name": "web",
+   "type": "azurerm_public_ip",
+   "label": "Public IP",
+   "icon": "azure/networking/10069-icon-service-Public-IP-Addresses.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/azurerm\"]",
+   "service": "Public IP",
+   "category": "Networking",
+   "parent": "azurerm_resource_group.orders",
+   "instances": [
+    "azurerm_public_ip.web"
+   ]
+  },
+  {
+   "id": "azurerm_resource_group.orders",
+   "name": "orders",
+   "type": "azurerm_resource_group",
+   "label": "Resource group",
+   "icon": "azure/general/10007-icon-service-Resource-Groups.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/azurerm\"]",
+   "service": "Resource Group",
+   "category": "General",
+   "group": true,
+   "instances": [
+    "azurerm_resource_group.orders"
+   ]
+  },
+  {
+   "id": "azurerm_storage_account.orders → azurerm_resource_group.orders",
+   "name": "orders",
+   "type": "azurerm_storage_account",
+   "label": "Storage account",
+   "icon": "azure/storage/10086-icon-service-Storage-Accounts.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/azurerm\"]",
+   "service": "Storage",
+   "category": "Storage",
+   "parent": "azurerm_resource_group.orders",
+   "instances": [
+    "azurerm_storage_account.orders"
+   ]
+  },
+  {
+   "id": "azurerm_storage_container.exports → azurerm_resource_group.orders + azurerm_storage_account.orders → azurerm_resource_group.orders",
+   "name": "exports",
+   "type": "azurerm_storage_container",
+   "label": "Storage container",
+   "icon": "azure/storage/10086-icon-service-Storage-Accounts.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/azurerm\"]",
+   "service": "Blob Container",
+   "category": "Storage",
+   "parent": "azurerm_resource_group.orders",
+   "partOf": "azurerm_storage_account.orders → azurerm_resource_group.orders",
+   "instances": [
+    "azurerm_storage_container.exports"
+   ]
+  },
+  {
+   "id": "azurerm_subnet.data",
+   "name": "data",
+   "type": "azurerm_subnet",
+   "label": "Subnet",
+   "icon": "azure/networking/10061-icon-service-Virtual-Networks.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/azurerm\"]",
+   "service": "Subnet",
+   "category": "Networking",
+   "parent": "azurerm_virtual_network.main",
+   "group": true,
+   "instances": [
+    "azurerm_subnet.data"
+   ]
+  },
+  {
+   "id": "azurerm_subnet.web",
+   "name": "web",
+   "type": "azurerm_subnet",
+   "label": "Subnet",
+   "icon": "azure/networking/10061-icon-service-Virtual-Networks.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/azurerm\"]",
+   "service": "Subnet",
+   "category": "Networking",
+   "parent": "azurerm_virtual_network.main",
+   "group": true,
+   "instances": [
+    "azurerm_subnet.web"
+   ]
+  },
+  {
+   "id": "azurerm_subnet_network_security_group_association.web → azurerm_resource_group.orders + azurerm_network_security_group.web → azurerm_resource_group.orders",
+   "name": "web",
+   "type": "azurerm_subnet_network_security_group_association",
+   "label": "Subnet network security group association",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/azurerm\"]",
+   "parent": "azurerm_resource_group.orders",
+   "partOf": "azurerm_network_security_group.web → azurerm_resource_group.orders",
+   "instances": [
+    "azurerm_subnet_network_security_group_association.web"
+   ]
+  },
+  {
+   "id": "azurerm_virtual_machine_data_disk_attachment.web → azurerm_subnet.web + azurerm_linux_virtual_machine.web → azurerm_subnet.web",
+   "name": "web",
+   "type": "azurerm_virtual_machine_data_disk_attachment",
+   "label": "Virtual machine data disk attachment",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/azurerm\"]",
+   "parent": "azurerm_subnet.web",
+   "partOf": "azurerm_linux_virtual_machine.web → azurerm_subnet.web",
+   "instances": [
+    "azurerm_virtual_machine_data_disk_attachment.web[0]",
+    "azurerm_virtual_machine_data_disk_attachment.web[1]"
+   ]
+  },
+  {
+   "id": "azurerm_virtual_network.main",
+   "name": "main",
+   "type": "azurerm_virtual_network",
+   "label": "Virtual network",
+   "icon": "azure/networking/10061-icon-service-Virtual-Networks.svg",
+   "mode": "managed",
+   "provider": "provider[\"registry.opentofu.org/hashicorp/azurerm\"]",
+   "service": "Virtual Network",
+   "category": "Networking",
+   "parent": "azurerm_resource_group.orders",
+   "group": true,
+   "instances": [
+    "azurerm_virtual_network.main"
+   ]
+  }
+ ],
+ "edges": [
+  {
+   "source": "azurerm_lb.web → azurerm_resource_group.orders",
+   "target": "azurerm_public_ip.web → azurerm_resource_group.orders",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_lb_backend_address_pool.web → azurerm_resource_group.orders + azurerm_lb.web → azurerm_resource_group.orders",
+   "target": "azurerm_lb.web → azurerm_resource_group.orders",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_linux_virtual_machine.web → azurerm_subnet.web",
+   "target": "azurerm_network_interface.web → azurerm_subnet.web",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_network_interface_backend_address_pool_association.web → azurerm_resource_group.orders + azurerm_lb.web → azurerm_resource_group.orders",
+   "target": "azurerm_lb_backend_address_pool.web → azurerm_resource_group.orders + azurerm_lb.web → azurerm_resource_group.orders",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_network_interface_backend_address_pool_association.web → azurerm_resource_group.orders + azurerm_lb.web → azurerm_resource_group.orders",
+   "target": "azurerm_network_interface.web → azurerm_subnet.web",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_network_security_rule.https → azurerm_resource_group.orders + azurerm_network_security_group.web → azurerm_resource_group.orders",
+   "target": "azurerm_network_security_group.web → azurerm_resource_group.orders",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_storage_account.orders → azurerm_resource_group.orders",
+   "target": "azurerm_subnet.data",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_storage_container.exports → azurerm_resource_group.orders + azurerm_storage_account.orders → azurerm_resource_group.orders",
+   "target": "azurerm_storage_account.orders → azurerm_resource_group.orders",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_subnet_network_security_group_association.web → azurerm_resource_group.orders + azurerm_network_security_group.web → azurerm_resource_group.orders",
+   "target": "azurerm_network_security_group.web → azurerm_resource_group.orders",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_subnet_network_security_group_association.web → azurerm_resource_group.orders + azurerm_network_security_group.web → azurerm_resource_group.orders",
+   "target": "azurerm_subnet.web",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_virtual_machine_data_disk_attachment.web → azurerm_subnet.web + azurerm_linux_virtual_machine.web → azurerm_subnet.web",
+   "target": "azurerm_managed_disk.web → azurerm_resource_group.orders",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_virtual_machine_data_disk_attachment.web → azurerm_subnet.web + azurerm_linux_virtual_machine.web → azurerm_subnet.web",
+   "target": "azurerm_linux_virtual_machine.web → azurerm_subnet.web",
+   "kind": "reference"
+  }
+ ],
+ "instanceEdges": [
+  {
+   "source": "azurerm_lb.web",
+   "target": "azurerm_public_ip.web",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_lb_backend_address_pool.web",
+   "target": "azurerm_lb.web",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_linux_virtual_machine.web[0]",
+   "target": "azurerm_network_interface.web[0]",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_linux_virtual_machine.web[1]",
+   "target": "azurerm_network_interface.web[1]",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_network_interface_backend_address_pool_association.web[0]",
+   "target": "azurerm_lb_backend_address_pool.web",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_network_interface_backend_address_pool_association.web[0]",
+   "target": "azurerm_network_interface.web[0]",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_network_interface_backend_address_pool_association.web[1]",
+   "target": "azurerm_lb_backend_address_pool.web",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_network_interface_backend_address_pool_association.web[1]",
+   "target": "azurerm_network_interface.web[1]",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_network_security_rule.https",
+   "target": "azurerm_network_security_group.web",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_storage_account.orders",
+   "target": "azurerm_subnet.data",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_storage_container.exports",
+   "target": "azurerm_storage_account.orders",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_subnet_network_security_group_association.web",
+   "target": "azurerm_network_security_group.web",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_subnet_network_security_group_association.web",
+   "target": "azurerm_subnet.web",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_virtual_machine_data_disk_attachment.web[0]",
+   "target": "azurerm_managed_disk.web[0]",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_virtual_machine_data_disk_attachment.web[0]",
+   "target": "azurerm_linux_virtual_machine.web[0]",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_virtual_machine_data_disk_attachment.web[1]",
+   "target": "azurerm_managed_disk.web[1]",
+   "kind": "reference"
+  },
+  {
+   "source": "azurerm_virtual_machine_data_disk_attachment.web[1]",
+   "target": "azurerm_linux_virtual_machine.web[1]",
+   "kind": "reference"
+  }
+ ]
+}

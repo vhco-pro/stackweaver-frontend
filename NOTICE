@@ -5,3 +5,5 @@ Project home: https://stackweaver.sh/
 Component source: https://github.com/vhco-pro/stackweaver-frontend
 
 The bundled Manrope and Plus Jakarta Sans fonts use the SIL Open Font License 1.1. Their notices are included with the font sources and release.
+
+The workspace Diagram tab shows AWS, Microsoft Azure and Google Cloud service icons. They are the property of Amazon Web Services, Inc., Microsoft Corporation and Google LLC, are not covered by this project's license, and are used unmodified to name the service of a resource in a diagram. Their sources and terms are listed in src/assets/cloud/README.md. Use of the icons does not imply endorsement by these companies.
