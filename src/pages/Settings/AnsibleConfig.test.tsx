@@ -9,7 +9,7 @@
 // has one, one keystroke and a Save away from being overwritten.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -300,4 +300,70 @@ it.each([403, 500])('shows a configuration load error (%s) and offers a retry', 
   vi.mocked(ansibleConfigApi.getByOrganization).mockRejectedValue(missingConfig(true));
   await user.click(screen.getByRole('button', { name: 'Retry' }));
   expect(await screen.findByRole('button', { name: 'Use Default Template' })).toBeEnabled();
+});
+
+describe('Ansible settings reads', () => {
+  it('offers a retry when the stored configuration could not be read', async () => {
+    vi.mocked(ansibleConfigApi.getByOrganization)
+      .mockRejectedValueOnce(Object.assign(new Error('Unavailable'), { status: 503 }))
+      .mockRejectedValue(missingConfig(true));
+    renderPage(cachingClient());
+    expect(await screen.findByText('Unavailable')).toBeInTheDocument();
+    expect(screen.queryByLabelText('ansible.cfg content')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('button', { name: 'Use Default Template' })).toBeInTheDocument();
+  });
+
+  it('refuses an organization configuration response with no content', async () => {
+    vi.mocked(ansibleConfigApi.getByOrganization).mockResolvedValue({
+      data: { id: 'cfg-1', type: 'ansible-configs', attributes: {} },
+    } as never);
+    renderPage(cachingClient());
+    expect(await screen.findByText('The configuration response has no content.')).toBeInTheDocument();
+    expect(screen.queryByLabelText('ansible.cfg content')).not.toBeInTheDocument();
+  });
+
+  it('hides the retention and allowlist inputs when their stored values are unreadable', async () => {
+    vi.mocked(organizationsApi.get).mockRejectedValue(new Error('Unavailable'));
+    renderPage(cachingClient());
+    expect(await screen.findByText('Could not load the job retention')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Retention (days)')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Allowed modules')).not.toBeInTheDocument();
+  });
+
+  it('keeps the retention and allowlist drafts visible when a refresh fails', async () => {
+    const user = userEvent.setup();
+    const client = cachingClient();
+    renderPage(client);
+
+    await user.clear(await retention());
+    await user.type(await retention(), '45');
+    await user.type(await allowlist(), ',command');
+    vi.mocked(organizationsApi.get).mockRejectedValueOnce(Object.assign(new Error('Unavailable'), { status: 500 }));
+    await act(() => client.invalidateQueries({ queryKey: ['ansibleOrgRetention', 'acme'] }));
+
+    await screen.findAllByRole('alert');
+    expect(screen.getByLabelText('Retention (days)')).toHaveValue(45);
+    expect(screen.getByLabelText('Allowed modules')).toHaveValue('ping,setup,command');
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not refresh Ansible settings');
+
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => { expect(screen.queryByRole('alert')).not.toBeInTheDocument(); });
+    expect(await retention()).toHaveValue(45);
+    expect(await allowlist()).toHaveValue('ping,setup,command');
+  });
+
+  it('hides the loaded fields when a refresh is refused', async () => {
+    const client = cachingClient();
+    renderPage(client);
+    expect(await retention()).toHaveValue(30);
+    expect(await allowlist()).toHaveValue('ping,setup');
+
+    vi.mocked(organizationsApi.get).mockRejectedValueOnce(Object.assign(new Error('Access refused'), { status: 403 }));
+    await act(() => client.invalidateQueries({ queryKey: ['ansibleOrgRetention', 'acme'] }));
+
+    expect(await screen.findByText('Could not load the job retention')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Retention (days)')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Allowed modules')).not.toBeInTheDocument();
+  });
 });

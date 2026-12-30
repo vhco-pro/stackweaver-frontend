@@ -1,8 +1,10 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
-import { useState, type ReactNode, forwardRef, useEffect } from 'react';
+import { useState, type ReactNode, forwardRef } from 'react';
 import { ChevronDown, ChevronRight, Loader2, CheckCircle2, XCircle, Clock, PlayCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { useControlStyle } from '@/contexts/ControlStyleContext';
+import type { PhaseCounts } from './phaseSummary';
 
 interface PhaseBoxProps {
   phase: 'planning' | 'applying' | 'destroying';
@@ -11,6 +13,9 @@ interface PhaseBoxProps {
   status: 'pending' | 'running' | 'completed' | 'failed' | 'cancelled';
   children: ReactNode;
   defaultExpanded?: boolean;
+  summary?: PhaseCounts;
+  collapsedContent?: (expand: () => void) => ReactNode;
+  onCollapse?: () => void;
   collapsible?: boolean;
   className?: string;
   actionButtons?: React.ReactNode; // Optional action buttons (e.g., Apply/Discard)
@@ -42,6 +47,9 @@ export const PhaseBox = forwardRef<HTMLDivElement | null, PhaseBoxProps>(({
   status,
   children,
   defaultExpanded = true,
+  summary,
+  collapsedContent,
+  onCollapse,
   collapsible = true,
   className,
   actionButtons,
@@ -50,22 +58,21 @@ export const PhaseBox = forwardRef<HTMLDivElement | null, PhaseBoxProps>(({
   metadata,
 }, ref) => {
   // Suppress unused variable warnings for props required by interface
-  void phase;
   void showConnectionLine;
   const [expanded, setExpanded] = useState(defaultExpanded);
 
-  // Sync expanded state with defaultExpanded prop when it changes
-  useEffect(() => {
-    if (defaultExpanded !== undefined) {
-       
-      setExpanded(defaultExpanded);
-    }
-  }, [defaultExpanded]);
+  const [previousDefault, setPreviousDefault] = useState(defaultExpanded);
+  if (previousDefault !== defaultExpanded) {
+    setPreviousDefault(defaultExpanded);
+    setExpanded(defaultExpanded);
+  }
+  const controlStyle = useControlStyle();
 
   const handleToggle = () => {
     if (!collapsible) return;
     const newExpanded = !expanded;
     setExpanded(newExpanded);
+    if (!newExpanded) onCollapse?.();
   };
 
   // Determine left border color based on status (glossy/translucent style)
@@ -104,7 +111,16 @@ export const PhaseBox = forwardRef<HTMLDivElement | null, PhaseBoxProps>(({
   const getStatusIcon = () => {
     switch (status) {
       case 'running':
-        return <Loader2 className="h-4 w-4 animate-spin text-blue-500" />;
+        return (
+          <span role="status" aria-label="Running" className="relative flex size-4 items-center justify-center">
+            {controlStyle === 'classic'
+              ? <Loader2 aria-hidden="true" className="size-4 animate-spin text-blue-500 motion-reduce:animate-none" />
+              : <>
+                  <span className="absolute size-3 animate-ping rounded-full bg-blue-500/60 motion-reduce:animate-none" />
+                  <span className="size-2 rounded-full bg-blue-600 dark:bg-blue-400" />
+                </>}
+          </span>
+        );
       case 'completed':
         return <CheckCircle2 className="h-4 w-4 text-green-500" />;
       case 'failed':
@@ -119,11 +135,11 @@ export const PhaseBox = forwardRef<HTMLDivElement | null, PhaseBoxProps>(({
   const formatTime = (dateString: string | undefined): string => {
     if (!dateString) return '';
     const date = new Date(dateString);
-    return date.toLocaleTimeString('en-US', { 
-      hour: '2-digit', 
+    return date.toLocaleTimeString('en-US', {
+      hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',
-      hour12: false 
+      hour12: false
     });
   };
 
@@ -131,8 +147,8 @@ export const PhaseBox = forwardRef<HTMLDivElement | null, PhaseBoxProps>(({
 
   return (
     <div className={cn('relative', className)}>
-      <div 
-        ref={ref} 
+      <div
+        ref={ref}
         className={cn(
           'rounded-lg overflow-hidden transition-colors',
           borderStyle.border,
@@ -143,63 +159,75 @@ export const PhaseBox = forwardRef<HTMLDivElement | null, PhaseBoxProps>(({
         {/* Header */}
         <button
           onClick={handleToggle}
+          aria-expanded={collapsible ? expanded : undefined}
           disabled={!collapsible}
           className={cn(
             'w-full flex items-center justify-between p-4 text-left hover:bg-muted/50 transition-colors',
             !collapsible && 'cursor-default'
           )}
         >
-          <div className="flex items-center gap-3 flex-1 min-w-0">
-            <h2 className="text-xl font-semibold truncate">{title}</h2>
-            {/* Show started/finished timeline in header with color icons */}
-            {metadata?.startedAt && metadata?.finishedAt && metadata.startedAt !== metadata.finishedAt ? (
-              <div className="flex items-center gap-2 text-xs whitespace-nowrap">
-                <div className="flex items-center gap-1 text-blue-600 dark:text-blue-400">
+          <div className="flex-1 min-w-0">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <h2 className="text-xl font-semibold truncate">{title}</h2>
+              {/* Show started/finished timeline in header with color icons */}
+              {metadata?.startedAt && metadata?.finishedAt && metadata.startedAt !== metadata.finishedAt ? (
+                <div className="flex items-center gap-2 text-xs whitespace-nowrap">
+                  <div className="flex items-center gap-1 text-blue-600 dark:text-blue-400">
+                    <PlayCircle className="h-3.5 w-3.5" />
+                    <span>{formatTime(metadata.startedAt)}</span>
+                  </div>
+                  <span className="text-muted-foreground">→</span>
+                  <div className="flex items-center gap-1 text-green-600 dark:text-green-400">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>{formatTime(metadata.finishedAt)}</span>
+                  </div>
+                </div>
+              ) : metadata?.startedAt ? (
+                <div className="flex items-center gap-1 text-xs text-blue-600 dark:text-blue-400 whitespace-nowrap">
                   <PlayCircle className="h-3.5 w-3.5" />
-                  <span>{formatTime(metadata.startedAt)}</span>
+                  <span>Started {formatTime(metadata.startedAt)}</span>
                 </div>
-                <span className="text-muted-foreground">→</span>
-                <div className="flex items-center gap-1 text-green-600 dark:text-green-400">
+              ) : metadata?.finishedAt ? (
+                <div className="flex items-center gap-1 text-xs text-green-600 dark:text-green-400 whitespace-nowrap">
                   <CheckCircle2 className="h-3.5 w-3.5" />
-                  <span>{formatTime(metadata.finishedAt)}</span>
+                  <span>Finished {formatTime(metadata.finishedAt)}</span>
                 </div>
+              ) : metadata?.createdAt ? (
+                <span className="text-xs text-muted-foreground whitespace-nowrap">
+                  {(() => {
+                    const date = new Date(metadata.createdAt);
+                    return date.toLocaleTimeString('en-US', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      second: '2-digit',
+                      hour12: false
+                    }) + ' ' + date.toLocaleDateString('en-US', {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric'
+                    });
+                  })()}
+                </span>
+              ) : timestamp ? (
+                <span className="text-sm text-muted-foreground whitespace-nowrap">
+                  {formatTime(timestamp)}
+                </span>
+              ) : null}
+              {/* Show agent info in header */}
+              {metadata?.agent && (
+                <span className="text-xs text-muted-foreground whitespace-nowrap">
+                  Agent: {metadata.agent}
+                </span>
+              )}
+            </div>
+            {!expanded && summary && (
+              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs [&>span+span]:before:mr-2 [&>span+span]:before:text-muted-foreground [&>span+span]:before:content-['·']">
+                <span className="text-green-700 dark:text-green-400">{summary.add} {phase === 'planning' ? 'to add' : 'added'}</span>
+                <span className="text-blue-700 dark:text-blue-400">{summary.change} {phase === 'planning' ? 'to change' : 'changed'}</span>
+                <span className="text-red-700 dark:text-red-400">{summary.destroy} {phase === 'planning' ? 'to destroy' : 'destroyed'}</span>
+                {!!summary.failed && <span className="text-red-700 dark:text-red-400">{summary.failed} failed</span>}
+                {!!summary.notStarted && <span className="text-muted-foreground">{summary.notStarted} not started</span>}
               </div>
-            ) : metadata?.startedAt ? (
-              <div className="flex items-center gap-1 text-xs text-blue-600 dark:text-blue-400 whitespace-nowrap">
-                <PlayCircle className="h-3.5 w-3.5" />
-                <span>Started {formatTime(metadata.startedAt)}</span>
-              </div>
-            ) : metadata?.finishedAt ? (
-              <div className="flex items-center gap-1 text-xs text-green-600 dark:text-green-400 whitespace-nowrap">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                <span>Finished {formatTime(metadata.finishedAt)}</span>
-              </div>
-            ) : metadata?.createdAt ? (
-              <span className="text-xs text-muted-foreground whitespace-nowrap">
-                {(() => {
-                  const date = new Date(metadata.createdAt);
-                  return date.toLocaleTimeString('en-US', { 
-                    hour: '2-digit', 
-                    minute: '2-digit',
-                    second: '2-digit',
-                    hour12: false 
-                  }) + ' ' + date.toLocaleDateString('en-US', { 
-                    month: 'short', 
-                    day: 'numeric',
-                    year: 'numeric'
-                  });
-                })()}
-              </span>
-            ) : timestamp ? (
-              <span className="text-sm text-muted-foreground whitespace-nowrap">
-                {formatTime(timestamp)}
-              </span>
-            ) : null}
-            {/* Show agent info in header */}
-            {metadata?.agent && (
-              <span className="text-xs text-muted-foreground whitespace-nowrap">
-                Agent: {metadata.agent}
-              </span>
             )}
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -221,9 +249,12 @@ export const PhaseBox = forwardRef<HTMLDivElement | null, PhaseBoxProps>(({
           </div>
         </button>
 
-        {/* Content */}
+        {!expanded && collapsedContent && (
+          <div className="px-4 pb-4">{collapsedContent(() => { setExpanded(true); })}</div>
+        )}
+
         {expanded && (
-          <div className="px-4 pb-4">
+          <div className="px-4 pb-4 animate-in fade-in motion-reduce:animate-none">
             {children}
             {actionButtons && (
               <div className="mt-4 pt-4 border-t">

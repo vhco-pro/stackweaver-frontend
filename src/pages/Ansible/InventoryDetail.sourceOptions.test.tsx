@@ -184,6 +184,64 @@ describe('InventoryDetail source address and grouping options', () => {
     expect(address).toHaveAccessibleDescription(hostName);
   });
 
+  it.each(['create', 'edit'])('offers a retry when a credential page fails in the %s source form', async (form) => {
+    const credential = { id: 'cred-1', type: 'ansible-credentials', attributes: { name: 'Cloud account', 'credential-type': 'aws' } };
+    let unavailable = true;
+    vi.mocked(ansibleCredentialsApi.list).mockImplementation((_org, _project, pagination) => {
+      if (pagination?.page === 2) {
+        return unavailable ? Promise.reject(new Error('Unavailable')) : Promise.resolve(page([credential]) as never);
+      }
+      return Promise.resolve({
+        data: [{ ...credential, id: 'cred-first', attributes: { ...credential.attributes, name: 'First account' } }],
+        meta: { pagination: { 'next-page': 2, 'total-pages': 2, 'total-count': 2 } },
+      } as never);
+    });
+    const user = userEvent.setup();
+    let dialog: HTMLElement;
+    if (form === 'create') {
+      dialog = await openCreate(user);
+      await user.type(within(dialog).getByLabelText(/name/i), 'new source');
+    } else {
+      mockSources(source('aws'));
+      await openSources(user);
+      dialog = await openEdit(user);
+    }
+    const fields = within(dialog);
+    const picker = fields.getByRole('combobox', { name: 'Cloud Credential' });
+    const save = fields.getByRole('button', { name: form === 'create' ? 'Add Source' : 'Save Changes' });
+    expect(picker).toBeDisabled();
+    expect(picker).toHaveTextContent('Credentials unavailable');
+    if (form === 'create') {
+      expect(save).toBeDisabled();
+    } else {
+      expect(save).toBeEnabled();
+    }
+    expect(fields.queryByText(/leave empty to use environment variables/i)).not.toBeInTheDocument();
+    expect(fields.getByText('Cloud credentials could not be loaded')).toBeVisible();
+
+    unavailable = false;
+    await user.click(fields.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => { expect(picker).toBeEnabled(); });
+    await user.click(picker);
+    expect(await screen.findByRole('option', { name: 'Cloud account' })).toBeVisible();
+  });
+
+  it('can create a keyless Azure source while cloud credentials cannot be read', async () => {
+    vi.mocked(ansibleCredentialsApi.list).mockRejectedValue(new Error('Unavailable'));
+    const user = userEvent.setup();
+    const dialog = await openCreate(user, 'Azure VMs');
+    const fields = within(dialog);
+    await user.type(fields.getByRole('textbox', { name: 'Name *' }), 'fleet');
+    const save = fields.getByRole('button', { name: 'Add Source' });
+    expect(save).toBeDisabled();
+    await choose(user, dialog, 'Authentication Method', 'Managed Identity');
+    expect(save).toBeEnabled();
+    await user.click(save);
+    expect(ansibleInventorySourcesApi.create).toHaveBeenCalledWith('inv-1', expect.objectContaining({
+      name: 'fleet', config: expect.objectContaining({ auth_method: 'managed_identity' }),
+    }));
+  });
+
   it('requires GCP project IDs and sends them in the source config', async () => {
     const user = userEvent.setup();
     const dialog = within(await openCreate(user, 'Google Cloud Compute'));
@@ -198,6 +256,36 @@ describe('InventoryDetail source address and grouping options', () => {
     await waitFor(() => expect(ansibleInventorySourcesApi.create).toHaveBeenCalledWith('inv-1', expect.objectContaining({
       type: 'gcp', config: { projects: ['example-prod', 'example-dev'] },
     })));
+  });
+
+  it('omits config from a name-only edit when a stored GCP project ID contains spaces', async () => {
+    const user = userEvent.setup();
+    mockSources(source('gcp', { config: { projects: [' example-prod '], zones: ['europe-west1-b'] } }));
+    await openSources(user);
+    const dialog = within(await openEdit(user));
+    const name = dialog.getByRole('textbox', { name: 'Name *' });
+    await user.clear(name);
+    await user.type(name, 'renamed');
+    await user.click(dialog.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => {
+      expect(ansibleInventorySourcesApi.update).toHaveBeenCalledWith('src-1', { name: 'renamed' });
+    });
+  });
+
+  it('offers cloud credentials from later pages when adding a source', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansibleCredentialsApi.list).mockImplementation((_org, _type, params) => Promise.resolve(
+      params?.page === 2
+        ? { data: [{ id: 'cred-later', type: 'ansible-credentials', attributes: { name: 'cloud-later', 'credential-type': 'aws' } }] }
+        : { data: [], meta: { pagination: {
+          'current-page': 1, 'page-size': 100, 'prev-page': null, 'next-page': 2, 'total-pages': 2, 'total-count': 101,
+        } } },
+    ));
+    const dialog = within(await openCreate(user));
+    const credential = dialog.getByRole('combobox', { name: 'Cloud Credential' });
+    await user.click(credential);
+    await user.click(await screen.findByRole('option', { name: 'cloud-later' }));
+    expect(credential).toHaveTextContent('cloud-later');
   });
 
   it('edits the GCP project IDs and preserves other config keys', async () => {

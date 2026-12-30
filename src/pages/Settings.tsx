@@ -283,7 +283,7 @@ export default function Settings() {
   // Change requests gate on org:manage-workspaces, matching the backend. Read from the effective
   // permissions hook rather than adding another 403 probe like the queries below: the hook already
   // fetches the whole permission map in one call, and the probes predate it.
-  const { canManageWorkspaces } = usePermissions(orgName);
+  const { canManageWorkspaces, permissions } = usePermissions(orgName);
 
   // Git credentials show only when the organization payload says the caller may manage them; an
   // API without the feature does not send the permission at all.
@@ -336,8 +336,8 @@ export default function Settings() {
             case 'users-teams': return hasManageMembershipAccess !== false;
             case 'agent-pools':
             case 'launchers': return hasManageAgentPoolsAccess !== false;
-            case 'change-requests':
-            case 'run-tasks': return canManageWorkspaces;
+            case 'change-requests': return canManageWorkspaces;
+            case 'run-tasks': return canManageWorkspaces || permissions?.['org:manage-run-tasks'] === true;
             case 'git-credentials': return canManageGitCredentials;
             case 'credential-types': return !!credentialTypes;
             case 'usage': return !!usage && !usageUnavailable;

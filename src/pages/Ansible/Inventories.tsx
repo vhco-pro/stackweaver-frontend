@@ -238,7 +238,7 @@ export default function Inventories() {
   // refetches just the dozen on screen, not the whole org.
   const visibleIdsKey = paginatedInventories.map((inv) => inv.id).join(',');
   const { data: inventoryCounts = {} } = useQuery({
-    queryKey: ['inventoryCounts', selectedOrg, visibleIdsKey],
+    queryKey: ['inventoryCounts', selectedOrg, visibleIdsKey, paginatedInventories.map((inventory) => inventory.last_sync_at)],
     queryFn: async () => {
       const entries = await Promise.all(paginatedInventories.map(async (inv) => {
         try {

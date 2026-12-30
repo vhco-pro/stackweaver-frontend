@@ -1,7 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { useState, useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { stateVersionsApi } from '@/api/client';
@@ -10,7 +10,6 @@ import { ReadError } from '@/components/layout/ReadError';
 import { Button } from '@/components/ui/button';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
-import { Input } from '@/components/ui/input';
 import { Badge } from '@/components/ui/badge';
 import {
   ArrowLeft,
@@ -153,9 +152,9 @@ export default function StateVersionDetail() {
 function StateVersionPage(
   { orgName, workspaceName, stateVersionId }: { orgName?: string; workspaceName?: string; stateVersionId?: string },
 ) {
+  const queryClient = useQueryClient();
   const navigate = useNavigate();
   
-  const [filter, setFilter] = useState('');
   const [isFullscreen, setIsFullscreen] = useState(false);
   // AUD-134: the fullscreen state view is a custom `fixed inset-0` overlay (not a Radix Dialog),
   // so Escape doesn't dismiss it. Bind a single document keydown listener on mount (useEffect is
@@ -219,14 +218,6 @@ function StateVersionPage(
     enabled: !!previousStateVersion?.id,
   });
 
-  // Filter state data (the filter is a UI affordance; the full state is always shown).
-  const filteredStateData = useMemo(() => {
-    if (!rawState || !filter.trim()) {
-      return rawState;
-    }
-    return rawState;
-  }, [rawState, filter]);
-
   // Generate diff between this version's raw state and the previous version's.
   const { diffSummary, diffLines } = useMemo(() => {
     if (rawStateError || !rawState || previousRawStateError || !previousRawState) {
@@ -280,6 +271,11 @@ function StateVersionPage(
     try {
       setDeleting(true);
       await stateVersionsApi.delete(stateVersion.id);
+      void queryClient.invalidateQueries({ queryKey: ['workspace-detail', orgName, workspaceName] });
+      void queryClient.invalidateQueries({ queryKey: ['workspace-state-versions', stateVersion.workspace_id] });
+      void queryClient.invalidateQueries({ queryKey: ['previousStateVersion', stateVersion.workspace_id] });
+      void queryClient.invalidateQueries({ queryKey: ['stateVersion', stateVersion.id] });
+      queryClient.removeQueries({ queryKey: ['stateVersionRaw', stateVersion.id] });
       toast.success('State version deleted successfully');
       // Navigate back to states list
       void navigate(`/app/${orgName}/workspaces/${workspaceName}?tab=states`);
@@ -326,7 +322,7 @@ function StateVersionPage(
         <div className="text-center space-y-4">
           <p className="text-destructive">{stateError?.message || (stateError ? 'Could not load state version' : 'State version not found')}</p>
           <Button variant="outline" asChild>
-            <Link to={`/app/${orgName}/${workspaceName}/states`}>
+            <Link to={`/app/${orgName}/workspaces/${workspaceName}?tab=states`}>
               <ArrowLeft className="mr-2 h-4 w-4" />
               Back to States
             </Link>
@@ -437,27 +433,6 @@ function StateVersionPage(
             </Button>
           </div>
           <div className="flex items-center gap-2 max-sm:flex-wrap">
-            <div className="relative">
-              <Input
-                placeholder="filter"
-                aria-label="Filter state JSON"
-                value={filter}
-                onChange={(e) => setFilter(e.target.value)}
-                size="sm"
-                className="w-[200px]"
-              />
-            </div>
-            <Button variant="outline" size="sm" onClick={() => setFilter('')}>
-              Apply
-            </Button>
-            <a
-              href="https://developer.hashicorp.com/terraform/cloud-docs/api-docs/state-versions#filtering-json-data"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-sm text-primary hover:underline flex items-center gap-1 max-sm:min-h-11"
-            >
-              Learn more about filtering JSON data.
-            </a>
             <Button
               variant="outline"
               size="sm"
@@ -480,9 +455,9 @@ function StateVersionPage(
         {rawStateError && (
           <p role="alert" className="p-3 text-destructive">{rawStateError.message || 'Could not download state'}</p>
         )}
-        {!rawStateError && isExpanded && filteredStateData && (
+        {!rawStateError && isExpanded && rawState && (
           <JsonSyntaxHighlighter
-            json={JSON.stringify(filteredStateData, null, 2)}
+            json={JSON.stringify(rawState, null, 2)}
             maxHeight={isFullscreen ? 'calc(100vh - 400px)' : '500px'}
           />
         )}
@@ -619,7 +594,7 @@ function StateVersionPage(
 
       {/* No changes message if no previous state */}
       {previousVersion.isError && (
-        <ReadError message="Could not find the previous state version" fetching={previousVersion.isFetching}
+        <ReadError message={`Could not load state history. ${previousVersion.error.message}`} fetching={previousVersion.isFetching}
           retry={() => { void previousVersion.refetch(); }} />
       )}
       {previousVersion.data === null && (

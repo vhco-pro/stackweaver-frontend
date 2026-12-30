@@ -88,7 +88,7 @@ export function SyncStatusIndicator({
   showLabel,
   className,
 }: SyncStatusIndicatorProps): ReactElement | null {
-  const state = normalizeSyncState(status);
+  const state = normalizeSyncState(status, error);
   // Icon-only callers stay silent on 'unknown'; labelled callers still show the
   // timestamp they would otherwise have rendered themselves.
   if (state === 'unknown' && !(showLabel && syncedAt)) return null;

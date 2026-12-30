@@ -97,6 +97,7 @@ export default function Jobs() {
       return scheduleFilter ? parsed.filter((j) => j.schedule_id === scheduleFilter) : parsed;
     },
     enabled: !!selectedOrg,
+    refetchInterval: (query) => query.state.data?.some((job) => job.status === 'pending' || job.status === 'running') ? 5000 : false,
   });
   const { data: filterPlaybookName } = useQuery({
     queryKey: ['ansible-playbook-name', playbookFilter],

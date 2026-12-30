@@ -111,6 +111,7 @@ export default function AgentPools() {
       queryKey: ['pool-launchers', orgName, pool.id],
       queryFn: async () => (await runnersApi.list(orgName!, { agentPoolId: pool.id })).data,
       enabled: !!orgName && expandedPools.has(pool.id),
+      refetchInterval: 30_000,
     })),
   });
 

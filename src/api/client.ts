@@ -95,17 +95,15 @@ class ApiClient {
     let lastError: Error | null = null;
     
     for (let attempt = 0; attempt < MAX_RETRIES; attempt++) {
+      options.signal?.throwIfAborted();
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
       try {
-        // Create an AbortController for timeout
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
-        
         const response = await fetch(url, {
           ...config,
-          signal: controller.signal,
+          signal: config.signal ? AbortSignal.any([controller.signal, config.signal]) : controller.signal,
         });
-        
-        clearTimeout(timeoutId);
+        if (responseType !== 'json') clearTimeout(timeoutId);
 
         // A 401 from the authentication layer means the session is gone, and AuthContext signs
         // the browser out; any other 401 (passed through from a registry or a VCS provider) is
@@ -168,6 +166,7 @@ class ApiClient {
 
         return {} as T;
       } catch (error) {
+        options.signal?.throwIfAborted();
         lastError = error instanceof Error ? error : new Error('Unknown error');
         
         // Don't retry on 401 errors (authentication issues)
@@ -193,6 +192,8 @@ class ApiClient {
         }
         
         throw lastError;
+      } finally {
+        clearTimeout(timeoutId);
       }
     }
     
@@ -200,8 +201,8 @@ class ApiClient {
   }
 
   /** GET a JSON document. parse reads its text, for a resource with a member that JSON.parse would change. */
-  async get<T>(endpoint: string, parse?: (text: string) => unknown): Promise<T> {
-    return this.request<T>(endpoint, { method: 'GET' }, 'json', parse);
+  async get<T>(endpoint: string, parse?: (text: string) => unknown, signal?: AbortSignal): Promise<T> {
+    return this.request<T>(endpoint, { method: 'GET', signal }, 'json', parse);
   }
 
   /** GET an endpoint whose success body is plain text rather than a JSON:API document. */
@@ -1004,8 +1005,14 @@ export const projectsApi = {
         value: String(t.attributes?.['value'] || ''),
       }))),
   setTags: (projectId: string, tags: { key: string; value: string }[]) =>
-    apiClient.patch(`/projects/${encodeURIComponent(projectId)}/tag-bindings`, {
-      data: tags.map(t => ({ type: 'tag-bindings', attributes: { key: t.key, value: t.value } })),
+    apiClient.patch(`/projects/${encodeURIComponent(projectId)}`, {
+      data: {
+        type: 'projects',
+        id: projectId,
+        relationships: {
+          'tag-bindings': { data: tags.map(t => ({ type: 'tag-bindings', attributes: { key: t.key, value: t.value } })) },
+        },
+      },
     }),
 };
 
@@ -1414,8 +1421,14 @@ export const workspacesApi = {
         value: String(t.attributes?.['value'] || ''),
       }))),
   setTags: (workspaceId: string, tags: { key: string; value: string }[]) =>
-    apiClient.patch(`/workspaces/${encodeURIComponent(workspaceId)}/tag-bindings`, {
-      data: tags.map(t => ({ type: 'tag-bindings', attributes: { key: t.key, value: t.value } })),
+    apiClient.patch(`/workspaces/${encodeURIComponent(workspaceId)}`, {
+      data: {
+        type: 'workspaces',
+        id: workspaceId,
+        relationships: {
+          'tag-bindings': { data: tags.map(t => ({ type: 'tag-bindings', attributes: { key: t.key, value: t.value } })) },
+        },
+      },
     }),
   // Effective tags: own bindings merged with the project's (workspace wins on key conflict).
   getEffectiveTags: (workspaceId: string) =>
@@ -1431,6 +1444,7 @@ export interface NotificationConfig {
   name: string;
   destination_type: string;
   url: string;
+  email_addresses: string[];
   enabled: boolean;
   triggers: string[];
 }
@@ -1442,6 +1456,9 @@ function notificationFromJsonApi(item: JsonApiResource): NotificationConfig {
     name: String(a['name'] || ''),
     destination_type: String(a['destination-type'] || ''),
     url: String(a['url'] || ''),
+    email_addresses: Array.isArray(a['email-addresses'])
+      ? a['email-addresses'].filter((value): value is string => typeof value === 'string')
+      : [],
     enabled: (a['enabled'] as boolean) ?? true,
     triggers: (a['triggers'] as string[]) || [],
   };
@@ -1457,18 +1474,21 @@ export const notificationsApi = {
   list: (scope: NotificationScope, id: string) =>
     apiClient.get<{ data: JsonApiResource[] }>(`/${scope}/${encodeURIComponent(id)}/notification-configurations`)
       .then(res => (res.data || []).map(notificationFromJsonApi)),
-  create: (scope: NotificationScope, id: string, attrs: { name: string; destination_type: string; url: string; enabled: boolean; triggers: string[]; token?: string }) =>
+  create: (scope: NotificationScope, id: string, attrs: { name: string; destination_type: string; url?: string; enabled: boolean; triggers: string[]; token?: string; email_addresses?: string[] }) =>
     apiClient.post<{ data: JsonApiResource }>(`/${scope}/${encodeURIComponent(id)}/notification-configurations`, {
       data: { type: 'notification-configurations', attributes: {
-        name: attrs.name, 'destination-type': attrs.destination_type, url: attrs.url,
+        name: attrs.name, 'destination-type': attrs.destination_type,
+        ...(attrs.url !== undefined ? { url: attrs.url } : {}),
+        ...(attrs.email_addresses !== undefined ? { 'email-addresses': attrs.email_addresses } : {}),
         enabled: attrs.enabled, triggers: attrs.triggers, ...(attrs.token ? { token: attrs.token } : {}),
       } },
     }).then(res => notificationFromJsonApi(res.data)),
-  update: (id: string, attrs: Partial<{ name: string; url: string; enabled: boolean; triggers: string[]; token: string }>) =>
+  update: (id: string, attrs: Partial<{ name: string; url: string; enabled: boolean; triggers: string[]; token: string; email_addresses: string[] }>) =>
     apiClient.patch<{ data: JsonApiResource }>(`/notification-configurations/${encodeURIComponent(id)}`, {
       data: { type: 'notification-configurations', attributes: {
         ...(attrs.name !== undefined ? { name: attrs.name } : {}),
         ...(attrs.url !== undefined ? { url: attrs.url } : {}),
+        ...(attrs.email_addresses !== undefined ? { 'email-addresses': attrs.email_addresses } : {}),
         ...(attrs.enabled !== undefined ? { enabled: attrs.enabled } : {}),
         ...(attrs.triggers !== undefined ? { triggers: attrs.triggers } : {}),
         ...(attrs.token ? { token: attrs.token } : {}),
@@ -1905,6 +1925,16 @@ function taskStageFromJsonApi(item: JsonApiResource, included?: JsonApiResource[
   };
 }
 
+type RunTaskGlobalInput = { enabled: boolean; stages?: TaskStageName[]; enforcement_level?: TaskEnforcementLevel };
+
+function runTaskGlobalAttributes(global: RunTaskGlobalInput) {
+  return {
+    enabled: global.enabled,
+    ...(global.stages ? { stages: global.stages } : {}),
+    ...(global.enforcement_level ? { 'enforcement-level': global.enforcement_level } : {}),
+  };
+}
+
 export const runTasksApi = {
   // Organization run tasks (task definitions).
   list: (organizationName: string, opts?: { page?: number; pageSize?: number }) => {
@@ -1920,7 +1950,7 @@ export const runTasksApi = {
   },
   create: (
     organizationName: string,
-    data: { name: string; url: string; description?: string; hmac_key?: string; enabled?: boolean }
+    data: { name: string; url: string; description?: string; hmac_key?: string; enabled?: boolean; global?: RunTaskGlobalInput }
   ) =>
     apiClient
       .post<{ data: JsonApiResource }>(`/organizations/${encodeURIComponent(organizationName)}/tasks`, {
@@ -1933,6 +1963,7 @@ export const runTasksApi = {
             category: 'task',
             ...(data.hmac_key ? { 'hmac-key': data.hmac_key } : {}),
             ...(data.enabled !== undefined ? { enabled: data.enabled } : {}),
+            ...(data.global ? { 'global-configuration': runTaskGlobalAttributes(data.global) } : {}),
           },
         },
       })
@@ -2740,15 +2771,36 @@ export interface LogChunk {
 }
 
 // Turn the raw bytes of a log response into a LogChunk: count raw bytes for offset
-// accounting (the offset is byte-based and markers are real bytes, so this must be the
-// buffer length, not the decoded string length), detect the trailing ETX end-of-stream
-// marker, and strip framing markers from the displayed text. Pure/synchronous so the
-// byte-accounting + marker logic can be unit-tested without a Response.
+// accounting, detect ETX, and strip framing. Leave a split UTF-8 character for
+// the next window, which starts at the first unread byte.
 export const parseLogChunk = (buf: Uint8Array): LogChunk => {
   const done = buf.length > 0 && buf[buf.length - 1] === ETX_BYTE;
-  const text = stripLogMarkers(new TextDecoder().decode(buf));
-  return { text, bytes: buf.length, done };
+  let bytes = buf.length;
+  if (!done) {
+    for (let width = 1; width <= Math.min(3, buf.length); width++) {
+      const lead = buf[buf.length - width];
+      if ((lead & 0xc0) === 0x80) continue;
+      const expected = lead >= 0xf0 && lead <= 0xf4 ? 4
+        : lead >= 0xe0 && lead <= 0xef ? 3
+        : lead >= 0xc2 && lead <= 0xdf ? 2 : 1;
+      if (expected > width) bytes -= width;
+      break;
+    }
+  }
+  const text = stripLogMarkers(new TextDecoder('utf-8', { ignoreBOM: true }).decode(buf.subarray(0, bytes)));
+  return { text, bytes, done };
 };
+
+interface RunLogOptions {
+  offset?: number;
+  limit?: number;
+  signal?: AbortSignal;
+}
+
+function runLogSignal(signal?: AbortSignal): AbortSignal {
+  const deadline = AbortSignal.timeout(20_000);
+  return signal ? AbortSignal.any([signal, deadline]) : deadline;
+}
 
 // Read a log response as a LogChunk for incremental polling.
 const readLogChunk = async (response: Response): Promise<LogChunk> =>
@@ -2848,8 +2900,8 @@ export const runsApi = {
   
   // TFE-compatible: Get run by ID (not workspace-scoped)
   // Returns JSON:API format directly - pages should use helper functions
-  get: (id: string) =>
-    apiClient.get<JsonApiResponse<JsonApiResource>>(`/runs/${id}`),
+  get: (id: string, signal?: AbortSignal) =>
+    apiClient.get<JsonApiResponse<JsonApiResource>>(`/runs/${id}`, undefined, signal),
   // Native: where the run's latest attempt ran, and why it waits on a hosted pool (#933, AC56, AC77).
   // Its own resource, because the run resource is the TFE wire contract.
   getPlacement: (id: string): Promise<Placement | undefined> =>
@@ -2913,14 +2965,14 @@ export const runsApi = {
       const attributes = res.data?.attributes || {};
       return attributes['plan-json'] || attributes;
     }),
-  getPlanDocument: (id: string) =>
+  getPlanDocument: (id: string, signal?: AbortSignal) =>
     apiClient.get<{
       data: JsonApiResource;
       meta?: {
         capabilities?: { 'stackweaver-protected-plan-v1'?: boolean };
         permissions?: { 'can-read-full-plan'?: boolean };
       };
-    }>(`/runs/${id}/plan`).then(res => {
+    }>(`/runs/${id}/plan`, undefined, signal).then(res => {
       const attributes = res.data?.attributes || {};
       return {
         output: (attributes['plan-json'] || attributes) as Record<string, unknown>,
@@ -2932,8 +2984,8 @@ export const runsApi = {
     apiClient.get<Record<string, unknown>>(`/plans/${id}/json-output`),
   // TFE-compatible: Get apply output for a run
   // GET /api/v2/applies/:id
-  getApply: (id: string) =>
-    apiClient.get<{ data: JsonApiResource }>(`/applies/${id}`).then(res => {
+  getApply: (id: string, signal?: AbortSignal) =>
+    apiClient.get<{ data: JsonApiResource }>(`/applies/${id}`, undefined, signal).then(res => {
       // Apply response has attributes with apply data
       return res.data?.attributes || {};
     }),
@@ -2942,7 +2994,7 @@ export const runsApi = {
   // Supports phase parameter to explicitly request plan or apply logs
   // NOTE: This is the generic endpoint (backward compatible)
   // For explicit phase logs, use getPlanLogs() or getApplyLogs()
-  getLogs: async (id: string, options?: { offset?: number; limit?: number; phase?: 'plan' | 'apply' }): Promise<LogChunk> => {
+  getLogs: async (id: string, options?: RunLogOptions & { phase?: 'plan' | 'apply' }): Promise<LogChunk> => {
     const url = new URL(`${API_BASE_URL}/runs/${id}/logs`);
     if (options?.offset !== undefined) {
       url.searchParams.append('offset', options.offset.toString());
@@ -2961,6 +3013,7 @@ export const runsApi = {
         ...csrfHeaders,
       },
       credentials: 'include',
+      signal: runLogSignal(options?.signal),
     });
     
     if (!response.ok) {
@@ -2972,7 +3025,7 @@ export const runsApi = {
   },
   // Get plan logs explicitly (always returns plan logs or empty)
   // GET /api/v2/runs/:id/logs/plan
-  getPlanLogs: async (id: string, options?: { offset?: number; limit?: number }): Promise<LogChunk> => {
+  getPlanLogs: async (id: string, options?: RunLogOptions): Promise<LogChunk> => {
     const url = new URL(`${API_BASE_URL}/runs/${id}/logs/plan`);
     if (options?.offset !== undefined) {
       url.searchParams.append('offset', options.offset.toString());
@@ -2988,6 +3041,7 @@ export const runsApi = {
         ...csrfHeaders,
       },
       credentials: 'include',
+      signal: runLogSignal(options?.signal),
     });
     
     if (!response.ok) {
@@ -2999,7 +3053,7 @@ export const runsApi = {
   },
   // Get apply logs explicitly (always returns apply logs or empty)
   // GET /api/v2/runs/:id/logs/apply
-  getApplyLogs: async (id: string, options?: { offset?: number; limit?: number }): Promise<LogChunk> => {
+  getApplyLogs: async (id: string, options?: RunLogOptions): Promise<LogChunk> => {
     const url = new URL(`${API_BASE_URL}/runs/${id}/logs/apply`);
     if (options?.offset !== undefined) {
       url.searchParams.append('offset', options.offset.toString());
@@ -3015,6 +3069,7 @@ export const runsApi = {
         ...csrfHeaders,
       },
       credentials: 'include',
+      signal: runLogSignal(options?.signal),
     });
     
     if (!response.ok) {
@@ -3398,7 +3453,7 @@ export const variableSetsApi = {
     parentId?: string;
     projectIds?: string[];
     workspaceIds?: string[];
-    variables?: Pick<VariableSetVariable, 'key' | 'value' | 'sensitive' | 'category' | 'description'>[];
+    variables?: Pick<VariableSetVariable, 'key' | 'value' | 'sensitive' | 'category' | 'description' | 'hcl'>[];
   }) => {
     // TFE spec: POST /api/v2/organizations/:organization_name/varsets
     const parentType = data.parentType || 'organizations';
@@ -5687,6 +5742,7 @@ export interface Preparation {
   image: string;
   status: 'pending' | 'running' | 'completed' | 'failed' | 'canceled';
   errorMessage: string;
+  outputWithheld?: boolean;
   startedAt?: string;
   finishedAt?: string;
 }
@@ -5702,6 +5758,7 @@ export const preparationApi = {
         image: text('image'),
         status: text('status') as Preparation['status'],
         errorMessage: text('error-message'),
+        outputWithheld: res.data.attributes?.['output-withheld'] === true,
         startedAt: text('started-at') || undefined,
         finishedAt: text('finished-at') || undefined,
       };

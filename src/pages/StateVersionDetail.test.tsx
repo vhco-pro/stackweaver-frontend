@@ -1,7 +1,7 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { afterEach, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -46,13 +46,13 @@ it('reports a refused state version ID copy', async () => {
 });
 
 
-function renderStateVersion() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderStateVersion(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/app/acme/workspaces/prod/state/sv-1']}>
         <Routes>
           <Route path="/app/:orgName/workspaces/:workspaceName/state/:stateVersionId" element={<StateVersionDetail />} />
+          <Route path="/app/:orgName/workspaces/:workspaceName" element={<h1>Workspace</h1>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -95,4 +95,44 @@ it('uses the previous stored version when the current state is at a page boundar
   expect(await screen.findByRole('heading', { name: 'Changes in this version' })).toBeVisible();
   expect(requestsTo(sent(), previousDownload)).toHaveLength(1);
   expect(screen.queryByText(/no earlier stored state version/)).not.toBeInTheDocument();
+});
+
+it('reports when state history could not be read', async () => {
+  serveState(stateVersion('sv-1', 5), {
+    [listRoute]: { status: 503, body: { errors: [{ detail: 'History unavailable' }] } },
+  });
+  renderStateVersion();
+  expect(await screen.findByRole('alert')).toHaveTextContent('History unavailable');
+  expect(screen.queryByText(/This is the first state version/)).not.toBeInTheDocument();
+});
+
+it('links back to the workspace States tab from a removed version', async () => {
+  serveState(undefined, { [metadataRoute]: { status: 404 } });
+  renderStateVersion();
+  expect(await screen.findByRole('link', { name: /back to states/i })).toHaveAttribute('href', '/app/acme/workspaces/prod?tab=states');
+});
+
+it('shows raw state without an inactive filter control', async () => {
+  serveState();
+  renderStateVersion();
+  expect(await screen.findByRole('button', { name: 'Download' })).toBeVisible();
+  expect(screen.queryByRole('textbox', { name: 'Filter state JSON' })).not.toBeInTheDocument();
+});
+
+it('invalidates cached history after deleting a state version', async () => {
+  const state = stateVersion('sv-1', 1);
+  serveState(state, { 'DELETE /state-versions/sv-1': { status: 204 } });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+  const workspaceKey = ['workspace-detail', 'acme', 'prod'];
+  const versionsKey = ['workspace-state-versions', 'ws-1', 2];
+  client.setQueryData(workspaceKey, { stateVersions: [state] });
+  client.setQueryData(versionsKey, [state]);
+  renderStateVersion(client);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Delete State' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Delete State Version' }));
+  await user.click(dialog.getByRole('button', { name: 'Delete State Version' }));
+  expect(client.getQueryState(workspaceKey)?.isInvalidated).toBe(true);
+  expect(client.getQueryState(versionsKey)?.isInvalidated).toBe(true);
+  expect(await screen.findByRole('heading', { name: 'Workspace' })).toBeVisible();
 });

@@ -148,7 +148,7 @@ function PreparationForm({ orgName, workspaceId, saved, tools, onDone }: {
           <SelectContent>
             <SelectItem value={NO_TOOL}>{NO_TOOL_LABEL}</SelectItem>
             {tools.map(t => (
-              <SelectItem key={t.id} value={t.id}>{t.needsOwnSettings ? 'Another tool that generates OpenTofu' : t.name}</SelectItem>
+              <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
             ))}
           </SelectContent>
         </Select>

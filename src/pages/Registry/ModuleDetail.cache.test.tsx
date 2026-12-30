@@ -33,6 +33,7 @@ const version = (n: number): ModuleVersion => ({
   inputs: { inputs: [{ name: `input_${n}`, type: 'string', required: true }] },
   outputs: { outputs: [{ name: `output_${n}` }] },
 });
+const registryKey = ['modules', 'fixture'];
 const moduleKey = ['moduleDetail', 'fixture', 'network', 'aws'];
 const queryKey = ['moduleVersions', 'fixture', 'network', 'aws'];
 const clients: QueryClient[] = [];
@@ -40,6 +41,7 @@ const clients: QueryClient[] = [];
 function mount(versions: ModuleVersion[], cached = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
   clients.push(client);
+  client.setQueryData(registryKey, [module]);
   vi.mocked(registryApi.modules.getVersions).mockResolvedValue(versions);
   if (cached) {
     client.setQueryData(moduleKey, module);
@@ -49,6 +51,7 @@ function mount(versions: ModuleVersion[], cached = false) {
     <MemoryRouter initialEntries={['/app/fixture/registry/modules/network/aws']}>
       <Routes>
         <Route path="/app/:orgName/registry/modules/:moduleName/:provider" element={<ModuleDetail />} />
+        <Route path="/app/:orgName/registry" element={<h1>Registry</h1>} />
       </Routes>
     </MemoryRouter>
   </QueryClientProvider>);
@@ -222,7 +225,7 @@ describe('ModuleDetail cached selection', () => {
   });
 
   it('resets selection to the refreshed first version after a mocked upload', async () => {
-    mount([]);
+    const client = mount([]);
     await screen.findByText('No versions published yet');
     fireEvent.click(screen.getByRole('button', { name: 'Upload Version' }));
     const dialog = screen.getByRole('dialog', { name: 'Upload Module Version' });
@@ -245,16 +248,30 @@ describe('ModuleDetail cached selection', () => {
     tab('Inputs');
     expect(await screen.findByText('input_2')).toBeInTheDocument();
     expect(registryApi.modules.publishVersion).toHaveBeenCalledWith('fixture', 'network', 'aws', '2.0.0', file);
+    expect(client.getQueryState(registryKey)?.isInvalidated).toBe(true);
   });
 
   it('resets to the refreshed first remaining version after a mocked deletion', async () => {
-    mount([version(2), version(1)]);
+    const client = mount([version(2), version(1)]);
     await screen.findByText('input_2');
     vi.mocked(registryApi.modules.getVersions).mockResolvedValue([version(1)]);
     await deleteSelected('2.0.0');
     expect(await screen.findByText('input_1')).toBeInTheDocument();
     expect(screen.queryByText('input_2')).not.toBeInTheDocument();
     expect(registryApi.modules.deleteVersion).toHaveBeenCalledWith('fixture', 'network', 'aws', '2.0.0');
+    expect(client.getQueryState(registryKey)?.isInvalidated).toBe(true);
+  });
+
+  it('evicts the inactive registry list after deleting a module', async () => {
+    vi.mocked(registryApi.modules.delete).mockResolvedValue(undefined);
+    const client = mount([], true);
+    fireEvent.click(screen.getByRole('button', { name: 'Manage Module for Organization' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Manage Module for Organization' })).getByRole('button', { name: 'Delete Module' }));
+    const confirm = screen.getByRole('dialog', { name: 'Delete module network/aws?' });
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Delete Module' }));
+    await screen.findByRole('heading', { name: 'Registry' });
+    expect(registryApi.modules.delete).toHaveBeenCalledWith('fixture', 'network', 'aws');
+    expect(client.getQueryState(registryKey)).toBeUndefined();
   });
 
   it('opens the empty Versions view after deleting the last version through mocked APIs', async () => {

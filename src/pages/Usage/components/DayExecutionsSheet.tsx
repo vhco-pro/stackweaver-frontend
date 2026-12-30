@@ -112,7 +112,7 @@ function DayExecutionsPanel({
       : [];
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['analytics-executions', orgName, selection.date, outcome, selection.platform],
+    queryKey: ['analytics-executions', orgName, selection.date, outcome, selection.platform, window.since.getTime(), window.until.getTime()],
     queryFn: () => {
       // A day bucket is UTC, matching how the chart's buckets are cut server-side - but the first
       // and last buckets are clipped by the window itself, which starts at the current clock time

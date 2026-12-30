@@ -94,6 +94,7 @@ export default function TofuVersions() {
     // Invalidation alone can reuse a first read that started before the write finished.
     void queryClient.cancelQueries(lists);
     void queryClient.invalidateQueries(lists);
+    void queryClient.invalidateQueries({ queryKey: ['enabledTofuVersions'] });
   };
 
   const handleToggleEnabled = async (version: TerraformVersionResource) => {

@@ -91,7 +91,7 @@ export default function Runners() {
     refetchInterval: (query) => {
       const runners = query.state.data?.runners ?? [];
       const hasActive = runners.some((r: Runner) => r.status === 'online' || r.status === 'busy');
-      return hasActive || runners.length === 0 ? 10_000 : false;
+      return hasActive || runners.length === 0 ? 10_000 : 30_000;
     },
   });
 

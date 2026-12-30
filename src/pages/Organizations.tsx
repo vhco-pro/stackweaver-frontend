@@ -15,6 +15,7 @@ import { DeletionNotice } from '@/components/settings/DeletionNotice';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Page } from '@/components/layout/Page';
+import { ReadError } from '@/components/layout/ReadError';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { OrganizationNameField } from '@/components/organizations/OrganizationNameField';
@@ -40,6 +41,7 @@ import { dangerGhostIcon } from '@/lib/surfaces';
 export default function Organizations() {
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -56,16 +58,14 @@ export default function Organizations() {
   const { canCreateOrganizations, loading: permissionLoading } = usePlatformAdmin();
 
   const fetchOrganizations = () => {
+    setLoading(true);
     void organizationsApi.list()
       .then((res) => {
         setOrganizations(res.data || []);
-        setLoading(false);
+        setLoadError(false);
       })
-      .catch((err) => {
-        console.error('Failed to load organizations:', err);
-        setLoading(false);
-        setOrganizations([]);
-      });
+      .catch(() => { setLoadError(true); })
+      .finally(() => { setLoading(false); });
   };
 
   useMountEffect(() => {
@@ -176,13 +176,13 @@ export default function Organizations() {
   // Until the account resource answers, whether to offer creation is unknown, so the page
   // stays in its loading state rather than showing the button or the substitute sentence.
   const pageLoading = loading || permissionLoading;
-  const listState = pageLoading ? 'loading' : organizations.length === 0 ? 'empty' : 'ready';
+  const listState = pageLoading ? 'loading' : loadError ? 'error' : organizations.length === 0 ? 'empty' : 'ready';
   const header = (
     <PageHeader
       icon={Building2}
       title="Organizations"
       subtitle="Manage and organize your infrastructure organizations"
-      action={pageLoading || canCreateOrganizations ? createOrganizationAction : undefined}
+      action={!loadError && (pageLoading || canCreateOrganizations) ? createOrganizationAction : undefined}
       listState={listState}
     />
   );
@@ -241,6 +241,7 @@ export default function Organizations() {
         </section>
       )}
 
+      {loadError && <ReadError message="Could not load organizations" retry={fetchOrganizations} fetching={loading} />}
       {/* Organizations Grid */}
       {organizations.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 gap-6">
@@ -291,7 +292,7 @@ export default function Organizations() {
             </Surface>
           ))}
         </div>
-      ) : (
+      ) : !loadError && (
         <PageEmptyState
           icon={Building2}
           title="No Organizations Found"

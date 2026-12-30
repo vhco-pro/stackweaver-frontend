@@ -16,11 +16,13 @@ import { toast } from '@/lib/toast';
 import { parseJobDocument } from '@/utils/ansible-jsonapi';
 import { inlineLink } from '@/lib/surfaces';
 import JobDetail from './JobDetail';
+import Jobs from './Jobs';
 
 vi.mock('@/api/ansible', () => ({
   ansibleJobsApi: {
     get: vi.fn(),
     getEvents: vi.fn(),
+    listByOrganization: vi.fn(),
     listSliceGroup: vi.fn(),
     cancel: vi.fn(),
     relaunch: vi.fn(),
@@ -31,10 +33,14 @@ vi.mock('@/api/ansible', () => ({
   ansibleWorkflowsApi: { getJob: vi.fn() },
 }));
 
+vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ currentOrg: { name: 'acme' } }) }));
+vi.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ canExecuteJobs: true }) }));
+
 // The run viewer draws the events; these tests are about the page, and which slices it hands over.
 vi.mock('./run-viewer/RunView', () => ({
-  RunView: ({ events, siblingSlices }: { events: unknown[]; siblingSlices?: { jobId: string; events: unknown[] }[] }) => (
+  RunView: ({ events, isError, siblingSlices }: { events: unknown[]; isError: boolean; siblingSlices?: { jobId: string; events: unknown[] }[] }) => (
     <>
+      {isError && <p>the run view shows an error</p>}
       <output data-testid="own-events">{events.length}</output>
       <output data-testid="sibling-slices">{siblingSlices?.map((s) => s.jobId).join(',')}</output>
       <output data-testid="sibling-events">{siblingSlices?.map((s) => s.events.length).join(',')}</output>
@@ -76,6 +82,53 @@ function renderPage(client = new QueryClient({ defaultOptions: { queries: { retr
     </QueryClientProvider>,
   );
 }
+
+it.each([
+  { action: 'Cancel job', initialStatus: 'pending', changedId: 'job-1', changedStatus: 'canceled', toastMessage: 'Job canceled successfully' },
+  { action: 'Relaunch', initialStatus: 'successful', changedId: 'job-2', changedStatus: 'pending', toastMessage: 'Job relaunched successfully' },
+])('refreshes a recently opened Jobs list after $action from the job detail', async ({ action, initialStatus, changedId, changedStatus, toastMessage }) => {
+  const resource = finishedJob({ 'job-type': 'adhoc', status: initialStatus });
+  const changed = { ...resource, id: changedId, attributes: { ...resource.attributes, status: changedStatus } };
+  let stored = [resource];
+  vi.mocked(ansibleJobsApi.listByOrganization).mockImplementation(() => Promise.resolve({ data: stored }));
+  vi.mocked(ansibleJobsApi.get).mockImplementation((id) => Promise.resolve({ data: id === changedId ? stored[0] : resource }));
+  vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
+  vi.mocked(ansibleJobsApi.cancel).mockImplementation(() => {
+    stored = [changed];
+    return Promise.resolve({ data: changed });
+  });
+  vi.mocked(ansibleJobsApi.relaunch).mockImplementation(() => {
+    stored = [changed, resource];
+    return Promise.resolve({ data: changed });
+  });
+
+  const user = userEvent.setup();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/app/acme/ansible/jobs']}>
+        <Routes>
+          <Route path="/app/:orgName/ansible/jobs" element={<Jobs />} />
+          <Route path="/app/:orgName/ansible/jobs/:jobId" element={<JobDetail />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  const row = await screen.findByTestId('recent-job-job-1');
+  expect(within(row).getByText(initialStatus, { exact: false })).toBeInTheDocument();
+  await user.click(within(row).getByRole('link', { name: 'deploy web' }));
+  await user.click(await screen.findByRole('button', { name: action }));
+  await waitFor(() => { expect(toast.success).toHaveBeenCalledWith(toastMessage); });
+  if (action === 'Relaunch') {
+    await waitFor(() => { expect(ansibleJobsApi.get).toHaveBeenCalledWith(changedId); });
+  }
+  await user.click(await screen.findByRole('link', { name: 'Back to jobs' }));
+  await waitFor(() => {
+    const returnedRow = screen.getByTestId(`recent-job-${changedId}`);
+    expect(within(returnedRow).getByText(changedStatus, { exact: false })).toBeInTheDocument();
+  });
+});
 
 it('shows exact extra vars again when returning to the cached job', async () => {
   const vars = '{"nested":{"values":[9007199254740993,1.0,0.1234567890123456789,0.00001230,"9007199254740993",null,true]}}';
@@ -835,6 +888,15 @@ it('shows the image pull reason while a job is running or returned to the pool',
 });
 
 describe('JobDetail events', () => {
+  it('explains why host facts are unavailable in the summary view', async () => {
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: jobResource([]) });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    client.setQueryData(['jobEvents', 'job-1'], { events: [], output: '', summary: true, settled: true });
+    renderPage(client);
+    await userEvent.click(await screen.findByRole('tab', { name: 'Host Facts' }));
+    expect(await screen.findByText('The summary omits host facts.')).toBeVisible();
+  });
+
   // One `?after=` answer is capped, so a poll that fell behind gets a part of what is left (FDC-04).
   it('reads on until nothing is left once the job has finished', async () => {
     const event = (counter: number) => ({ id: `ev-${counter}`, type: 'ansible-job-events', attributes: { counter, stdout: '' } });
@@ -876,6 +938,33 @@ describe('JobDetail polling', () => {
     vi.mocked(ansibleJobsApi.getEvents).mockReset().mockImplementation((id, params) =>
       Promise.resolve({ data: logs[id].filter((e) => e.attributes.counter > (params?.after ?? 0)) }));
   };
+
+  it.each(['recovers', 'stays unavailable'])('follows the first event read when the events API %s after the job ends', async (outage) => {
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: job('job-1', { status: 'running' }) });
+    vi.mocked(ansibleJobsApi.getEvents).mockReset().mockRejectedValue(Object.assign(new Error('Unavailable'), { status: 503 }));
+    renderPage();
+    expect(await screen.findByText('the run view shows an error')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel job' })).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(18_100));
+    expect(vi.mocked(ansibleJobsApi.getEvents).mock.calls.length).toBeGreaterThan(5);
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: job('job-1', { status: 'successful' }) });
+    await act(() => vi.advanceTimersByTimeAsync(3100));
+    expect(screen.queryByRole('button', { name: 'Cancel job' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('own-events')).toHaveTextContent('0');
+    const initialReads = vi.mocked(ansibleJobsApi.getEvents).mock.calls.length;
+    if (outage === 'recovers') serve({ 'job-1': [event(1)] });
+    await act(() => vi.advanceTimersByTimeAsync(3100));
+    if (outage === 'recovers') {
+      expect(screen.getByTestId('own-events')).toHaveTextContent('1');
+    } else {
+      expect(vi.mocked(ansibleJobsApi.getEvents).mock.calls.length).toBeGreaterThan(initialReads);
+      await act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(screen.getByText('the run view shows an error')).toBeInTheDocument();
+    }
+    const before = vi.mocked(ansibleJobsApi.getEvents).mock.calls.length;
+    await act(() => vi.advanceTimersByTimeAsync(15_000));
+    expect(ansibleJobsApi.getEvents).toHaveBeenCalledTimes(before);
+  });
 
   it('keeps reading a canceled job until its launcher reports the end', async () => {
     const started = new Date(Date.now() - 60_000).toISOString();
@@ -1022,6 +1111,43 @@ describe('JobDetail polling', () => {
     expect(vi.mocked(ansibleJobsApi.getEvents).mock.calls.filter(([jobId]) => jobId === id)).toHaveLength(reads);
   });
 
+  it('checks the output size again when the last read had no events', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(['jobEvents', 'job-1'], { events: [], output: '', summary: false, settled: false });
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: job('job-1', { status: 'running' }) });
+    vi.mocked(ansibleJobsApi.getEvents).mockImplementation((_id, params) => {
+      const size = params?.pageSize ?? 2000;
+      const total = 5001;
+      const page = params?.page ?? 1;
+      const pages = Math.ceil(total / size);
+      const from = (page - 1) * size;
+      return Promise.resolve({
+        data: Array.from({ length: Math.min(size, total - from) }, (_, index) => event(from + index + 1)),
+        meta: { pagination: {
+          'current-page': page, 'page-size': size, 'prev-page': page > 1 ? page - 1 : null,
+          'next-page': page < pages ? page + 1 : null, 'total-count': total, 'total-pages': pages,
+        } },
+      });
+    });
+    renderPage(client);
+    await waitFor(() => {
+      expect(ansibleJobsApi.getEvents).toHaveBeenCalledWith('job-1', expect.objectContaining({ page: 1, summary: true }));
+    });
+    expect(await screen.findByRole('tab', { name: 'Host Facts' })).toBeVisible();
+  });
+
+  it('keeps the output it has when a poll fails, and says so', async () => {
+    serve({ 'job-1': [event(1)] });
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: job('job-1', { status: 'running' }) });
+    renderPage();
+    await waitFor(() => { expect(screen.getByTestId('own-events')).toHaveTextContent('1'); });
+    vi.mocked(ansibleJobsApi.getEvents).mockRejectedValue(new Error('refused'));
+    await act(() => vi.advanceTimersByTimeAsync(3100));
+    expect(await screen.findByText('Could not refresh job output')).toBeInTheDocument();
+    expect(screen.queryByText('the run view shows an error')).not.toBeInTheDocument();
+    expect(screen.getByTestId('own-events')).toHaveTextContent('1');
+  });
+
   it('says so when the other slices cannot be refreshed, and keeps what it has', async () => {
     serve({ 'job-1': [event(1)], 'job-2': [event(1)] });
     const slice = (n: number, status: string) => job(`job-${n}`, { status, 'slice-group-id': 'g-1', 'slice-number': n, 'slice-count': 2 });
@@ -1031,7 +1157,7 @@ describe('JobDetail polling', () => {
     await waitFor(() => { expect(screen.getByTestId('sibling-events')).toHaveTextContent('1'); });
     vi.mocked(ansibleJobsApi.listSliceGroup).mockRejectedValue(new Error('refused'));
     await act(() => vi.advanceTimersByTimeAsync(5100));
-    expect(await screen.findByText('Could not load sibling job slices')).toBeInTheDocument();
+    expect(await screen.findByText('Could not refresh sibling job slices')).toBeInTheDocument();
     expect(screen.getByTestId('sibling-events')).toHaveTextContent('1');
   });
 
@@ -1042,4 +1168,26 @@ describe('JobDetail polling', () => {
     renderPage();
     expect(await screen.findByText('Could not load sibling job slices')).toBeInTheDocument();
   });
+});
+
+it.each(['cancel', 'relaunch'] as const)('refreshes warm job, template and playbook caches after %s', async (action) => {
+  const keys = [
+    ['jobs', 'acme', 'pb-1'], ['jobTemplates', 'acme'], ['playbook-jobs', 'acme', 'pb-1'],
+    ['playbook-templates', 'acme', 'pb-1'], ['jobTemplateDetail', 'tpl-1', 'acme'],
+  ];
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+  for (const key of [...keys, ['jobs', 'other']]) client.setQueryData(key, []);
+  const currentJob = finishedJob({ 'job-type': 'adhoc', status: action === 'cancel' ? 'running' : 'successful' });
+  vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: {
+    ...currentJob,
+    relationships: { ...currentJob.relationships, template: { data: { id: 'tpl-1', type: 'ansible-job-templates' } } },
+  } });
+  vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
+  vi.mocked(ansibleJobsApi.cancel).mockResolvedValue({ data: finishedJob({ status: 'canceled' }) });
+  vi.mocked(ansibleJobsApi.relaunch).mockResolvedValue({ data: { ...finishedJob({}), id: 'job-2' } });
+  renderPage(client);
+  await userEvent.setup().click(await screen.findByRole('button', { name: action === 'cancel' ? 'Cancel job' : 'Relaunch' }));
+  expect(ansibleJobsApi[action]).toHaveBeenCalledWith('job-1');
+  expect(keys.map(key => client.getQueryState(key)?.isInvalidated)).toEqual(keys.map(() => true));
+  expect(client.getQueryState(['jobs', 'other'])?.isInvalidated).toBe(false);
 });

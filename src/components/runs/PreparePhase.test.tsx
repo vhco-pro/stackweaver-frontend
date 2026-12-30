@@ -44,6 +44,37 @@ it('shows the log while it runs', async () => {
   expect(await screen.findByText('added 214 packages')).toBeInTheDocument();
 });
 
+it.each(['Another tool that generates OpenTofu', 'My OpenTofu generator'])('shows the custom tool name from the API (%s)', async (name) => {
+  vi.mocked(preparationApi.tools).mockResolvedValue([{ id: 'custom', name, needsOwnSettings: true }]);
+  vi.mocked(preparationApi.get).mockResolvedValue({ ...done, tool: 'custom' });
+  show(true);
+  expect(await screen.findByText(name)).toBeInTheDocument();
+});
+
+it('shows the diagnostics notice when the failed preparation log is withheld', async () => {
+  const notice = 'Execution failed. Private diagnostics are available to authorized readers.';
+  const preparation = { ...done, status: 'failed' as const, errorMessage: notice, outputWithheld: true };
+  vi.mocked(preparationApi.get).mockResolvedValue(preparation);
+  vi.mocked(preparationApi.output).mockResolvedValue('');
+  show(true);
+
+  expect(await screen.findByRole('alert')).toHaveTextContent(notice);
+  expect(preparationApi.output).not.toHaveBeenCalled();
+  expect(screen.queryByText('The command wrote no output.')).not.toBeInTheDocument();
+});
+
+it('explains why output is withheld for a successful preparation', async () => {
+  const preparation = { ...done, outputWithheld: true };
+  vi.mocked(preparationApi.get).mockResolvedValue(preparation);
+  vi.mocked(preparationApi.output).mockResolvedValue('');
+  show(true);
+
+  await userEvent.click(await screen.findByRole('heading', { name: 'Prepared' }));
+  expect(await screen.findByText('Preparation output is available to readers with full state access.')).toBeVisible();
+  expect(preparationApi.output).not.toHaveBeenCalled();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
 it('reads as cancelled when its run ended first', async () => {
   vi.mocked(preparationApi.get).mockResolvedValue({ ...done, status: 'pending', startedAt: undefined, finishedAt: undefined });
   show(true);

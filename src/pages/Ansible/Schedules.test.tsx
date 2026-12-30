@@ -82,8 +82,10 @@ function Location() {
   return <output data-testid="location">{location.search}</output>;
 }
 
-function renderPage(url = '/app/acme/ansible/schedules', staleTime = 0) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime } } });
+function renderPage(url = '/app/acme/ansible/schedules', cache: number | QueryClient = 0) {
+  const client = cache instanceof QueryClient
+    ? cache
+    : new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: cache } } });
   const view = render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[url]}>
@@ -449,6 +451,22 @@ describe('Schedules list', () => {
     const row = (await screen.findAllByRole('link', { name: 'refused' })).map((l) => l.closest('tr')).find(Boolean)!;
     expect(within(row).getByText('Launch refused')).toBeInTheDocument();
     expect(await screen.findByTestId('schedule-latest-failure')).toHaveTextContent('Launch refused refused');
+  });
+
+
+  it('invalidates the warm schedule, template and next sync after disabling from the list', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+    const keys = [
+      ['schedule', 'web-baseline-check'], ['schedule-upcoming', 'web-baseline-check'],
+      ['templateSchedules', 'acme', 'tpl-web'], ['inventorySourceNextSyncs', 'acme', ['src-1']],
+    ];
+    for (const key of [...keys, ['templateSchedules', 'other', 'tpl-other']]) client.setQueryData(key, []);
+    vi.mocked(ansibleSchedulesApi.disable).mockResolvedValue({ data: schedule('web-baseline-check', { status: 'disabled' }) });
+    renderPage('/app/acme/ansible/schedules', client);
+    await userEvent.setup().click(await screen.findByRole('switch', { name: 'Disable web-baseline-check' }));
+    expect(ansibleSchedulesApi.disable).toHaveBeenCalledWith('web-baseline-check');
+    expect(keys.map(key => client.getQueryState(key)?.isInvalidated)).toEqual(keys.map(() => true));
+    expect(client.getQueryState(['templateSchedules', 'other', 'tpl-other'])?.isInvalidated).toBe(false);
   });
 
   it('asks before deleting, deletes nothing on cancel, and deletes once on confirm', async () => {

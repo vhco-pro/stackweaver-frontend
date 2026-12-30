@@ -57,7 +57,7 @@ interface EditWorkspaceDialogProps {
   onOpenChange: (open: boolean) => void;
   orgName: string;
   workspace: Workspace | null;
-  onUpdated?: () => void;
+  onUpdated?: (name: string) => void;
   reselectRepository?: boolean;
 }
 
@@ -102,7 +102,7 @@ interface EditWorkspaceFormBodyProps {
   orgName: string;
   workspace: Workspace;
   onOpenChange: (open: boolean) => void;
-  onUpdated?: () => void;
+  onUpdated?: (name: string) => void;
   reselectRepository?: boolean;
 }
 
@@ -283,7 +283,7 @@ function EditWorkspaceFormBody({
       toast.success('Repository disconnected');
       setConfirmDisconnect(false);
       onOpenChange(false);
-      onUpdated?.();
+      onUpdated?.(workspace.name);
     } catch (error: unknown) {
       setDisconnectError(error instanceof Error ? error.message : 'Could not disconnect the repository');
     } finally {
@@ -319,7 +319,7 @@ function EditWorkspaceFormBody({
     try {
       // On the first link, send the checkbox value to override the API's default of true.
       const linksFirstRepository = !originalRepository && !!selectedRepository;
-      await workspacesApi.update(orgName, workspace.name, {
+      const saved = await workspacesApi.update(orgName, workspace.name, {
         name: name.trim(),
         // An update keeps an attribute it leaves out, so a cleared field sends "" to clear it.
         description: description.trim(),
@@ -347,9 +347,8 @@ function EditWorkspaceFormBody({
       await queryClient.invalidateQueries({ queryKey: effectiveSettingsKey });
       toast.success('Workspace updated successfully');
       onOpenChange(false);
-      if (onUpdated) {
-        onUpdated();
-      }
+      void queryClient.invalidateQueries({ queryKey: ['workspaces', orgName] });
+      onUpdated?.(saved?.name || name.trim());
     } catch (error: unknown) {
       console.error('Failed to update workspace:', error);
       toast.error(apiErrorDetail(error, 'Failed to update workspace'));

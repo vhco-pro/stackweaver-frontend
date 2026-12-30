@@ -3,6 +3,8 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { projectsApi } from '@/api/client';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Input } from '@/components/ui/input';
+import { toast } from '@/lib/toast';
+import { ReadError } from '@/components/layout/ReadError';
 import { Tag, Plus, X, Loader2 } from 'lucide-react';
 
 interface TagBinding {
@@ -16,10 +18,9 @@ interface TagBinding {
  */
 export function ProjectTags({ projectId, orgName }: { projectId: string; orgName: string }) {
   const queryClient = useQueryClient();
-  const [newKey, setNewKey] = useState('');
-  const [newValue, setNewValue] = useState('');
+  const [draft, setDraft] = useState({ key: '', value: '' });
 
-  const { data: tags = [], isLoading } = useQuery({
+  const { data: tags = [], isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ['projectTags', projectId],
     queryFn: () => projectsApi.getTags(projectId),
     enabled: !!projectId,
@@ -27,19 +28,20 @@ export function ProjectTags({ projectId, orgName }: { projectId: string; orgName
 
   const mutation = useMutation({
     mutationFn: (next: TagBinding[]) => projectsApi.setTags(projectId, next),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['projectTags', projectId] });
+    onError: (error) => { toast.error(error instanceof Error ? error.message : 'Could not save tags'); },
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['projectTags', projectId] });
       void queryClient.invalidateQueries({ queryKey: ['workspaces', orgName] });
     },
   });
 
   const addTag = () => {
-    const key = newKey.trim();
-    if (!key) return;
-    const next = [...tags.filter(t => t.key !== key), { key, value: newValue.trim() }];
-    mutation.mutate(next);
-    setNewKey('');
-    setNewValue('');
+    const key = draft.key.trim();
+    if (!key || mutation.isPending) return;
+    const next = [...tags.filter(t => t.key !== key), { key, value: draft.value.trim() }];
+    mutation.mutate(next, { onSuccess: () => {
+      setDraft(current => current.key === draft.key && current.value === draft.value ? { key: '', value: '' } : current);
+    } });
   };
 
   const removeTag = (key: string) => {
@@ -56,6 +58,8 @@ export function ProjectTags({ projectId, orgName }: { projectId: string; orgName
 
       {isLoading ? (
         <div className="flex items-center gap-2 text-muted-foreground text-sm"><Loader2 className="h-4 w-4 animate-spin" /> Loading tags…</div>
+      ) : isError ? (
+        <ReadError message="Could not load tags" retry={() => { void refetch(); }} fetching={isFetching} />
       ) : (
         <>
           {tags.length > 0 ? (
@@ -70,6 +74,7 @@ export function ProjectTags({ projectId, orgName }: { projectId: string; orgName
                   <button
                     type="button"
                     aria-label={`Remove tag ${t.key}`}
+                    disabled={mutation.isPending || isError}
                     onClick={() => { removeTag(t.key); }}
                     className="ml-1 rounded-full p-0.5 hover:bg-red-500/20 transition-colors"
                   >
@@ -85,16 +90,16 @@ export function ProjectTags({ projectId, orgName }: { projectId: string; orgName
           <div className="flex flex-col sm:flex-row gap-2">
             <Input
               placeholder="key (e.g. env)"
-              value={newKey}
-              onChange={e => { setNewKey(e.target.value); }}
+              value={draft.key}
+              onChange={e => { setDraft({ ...draft, key: e.target.value }); }}
               onKeyDown={e => { if (e.key === 'Enter') { addTag(); } }}
               className="sm:max-w-[200px]"
               aria-label="Tag key"
             />
             <Input
               placeholder="value (e.g. prod)"
-              value={newValue}
-              onChange={e => { setNewValue(e.target.value); }}
+              value={draft.value}
+              onChange={e => { setDraft({ ...draft, value: e.target.value }); }}
               onKeyDown={e => { if (e.key === 'Enter') { addTag(); } }}
               className="sm:max-w-[200px]"
               aria-label="Tag value"
@@ -103,7 +108,7 @@ export function ProjectTags({ projectId, orgName }: { projectId: string; orgName
               ramp="app" emphasis="secondary"
               type="button"
               onClick={() => { addTag(); }}
-              disabled={!newKey.trim() || mutation.isPending}
+              disabled={!draft.key.trim() || mutation.isPending}
               className="w-auto gap-1.5"
             >
               {mutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}

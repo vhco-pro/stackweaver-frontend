@@ -483,6 +483,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
     queryKey: membersKey,
     queryFn: async () => (await teamsApi.listOrganizationMemberships(selectedTeam!.id)).data,
     enabled: showMembersDialog && !!selectedTeam,
+    staleTime: 0,
   });
 
   const handleCreate = async () => {
@@ -680,19 +681,22 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
   };
 
   const handleUpdateMembers = async (membershipIdsToAdd: string[], membershipIdsToRemove: string[]) => {
-    if (!selectedTeam || !membersQuery.isSuccess || membersQuery.isFetching) return;
+    if (!selectedTeam || !membersQuery.isSuccess || membersQuery.isFetching) return false;
 
+    let wroteMembers = false;
     try {
       setUpdatingMembers(true);
 
       // Add members
       if (membershipIdsToAdd.length > 0) {
         await teamsApi.addOrganizationMemberships(selectedTeam.id, membershipIdsToAdd);
+        wroteMembers = true;
       }
 
       // Remove members
       if (membershipIdsToRemove.length > 0) {
         await teamsApi.removeOrganizationMemberships(selectedTeam.id, membershipIdsToRemove);
+        wroteMembers = true;
       }
 
       toast.success('Team members updated successfully');
@@ -701,8 +705,12 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
       toast.error(errorMessage);
     } finally {
       await queryClient.invalidateQueries({ queryKey: membersKey, exact: true });
+      void refetchTeams();
+      void queryClient.invalidateQueries({ queryKey: ['memberships', orgName] });
+      void queryClient.invalidateQueries({ queryKey: ['allMemberships', orgName] });
       setUpdatingMembers(false);
     }
+    return wroteMembers;
   };
 
   const openEditDialog = (team: Team) => {
@@ -1626,7 +1634,7 @@ interface TeamMembersManagerProps {
   fetchingMembers: boolean;
   membersFailed: boolean;
   updatingMembers: boolean;
-  onUpdateMembers: (toAdd: string[], toRemove: string[]) => Promise<void>;
+  onUpdateMembers: (toAdd: string[], toRemove: string[]) => Promise<boolean>;
   onRetry: () => void;
 }
 
@@ -1642,35 +1650,21 @@ function TeamMembersManager({
   onRetry,
 }: TeamMembersManagerProps) {
   const { data: allMemberships = [], isPending: membershipsPending, isError: membershipsFailed, isFetching, refetch } = membershipList;
-  const [previousMembers, setPreviousMembers] = useState(teamMembers);
-  const [selectedMembershipIds, setSelectedMembershipIds] = useState(() => teamMembers?.map((member) => member.id) ?? []);
-  if (previousMembers !== teamMembers) {
-    setPreviousMembers(teamMembers);
-    setSelectedMembershipIds(teamMembers?.map((member) => member.id) ?? []);
-  }
+  const [choices, setChoices] = useState<Record<string, boolean>>({});
   const currentMemberIds = new Set(teamMembers?.map((member) => member.id));
 
   const handleSave = async () => {
     if (!team || !teamMembers || membersFailed || fetchingMembers || !membershipList.isSuccess) return;
 
-    const toAdd = selectedMembershipIds.filter(id => !currentMemberIds.has(id));
-    const toRemove = Array.from(currentMemberIds).filter(id => !selectedMembershipIds.includes(id));
+    const edits = Object.entries(choices);
+    const toAdd = edits.filter(([id, selected]) => selected && !currentMemberIds.has(id)).map(([id]) => id);
+    const toRemove = edits.filter(([id, selected]) => !selected && currentMemberIds.has(id)).map(([id]) => id);
 
     if (toAdd.length === 0 && toRemove.length === 0) {
       return; // No changes
     }
 
-    await onUpdateMembers(toAdd, toRemove);
-  };
-
-  const toggleMembership = (membershipId: string) => {
-    setSelectedMembershipIds(prev => {
-      if (prev.includes(membershipId)) {
-        return prev.filter(id => id !== membershipId);
-      } else {
-        return [...prev, membershipId];
-      }
-    });
+    if (await onUpdateMembers(toAdd, toRemove)) setChoices({});
   };
 
   if (!team) return null;
@@ -1694,8 +1688,8 @@ function TeamMembersManager({
       ) : (
         <div className="space-y-4 max-h-[400px] overflow-y-auto">
           {allMemberships.map((membership) => {
-            const isSelected = selectedMembershipIds.includes(membership.id);
             const isCurrentMember = currentMemberIds.has(membership.id);
+            const isSelected = choices[membership.id] ?? isCurrentMember;
             return (
               <div
                 key={membership.id}
@@ -1707,7 +1701,8 @@ function TeamMembersManager({
                 <div className="flex items-center gap-3">
                   <Checkbox classicLook="native-16"
                     checked={isSelected}
-                    onCheckedChange={() => { toggleMembership(membership.id); }}
+                    disabled={updatingMembers}
+                    onCheckedChange={(checked) => { setChoices(previous => ({ ...previous, [membership.id]: checked === true })); }}
                     aria-label={`Select ${membership.user?.email || membership.id}`}
                   />
                   <div>

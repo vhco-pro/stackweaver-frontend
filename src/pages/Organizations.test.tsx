@@ -79,6 +79,18 @@ describe('Organizations: creation follows the account permission', () => {
   });
   afterEach(() => vi.unstubAllGlobals());
 
+  it('offers to retry instead of showing an empty list after a refused organization read', async () => {
+    vi.mocked(accountApi.details).mockResolvedValue(profile(true));
+    vi.mocked(organizationsApi.list).mockRejectedValueOnce(new Error('Unavailable'))
+      .mockResolvedValue({ data: [acme], total: 1 });
+    renderPage();
+
+    expect(await screen.findByText('Could not load organizations')).toBeVisible();
+    expect(screen.queryByText('No Organizations Found')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('link', { name: /acme/ })).toBeVisible();
+  });
+
   it('hides creation in the empty state and says who creates organizations when it is not allowed', async () => {
     vi.mocked(accountApi.details).mockResolvedValue(profile(false));
     vi.mocked(organizationsApi.list).mockResolvedValue({ data: [], total: 0 });

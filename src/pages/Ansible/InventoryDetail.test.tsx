@@ -140,6 +140,31 @@ describe('InventoryDetail add controls', () => {
     vi.mocked(permissionsApi.getEffective).mockResolvedValue({} as EffectivePermissions);
   });
 
+  it('clears only the description of a constructed inventory', async () => {
+    const response = inventory('constructed');
+    const stored = { data: { ...response.data, attributes: { ...response.data.attributes, description: 'Stored description' } } };
+    mockInventory('constructed', false);
+    vi.mocked(ansibleInventoriesApi.get).mockResolvedValue(stored);
+    vi.mocked(ansibleInventoriesApi.update).mockResolvedValue(stored);
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: /^Edit$/ }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Edit Inventory' }));
+    await user.clear(dialog.getByLabelText('Description'));
+    await user.click(dialog.getByRole('button', { name: 'Save Changes' }));
+    expect(ansibleInventoriesApi.update).toHaveBeenCalledWith('inv-1', { description: '' });
+  });
+
+  it('offers to retry an inventory read that was unavailable', async () => {
+    mockInventory('static', false);
+    vi.mocked(ansibleInventoriesApi.get).mockRejectedValueOnce(Object.assign(new Error('Unavailable'), { status: 503 }));
+    renderPage();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the inventory');
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('button', { name: /^Edit$/ })).toBeVisible();
+  });
+
   describe('a constructed inventory', () => {
     it.each([
       { change: 'updates', rules: 'groups:\n  web: is_web\n', limit: 'web' },

@@ -97,11 +97,12 @@ const SelectContent = React.forwardRef<
   React.ComponentPropsWithoutRef<typeof SelectPrimitive.Content> & {
     /** Shown when there is nothing to pick. Defaults to "No options available". */
     emptyMessage?: React.ReactNode
+    portalContainer?: HTMLElement
   }
->(({ className, children, position = "popper", emptyMessage, ...props }, ref) => {
+>(({ className, children, position = "popper", emptyMessage, portalContainer, ...props }, ref) => {
   const modern = useControlStyle() === "modern"
   return (
-  <SelectPrimitive.Portal>
+  <SelectPrimitive.Portal container={portalContainer}>
     <SelectPrimitive.Content
       ref={ref}
       className={cn(

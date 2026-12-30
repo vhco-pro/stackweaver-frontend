@@ -1,5 +1,5 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
-import { act, render } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { DashboardStats } from '@/api/client';
@@ -7,16 +7,16 @@ import Dashboard from './index';
 import { dashboardStats, orgStats } from './dashboard.fixtures';
 const auth = vi.hoisted(() => ({ authenticated: false }));
 const preloadPattern = vi.hoisted(() => vi.fn(() => Promise.resolve()));
-const payload = vi.hoisted<{ finish: (value: DashboardStats) => void }>(() => ({ finish: () => undefined }));
+const payload = vi.hoisted<{ finish: (value: DashboardStats) => void; fail: (reason: Error) => void }>(() => ({ finish: () => undefined, fail: () => undefined }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ session: auth.authenticated ? { user: { name: 'Test reader' } } : null }) }));
 vi.mock('@/components/routes/RoutePreloadContext', () => ({ useRoutePreload: () => ({ preloadPattern }) }));
 vi.mock('@/hooks/useActivityNotifications', () => ({ useActivityNotifications: () => undefined }));
 vi.mock('./useDashboardData', async () => {
   const { useQuery } = await import('@tanstack/react-query');
-  return { useDashboardStats: () => useQuery({ queryKey: ['dashboard', 'stats'], queryFn: () => new Promise<DashboardStats>(resolve => { payload.finish = resolve; }) }) };
+  return { useDashboardStats: () => useQuery({ queryKey: ['dashboard', 'stats'], queryFn: () => new Promise<DashboardStats>((resolve, reject) => { payload.finish = resolve; payload.fail = reject; }) }) };
 });
 vi.mock('./AttentionList', () => ({ AttentionList: () => null }));
-vi.mock('./GettingStarted', () => ({ GettingStarted: () => null }));
+vi.mock('./GettingStarted', () => ({ GettingStarted: () => <h2>Getting started</h2> }));
 vi.mock('./LiveOperations', () => ({ LiveOperations: () => null }));
 vi.mock('./Organizations', () => ({ Organizations: () => null }));
 vi.mock('./RecentActivityCard', () => ({ RecentActivityCard: () => null }));
@@ -35,4 +35,14 @@ it('wires warm-up to the dashboard, requiring auth and completed dashboard reads
   await act(() => vi.advanceTimersByTimeAsync(1999)); expect(preloadPattern).not.toHaveBeenCalled();
   await act(() => vi.advanceTimersByTimeAsync(1)); expect(preloadPattern).toHaveBeenCalledTimes(1);
   signedIn.unmount();
+});
+
+
+it('does not show onboarding when the dashboard read fails', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><Dashboard /></QueryClientProvider>);
+  act(() => { payload.fail(new Error('Unavailable')); });
+  await waitFor(() => { expect(client.getQueryState(['dashboard', 'stats'])?.status).toBe('error'); });
+  expect(screen.queryByRole('heading', { name: 'Getting started' })).not.toBeInTheDocument();
+  expect(screen.queryByText('Create an organization to start managing infrastructure')).not.toBeInTheDocument();
 });

@@ -17,7 +17,7 @@ const none = { tool: '', directory: '', command: '', runImageId: '', resolvedCom
 const terrain = { ...none, tool: 'cdk-terrain', directory: 'infra', resolvedCommand: 'npm ci && npx cdktn synth', resolvedImage: 'node:26-alpine', language: 'typescript' };
 const tools = [
   { id: 'cdk-terrain', name: 'CDK Terrain', needsOwnSettings: false },
-  { id: 'custom', name: 'Custom', needsOwnSettings: true },
+  { id: 'custom', name: 'Another tool that generates OpenTofu', needsOwnSettings: true },
 ];
 
 function show(canEdit = true) {
@@ -76,12 +76,13 @@ it('sets a tool and its directory, and shows the reason of a refusal', async () 
   await vi.waitFor(() => { expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); });
 });
 
-it('asks for a command and an image before it saves another tool', async () => {
+it.each([tools[1].name, 'My OpenTofu generator'])('uses the API name in the picker and requires settings for %s', async (name) => {
+  vi.mocked(preparationApi.tools).mockResolvedValue([tools[0], { ...tools[1], name }]);
   const user = userEvent.setup();
   show();
   await user.click(await screen.findByRole('button', { name: 'Edit generator tool' }));
   await user.click(screen.getByRole('combobox', { name: 'Tool' }));
-  await user.click(screen.getByRole('option', { name: 'Another tool that generates OpenTofu' }));
+  await user.click(screen.getByRole('option', { name }));
   await user.type(screen.getByLabelText('Command'), 'make synth');
   expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   await user.click(screen.getByRole('combobox', { name: 'Image' }));

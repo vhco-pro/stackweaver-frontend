@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { Loader2 } from 'lucide-react';
 import { workspacesApi } from '@/api/client';
+import { Callout } from '@/components/ui/callout';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Field } from '@/components/ui/field';
@@ -74,9 +75,9 @@ function RunTimeoutForm({ onOpenChange, orgName, workspaceName, seconds, onSaved
           placeholder="Inherit"
         />
       </Field>
-      <div className="text-sm text-muted-foreground bg-muted/50 p-3 rounded-md">
+      <Callout>
         <strong>Note:</strong> This is a StackWeaver-specific feature. TFE-compatible clients will ignore this setting.
-      </div>
+      </Callout>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={() => { onOpenChange(false); }} disabled={save.isPending}>
           Cancel

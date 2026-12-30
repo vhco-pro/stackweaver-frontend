@@ -108,19 +108,16 @@ export default function RunTasks() {
         if (editedPlanData) await runTasksApi.setPlanData(editing.id, editedPlanData);
         return updated;
       }
-      const created = await runTasksApi.create(orgName ?? '', {
+      return runTasksApi.create(orgName ?? '', {
         name: form.name,
         url: form.url,
         description: form.description,
         enabled: form.enabled,
         ...(form.hmac_key !== '' ? { hmac_key: form.hmac_key } : {}),
-      });
-      if (form.global_enabled) {
-        await runTasksApi.update(created.id, {
+        ...(form.global_enabled ? {
           global: { enabled: true, stages: form.global_stages, enforcement_level: form.global_enforcement_level },
-        });
-      }
-      return created;
+        } : {}),
+      });
     },
     onSuccess: () => {
       void invalidate();

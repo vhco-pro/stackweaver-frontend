@@ -16,7 +16,6 @@ vi.mock('@/api/runPlacement', () => ({
   pullSecretsApi: { list: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
 }));
 vi.mock('@/api/ansible', () => ({ ansibleCredentialsApi: { list: vi.fn() } }));
-vi.mock('@/utils/ansible-jsonapi', () => ({ getAnsibleCredentialFromJsonApi: (c: { id: string; attributes: { name: string } }) => ({ id: c.id, name: c.attributes.name }) }));
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 function secret(over: Partial<PullSecret>): PullSecret {
@@ -42,7 +41,7 @@ function renderRow() {
 describe('AgentPoolPullSecrets', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(ansibleCredentialsApi.list).mockResolvedValue({ data: [{ id: 'cred-1', attributes: { name: 'ghcr-robot' } }] } as never);
+    vi.mocked(ansibleCredentialsApi.list).mockResolvedValue({ data: [{ id: 'cred-1', attributes: { name: 'ghcr-robot', 'credential-type': 'registry' } }] } as never);
   });
 
   it('shows a Secret another manager declares read-only, naming the manager', async () => {
@@ -58,6 +57,23 @@ describe('AgentPoolPullSecrets', () => {
     const missing = within(list).getAllByRole('listitem')[1];
     expect(within(missing).getByText('Secret missing')).toBeInTheDocument();
     expect(within(missing).getByText(/registry-quay \(referenced\)/)).toBeInTheDocument();
+  });
+
+  it('offers registry credentials from later pages', async () => {
+    vi.mocked(pullSecretsApi.list).mockResolvedValue([]);
+    vi.mocked(ansibleCredentialsApi.list).mockImplementation((_org, type, params) => Promise.resolve(
+      type !== 'registry' ? { data: [] } : params?.page === 2
+        ? { data: [{ id: 'cred-later', type: 'ansible-credentials', attributes: { name: 'registry-later', 'credential-type': 'registry' } }] }
+        : { data: [], meta: { pagination: {
+          'current-page': 1, 'page-size': 100, 'prev-page': null, 'next-page': 2, 'total-pages': 2, 'total-count': 101,
+        } } },
+    ));
+    const user = userEvent.setup();
+    renderRow();
+    await user.click(await screen.findByRole('button', { name: /New pull Secret/ }));
+    await user.click(await screen.findByRole('combobox', { name: 'Registry credential' }));
+    await user.click(await screen.findByRole('option', { name: 'registry-later' }));
+    expect(screen.getByRole('combobox', { name: 'Registry credential' })).toHaveTextContent('registry-later');
   });
 
   it('creates a reference to a Secret declared elsewhere', async () => {

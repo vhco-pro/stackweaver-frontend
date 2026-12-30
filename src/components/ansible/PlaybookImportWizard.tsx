@@ -101,7 +101,7 @@ export function PlaybookImportWizard({ open, onOpenChange, organizationName, def
   };
 
   const canBrowseFiles = !browser.filesError && vcsCanBrowse(browser.connection, 'file-browsing');
-  const chosenPaths = canBrowseFiles ? Array.from(selected) : Array.from(new Set(manualPaths.split('\n').map(path => path.trim()).filter(Boolean)));
+  const chosenPaths = canBrowseFiles ? importable.filter((file) => selected.has(file.path)).map((file) => file.path) : Array.from(new Set(manualPaths.split('\n').map(path => path.trim()).filter(Boolean)));
 
   const handleImport = async () => {
     if (chosenPaths.length === 0) return;

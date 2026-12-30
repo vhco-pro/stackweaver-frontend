@@ -3,12 +3,12 @@
 // The expiry a person types reaches the API: the end of the day they chose, where they are, and no
 // key at all when the date cannot be read or has passed (FDC-03, FDC-49).
 
-import { beforeEach, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, expect, it, onTestFinished, vi } from 'vitest';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { organizationsApi, projectsApi, settingsApi } from '@/api/client';
+import { organizationsApi, projectsApi, settingsApi, type ApiKey } from '@/api/client';
 import ApiKeys from './ApiKeys';
 
 vi.mock('@/api/client', () => ({
@@ -27,29 +27,76 @@ beforeEach(() => {
   vi.mocked(projectsApi.list).mockResolvedValue({ data: [] } as never);
 });
 
-async function submit(date: string) {
-  const user = userEvent.setup();
+function renderSettings() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={['/app/acme/settings/api-keys']}>
         <Routes><Route path="/app/:orgName/settings/api-keys" element={<ApiKeys />} /></Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return queryClient;
+}
+
+async function submit(date: string) {
+  const user = userEvent.setup();
+  renderSettings();
   await user.click((await screen.findAllByRole('button', { name: /Create.*Key/ }))[0]);
   await user.type(screen.getByLabelText('Key Name'), 'ci');
   await user.click(screen.getAllByRole('checkbox')[0]);
   await user.type(screen.getByLabelText(/Expiry Date/), `${date}{Enter}`);
 }
 
-it('sends the end of the typed day', { timeout: 15_000 }, async () => {
+it('sends the end of the typed day in a time zone west of UTC', { timeout: 15_000 }, async () => {
+  vi.stubEnv('TZ', 'America/New_York');
+  onTestFinished(() => { vi.unstubAllEnvs(); });
   await submit('2099-01-31');
   await waitFor(() => { expect(settingsApi.createApiKey).toHaveBeenCalledTimes(1); });
-  expect(vi.mocked(settingsApi.createApiKey).mock.calls[0][0]).toMatchObject({ name: 'ci', expires_at: new Date(2099, 0, 31, 23, 59, 59, 999).toISOString() });
+  expect(vi.mocked(settingsApi.createApiKey).mock.calls[0][0]).toMatchObject({ name: 'ci', expires_at: '2099-02-01T04:59:59.999Z' });
 });
 
 it.each(['next friday', '2020-01-31'])('creates no key for %s', { timeout: 15_000 }, async (date) => {
   await submit(date);
   expect(screen.getByLabelText<HTMLInputElement>(/Expiry Date/).validity.valid).toBe(false);
   expect(settingsApi.createApiKey).not.toHaveBeenCalled();
+});
+
+// The API answers the keys of every organization the person is in (FDC-51).
+it('lists the keys of this organization only', async () => {
+  const key = (name: string, organization_id?: string) => ({ id: name, name, organization_id, scopes: [], created_at: '2026-01-01T00:00:00Z' });
+  vi.mocked(settingsApi.listApiKeys).mockResolvedValue([key('ours', 'org-1'), key('theirs', 'org-2'), key('unbound')] as never);
+  renderSettings();
+  expect(await screen.findByText('ours')).toBeInTheDocument();
+  expect(screen.getByText('unbound')).toBeInTheDocument();
+  expect(screen.queryByText('theirs')).not.toBeInTheDocument();
+});
+
+it.each([500, 403])('handles an API key refresh answered with %i', { timeout: 15_000 }, async (status) => {
+  const key: ApiKey = {
+    id: 'key-1', name: 'release key', key_prefix: 'sw-example', organization_id: 'org-1',
+    scopes: [], created_at: '2026-01-01T00:00:00Z',
+  };
+  vi.mocked(settingsApi.listApiKeys).mockResolvedValue([key]);
+  const queryClient = renderSettings();
+  const user = userEvent.setup();
+  expect(await screen.findByRole('heading', { name: key.name })).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'Create API Key' }));
+  await user.type(screen.getByLabelText('Key Name'), 'draft');
+
+  vi.mocked(settingsApi.listApiKeys).mockRejectedValueOnce(Object.assign(new Error('read refused'), { status }));
+  await act(() => queryClient.invalidateQueries({ queryKey: ['apiKeys'] }));
+  const error = await screen.findByRole('alert');
+  if (status === 403) {
+    expect(error).toHaveTextContent('Could not load API keys');
+    expect(screen.queryByRole('heading', { name: key.name })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Key Name')).not.toBeInTheDocument();
+  } else {
+    expect(screen.getByRole('heading', { name: key.name })).toBeVisible();
+    expect(screen.getByLabelText('Key Name')).toHaveValue('draft');
+    expect(error).toHaveTextContent('Could not refresh API keys');
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => { expect(screen.queryByRole('alert')).not.toBeInTheDocument(); });
+    expect(screen.getByLabelText('Key Name')).toHaveValue('draft');
+  }
 });

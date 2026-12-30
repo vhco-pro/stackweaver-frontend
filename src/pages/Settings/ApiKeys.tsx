@@ -11,6 +11,7 @@ import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Input } from '@/components/ui/input';
+import { ReadError } from '@/components/layout/ReadError';
 import { DateInput } from '@/components/ui/date-input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -19,6 +20,7 @@ import { cn } from '@/lib/utils';
 import { Surface } from '@/components/ui/surface';
 import { dangerGhostIcon } from '@/lib/surfaces';
 import { settingsApi, organizationsApi, projectsApi, type CreateApiKeyResponse } from '@/api/client';
+import { hasStatus } from '@/lib/apiError';
 import { endOfLocalDay, todayLocalDate } from '@/lib/expiryDate';
 import { toast } from '@/lib/toast';
 import { FieldHint } from '@/components/ui/field';
@@ -70,12 +72,12 @@ export default function ApiKeysSettings() {
     admin: false,
   });
 
-  const { data: apiKeys = [], isLoading: loading, isError: loadFailed, refetch: refetchApiKeys } = useQuery({
+  const { data: allKeys = [], isLoading: loading, isLoadingError, isRefetchError, error, isFetching, refetch: refetchApiKeys } = useQuery({
     queryKey: ['apiKeys'],
     queryFn: () => settingsApi.listApiKeys(),
   });
 
-  const { data: organizations = [] } = useQuery({
+  const { data: organizations = [], isPending: organizationsPending, error: organizationsError, refetch: refetchOrganizations } = useQuery({
     queryKey: ['organizations'],
     queryFn: async () => {
       const response = await organizationsApi.list();
@@ -90,6 +92,11 @@ export default function ApiKeysSettings() {
   // backend parses scope strings (org:<id>:read, org:<id>:runner:register) with uuid.Parse, so the
   // scope segment must be the UUID.
   const effectiveOrgId = organizations.find((o) => o.name === orgName)?.external_id ?? '';
+
+  const apiKeys = allKeys.filter((key) => !key.organization_id || key.organization_id === effectiveOrgId);
+  const scopeUnavailable = !organizationsPending && !effectiveOrgId;
+  const accessDenied = [401, 403].some(status => hasStatus(error, status) || hasStatus(organizationsError, status));
+  const loadFailed = isLoadingError || scopeUnavailable || accessDenied;
 
   const { data: projects = [] } = useQuery({
     queryKey: ['projects', scopeType, effectiveOrgId],
@@ -258,7 +265,7 @@ export default function ApiKeysSettings() {
   );
   // The empty-state card is hidden while the create form is open, so the header keeps the
   // action then: it is the only control that toggles the form.
-  const listState = loading
+  const listState = loading || organizationsPending
     ? 'loading'
     : loadFailed
       ? 'error'
@@ -274,7 +281,7 @@ export default function ApiKeysSettings() {
         title="API Keys"
         subtitle="Create and manage API keys for programmatic access"
         backTo={{ to: orgName ? `/app/${orgName}/settings` : '/settings', label: 'Back to Settings' }}
-        action={createKeyAction}
+        action={loadFailed ? undefined : createKeyAction}
         listState={listState}
       />
 
@@ -324,7 +331,7 @@ export default function ApiKeysSettings() {
       )}
 
       {/* Create Form */}
-      {showCreateForm && (
+      {showCreateForm && !loadFailed && (
         <Surface variant="panel" glow="purple" className="p-6">
           <h3 className="text-lg font-semibold mb-4">Create New API Key</h3>
           <form onSubmit={(e) => { void handleCreateKey(e); }} className="space-y-4">
@@ -489,12 +496,20 @@ export default function ApiKeysSettings() {
       )}
 
       {/* API Keys List */}
-      {loading ? (
+      {loading || organizationsPending ? (
         <div className="flex items-center justify-center py-12">
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
+      ) : loadFailed ? (
+        <ReadError message="Could not load API keys" retry={() => {
+          void refetchOrganizations();
+          void refetchApiKeys();
+        }} />
       ) : (
         <div className="space-y-4">
+          {isRefetchError && (
+            <ReadError message="Could not refresh API keys" fetching={isFetching} retry={() => { void refetchApiKeys(); }} />
+          )}
           {apiKeys.map((apiKey) => {
             const maskedKey = getMaskedKey(apiKey.key_prefix);
             const isExpired = apiKey.expires_at && new Date(apiKey.expires_at) < new Date();
@@ -590,12 +605,12 @@ export default function ApiKeysSettings() {
       )}
 
       {/* Empty State */}
-      {!loading && apiKeys.length === 0 && !showCreateForm && (
+      {!loading && !organizationsPending && !loadFailed && apiKeys.length === 0 && !showCreateForm && (
         <PageEmptyState
           icon={Key}
           title="No API Keys"
           description="Create your first API key to get started with programmatic access"
-          action={loadFailed ? undefined : createKeyAction}
+          action={createKeyAction}
         />
       )}
 

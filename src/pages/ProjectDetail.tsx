@@ -1,6 +1,8 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { fetchAllPages } from '@/lib/pagination';
+import { ReadError } from '@/components/layout/ReadError';
+import { hasStatus } from '@/lib/apiError';
 import { useCallback, useState } from 'react';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -34,13 +36,13 @@ import { TeamAccessSection } from '@/components/access/TeamAccessSection';
 import { Plus, FolderKanban, Building2, Loader2, Server, FileCode, Layers, Workflow, Key, ChevronRight, ChevronDown, Settings2 } from 'lucide-react';
 
 // A project reader may lack the organization permission for these optional lists.
-async function readProjectAnsibleList(request: Parameters<typeof fetchAllPages>[0]) {
+async function readProjectAnsibleList(name: string, request: Parameters<typeof fetchAllPages>[0]) {
   try {
     const { items } = await fetchAllPages(request);
     return { data: items, hidden: false };
   } catch (error) {
-    if (error instanceof Error && 'status' in error && error.status === 403) return { data: [], hidden: true };
-    throw error;
+    if (hasStatus(error, 403)) return { data: [], hidden: true };
+    return { data: [], hidden: false, failed: name };
   }
 }
 
@@ -69,21 +71,23 @@ function ProjectPage({ orgName, projectName, projectId }: { orgName?: string; pr
   });
 
   const detailKey = projectId ? ['projectDetail', orgName, 'by-id', projectId] : ['projectDetail', orgName, projectName];
-  const { isLoading: loading, isError: projectReadError, data: projectData, refetch: refetchData } = useQuery({
+  const { isLoading: loading, isError: projectReadError, error: detailError, isFetching, data: projectData, refetch: refetchData } = useQuery({
     queryKey: detailKey,
     queryFn: async () => {
       const [projectRes, inventoriesRes, playbooksRes, jobTemplatesRes, workflowsRes, credentialsRes] = await Promise.all([
         projectId ? projectsApi.getById(projectId) : projectsApi.get(orgName!, projectName!),
-        readProjectAnsibleList((page, pageSize) => ansibleInventoriesApi.list(orgName!, { page, pageSize })),
-        readProjectAnsibleList((page, pageSize) => ansiblePlaybooksApi.listByOrganization(orgName!, { page, pageSize })),
-        readProjectAnsibleList((page, pageSize) => ansibleJobTemplatesApi.listByOrganization(orgName!, { page, pageSize })),
-        readProjectAnsibleList((page, pageSize) => ansibleWorkflowsApi.list(orgName!, { page, pageSize })),
-        readProjectAnsibleList((page, pageSize) => ansibleCredentialsApi.list(orgName!, undefined, { page, pageSize })),
+        readProjectAnsibleList('inventories', (page, pageSize) => ansibleInventoriesApi.list(orgName!, { page, pageSize })),
+        readProjectAnsibleList('playbooks', (page, pageSize) => ansiblePlaybooksApi.listByOrganization(orgName!, { page, pageSize })),
+        readProjectAnsibleList('job templates', (page, pageSize) => ansibleJobTemplatesApi.listByOrganization(orgName!, { page, pageSize })),
+        readProjectAnsibleList('workflows', (page, pageSize) => ansibleWorkflowsApi.list(orgName!, { page, pageSize })),
+        readProjectAnsibleList('credentials', (page, pageSize) => ansibleCredentialsApi.list(orgName!, undefined, { page, pageSize })),
       ]);
-      if (projectId && projectRes.organization_id !== orgName) throw new Error('Project not found');
+      if (projectId && projectRes.organization_id !== orgName) throw Object.assign(new Error('Project not found'), { status: 404 });
+      const resources = [inventoriesRes, playbooksRes, jobTemplatesRes, workflowsRes, credentialsRes];
       return {
         project: projectRes,
-        ansibleResourcesHidden: [inventoriesRes, playbooksRes, jobTemplatesRes, workflowsRes, credentialsRes].some(result => result.hidden),
+        failedResources: resources.flatMap(result => result.failed ? [result.failed] : []),
+        ansibleResourcesHidden: resources.some(result => result.hidden),
         inventories: (inventoriesRes.data || []).map(getAnsibleInventoryFromJsonApi).filter(i => i.project_id === projectRes.id),
         playbooks: (playbooksRes.data || []).map(getAnsiblePlaybookFromJsonApi).filter(p => p.project_id === projectRes.id),
         jobTemplates: (jobTemplatesRes.data || []).map(getAnsibleJobTemplateFromJsonApi).filter(jt => jt.project_id === projectRes.id),
@@ -118,6 +122,10 @@ function ProjectPage({ orgName, projectName, projectId }: { orgName?: string; pr
         </div>
       </div>
     );
+  }
+
+  if (!project && detailError && ![401, 403, 404].some(status => hasStatus(detailError, status))) {
+    return <ReadError message="Could not load project" retry={() => { void refetchData(); }} fetching={isFetching} />;
   }
 
   if (!project) {
@@ -237,6 +245,11 @@ function ProjectPage({ orgName, projectName, projectId }: { orgName?: string; pr
             refreshTarget={refetchData}
           />
         </div>
+      )}
+
+      {!!projectData?.failedResources.length && (
+        <ReadError message={`Could not load project ${projectData.failedResources.join(', ')}`}
+          retry={() => { void refetchData(); }} fetching={isFetching} />
       )}
 
       {/* Resource Sections */}

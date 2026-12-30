@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { toast } from '@/lib/toast';
+import { requestsTo, stubJsonApiFetch } from '@/test/jsonapi-fetch';
 import RunTasks from './RunTasks';
 
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -103,4 +104,29 @@ it('closes the conflicted edit and reopens it with the current endpoint', async 
   await waitFor(() => { expect(edit).toBeEnabled(); });
   await user.click(edit);
   expect(within(screen.getByRole('dialog')).getByLabelText('Endpoint URL')).toHaveValue(currentURL);
+});
+
+it('creates a global run task in one request', async () => {
+  const task = { id: 'task-1', type: 'tasks', attributes: { name: 'Check', enabled: true } };
+  const sent = stubJsonApiFetch({
+    'GET /organizations/acme/tasks': { body: { data: [] } },
+    'POST /organizations/acme/tasks': { status: 201, body: { data: task } },
+    'PATCH /tasks/task-1': { status: 422, body: { errors: [{ detail: 'The task must be configured at creation' }] } },
+  });
+  const user = userEvent.setup();
+  renderRunTasks();
+  await user.click(await screen.findByRole('button', { name: 'New run task' }));
+  const dialog = within(screen.getByRole('dialog'));
+  await user.type(dialog.getByLabelText('Name'), 'Check');
+  await user.type(dialog.getByLabelText('Endpoint URL'), 'https://example.test/hook');
+  await user.click(dialog.getByRole('switch', { name: 'Apply globally' }));
+  await user.click(dialog.getByRole('button', { name: 'Create' }));
+
+  await waitFor(() => {
+    expect(requestsTo(sent(), 'POST /organizations/acme/tasks')[0]?.body).toMatchObject({
+      data: { attributes: { 'global-configuration': { enabled: true, stages: ['post_plan'], 'enforcement-level': 'advisory' } } },
+    });
+  });
+  await waitFor(() => { expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); });
+  expect(requestsTo(sent(), 'PATCH /tasks/task-1')).toHaveLength(0);
 });

@@ -1,10 +1,9 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
-import { useMemo, useState, useEffect, useRef } from 'react';
+import { useMemo, useState } from 'react';
 import { ActionFilterSelect } from '@/components/runs/ActionFilterSelect';
 import { isImported, isMoved, type StateChangeResource } from './planStateChanges';
-import { resolveTerminalResourceStatus, type ResourceStatus } from './applyResourceStatus';
-import { ADDRESS_CHARS, extractResourceId, providerFromAddress } from './applyOutputParsing';
+import { applyRowKey, providerFromAddress, resolveApplyRows, stripAnsi, type ApplyRow, type StoredApplyResource } from './applyOutputParsing';
 import {
   Plus,
   Minus,
@@ -30,60 +29,20 @@ interface ApplyOutputViewerProps {
   logs: string;
   showJsonViewer?: boolean;
   resourceReadFailed?: boolean;
+  outputReady?: boolean;
   planOutput?: Record<string, unknown>; // Plan output to show staged resources
   refreshedResourceCount?: number;
   isApplied: boolean;
   isApplying?: boolean; // Whether apply is currently running (to show all resources as applying initially)
   isCancelled?: boolean; // Whether apply was cancelled (marks applying resources as cancelled)
   isFailed?: boolean; // Whether apply has failed (marks applying resources as failed)
-  applyState?: {
-    resources?: Array<{
-      address: string;
-      status: string;
-      resource_id?: string;
-      created_at?: string;
-      action: string;
-      error_message?: string;
-      details?: string;
-    }>;
-    summary?: {
-      additions: number;
-      changes: number;
-      destructions: number;
-      failed: number;
-    };
-  } | null; // Stored apply state from backend (for reload persistence)
-  runId?: string; // Run ID for localStorage persistence
-  /** Outputs from state (GET /runs/:id/outputs). When set, used instead of parsing the apply log. */
+  applyState?: { resources?: StoredApplyResource[] } | null;
+  runId?: string;
   runOutputs?: Array<{ key: string; value: unknown; type?: string; sensitive?: boolean }>;
-  /** True only for destroy runs; used to fix streaming when backend has no apply state (e.g. self-hosted). */
-  isDestroyRun?: boolean;
-}
-
-interface AppliedResource {
-  address: string;
-  action: 'create' | 'update' | 'delete' | 'replace';
-  id?: string;
-  details?: string;
-  errorMessage?: string; // Error message if status is failed
-  status: ResourceStatus; // Status for interactive display
-  type?: string; // Resource type from plan
-}
-
-interface PlannedResource {
-  address: string;
-  type: string;
-  name: string;
-  actions: string[];
-}
-
-interface ApplySummary {
-  add: number;
-  change: number;
-  destroy: number;
-  replace: number;
-  failed: number;
-  total: number;
+  logsComplete?: boolean;
+  applyRows?: ApplyRow[];
+  openRawOutput?: boolean;
+  onRawOutputChange?: () => void;
 }
 
 function getActionColor(action: string): string {
@@ -128,8 +87,9 @@ function describeStateOnlyChanges({ moved, imported }: { moved: number; imported
   return `The plan ${parts.join(' and ')} in the state.`;
 }
 
-function AppliedResourceCard({ resource }: { resource: AppliedResource }) {
-  const [expanded, setExpanded] = useState(false);
+function AppliedResourceCard({ resource }: { resource: ApplyRow }) {
+  const [userExpanded, setExpanded] = useState<boolean | undefined>(undefined);
+  const expanded = userExpanded ?? (resource.status === 'failed' && !!resource.errorMessage);
   const { preferences } = useRunDisplayPreferences();
 
   // Determine status indicator - blue spinning circle for applying, green checkmark for completed
@@ -139,7 +99,7 @@ function AppliedResourceCard({ resource }: { resource: AppliedResource }) {
       case 'applying':
         return (
           <div className="relative h-4 w-4">
-            <div className="absolute inset-0 rounded-full border-2 border-blue-500 border-t-transparent animate-spin" />
+            <div className="absolute inset-0 rounded-full border-2 border-blue-500 border-t-transparent animate-spin motion-reduce:animate-none" />
           </div>
         );
       case 'completed':
@@ -176,7 +136,7 @@ function AppliedResourceCard({ resource }: { resource: AppliedResource }) {
       onClick={() => (resource.details || resource.errorMessage) && setExpanded(!expanded)}
     >
       <div className={cn(
-        "px-4 transition-all",
+        "px-4",
         expanded || resource.id ? "py-4" : "py-3"
       )}>
         <div className="flex items-start justify-between gap-4">
@@ -198,6 +158,7 @@ function AppliedResourceCard({ resource }: { resource: AppliedResource }) {
                 {resource.address}
               </span>
             </div>
+            {resource.status === 'pending' && <p className="mt-1 text-xs text-muted-foreground">Not started</p>}
             {resource.id && (
               <div className="text-sm text-muted-foreground mt-1">
                 ID: <span className="font-mono">{resource.id}</span>
@@ -256,219 +217,41 @@ function AppliedResourceCard({ resource }: { resource: AppliedResource }) {
   );
 }
 
-import { parseTerraformErrors, type ParsedError } from '@/utils/terraformErrorParser';
-
-/**
- * Finds a matching planned resource address for an error resource address.
- * Handles cases where error messages contain partial addresses (without module prefixes)
- * that need to be matched to full resource addresses.
- * 
- * @param errorResource - Resource address from error message (may be partial)
- * @param plannedResources - List of all planned resource addresses
- * @returns Matching planned resource address, or undefined if no match found
- */
-function findMatchingResourceAddress(
-  errorResource: string,
-  plannedResources: PlannedResource[]
-): string | undefined {
-  // Clean up error resource (remove backticks, trim)
-  const cleanErrorResource = errorResource.replace(/[`'"]/g, '').trim();
-  
-  // Try exact match first
-  const exactMatch = plannedResources.find(p => p.address === cleanErrorResource);
-  if (exactMatch) {
-    return exactMatch.address;
-  }
-  
-  // Try suffix matching: error resource is a suffix of planned resource
-  // This handles cases like:
-  //   error: "proxmox_virtual_environment_download_file.test_iso"
-  //   planned: "module.proxmox_test.proxmox_virtual_environment_download_file.test_iso"
-  const suffixMatch = plannedResources.find(p => {
-    const planned = p.address;
-    // Match if planned ends with the error resource, preceded by a dot or exactly equal
-    // Prefer dot-separated match to avoid false positives (e.g., "resource" matching "my_resource")
-    return planned === cleanErrorResource || 
-           planned.endsWith(`.${cleanErrorResource}`);
-  });
-  if (suffixMatch) {
-    return suffixMatch.address;
-  }
-  
-  // Try matching by resource type and name (last two parts)
-  // Error might be just "type.name" while planned is "module.path.type.name"
-  const errorParts = cleanErrorResource.split('.');
-  if (errorParts.length >= 2) {
-    const errorType = errorParts[errorParts.length - 2];
-    const errorName = errorParts[errorParts.length - 1];
-    const typeNameMatch = plannedResources.find(p => {
-      const parts = p.address.split('.');
-      return parts.length >= 2 && 
-             parts[parts.length - 2] === errorType && 
-             parts[parts.length - 1] === errorName;
-    });
-    if (typeNameMatch) {
-      return typeNameMatch.address;
-    }
-  }
-  
-  return undefined;
-}
-
-/**
- * Lays the run's errors over the statuses parsed from the log and the stored apply state:
- * resources the stored state or a parsed error reports as failed, and on a failed apply
- * everything that was mid-apply or, when no error names a resource, everything that had not
- * completed. An apply that succeeded has completed every resource, whatever was read before it ended.
- *
- * This is a pure function of its arguments and is called during render. It used to be an
- * effect that wrote its result back into the status state, which never settled once an error
- * named no resource: it produced a new map on every pass, and every new map rendered again.
- * Returns `statuses` itself when nothing differs.
- */
-function overlayErrorStatuses(
-  statuses: Map<string, ResourceStatus>,
-  run: {
-    errors: ParsedError[];
-    plannedResources: PlannedResource[];
-    storedResources: Array<{ address: string; status: string }> | undefined;
-    isApplied: boolean;
-    isFailed: boolean;
-    isCancelled: boolean;
-  }
-): Map<string, ResourceStatus> {
-  // When the run was cancelled, do NOT overlay failed - logs may contain "context canceled" etc.
-  if (run.isCancelled) return statuses;
-  const overlaid = new Map(statuses);
-  let changed = false;
-  const markFailed = (address: string) => {
-    if (overlaid.get(address) !== 'failed') {
-      overlaid.set(address, 'failed');
-      changed = true;
-    }
-  };
-
-  if (run.isApplied) {
-    overlaid.forEach((status, address) => {
-      if (status === 'pending' || status === 'applying') {
-        overlaid.set(address, 'completed');
-        changed = true;
-      }
-    });
-  }
-
-  // If stored state has failed resources, ensure they're marked as failed
-  run.storedResources?.forEach(res => {
-    if (res.status === 'failed') markFailed(res.address);
-  });
-
-  // Handle specific resource errors from parsed errors
-  run.errors.forEach(error => {
-    if (error.resource) {
-      markFailed(findMatchingResourceAddress(error.resource, run.plannedResources) || error.resource);
-    }
-  });
-
-  // If apply has failed overall, mark all applying resources as failed
-  // This handles cases where errors don't have specific resource addresses (e.g., provider errors)
-  // Only mark resources that were actively being applied (not pending ones that never started)
-  if (run.isFailed) {
-    overlaid.forEach((status, address) => {
-      if (status === 'applying') markFailed(address);
-    });
-    // If we have errors but no specific resource matches, mark all planned resources as failed
-    // This handles provider/initialization errors that affect all resources
-    if (run.errors.length > 0 && !run.errors.some(e => e.resource)) {
-      run.plannedResources.forEach(planned => {
-        // Only mark as failed if not already completed (completed resources succeeded before the error)
-        if (overlaid.get(planned.address) !== 'completed') markFailed(planned.address);
-      });
-    }
-  }
-
-  return changed ? overlaid : statuses;
-}
-
-export function ApplyOutputViewer({ logs, showJsonViewer = true, resourceReadFailed = false, planOutput, refreshedResourceCount = 0, isApplied, isApplying = false, isCancelled = false, isFailed = false, applyState = null, runId, runOutputs, isDestroyRun = false }: ApplyOutputViewerProps) {
-  // Load UI state from localStorage on mount (per-run basis)
-  // Default to 'terminal' view for apply phase (faster loading than JSON)
-  const getStoredUIState = (): { jsonExpanded: boolean; rawOutputView: 'json' | 'terminal' } => {
-    if (!runId) return { jsonExpanded: false, rawOutputView: 'terminal' };
+export function ApplyOutputViewer({
+  logs, showJsonViewer = true, resourceReadFailed = false, outputReady = true, planOutput, refreshedResourceCount = 0,
+  isApplied, isApplying = false, isCancelled = false, isFailed = false, applyState, runId, runOutputs,
+  logsComplete = !isApplying, applyRows, openRawOutput = false, onRawOutputChange,
+}: ApplyOutputViewerProps) {
+  const [storedUI] = useState(() => {
     try {
-      const stored = localStorage.getItem(`run-${runId}-apply-ui-state`);
-      if (stored) {
-        const parsed = JSON.parse(stored) as { jsonExpanded?: boolean; rawOutputView?: 'json' | 'terminal' };
-        return {
-          jsonExpanded: parsed.jsonExpanded ?? false,
-          rawOutputView: parsed.rawOutputView ?? 'terminal',
-        };
-      }
-    } catch (error) {
-      console.error('Failed to load UI state from localStorage:', error);
+      const stored = runId && localStorage.getItem(`run-${runId}-apply-ui-state`);
+      if (stored) return JSON.parse(stored) as { jsonExpanded?: boolean; rawOutputView?: 'json' | 'terminal' };
+    } catch {
+      // The viewer still works if browser storage is unavailable.
     }
-    return { jsonExpanded: false, rawOutputView: 'terminal' };
-  };
-
-  const storedUIState = getStoredUIState();
-  const [jsonExpanded, setJsonExpanded] = useState(storedUIState.jsonExpanded);
-  const [rawOutputView, setRawOutputView] = useState<'json' | 'terminal'>(storedUIState.rawOutputView);
+    return {};
+  });
+  const [jsonExpanded, setJsonExpanded] = useState(openRawOutput || storedUI.jsonExpanded === true);
+  const [rawOutputView, setRawOutputView] = useState(openRawOutput ? 'terminal' : storedUI.rawOutputView ?? 'terminal');
   const [addressFilter, setAddressFilter] = useState('');
   const [actionFilter, setActionFilter] = useState<string | null>(null);
   const { preferences } = useRunDisplayPreferences();
 
-  // Persist UI state to localStorage when it changes
-  useEffect(() => {
+  const saveRawView = (expanded: boolean, view: 'json' | 'terminal') => {
+    setJsonExpanded(expanded);
+    setRawOutputView(view);
+    onRawOutputChange?.();
     if (!runId) return;
     try {
-      localStorage.setItem(`run-${runId}-apply-ui-state`, JSON.stringify({
-        jsonExpanded,
-        rawOutputView,
-      }));
-    } catch (error) {
-      console.error('Failed to save UI state to localStorage:', error);
+      localStorage.setItem(`run-${runId}-apply-ui-state`, JSON.stringify({ jsonExpanded: expanded, rawOutputView: view }));
+    } catch {
+      // This page keeps the chosen view even when browser storage is unavailable.
     }
-  }, [jsonExpanded, rawOutputView, runId]);
+  };
 
-  // State for resources and statuses (incremental parsing). These accumulate across log
-  // polls behind the parse cursor below, so they are state; what is computed from them
-  // (the error overlay and the summary) is derived during render, further down.
-  const [resources, setResources] = useState<AppliedResource[]>([]);
-  const [resourceStatuses, setResourceStatuses] = useState<Map<string, 'pending' | 'applying' | 'completed' | 'failed' | 'cancelled'>>(new Map());
-
-  // Track last parsed log length for incremental parsing
-  const lastParsedLengthRef = useRef<number>(0);
-  // Track destroyed resources that might be replaced (for replace detection)
-  const destroyedResourcesRef = useRef<Set<string>>(new Set());
-  // Track if we've found the summary line
-  const summaryLineRef = useRef<{ added: number; changed: number; destroyed: number } | null>(null);
-
-  // Check if logs contain errors. Memoized: the result feeds the status overlay below, and
-  // re-parsing the whole log on every render is wasted work.
-  const errorParseResult = useMemo(() => parseTerraformErrors(logs || ''), [logs]);
-
-  // Extract planned resources from plan output
-  const plannedResources = useMemo<PlannedResource[]>(() => {
-    if (!planOutput) return [];
-    const resourceChanges = (planOutput.resource_changes as Array<{
-      address: string;
-      type: string;
-      name: string;
-      change: { actions: string[] };
-    }>) || [];
-
-    return resourceChanges
-      .filter(resource => {
-        const actions = resource.change?.actions || [];
-        // Filter out no-op resources
-        return actions.length > 0 && !actions.every(a => a === 'no-op');
-      })
-      .map(resource => ({
-        address: resource.address,
-        type: resource.type,
-        name: resource.name,
-        actions: resource.change?.actions || [],
-      }));
-  }, [planOutput]);
+  const resources = useMemo(() => applyRows ?? resolveApplyRows({
+    plan: planOutput, stored: applyState?.resources, logs, logsComplete, isApplied, isFailed, isCancelled,
+  }).rows, [applyRows, planOutput, applyState, logs, logsComplete, isApplied, isFailed, isCancelled]);
 
   // Resources the plan only moves or imports: no action of their own and no line in the apply
   // log, but the apply still changes the state for them, so the view must not say it changed
@@ -486,12 +269,7 @@ export function ApplyOutputViewer({ logs, showJsonViewer = true, resourceReadFai
     return { moved, imported };
   }, [planOutput]);
 
-  // Strip ANSI escape codes from logs
-  const cleanedLogs = useMemo(() => {
-    if (!logs || logs.trim().length === 0) return '';
-    // eslint-disable-next-line no-control-regex
-    return logs.replace(/\x1b\[[0-9;]*m/g, '');
-  }, [logs]);
+  const cleanedLogs = useMemo(() => stripAnsi(logs), [logs]);
 
   // Parse outputs from apply logs
   // Terraform outputs can be in format:
@@ -733,474 +511,30 @@ export function ApplyOutputViewer({ logs, showJsonViewer = true, resourceReadFai
   // Prefer runOutputs from state (GET /runs/:id/outputs) when available; otherwise use parsed apply log
   const outputsToShow = runOutputs !== undefined ? runOutputs : outputs;
 
-  // Incremental parsing implementation - replaces useMemo with useEffect hooks
-  // This provides ~1000x performance improvement by only parsing new lines
-
-  // Step 0: Initialize from stored state on reload (if available)
-  // This happens before incremental parsing to restore state from backend
-  const storedStateInitializedRef = useRef(false);
-
-  // Reset stored-state init when run changes so we don't show a previous run's "all applied" state
-  useEffect(() => {
-    if (runId) storedStateInitializedRef.current = false;
-  }, [runId]);
-
-  useEffect(() => {
-    // Only initialize once when stored state is available and not already initialized
-    // Destroy runs only: when backend has no apply state (e.g. self-hosted), skip so log parsing runs
-    if (applyState?.resources && !storedStateInitializedRef.current && !isApplying) {
-      if (isDestroyRun && applyState.resources.length === 0) {
-        // Do not init from empty stored state; let Step 2 parse logs and populate statuses
-        return;
-      }
-      storedStateInitializedRef.current = true;
-      
-      // Convert stored resources to AppliedResource format
-      const storedResources: AppliedResource[] = applyState.resources.map(res => ({
-        address: res.address,
-        action: res.action as 'create' | 'update' | 'delete' | 'replace',
-        id: res.resource_id,
-        details: res.details,
-        errorMessage: res.error_message,
-        status: res.status as 'pending' | 'applying' | 'completed' | 'failed' | 'cancelled',
-      }));
-
-      // Initialize resource statuses from stored state.
-      // Never default to 'completed' for missing/empty status: only treat explicit res.status === 'completed' as completed.
-      // This prevents "all applied" when applyState arrives before run status (isCancelled) or when backend omits status.
-      const statusMap = new Map<string, 'pending' | 'applying' | 'completed' | 'failed' | 'cancelled'>();
-      storedResources.forEach(res => {
-        const raw = res.status;
-        const status = raw === 'completed'
-          ? 'completed'
-          : (isCancelled ? 'cancelled' : (raw || 'pending'));
-        statusMap.set(res.address, status);
-      });
-
-      // Ensure ALL planned resources are in the status map, even if not in stored state
-      // This handles cases where resources were never started (cancelled early)
-      // They should be marked as cancelled if the run was cancelled
-      plannedResources.forEach(planned => {
-        if (!statusMap.has(planned.address)) {
-          // Resource not in stored state - mark as cancelled if run was cancelled, otherwise pending
-          statusMap.set(planned.address, isCancelled ? 'cancelled' : 'pending');
-        }
-      });
-
-      // Build complete resources array: stored resources + missing planned resources
-      const allResources: AppliedResource[] = [...storedResources];
-      plannedResources.forEach(planned => {
-        if (!storedResources.find(r => r.address === planned.address)) {
-          // Resource not in stored state - add it with appropriate status
-          const hasReplace = planned.actions.includes('delete') && planned.actions.includes('create');
-          const hasUpdate = planned.actions.includes('update');
-          const action: 'create' | 'update' | 'delete' | 'replace' =
-            hasReplace ? 'replace' :
-              hasUpdate ? 'update' :
-                planned.actions.includes('create') ? 'create' :
-                  planned.actions.includes('delete') ? 'delete' :
-                    'create';
-          
-          allResources.push({
-            address: planned.address,
-            action,
-            type: planned.type,
-            status: statusMap.get(planned.address) || (isCancelled ? 'cancelled' : 'pending'),
-          });
-        }
-      });
-
-      // Initialize resources from complete list
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setResources(allResources);
-       
-      setResourceStatuses(statusMap);
-
-      // Set lastParsedLength to logs length to prevent re-parsing stored state
-      lastParsedLengthRef.current = cleanedLogs.length;
-    }
-  }, [applyState, isApplying, cleanedLogs.length, plannedResources, isCancelled, isDestroyRun]);
-
-  // Step 1: Initialize status map from planned resources
-  useEffect(() => {
-    if (storedStateInitializedRef.current && applyState?.resources) {
-      // Already initialized from stored state, skip
-      return;
-    }
-
-    if (plannedResources.length === 0) return;
-
-    const initialStatus = isApplying ? 'applying' : 'pending';
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setResourceStatuses(prev => {
-      const newMap = new Map(prev);
-      plannedResources.forEach(planned => {
-        if (!newMap.has(planned.address)) {
-          newMap.set(planned.address, initialStatus);
-        }
-      });
-      return newMap;
-    });
-
-    // Reset parsing state when planned resources change (new run)
-    // Only reset if not initialized from stored state
-    if (!storedStateInitializedRef.current) {
-      lastParsedLengthRef.current = 0;
-      destroyedResourcesRef.current = new Set();
-      summaryLineRef.current = null;
-
-      setResources([]);
-    }
-  }, [plannedResources, isApplying, applyState]);
-
-  // Step 2: Incremental log parsing
-  useEffect(() => {
-    // If we have stored state and phase is complete (not applying), skip incremental parsing
-    // Stored state is already loaded in Step 0
-    if (storedStateInitializedRef.current && !isApplying) {
-      return;
-    }
-
-    if (!cleanedLogs || cleanedLogs.trim().length === 0) {
-      if (lastParsedLengthRef.current === 0) return;
-      lastParsedLengthRef.current = 0;
-      return;
-    }
-
-    // Detect log reset (shorter than before) - new run started
-    if (cleanedLogs.length < lastParsedLengthRef.current) {
-      lastParsedLengthRef.current = 0;
-      destroyedResourcesRef.current = new Set();
-      summaryLineRef.current = null;
-
-      setResources([]);
-      // Re-initialize statuses from planned resources
-      const initialStatus = isApplying ? 'applying' : 'pending';
-      
-      setResourceStatuses(() => {
-        const newMap = new Map();
-        plannedResources.forEach(planned => {
-          newMap.set(planned.address, initialStatus);
-        });
-        return newMap;
-      });
-    }
-
-    // Only parse new lines
-    const previousLength = lastParsedLengthRef.current;
-    if (previousLength >= cleanedLogs.length) return;
-
-    const previousText = cleanedLogs.substring(0, previousLength);
-    const previousLines = previousText.split('\n').length;
-    const allLines = cleanedLogs.split('\n');
-    const newLines = allLines.slice(previousLines);
-
-    if (newLines.length === 0) return;
-
-     
-    setResourceStatuses(prevStatuses => {
-      const newStatuses = new Map(prevStatuses);
-      const resourcesToAdd: AppliedResource[] = [];
-
-      for (let i = 0; i < newLines.length; i++) {
-        const line = newLines[i].trim();
-        if (!line) continue;
-
-        // Match resource creation starting - mark as applying
-        const creatingMatch = line.match(new RegExp(`^(${ADDRESS_CHARS}):\\s+Creating`));
-        if (creatingMatch) {
-          const address = creatingMatch[1];
-          newStatuses.set(address, 'applying');
-          continue;
-        }
-
-        // Match resource creation complete - mark as completed
-        const createMatch = line.match(new RegExp(`^(${ADDRESS_CHARS}):\\s+Creation complete after`));
-        if (createMatch) {
-          const address = createMatch[1];
-          const id = extractResourceId(line);
-          newStatuses.set(address, 'completed');
-
-          // Check if this resource was destroyed first (replace operation)
-          const wasDestroyed = destroyedResourcesRef.current.has(address);
-          const action: 'create' | 'replace' = wasDestroyed ? 'replace' : 'create';
-          
-          if (wasDestroyed) {
-            destroyedResourcesRef.current.delete(address);
-          }
-
-          // Add to resources to add (duplicate check happens in setResources)
-          resourcesToAdd.push({
-            address,
-            action,
-            id,
-            details: line,
-            status: 'completed',
-          });
-          continue;
-        }
-
-        // Match resource modification starting - mark as applying
-        const modifyingMatch = line.match(new RegExp(`^(${ADDRESS_CHARS}):\\s+Modifying`));
-        if (modifyingMatch) {
-          const address = modifyingMatch[1];
-          newStatuses.set(address, 'applying');
-          continue;
-        }
-
-        // Match resource modification/update complete - mark as completed
-        const modifyMatch = line.match(new RegExp(`^(${ADDRESS_CHARS}):\\s+Modifications? complete after`));
-        if (modifyMatch) {
-          const address = modifyMatch[1];
-          const id = extractResourceId(line);
-          newStatuses.set(address, 'completed');
-
-          // Check if this resource was destroyed first (replace operation)
-          const wasDestroyed = destroyedResourcesRef.current.has(address);
-          const action: 'update' | 'replace' = wasDestroyed ? 'replace' : 'update';
-          
-          if (wasDestroyed) {
-            destroyedResourcesRef.current.delete(address);
-          }
-
-          // Add to resources to add (duplicate check happens in setResources)
-          resourcesToAdd.push({
-            address,
-            action,
-            id,
-            details: line,
-            status: 'completed',
-          });
-          continue;
-        }
-
-        // Match resource destruction starting - mark as applying (same as Creating for apply)
-        const destroyingMatch = line.match(new RegExp(`^(${ADDRESS_CHARS}):\\s+Destroying`));
-        if (destroyingMatch) {
-          const address = destroyingMatch[1];
-          newStatuses.set(address, 'applying');
-          // Add resource with applying state so it appears immediately (sequential destroy updates)
-          resourcesToAdd.push({
-            address,
-            action: 'delete',
-            details: line,
-            status: 'applying',
-          });
-          continue;
-        }
-
-        // Match resource destruction complete - mark as completed
-        const destroyMatch = line.match(new RegExp(`^(${ADDRESS_CHARS}):\\s+Destruction complete after`));
-        if (destroyMatch) {
-          const address = destroyMatch[1];
-          newStatuses.set(address, 'completed');
-          // Track this as a potential replace (will be removed if we see creation)
-          destroyedResourcesRef.current.add(address);
-          // Add to resourcesToAdd so setResources updates or adds with status completed
-          const destroyLine = allLines.find(l => {
-            const t = l.trim();
-            return t.match(new RegExp(`^${address.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:\\s+Destruction complete`));
-          });
-          resourcesToAdd.push({
-            address,
-            action: 'delete',
-            details: destroyLine?.trim(),
-            status: 'completed',
-          });
-          continue;
-        }
-
-        // Match final summary line
-        const summaryMatch = line.match(/Apply complete! Resources: (\d+) added, (\d+) changed, (\d+) destroyed/);
-        if (summaryMatch) {
-          summaryLineRef.current = {
-            added: parseInt(summaryMatch[1], 10),
-            changed: parseInt(summaryMatch[2], 10),
-            destroyed: parseInt(summaryMatch[3], 10),
-          };
-          continue;
-        }
-      }
-
-      // Update resources state (use functional update to avoid dependency on resources)
-      setResources(prevResources => {
-        const updated = [...prevResources];
-        
-        // Add new resources (check for duplicates)
-        resourcesToAdd.forEach(newResource => {
-          // Check if resource with same address and action already exists
-          const existingIndex = updated.findIndex(r => r.address === newResource.address && r.action === newResource.action);
-          if (existingIndex < 0) {
-            // Also check if there's a conflicting action (e.g., replace vs create)
-            const conflictingIndex = updated.findIndex(r => r.address === newResource.address && r.action !== newResource.action);
-            if (conflictingIndex >= 0) {
-              // Replace the conflicting entry (e.g., replace a create with replace)
-              updated[conflictingIndex] = newResource;
-            } else {
-              updated.push(newResource);
-            }
-          } else {
-            // Update existing entry
-            updated[existingIndex] = { ...updated[existingIndex], ...newResource };
-          }
-        });
-
-        // Handle resources that were destroyed but not recreated (true deletes)
-        // Check resources that are still in destroyedResourcesRef
-        destroyedResourcesRef.current.forEach(address => {
-          // Check if we've seen a creation for this address in the new batch or existing resources
-          const wasRecreated = resourcesToAdd.some(r => r.address === address && (r.action === 'create' || r.action === 'replace')) ||
-            updated.some(r => r.address === address && (r.action === 'create' || r.action === 'replace'));
-          
-          if (!wasRecreated) {
-            // Check if we already have it as delete
-            const existingDelete = updated.findIndex(r => r.address === address && r.action === 'delete');
-            if (existingDelete < 0) {
-              // Find the destruction line to get details
-              const destroyLine = allLines.find(l => {
-                const trimmed = l.trim();
-                return trimmed.match(new RegExp(`^${address.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}:\\s+Destruction complete`));
-              });
-              updated.push({
-                address,
-                action: 'delete',
-                details: destroyLine?.trim(),
-                status: 'completed',
-              });
-            }
-          } else {
-            // Was recreated, remove from destroyedResourcesRef
-            destroyedResourcesRef.current.delete(address);
-            // Remove any delete entry if present
-            const deleteIndex = updated.findIndex(r => r.address === address && r.action === 'delete');
-            if (deleteIndex >= 0) {
-              updated.splice(deleteIndex, 1);
-            }
-          }
-        });
-
-        return updated;
-      });
-
-      lastParsedLengthRef.current = cleanedLogs.length;
-      return newStatuses;
-    });
-  }, [cleanedLogs, plannedResources, isApplying]);
-
-  // Step 3: Handle cancellation
-  // Mark ALL non-completed resources as cancelled (pending, applying, and wrongly-marked failed).
-  // When run was cancelled, in-progress resources are cancelled not failed; preserve that after refresh.
-  useEffect(() => {
-    if (!isCancelled) return;
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setResourceStatuses(prev => {
-      const newStatuses = new Map(prev);
-      let changed = false;
-      newStatuses.forEach((status, address) => {
-        // Only 'completed' stays; everything else (pending, applying, failed) -> cancelled
-        if (status !== 'completed') {
-          newStatuses.set(address, 'cancelled');
-          changed = true;
-        }
-      });
-      // Also mark any planned resources that aren't in the status map yet
-      plannedResources.forEach(planned => {
-        if (!newStatuses.has(planned.address)) {
-          newStatuses.set(planned.address, 'cancelled');
-          changed = true;
-        }
-      });
-      return changed ? newStatuses : prev;
-    });
-  }, [isCancelled, plannedResources]);
-
-  // Step 4: Handle errors
-  // Derived during render, not mirrored into state: the statuses every consumer below reads
-  // are the parsed ones with the run's errors laid over them. Applies when stored state is
-  // loaded too, so errors are properly marked either way.
-  const storedResources = applyState?.resources;
-  const effectiveStatuses = useMemo(
-    () => overlayErrorStatuses(resourceStatuses, {
-      errors: errorParseResult.errors,
-      plannedResources,
-      storedResources,
-      isApplied,
-      isFailed,
-      isCancelled,
-    }),
-    [resourceStatuses, errorParseResult, plannedResources, storedResources, isApplied, isFailed, isCancelled]
+  const summary = { add: 0, change: 0, destroy: 0, replace: 0, failed: 0 };
+  for (const resource of resources) {
+    if (resource.status === 'failed') summary.failed++;
+    if (resource.status !== 'completed') continue;
+    if (resource.action === 'create') summary.add++;
+    if (resource.action === 'update') summary.change++;
+    if (resource.action === 'delete') summary.destroy++;
+    if (resource.action === 'replace') summary.replace++;
+  }
+  const visibleResources = resources.filter(resource => !resource.aggregate &&
+    resource.address.toLowerCase().includes(addressFilter.trim().toLowerCase())
+    && (!actionFilter || resource.action === actionFilter)
   );
-
-  // Backfill missing resources that started but didn't complete
-  // Also update statuses for existing resources while preserving IDs and other data
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setResources(prevResources => {
-      const updated = [...prevResources];
-      let changed = false;
-
-      effectiveStatuses.forEach((status, address) => {
-        const existingResource = updated.find(r => r.address === address);
-        if (!existingResource) {
-          // Resource doesn't exist yet - create it
-          // Determine action from logs
-          let action: 'create' | 'update' | 'delete' | 'replace' = 'update';
-          if (cleanedLogs.includes(`${address}: Creating`)) action = 'create';
-          else if (cleanedLogs.includes(`${address}: Destroying`)) action = 'delete';
-
-          updated.push({
-            address,
-            action,
-            status,
-          });
-          changed = true;
-        } else if (existingResource.status !== status) {
-          // Resource exists but status changed - update status while preserving all other data (ID, details, etc.)
-          updated[updated.indexOf(existingResource)] = {
-            ...existingResource,
-            status, // Update status but preserve ID, details, errorMessage, etc.
-          };
-          changed = true;
-        }
-      });
-
-      return changed ? updated : prevResources;
-    });
-  }, [effectiveStatuses, cleanedLogs]);
-
-  // Summary, derived from the resources and their statuses
-  const summary = useMemo<ApplySummary>(() => {
-    // Only count resources that have completed (status === 'completed')
-    // Summary badges should only show counts after resources complete, not while applying
-    const completedResources = resources.filter(r => r.status === 'completed');
-
-    const actualReplaces = completedResources.filter(r => r.action === 'replace').length;
-    const actualAdds = completedResources.filter(r => r.action === 'create').length;
-    const actualChanges = completedResources.filter(r => r.action === 'update').length;
-    const actualDestroys = completedResources.filter(r => r.action === 'delete').length;
-    const failedCount = Array.from(effectiveStatuses.values()).filter(s => s === 'failed').length;
-
-    return {
-      add: actualAdds,
-      change: actualChanges,
-      destroy: actualDestroys,
-      replace: actualReplaces,
-      failed: failedCount,
-      total: actualAdds + actualChanges + actualDestroys + actualReplaces,
-    };
-  }, [resources, effectiveStatuses]);
-
-  const hasChanges = summary.total > 0;
-
-  // Calculate total resources: use plannedResources.length if available, otherwise use summary.total
-  const totalResources = plannedResources.length > 0 ? plannedResources.length : summary.total;
+  const aggregate = resources.filter(resource => resource.aggregate);
+  const aggregateCounts = { completed: 0, applying: 0, failed: 0, cancelled: 0, pending: 0 };
+  for (const resource of aggregate) aggregateCounts[resource.status]++;
+  const totalResources = resources.length;
 
   return (
     <div className="space-y-6">
 
       {/* Summary - Compact horizontal layout */}
       <div className="flex flex-wrap items-center gap-3 pt-4">
-        {preferences.showTotalChangesBadge && (totalResources > 0 || !resourceReadFailed) && (
+        {preferences.showTotalChangesBadge && (totalResources > 0 || (outputReady && !resourceReadFailed)) && (
           <div className="flex items-center gap-2 px-3 py-2 border rounded-md bg-background">
             <span className="text-xl font-bold text-foreground">{totalResources}</span>
             <span className="text-sm text-muted-foreground">Total Resources</span>
@@ -1243,29 +577,26 @@ export function ApplyOutputViewer({ logs, showJsonViewer = true, resourceReadFai
         )}
       </div>
 
-      {/* Applied Resources - Show all planned resources with their status */}
-      {plannedResources.length > 0 ? (
+      {aggregate.length > 0 && (
+        <div className="space-y-1 text-sm">
+          <h4 className="font-semibold">Progress for {aggregate.length} {aggregate.length === 1 ? 'resource' : 'resources'} with hidden instance keys</h4>
+          <p className="text-muted-foreground">
+            {[
+              [aggregateCounts.completed, 'completed'],
+              [aggregateCounts.applying, 'in progress'],
+              [aggregateCounts.failed, 'failed'],
+              [aggregateCounts.cancelled, 'cancelled'],
+              [aggregateCounts.pending, 'not started'],
+            ].filter(([count]) => count).map(([count, label]) => `${count} ${label}`).join(' · ')}
+          </p>
+        </div>
+      )}
+      {totalResources > aggregate.length ? (
         <div className="space-y-4">
           <h4 className="text-md font-semibold flex items-center gap-2">
             <Package className="h-4 w-4" />
-            Resources ({plannedResources.filter((planned) => {
-              // Apply address filter
-              if (addressFilter.trim() && !planned.address.toLowerCase().includes(addressFilter.toLowerCase())) {
-                return false;
-              }
-              // Apply action filter
-              if (actionFilter) {
-                const hasReplace = planned.actions.includes('delete') && planned.actions.includes('create');
-                if (actionFilter === 'replace') return hasReplace;
-                if (actionFilter === 'create') return planned.actions.includes('create') && !hasReplace;
-                if (actionFilter === 'update') return planned.actions.includes('update');
-                if (actionFilter === 'delete') return planned.actions.includes('delete') && !hasReplace;
-              }
-              return true;
-            }).length})
+            Resources ({visibleResources.length})
           </h4>
-
-          {/* Filters */}
           <div className="flex flex-wrap items-center gap-3">
             <SearchField
               id="apply-address-filter"
@@ -1279,90 +610,15 @@ export function ApplyOutputViewer({ logs, showJsonViewer = true, resourceReadFai
             />
             <ActionFilterSelect id="apply-action-filter" value={actionFilter} onChange={setActionFilter} />
           </div>
-
           <div className="space-y-3">
-            {plannedResources
-              .filter((planned) => {
-                // Apply address filter
-                if (addressFilter.trim() && !planned.address.toLowerCase().includes(addressFilter.toLowerCase())) {
-                  return false;
-                }
-                // Apply action filter
-                if (actionFilter) {
-                  const hasReplace = planned.actions.includes('delete') && planned.actions.includes('create');
-                  if (actionFilter === 'replace') return hasReplace;
-                  if (actionFilter === 'create') return planned.actions.includes('create') && !hasReplace;
-                  if (actionFilter === 'update') return planned.actions.includes('update');
-                  if (actionFilter === 'delete') return planned.actions.includes('delete') && !hasReplace;
-                }
-                return true;
-              })
-              .map((planned) => {
-                // Find if this resource has been applied
-                const appliedResource = resources.find(r => r.address === planned.address);
-                // Get status from status map (updated from logs) - this is the source of truth
-                // Status map is updated in real-time as logs are parsed
-                const statusFromMap = effectiveStatuses.get(planned.address);
-                // Priority: status map (from logs) > applied resource status > pending
-                const rawStatus = statusFromMap || (appliedResource?.status && appliedResource.status !== 'pending' ? appliedResource.status : 'pending');
-                // Terminal-run override so a resource can't spin/idle forever after the run ends.
-                const status = resolveTerminalResourceStatus(rawStatus, { isCancelled, isFailed });
-
-                // Determine action from planned actions
-                const hasReplace = planned.actions.includes('delete') && planned.actions.includes('create');
-                const hasUpdate = planned.actions.includes('update');
-                const action: 'create' | 'update' | 'delete' | 'replace' =
-                  hasReplace ? 'replace' :
-                    hasUpdate ? 'update' :
-                      planned.actions.includes('create') ? 'create' :
-                        planned.actions.includes('delete') ? 'delete' :
-                          'create'; // fallback
-
-                // Check for error details in parsed errors
-                // Use fuzzy matching to handle module prefix mismatches in error messages
-                const resourceError = errorParseResult.errors.find(e => {
-                  if (!e.resource) return false;
-                  // Try exact match first
-                  if (e.resource === planned.address) return true;
-                  // Try fuzzy matching
-                  const matchingAddress = findMatchingResourceAddress(e.resource, [planned]);
-                  return matchingAddress === planned.address;
-                });
-                const errorMessage = resourceError ? resourceError.message : undefined;
-
-                const resource: AppliedResource = {
-                  address: planned.address,
-                  action,
-                  type: planned.type,
-                  status: status,
-                  id: appliedResource?.id,
-                  details: appliedResource?.details,
-                  errorMessage: errorMessage,
-                };
-
-                return (
-                  <AppliedResourceCard key={planned.address} resource={resource} />
-                );
-              })}
+            {visibleResources.map(resource => <AppliedResourceCard key={applyRowKey(resource)} resource={resource} />)}
           </div>
         </div>
-      ) : hasChanges ? (
-        <div className="space-y-4">
-          <h4 className="text-md font-semibold flex items-center gap-2">
-            <Package className="h-4 w-4" />
-            Applied Resources ({totalResources})
-          </h4>
-          <div className="space-y-3">
-            {resources.map((resource, idx) => {
-              // Same terminal-run override as the planned-resource view.
-              const status = resolveTerminalResourceStatus(resource.status, { isCancelled, isFailed });
-              return (
-                <AppliedResourceCard key={`${resource.address}-${idx}`} resource={{ ...resource, status }} />
-              );
-            })}
-          </div>
-        </div>
-      ) : !resourceReadFailed && isApplied && (
+      ) : totalResources === 0 && isApplied && (!outputReady ? (
+        <p className="py-4 text-sm text-muted-foreground">
+          {resourceReadFailed ? 'Apply resource results are unavailable.' : 'Loading apply output...'}
+        </p>
+      ) : !resourceReadFailed && (
         <div className="border rounded-lg p-8 text-center text-muted-foreground">
           <CheckCircle2 className="h-12 w-12 mx-auto mb-3 opacity-50" />
           {refreshedResourceCount > 0 ? (
@@ -1381,7 +637,7 @@ export function ApplyOutputViewer({ logs, showJsonViewer = true, resourceReadFai
             </>
           )}
         </div>
-      )}
+      ))}
 
       {/* Outputs Section - Show after resources */}
       {outputsToShow.length > 0 && (
@@ -1526,7 +782,7 @@ export function ApplyOutputViewer({ logs, showJsonViewer = true, resourceReadFai
       {showJsonViewer && (
         <div className="border-t pt-4">
           <button
-            onClick={() => setJsonExpanded(!jsonExpanded)}
+            onClick={() => saveRawView(!jsonExpanded, rawOutputView)}
             className="w-full flex items-center justify-between p-3 text-sm text-muted-foreground hover:text-foreground hover:bg-muted/50 rounded-lg transition-colors"
           >
             <span className="flex items-center gap-2">
@@ -1545,7 +801,7 @@ export function ApplyOutputViewer({ logs, showJsonViewer = true, resourceReadFai
               {/* Always show toggle buttons, even if logs are empty */}
               <div className="flex items-center gap-2 border-b pb-2">
                 <button
-                  onClick={() => setRawOutputView('terminal')}
+                  onClick={() => saveRawView(true, 'terminal')}
                   className={cn(
                     "px-3 py-1.5 text-sm rounded-md transition-colors max-sm:min-h-11 max-sm:min-w-11",
                     rawOutputView === 'terminal'
@@ -1556,7 +812,7 @@ export function ApplyOutputViewer({ logs, showJsonViewer = true, resourceReadFai
                   Terminal
                 </button>
                 <button
-                  onClick={() => setRawOutputView('json')}
+                  onClick={() => saveRawView(true, 'json')}
                   className={cn(
                     "px-3 py-1.5 text-sm rounded-md transition-colors max-sm:min-h-11 max-sm:min-w-11",
                     rawOutputView === 'json'

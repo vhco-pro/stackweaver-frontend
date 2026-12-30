@@ -67,8 +67,7 @@ const job = (id: string, scheduledFor: string | null, schedule = 'sched-web') =>
 
 let s1: unknown;
 
-function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/app/acme/ansible/schedules/sched-web']}>
@@ -272,6 +271,18 @@ describe('Schedule detail', () => {
     const id = within(await screen.findByTestId('schedule-identity'));
     expect(await id.findByText(/, UTC\+1 now · 21:10 there$/)).toBeInTheDocument();
     expect(id.queryByText(/UTC\+2 now/)).not.toBeInTheDocument();
+  });
+
+
+  it('invalidates the warm inventory next sync after disabling from detail', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+    const key = ['inventorySourceNextSyncs', 'acme', ['src-1']];
+    client.setQueryData(key, []);
+    vi.mocked(ansibleSchedulesApi.disable).mockResolvedValue(scheduleDoc({ status: 'disabled' }));
+    renderPage(client);
+    await userEvent.setup().click(await screen.findByRole('switch', { name: 'Disable this schedule' }));
+    expect(ansibleSchedulesApi.disable).toHaveBeenCalledWith('sched-web');
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
   });
 
   it('follows a started run to its outcome without a reload, then stops asking', async () => {

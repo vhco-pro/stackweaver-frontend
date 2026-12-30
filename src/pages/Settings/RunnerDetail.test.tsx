@@ -55,6 +55,24 @@ describe('RunnerDetail edit form', () => {
     vi.clearAllMocks();
   });
 
+  it('retries a launcher read after an unavailable response', async () => {
+    vi.mocked(runnersApi.get).mockRejectedValueOnce(Object.assign(new Error('Unavailable'), { status: 503 }))
+      .mockResolvedValue(runner());
+    renderPage();
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load launcher');
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('heading', { name: 'edge-launcher' })).toBeVisible();
+  });
+
+  it('calculates success from completed and failed jobs', async () => {
+    const jobs = ['completed', 'completed', 'completed', 'failed', 'running', 'canceled'];
+    vi.mocked(runnersApi.get).mockResolvedValue(runner({
+      recent_jobs: jobs.map((status, index) => ({ id: `job-${index}`, job_id: `run-${index}`, job_type: 'tofu', status, duration_ms: 0 })),
+    } as never));
+    renderPage();
+    expect(within((await screen.findByText('Success Rate')).parentElement!).getByText('75%')).toBeInTheDocument();
+  });
+
   it('uses the saved description and labels when the page mounts from fresh cache', async () => {
     const saved = runner({ description: 'Edge workloads', labels: ['edge', 'tofu'] });
     const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });

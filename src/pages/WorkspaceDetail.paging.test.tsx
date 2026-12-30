@@ -65,6 +65,22 @@ it('counts every status when one page holds all runs', { timeout: 15_000 }, asyn
   expect(screen.queryByText('Search and filters cover the runs on this page.')).not.toBeInTheDocument();
 });
 
+it('filters Pending runs separately from plans waiting for confirmation', { timeout: 15_000 }, async () => {
+  const { user } = renderTab('runs', 2, {
+    'GET /workspaces/ws-1/runs': pagedRoute(newestFirst(2, (n) => {
+      const row = run(n);
+      return { ...row, attributes: { ...row.attributes, status: n === 1 ? 'pending' : 'planned' } };
+    })),
+  });
+  expect(await screen.findByRole('article', { name: 'Run run-2' })).toBeVisible();
+  const status = screen.getByRole('combobox');
+  status.focus();
+  await user.keyboard('{Enter}');
+  await user.click(await screen.findByRole('option', { name: 'Pending' }));
+  expect(screen.getByRole('article', { name: 'Run run-1' })).toBeVisible();
+  expect(screen.queryByRole('article', { name: 'Run run-2' })).not.toBeInTheDocument();
+});
+
 it('refreshes an applying run on the displayed older page until it finishes', async () => {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   let status = 'applying';
@@ -103,7 +119,7 @@ it.each([
   ['states', '/workspaces/ws-1/state-versions', 'Could not load state versions.', 'No state versions found.'],
 ])('does not call a refused first page of %s empty', { timeout: 15_000 }, async (tab, path, title, empty) => {
   renderTab(tab, 50, { [`GET ${path}`]: { status: 403, body: { errors: [{ status: '403', title: 'Forbidden', detail: 'refused' }] } } });
-  expect(await screen.findByText(title)).toBeInTheDocument();
+  expect(await screen.findByRole('alert')).toHaveTextContent(title);
   expect(screen.getByRole('button', { name: /try again|retry state versions/i })).toBeInTheDocument();
   expect(screen.queryByText(empty)).not.toBeInTheDocument();
 });

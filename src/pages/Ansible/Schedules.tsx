@@ -9,7 +9,7 @@
  */
 
 import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CalendarClock, CheckCircle2, Clock, Copy, MoreHorizontal, Pencil, Play, Plus, Sun, Trash2, X } from 'lucide-react';
 import { toast } from '@/lib/toast';
@@ -41,6 +41,7 @@ import { FailureActions, LastStatus, NextRun, TargetLine, ZoneChip } from '@/com
 import { areRunsWithheld, isLaunchRefused, latestFailureOf, MISSING_RUN_TEXT, missingRunOf, nextRunOf, recentRunTotal, scheduleRefreshInterval } from '@/lib/schedules/status';
 import { useNow } from '@/hooks/useNow';
 import { describeRecurrence } from '@/lib/schedules/recurrence';
+import { invalidateScheduleQueries } from '@/lib/schedules/queries';
 import { fetchSchedulesUpcoming, hasRecentRuns, scheduleListCapabilities, type ClockChange, type Upcoming } from '@/lib/schedules/api';
 import { scheduleRunHref, useScheduleTargets } from '@/lib/schedules/targets';
 import { clockChangeDay, clockChangeSentence, distance, longDay, showClock, zonedParts } from '@/lib/schedules/time';
@@ -125,17 +126,15 @@ export default function Schedules() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [dismissed, dismiss] = useFailureDismissal(session?.user.id ?? 'anonymous', `schedules:${selectedOrg}`);
 
-  const refresh = () => {
-    void list.refetch();
-    void upcomingQuery.refetch();
-  };
+  const queryClient = useQueryClient();
+  const refresh = (id: string) => { invalidateScheduleQueries(queryClient, selectedOrg, id); };
 
   const toggle = async (s: AnsibleSchedule) => {
     setBusyId(s.id);
     try {
       await (s.status === 'enabled' ? ansibleSchedulesApi.disable(s.id) : ansibleSchedulesApi.enable(s.id));
       toast.success(s.status === 'enabled' ? `${s.name} disabled` : `${s.name} enabled`);
-      refresh();
+      refresh(s.id);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to change the schedule');
     } finally {
@@ -149,10 +148,10 @@ export default function Schedules() {
       const ran = getAnsibleScheduleFromJsonApi((await ansibleSchedulesApi.runNow(s.id)).data);
       if (ran.last_run_status === 'failed') toast.error(ran.last_run_error || `${s.name} ran and failed`);
       else toast.success(`${s.name} started`);
-      refresh();
+      refresh(s.id);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to run the schedule');
-      refresh(); // the schedule records a refused launch as its last run
+      refresh(s.id); // the schedule records a refused launch as its last run
     } finally {
       setBusyId(null);
     }
@@ -163,7 +162,7 @@ export default function Schedules() {
     try {
       await ansibleSchedulesApi.delete(pendingDelete.id);
       toast.success(`${pendingDelete.name} deleted`);
-      refresh();
+      refresh(pendingDelete.id);
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to delete the schedule');
     }
