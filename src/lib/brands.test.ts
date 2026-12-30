@@ -48,7 +48,7 @@ describe('brand headings', () => {
     expect(brandById('zitadel')?.id).toBe('zitadel');
     expect(brandById('aws', 'all')?.id).toBe('aws');
     expect(brandById('azure', 'none')).toBeUndefined();
-    expect(BRANDS.filter(brand => brand.usage === 'permitted').map(brand => brand.id).sort()).toEqual(['argo', 'auth0', 'azure', 'azure-devops', 'claude', 'cline', 'cursor', 'docker', 'flux', 'github', 'helm', 'kubernetes', 'microsoft-entra', 'okta', 'openai', 'opentofu', 'perplexity', 'redis', 'windsurf', 'zitadel']);
+    expect(BRANDS.filter(brand => brand.usage === 'permitted').map(brand => brand.id).sort()).toEqual(['argo', 'auth0', 'azure', 'azure-devops', 'cdk-terrain', 'claude', 'cline', 'cursor', 'docker', 'flux', 'github', 'helm', 'kubernetes', 'microsoft-entra', 'okta', 'openai', 'opentofu', 'perplexity', 'redis', 'windsurf', 'zitadel']);
   });
 
   it('gives every brand a unique id and artwork', () => {

@@ -36,6 +36,7 @@ import { WorkspaceNotifications } from '@/components/workspace/WorkspaceNotifica
 import { TeamAccessSection } from '@/components/access/TeamAccessSection';
 import { WorkspaceChangeRequests } from '@/components/workspace/WorkspaceChangeRequests';
 import { WorkspaceRunTasks } from '@/components/workspace/WorkspaceRunTasks';
+import { WorkspacePreparation, WorkspaceToolFact } from '@/components/workspace/WorkspacePreparation';
 import { WorkspaceProviderLock } from '@/components/workspace/WorkspaceProviderLock';
 import { RunTimeoutDialog } from '@/components/workspace/RunTimeoutDialog';
 import { RunTimeoutSummary } from '@/components/workspace/RunTimeoutSummary';
@@ -953,6 +954,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
         }
         stats={
           <>
+            <WorkspaceToolFact workspaceId={workspace.id} />
             <div className="flex items-center gap-1.5 text-muted-foreground whitespace-nowrap">
               {workspace.locked ? (
                 <>
@@ -1568,6 +1570,11 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
                   Applies will be automatically cancelled after this duration
                 </div>
               </div>
+              {orgName && <WorkspacePreparation
+                orgName={orgName}
+                workspaceId={workspace.id}
+                canEdit={workspace.permissions?.['can-update'] === true}
+              />}
               {orgName && workspaceName && <WorkspaceProviderLock
                 orgName={orgName}
                 workspaceName={workspaceName}

@@ -15,6 +15,9 @@ import { ConfigurationContent } from '@/components/runs/ConfigurationContent';
 import { BrandIcon } from '@/components/brand/BrandIcon';
 import { brandById } from '@/lib/brands';
 import { UnifiedPhaseTimeline } from '@/components/runs/UnifiedPhaseTimeline';
+import { PreparePhase } from '@/components/runs/PreparePhase';
+import { usePreparation } from '@/hooks/usePreparation';
+import { ToolName } from '@/components/workspace/WorkspacePreparation';
 import { RunTaskStages } from '@/components/runs/RunTaskStages';
 import { ProviderLockPanel } from '@/components/runs/ProviderLockPanel';
 import { PlacementRecord, QueueReasonNotice } from '@/components/runners/PlacementRecord';
@@ -160,6 +163,10 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
     enabled: !!id && !!run,
     refetchInterval: runSettled ? false : 3000,
   });
+
+  const preparation = usePreparation(run?.preparation_id, runSettled).data;
+  // Only a preparation that succeeded lets a plan start.
+  const prepareFailed = !!preparation && preparation.status !== 'completed' && runSettled && !run?.['status-timestamps']?.['planned-at'];
 
   const runOutputs = outputsQuery.data;
   const placement = placementQuery.data;
@@ -537,6 +544,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <RunSourceDisplay run={run} className="contents" />
             <ConfigurationContent configurationVersionId={run.configuration_version_id} />
+            {preparation && <MetaChip><ToolName id={preparation.tool} /></MetaChip>}
             {engineVersion && (
               <MetaChip
                 title={`OpenTofu v${engineVersion}`}
@@ -651,8 +659,10 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
           actionButtonsRef={actionButtonsRef}
           applyPhaseRef={applyPhaseRef}
           planHasChanges={planHasChanges}
+          preparePhase={run.preparation_id && <PreparePhase preparationId={run.preparation_id} runSettled={runSettled} />}
+          prepareFailed={prepareFailed}
           children={{
-            planPhaseContent: (
+            planPhaseContent: prepareFailed ? <p className="text-sm text-muted-foreground">Not started.</p> : (
               <>
                 {/* Show cancelled indicator when plan was cancelled before completion */}
                 {(run.status === 'canceled' || run.status === 'force_canceled') && !run['status-timestamps']?.['planned-at'] && (

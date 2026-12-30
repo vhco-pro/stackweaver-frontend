@@ -5,12 +5,13 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { runsApi, type LogChunk } from '@/api/client';
+import { preparationApi, runsApi, type LogChunk, type Preparation } from '@/api/client';
 import { toast } from '@/lib/toast';
 import { placementFromAttributes } from '@/lib/placement';
 import RunDetail from './RunDetail';
 
 vi.mock('@/api/client', () => ({
+  preparationApi: { get: vi.fn(), output: vi.fn(), tools: vi.fn() },
   runsApi: { get: vi.fn(), cancel: vi.fn(), getPlanDocument: vi.fn(), getPlanLogs: vi.fn(), getPlacement: vi.fn(), getApply: vi.fn(), getApplyLogs: vi.fn(), getOutputs: vi.fn() },
 }));
 vi.mock('@/contexts/RunDisplayPreferencesContext', () => ({
@@ -155,6 +156,31 @@ function renderRun() {
   </QueryClientProvider>);
   return client;
 }
+
+it('shows why a preparation failed before a plan that never started', async () => {
+  vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+    status: 'errored', operation: 'plan-and-apply', 'error-message': 'The command ended with exit code 1',
+  }, relationships: { preparation: { data: { type: 'preparations', id: 'prep-1' } } } } });
+  vi.mocked(runsApi.getPlanLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+  vi.mocked(runsApi.getPlacement).mockResolvedValue(null as never);
+  vi.mocked(preparationApi.tools).mockResolvedValue([{ id: 'cdk-terrain', name: 'CDK Terrain', needsOwnSettings: false }]);
+  vi.mocked(preparationApi.get).mockResolvedValue({
+    id: 'prep-1', tool: 'cdk-terrain', command: 'npm ci && npx cdktn synth', image: 'node:26-alpine', status: 'failed',
+    errorMessage: 'The command ended with exit code 1', startedAt: '2026-12-29T10:00:00Z', finishedAt: '2026-12-29T10:00:12Z',
+  } satisfies Preparation);
+  vi.mocked(preparationApi.output).mockResolvedValue('main.ts:42:18 - error TS2339');
+  renderRun();
+
+  const prepare = await screen.findByRole('heading', { name: 'Prepare failed' });
+  const plan = screen.getByRole('heading', { name: 'Plan Phase' });
+  expect(prepare.compareDocumentPosition(plan) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(await screen.findByText('main.ts:42:18 - error TS2339')).toBeInTheDocument();
+  expect(screen.getByText('The command ended with exit code 1. No plan ran, and nothing changed.')).toHaveAttribute('role', 'alert');
+  expect(screen.getAllByText('CDK Terrain').length).toBeGreaterThan(0);
+
+  await userEvent.click(plan);
+  expect(screen.getByText('Not started.')).toBeInTheDocument();
+});
 
 it.each(['applying', 'errored', 'canceled', 'post_apply_running'])(
   'omits the refresh-only apply result in %s',

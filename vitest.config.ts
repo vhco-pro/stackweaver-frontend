@@ -16,7 +16,7 @@ export default defineConfig({
     environment: 'happy-dom',
     setupFiles: ['./src/test/setup.ts'],
     // Vitest's default is 5 seconds. A page test can need 2 seconds of CPU on an idle host, and hosts
-    // run several suites at once, so the default failed tests that were only waiting for the CPU.
-    testTimeout: 15_000,
+    // run several suites at once, so shorter limits failed tests that were only waiting for the CPU.
+    testTimeout: 60_000,
   },
 })

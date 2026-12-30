@@ -23,6 +23,7 @@ Terraform is deliberately absent: Stackweaver runs OpenTofu.
 | `perplexity.svg`, `perplexity-dark.svg` | Perplexity [brand hub](https://www.perplexity.ai/hub/brand), `perplexity-symbol-offblack.svg` and `-offwhite.svg`; viewBox cropped to the mark's bounds, paths unchanged | Brand hub: no third-party terms published |
 | `windsurf.svg`, `windsurf-dark.svg` | Windsurf [brand page](https://windsurf.com/brand), `windsurf-black-symbol.svg` and `windsurf-white-symbol.svg`; viewBox cropped to the mark's bounds, paths unchanged | Windsurf brand guidelines: a mockup for uses not covered |
 | `cline.svg`, `cline-dark.svg` | Cline [brand page](https://cline.bot/brand) kit, `General Logos/Bot/SVG/BOT_LIGHT.svg` and `BOT_DARK.svg`; viewBox cropped to the mark's bounds, paths unchanged | Brand page: no conditions published |
+| `cdk-terrain.svg`, `cdk-terrain-dark.svg` | [cdktn.io](https://cdktn.io/) `brand/mark/sunny-light.svg` and `sunny-dark.svg`, unmodified | CDK Terrain project mark, backed by the Open Constructs Foundation: no usage conditions published |
 | All other files | [gilbarbara/logos](https://github.com/gilbarbara/logos) via `@iconify-json/logos` 1.2.20 | CC0-1.0 |
 
 Dark variants of AWS, GitHub, Helm, Okta, Auth0 and Vault recolour the dark parts of the light

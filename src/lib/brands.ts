@@ -6,6 +6,8 @@ import auth0Dark from '@/assets/brands/auth0-dark.svg';
 import aws from '@/assets/brands/aws.svg';
 import awsDark from '@/assets/brands/aws-dark.svg';
 import awsCognito from '@/assets/brands/aws-cognito.svg';
+import cdkTerrain from '@/assets/brands/cdk-terrain.svg';
+import cdkTerrainDark from '@/assets/brands/cdk-terrain-dark.svg';
 import azure from '@/assets/brands/azure.svg';
 import azureDevops from '@/assets/brands/azure-devops.svg';
 import claude from '@/assets/brands/claude.svg';
@@ -69,6 +71,7 @@ export type BrandPolicy = 'permitted' | 'all' | 'none';
 /** Brands with logos. Artwork sources and licenses: src/assets/brands/SOURCES.md. Terraform is left out on purpose: the product runs OpenTofu. */
 export const BRANDS: readonly Brand[] = [
   { id: 'opentofu', name: 'OpenTofu', aliases: [], light: opentofu, dark: opentofuDark, usage: 'permitted' },
+  { id: 'cdk-terrain', name: 'CDK Terrain', aliases: [], light: cdkTerrain, dark: cdkTerrainDark, usage: 'permitted' },
   { id: 'ansible', name: 'Ansible', aliases: [], light: ansible, usage: 'restricted' },
   { id: 'aws-cognito', name: 'Amazon Cognito', aliases: ['AWS Cognito', 'Cognito'], light: awsCognito, usage: 'restricted' },
   { id: 'aws', name: 'AWS', aliases: ['Amazon Web Services'], light: aws, dark: awsDark, usage: 'restricted' },

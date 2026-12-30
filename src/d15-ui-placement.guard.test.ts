@@ -138,7 +138,8 @@ const PLACEMENTS: Placement[] = [
     row: 'Run image at the launching, project and organization levels',
     module: 'components/settings/RunPlacementFields',
     name: 'RunImageSelect',
-    allowed: LAUNCHING_AND_LEVEL_DIALOGS,
+    // The preparation image of a generator tool is a workspace setting of its own.
+    allowed: [...LAUNCHING_AND_LEVEL_DIALOGS, 'components/workspace/WorkspacePreparation.tsx'],
   },
   {
     row: 'Identity binding at the launching, project and organization levels',

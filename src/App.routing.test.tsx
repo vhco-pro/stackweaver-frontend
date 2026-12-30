@@ -54,15 +54,16 @@ describe('route contract and provider placement', () => {
   const PUBLIC = ['/landing', '/privacy', '/terms', '/ansible', '/blog', '/blog/:slug', '/compare/:slug', '/contact', '/docs', '/docs/api-reference/explorer', '/docs/*'];
 
   it('keeps every product route in order, including guards and layout widths', () => {
-    // /dev/controls (the control gallery) and /dev/toasts (the toast lab) are development-only; a
-    // production build has no such routes.
-    const DEV = new Set(['/dev/controls', '/dev/toasts']);
+    // /dev/controls (the control gallery), /dev/toasts (the toast lab) and /dev/generator-tools (the
+    // generator lab) are development-only; a production build has no such routes.
+    const DEV = new Set(['/dev/controls', '/dev/toasts', '/dev/generator-tools']);
     const all = flatten(appRoutes).filter(r => r.path).map(r => ({ path: r.path, wrappers: wrappers(r.element) }));
     const product = contract.filter(route => !PUBLIC.includes(route.path) && route.path !== '/');
     expect(all.filter(route => route.path !== '/' && route.path !== '*' && !DEV.has(route.path!))).toEqual(product);
     expect(all.filter(route => DEV.has(route.path!))).toEqual([
       { path: '/dev/controls', wrappers: [{ name: 'ControlGallery' }] },
       { path: '/dev/toasts', wrappers: [{ name: 'ToastLab' }] },
+      { path: '/dev/generator-tools', wrappers: [{ name: 'GeneratorLab' }] },
     ]);
   });
 

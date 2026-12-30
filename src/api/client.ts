@@ -645,6 +645,8 @@ export interface Run {
   plan_only?: boolean; // TFE-compatible: Indicates if run is plan-only (cannot be applied)
   source?: string; // TFE-compatible: "tfe-api", "tfe-ui", "tfe-configuration-version" (TFE only has these 3 sources)
   configuration_version_id?: string; // Configuration version ID (for linking plan and apply runs)
+  /** The preparation that generated the run's configuration, of a workspace with a tool. */
+  preparation_id?: string;
   'configuration-version-source'?: string; // "tfe-vcs", "tfe-cli", "tfe-ui", "tfe-api" - indicates how config version was created
   'commit-hash'?: string; // Git commit hash (for VCS-triggered runs)
   committer?: string; // Committer email/name (for VCS-triggered runs)
@@ -5641,4 +5643,88 @@ export const permissionsApi = {
     );
     return response.data.attributes;
   },
+};
+
+/** The tool settings of a workspace; an empty tool means its files run as they are. */
+export interface PreparationSettings {
+  tool: string;
+  directory: string;
+  command: string;
+  /** The run image of the preparation, or '' for the default of the language. */
+  runImageId: string;
+  /** What the last preparation ran; empty until one has. */
+  resolvedCommand: string;
+  resolvedImage: string;
+  language: string;
+}
+
+export interface PreparationTool {
+  id: string;
+  name: string;
+  /** The tool has no default, so a workspace names its own command and image. */
+  needsOwnSettings: boolean;
+}
+
+function preparationSettingsFrom(resource: JsonApiResource): PreparationSettings {
+  const text = (name: string) => String(resource.attributes?.[name] ?? '');
+  return {
+    tool: text('tool'),
+    directory: text('directory'),
+    command: text('command'),
+    runImageId: text('run-image-id'),
+    resolvedCommand: text('resolved-command'),
+    resolvedImage: text('resolved-image'),
+    language: text('language'),
+  };
+}
+
+/** One preparation of a run: the command that generated its configuration. */
+export interface Preparation {
+  id: string;
+  tool: string;
+  command: string;
+  image: string;
+  status: 'pending' | 'running' | 'completed' | 'failed' | 'canceled';
+  errorMessage: string;
+  startedAt?: string;
+  finishedAt?: string;
+}
+
+export const preparationApi = {
+  get: (id: string): Promise<Preparation> =>
+    apiClient.get<{ data: JsonApiResource }>(`/preparations/${encodeURIComponent(id)}`).then(res => {
+      const text = (name: string) => String(res.data.attributes?.[name] ?? '');
+      return {
+        id: res.data.id,
+        tool: text('tool'),
+        command: text('command'),
+        image: text('image'),
+        status: text('status') as Preparation['status'],
+        errorMessage: text('error-message'),
+        startedAt: text('started-at') || undefined,
+        finishedAt: text('finished-at') || undefined,
+      };
+    }),
+  output: async (id: string): Promise<string> => {
+    const response = await fetch(`${API_BASE_URL}/preparations/${encodeURIComponent(id)}/output`, {
+      headers: { 'Accept': 'text/plain', ...csrfHeaders },
+      credentials: 'include',
+    });
+    if (!response.ok) throw new Error(`Could not load the preparation log: HTTP ${response.status}`);
+    return response.text();
+  },
+  tools: (): Promise<PreparationTool[]> =>
+    apiClient.get<{ data: JsonApiResource[] }>('/preparation-tools').then(res => (res.data ?? []).map(item => ({
+      id: item.id,
+      name: String(item.attributes?.name ?? item.id),
+      needsOwnSettings: item.attributes?.['needs-own-settings'] === true,
+    }))),
+  settings: (workspaceId: string): Promise<PreparationSettings> =>
+    apiClient.get<{ data: JsonApiResource }>(`/workspaces/${encodeURIComponent(workspaceId)}/preparation`).then(res => preparationSettingsFrom(res.data)),
+  update: (workspaceId: string, changes: Pick<PreparationSettings, 'tool' | 'directory' | 'command' | 'runImageId'>): Promise<PreparationSettings> =>
+    apiClient.patch<{ data: JsonApiResource }>(`/workspaces/${encodeURIComponent(workspaceId)}/preparation`, {
+      data: { type: 'workspace-preparation', id: workspaceId, attributes: {
+        tool: changes.tool, directory: changes.directory, command: changes.command, 'run-image-id': changes.runImageId || null,
+      } },
+    }).then(res => preparationSettingsFrom(res.data)),
 };
