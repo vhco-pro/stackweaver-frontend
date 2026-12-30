@@ -256,7 +256,7 @@ function PollStateRow({ state, hasComparison }: { state: VCSPollState; hasCompar
         <span className="font-mono text-sm">{state.repository}</span>
         {errorClass && (
           <p className="mt-1 text-xs text-red-700 dark:text-red-400">
-            {explainError(errorClass)}. Next try {showTime(state['next-poll-at'])}.
+            {errorClass === 'server' ? 'The poll could not finish' : explainError(errorClass)}. Next try {showTime(state['next-poll-at'])}.
           </p>
         )}
       </TableCell>

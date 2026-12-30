@@ -207,7 +207,8 @@ describe('the health of a VCS connection', () => {
       [POLL_STATES]: { body: { data: [
         pollState('p1', { commit: null, 'observed-at': null, 'advanced-by': null, 'last-error-class': 'not_found', 'consecutive-failures': 3 }),
         pollState('p2', { branch: 'prod', 'last-error-class': 'server' }),
-      ], meta: page(2) } },
+        pollState('p3', { branch: 'release', 'last-error-class': 'server', 'consecutive-failures': 1 }),
+      ], meta: page(3) } },
     });
     const { dialog } = await openHealth();
     const missing = (await within(dialog).findByText('main')).closest('tr')!;
@@ -215,7 +216,9 @@ describe('the health of a VCS connection', () => {
     expect(within(missing).getByText('Not seen yet')).toBeInTheDocument();
     // An error a later poll got past is no longer the repository's state.
     const recovered = within(dialog).getByText('prod').closest('tr')!;
-    expect(within(recovered).queryByText(/server error/)).not.toBeInTheDocument();
+    expect(within(recovered).queryByText(/next try/i)).not.toBeInTheDocument();
+    const failed = within(dialog).getByText('release').closest('tr')!;
+    expect(within(failed).getByText(/the poll could not finish\. next try/i)).toBeInTheDocument();
   });
 
   it('pages through the followed branches', async () => {

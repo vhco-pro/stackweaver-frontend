@@ -2046,19 +2046,20 @@ export const runTasksApi = {
         );
         return detailed;
       }),
-  listOutcomes: (taskResultId: string) =>
-    apiClient
-      .get<{ data: JsonApiResource[] }>(`/task-results/${encodeURIComponent(taskResultId)}/outcomes`)
-      .then(res =>
-        (res.data || []).map((item): TaskResultOutcome => ({
-          id: item.id,
-          outcome_id: (item.attributes?.['outcome-id'] as string) ?? '',
-          description: (item.attributes?.description as string) ?? '',
-          body: (item.attributes?.body as string) ?? '',
-          url: (item.attributes?.url as string) ?? '',
-          tags: (item.attributes?.tags as Record<string, TaskResultOutcomeTag[]>) ?? {},
-        }))
-      ),
+  listOutcomes: async (taskResultId: string): Promise<TaskResultOutcome[]> => {
+    const path = `/task-results/${encodeURIComponent(taskResultId)}/outcomes`;
+    const { items } = await fetchAllPages((page, size) =>
+      apiClient.get<JsonApiListResponse>(`${path}?page[number]=${page}&page[size]=${size}`)
+    );
+    return items.map(item => ({
+      id: item.id,
+      outcome_id: (item.attributes?.['outcome-id'] as string) ?? '',
+      description: (item.attributes?.description as string) ?? '',
+      body: (item.attributes?.body as string) ?? '',
+      url: (item.attributes?.url as string) ?? '',
+      tags: (item.attributes?.tags as Record<string, TaskResultOutcomeTag[]>) ?? {},
+    }));
+  },
   overrideStage: (stageId: string, comment?: string) =>
     apiClient.post<{ data: JsonApiResource }>(
       `/task-stages/${encodeURIComponent(stageId)}/actions/override`,

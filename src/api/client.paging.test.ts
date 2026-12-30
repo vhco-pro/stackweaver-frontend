@@ -1,7 +1,7 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { afterEach, expect, it, vi } from 'vitest';
-import { agentPoolsApi, changeRequestsApi, organizationMembershipsApi, projectsApi, registryApi, runnersApi, teamsApi, workspacesApi } from './client';
+import { agentPoolsApi, changeRequestsApi, organizationMembershipsApi, projectsApi, registryApi, runnersApi, runTasksApi, teamsApi, workspacesApi } from './client';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -31,6 +31,7 @@ it.each<[string, () => Promise<{ data: { id: string }[] } | { id: string }[]>]>(
   ['/organizations/acme/registry/modules', () => registryApi.modules.list('acme')],
   ['/organizations/acme/change-requests', () => changeRequestsApi.listByOrg('acme')],
   ['/workspaces/ws-1/change-requests', () => changeRequestsApi.list('ws-1', true)],
+  ['/task-results/tr-1/outcomes', () => runTasksApi.listOutcomes('tr-1')],
 ])('reads both pages of %s', async (path, list) => {
   servePages(path);
   const result = await list();

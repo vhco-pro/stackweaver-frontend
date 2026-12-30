@@ -19,6 +19,10 @@ interface RunLog {
   settled: boolean;
 }
 
+// Allow the server's 90-second diagnostic window to close. Older or empty
+// apply streams may never send an end marker.
+const canceledApplyTailWait = 120_000;
+
 /** Keep the assembled text and raw byte cursor together, so a failed read can retry the same tail. */
 function useRunLog(
   queryKey: readonly unknown[],
@@ -26,6 +30,7 @@ function useRunLog(
   enabled: boolean,
   pollInterval: number,
   finalAt: number | undefined,
+  tailWait = 0,
 ) {
   const client = useQueryClient();
   return useQuery({
@@ -34,18 +39,19 @@ function useRunLog(
       const previous = client.getQueryData<RunLog>(queryKey);
       if (previous?.done) return previous;
       const offset = previous?.offset ?? 0;
+      const settled = finalAt !== undefined && Date.now() >= finalAt + tailWait;
       const chunk = await read(offset);
       return {
         text: (previous?.text ?? '') + chunk.text,
         offset: offset + chunk.bytes,
         done: chunk.done,
-        settled: finalAt !== undefined,
+        settled,
       };
     },
     enabled,
     refetchInterval: (query) => {
       if (query.state.data?.done || query.state.data?.settled) return false;
-      // Take one last tail after the status flips. If that read fails, the page offers a retry.
+      // If the final read or a read during the diagnostic wait fails, the page offers a retry.
       if (finalAt !== undefined && query.state.errorUpdatedAt >= finalAt) return false;
       return pollInterval;
     },
@@ -142,7 +148,7 @@ export function useRunPolling({
     ['run-apply-log', runId, run?.['status-timestamps']?.['applying-at']],
     (offset) => twoPhases ? runsApi.getApplyLogs(runId!, { offset }) : runsApi.getLogs(runId!, { offset }),
     active && ((twoPhases && (run.status === 'applying' || run.status === 'applied' || canceledDuringApply)) || run?.status === 'errored'),
-    pollInterval, finalAt,
+    pollInterval, finalAt, canceledDuringApply && run.status === 'canceled' ? canceledApplyTailWait : 0,
   );
 
   const output = plan.data?.output;

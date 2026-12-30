@@ -41,7 +41,7 @@ export default function Usage() {
   const [daySelection, setDaySelection] = useState<DaySelection | null>(null);
   const palette = useChartPalette();
 
-  const { data, isLoading, isError, error, refetch, window } = useAnalytics(orgName, range);
+  const { data, isLoading, isPending, isPaused, isError, error, refetch, window } = useAnalytics(orgName, range);
 
   // The org-less /usage route sends the reader to their first organization. Doing it declaratively
   // keeps the redirect out of a data-fetching callback, where the old page ran it as a side effect.
@@ -97,6 +97,10 @@ export default function Usage() {
             }}
           />
         </AnalyticsCard>
+      ) : isPending && isPaused ? (
+        <p role="status" className="py-12 text-center text-sm text-muted-foreground">
+          Waiting for a connection to load usage analytics
+        </p>
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
@@ -106,7 +110,7 @@ export default function Usage() {
               delta={runs ? percentDelta(runs.total, runs.previous.total) : undefined}
               spark={runSpark}
               sparkColor={palette.terraform}
-              loading={isLoading}
+              loading={!data}
             />
             <KpiTile
               label="Success rate"
@@ -121,7 +125,7 @@ export default function Usage() {
               delta={runs ? pointDelta(runs.success_rate, runs.previous.success_rate) : undefined}
               spark={runSpark}
               sparkColor={palette.succeeded}
-              loading={isLoading}
+              loading={!data}
             />
             <KpiTile
               label="Avg duration"
@@ -140,7 +144,7 @@ export default function Usage() {
               }
               spark={runSpark}
               sparkColor={palette.terraform}
-              loading={isLoading}
+              loading={!data}
             />
             {/* The one tile on this row that is NOT window-scoped, and deliberately so. It used to
                 count executions *started in the period* that were still running, which reported 0
@@ -153,7 +157,7 @@ export default function Usage() {
               sublabel={activeNow === 1 ? 'execution in flight' : 'executions in flight'}
               spark={activitySpark}
               sparkColor={palette.running}
-              loading={isLoading}
+              loading={!data}
             />
             <KpiTile
               label="Ansible jobs"
@@ -161,7 +165,7 @@ export default function Usage() {
               delta={jobs ? percentDelta(jobs.total, jobs.previous.total) : undefined}
               spark={jobSpark}
               sparkColor={palette.ansible}
-              loading={isLoading}
+              loading={!data}
             />
           </div>
 
