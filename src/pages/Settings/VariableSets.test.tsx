@@ -75,6 +75,43 @@ describe('Variable Sets', () => {
     vi.mocked(variableSetsApi.update).mockResolvedValue(set);
   });
 
+  it('refreshes only this organization’s warm workspace details after a variable write', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+    const workspaceKey = ['workspace-detail', 'acme', 'prod'];
+    const otherKey = ['workspace-detail', 'other', 'prod'];
+    client.setQueryData(workspaceKey, {});
+    client.setQueryData(otherKey, {});
+    vi.mocked(variableSetsApi.createVariable).mockResolvedValue({} as never);
+    const user = show(client);
+    await user.click(await screen.findByRole('button', { name: /manage/i }));
+    await user.click(await screen.findByRole('tab', { name: 'Variables' }));
+    await user.type(screen.getByLabelText('Key *'), 'region');
+    await user.type(screen.getByLabelText('Value *'), 'eu');
+    await user.click(screen.getByRole('button', { name: 'Add Variable' }));
+    await waitFor(() => { expect(toast.success).toHaveBeenCalledWith('Variable added successfully'); });
+    expect(client.getQueryState(workspaceKey)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(otherKey)?.isInvalidated).toBe(false);
+  });
+
+  it('saves a sensitive variable set value with its pasted line breaks', async () => {
+    const user = show();
+    const certificate = 'certificate header\ncertificate data\n';
+    vi.mocked(variableSetsApi.createVariable).mockResolvedValue({} as never);
+    await user.click(await screen.findByRole('button', { name: /manage/i }));
+    await user.click(await screen.findByRole('tab', { name: 'Variables' }));
+    await user.type(screen.getByLabelText('Key *'), 'CERT');
+    await user.click(screen.getByRole('checkbox', { name: /^Sensitive/ }));
+    await user.click(screen.getByLabelText('Value *'));
+    await user.paste(certificate);
+    expect(screen.getByLabelText('Value *')).toHaveAttribute('type', 'password');
+    await user.click(screen.getByRole('button', { name: 'Add Variable' }));
+    await waitFor(() => {
+      expect(variableSetsApi.createVariable).toHaveBeenCalledWith('acme', set.id, expect.objectContaining({
+        key: 'CERT', value: certificate, sensitive: true,
+      }));
+    });
+  });
+
   it.each(['retry', 'add'])('clears the failed import refresh after %s reads the set', async (recovery) => {
     const user = show();
     await user.click(await screen.findByRole('button', { name: /manage/i }));
@@ -568,6 +605,41 @@ describe('Variable Sets', () => {
     expect(await screen.findByRole('button', { name: /Alpha/ })).toBeDisabled();
     await act(async () => { answer(); await Promise.resolve(); });
     await waitFor(() => { expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); });
+  });
+
+  it('adds an HCL value with line breaks as typed', async () => {
+    vi.mocked(variableSetsApi.createVariable).mockResolvedValue({} as never);
+    const user = show();
+    await user.click(await screen.findByRole('button', { name: /manage/i }));
+    await user.click(await screen.findByRole('tab', { name: 'Variables' }));
+    await user.type(screen.getByLabelText('Key *'), 'blocks');
+    await user.type(screen.getByLabelText('Value *'), 'true{Enter}');
+    await user.click(screen.getByRole('checkbox', { name: 'HCL' }));
+    await user.click(screen.getByRole('button', { name: 'Add Variable' }));
+    await waitFor(() => {
+      expect(variableSetsApi.createVariable).toHaveBeenCalledWith('acme', set.id, expect.objectContaining({
+        value: 'true\n', hcl: true,
+      }));
+    });
+  });
+
+  it('submits the variables with the set and preserves a refused draft', async () => {
+    vi.mocked(variableSetsApi.create).mockRejectedValueOnce(new Error('Invalid HCL'));
+    const user = show();
+    await user.click(await screen.findByRole('button', { name: /new variable set/i }));
+    await user.type(screen.getByLabelText(/^Name/), 'Deploy');
+    await user.type(screen.getByLabelText('Key *'), 'blocks');
+    await user.type(screen.getByLabelText('Value *'), 'hello ');
+    await user.click(screen.getByRole('checkbox', { name: 'HCL' }));
+    await user.click(screen.getByRole('button', { name: 'Add Variable' }));
+    await user.click(screen.getByRole('button', { name: 'Create Variable Set' }));
+
+    await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('Invalid HCL'); });
+    expect(screen.getByText('blocks')).toBeInTheDocument();
+    expect(variableSetsApi.create).toHaveBeenCalledWith('acme', expect.objectContaining({
+      variables: [expect.objectContaining({ key: 'blocks', value: 'hello ', hcl: true })],
+    }));
+    expect(variableSetsApi.createVariable).not.toHaveBeenCalled();
   });
 
   it('keeps the create dialog open until the set is created', async () => {

@@ -4,7 +4,7 @@
 // a platform administrator only, a token created with it is asked for with `platform_admin`,
 // and the list badges the tokens that carry it.
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -112,12 +112,13 @@ describe('PersonalAccessTokens: the expiry date', () => {
     return { user, expiry: screen.getByLabelText('Expiry Date (Optional)') };
   };
 
-  it('is sent when the form is submitted with Enter from the date field', async () => {
+  it('is sent when submitted with Enter from a time zone west of UTC', async () => {
+    vi.stubEnv('TZ', 'America/New_York');
+    onTestFinished(() => { vi.unstubAllEnvs(); });
     const { user, expiry } = await openForm();
     await user.type(expiry, '2099-01-31{Enter}');
     await waitFor(() => { expect(tokensApi.create).toHaveBeenCalledTimes(1); });
-    // The end of that day where the person is.
-    expect(vi.mocked(tokensApi.create).mock.calls[0][0].expires_at).toBe(new Date(2099, 0, 31, 23, 59, 59, 999).toISOString());
+    expect(vi.mocked(tokensApi.create).mock.calls[0][0].expires_at).toBe('2099-02-01T04:59:59.999Z');
   });
 
   it.each([
@@ -125,7 +126,8 @@ describe('PersonalAccessTokens: the expiry date', () => {
     ['a date in the past', '2020-01-31'],
   ])('creates no token for %s', async (_what, typed) => {
     const { user, expiry } = await openForm();
-    await user.type(expiry, typed);
+    await user.type(expiry, `${typed}{Enter}`);
+    expect(tokensApi.create).not.toHaveBeenCalled();
     const form = expiry.closest('form') as HTMLFormElement;
     await user.click(within(form).getByRole('button', { name: 'Create Token' }));
     expect(tokensApi.create).not.toHaveBeenCalled();
@@ -137,6 +139,8 @@ describe('PersonalAccessTokens: the expiry date', () => {
   it('creates a token without an expiry when the date is cleared again', async () => {
     const { user, expiry } = await openForm();
     await user.type(expiry, '2099-01-31');
+    await user.tab();
+    await user.click(expiry);
     await user.clear(expiry);
     await user.keyboard('{Enter}');
     await waitFor(() => { expect(tokensApi.create).toHaveBeenCalledWith({ description: 'CI' }); });

@@ -1,10 +1,10 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
-import { fetchAllPages } from '@/lib/pagination';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { KeyRound, Loader2, Pencil, Plus, Trash2 } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { fetchAllPages } from '@/lib/pagination';
 import { ansibleCredentialsApi } from '@/api/ansible';
 import { pullSecretsApi, type PullSecret, type PullSecretInput } from '@/api/runPlacement';
 import { PageDialogContent } from '@/components/layout/Page';

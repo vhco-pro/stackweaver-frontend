@@ -13,7 +13,8 @@ export type SyncState = 'success' | 'syncing' | 'failed' | 'canceled' | 'never' 
 //   "canceled"              → 'canceled'  (an edit or delete stopped the sync; the error says why)
 //   "never_synced"          → 'never'     (inventory sources only)
 //   undefined / anything    → 'unknown'
-export function normalizeSyncState(status?: string): SyncState {
+export function normalizeSyncState(status?: string, error?: string): SyncState {
+  if (status === 'pending' && error) return 'failed';
   switch (status) {
     case 'successful':
       return 'success';

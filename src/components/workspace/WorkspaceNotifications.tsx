@@ -1,14 +1,16 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { notificationsApi, type NotificationConfig, type NotificationScope } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Bell, Plus, Trash2, Loader2, Send, Webhook } from 'lucide-react';
+import { Bell, Plus, Trash2, Loader2, Mail, Send, Webhook } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { dangerGhostIcon } from '@/lib/surfaces';
 import { ReadError } from '@/components/layout/ReadError';
@@ -41,10 +43,15 @@ const DESTINATIONS = [
   { value: 'microsoft-teams', label: 'Microsoft Teams' },
 ];
 
+const EMAIL_DESTINATION = { value: 'email', label: 'Email' };
+
+function splitRecipients(value: string) {
+  return value.split('\n').map(address => address.trim()).filter(Boolean);
+}
+
 /**
  * WorkspaceNotifications manages notification configurations for a workspace, project or team:
- * generic/Slack/Teams destinations that fire on an event. Workspace and project configs fire on run
- * lifecycle events; team configs fire on change_request:created. React Query for data; the token is
+ * webhook and email destinations for workspace and project run events; team configs fire on change_request:created. React Query for data; the token is
  * write-only (sent on create, never displayed).
  */
 export function WorkspaceNotifications({ scope = 'workspaces', id }: { scope?: NotificationScope; id: string }) {
@@ -54,9 +61,15 @@ export function WorkspaceNotifications({ scope = 'workspaces', id }: { scope?: N
   const [destination, setDestination] = useState('generic');
   const [url, setUrl] = useState('');
   const [token, setToken] = useState('');
+  const [recipients, setRecipients] = useState('');
+  const [recipientEdit, setRecipientEdit] = useState<{ config: NotificationConfig; value: string } | null>(null);
+  const recipientEditButton = useRef<HTMLButtonElement | null>(null);
   const [triggers, setTriggers] = useState<string[]>(() => defaultTriggersForScope(scope));
   const [pendingDelete, setPendingDelete] = useState<NotificationConfig | null>(null);
   const availableTriggers = triggersForScope(scope);
+  const destinations = scope === 'teams' ? DESTINATIONS : [...DESTINATIONS, EMAIL_DESTINATION];
+  const isEmail = destination === 'email';
+  const emailAddresses = splitRecipients(recipients);
 
   const { data: configs = [], isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ['notifications', scope, id],
@@ -67,13 +80,33 @@ export function WorkspaceNotifications({ scope = 'workspaces', id }: { scope?: N
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['notifications', scope, id] });
 
   const createMutation = useMutation({
-    mutationFn: () => notificationsApi.create(scope, id, { name, destination_type: destination, url, enabled: true, triggers, token: token || undefined }),
+    mutationFn: () => notificationsApi.create(scope, id, {
+      name, destination_type: destination, enabled: true, triggers,
+      ...(isEmail ? { email_addresses: emailAddresses } : { url, token: token || undefined }),
+    }),
     onSuccess: () => {
       void invalidate();
-      setShowForm(false); setName(''); setUrl(''); setToken(''); setDestination('generic'); setTriggers(defaultTriggersForScope(scope));
+      setShowForm(false);
+      setName('');
+      setUrl('');
+      setRecipients('');
+      setToken('');
+      setDestination('generic');
+      setTriggers(defaultTriggersForScope(scope));
       toast.success('Notification created');
     },
     onError: (e: unknown) => { toast.error(e instanceof Error ? e.message : 'Failed to create notification'); },
+  });
+
+  const recipientsMutation = useMutation({
+    mutationFn: ({ config, value }: NonNullable<typeof recipientEdit>) =>
+      notificationsApi.update(config.id, { email_addresses: splitRecipients(value) }),
+    onSuccess: () => {
+      setRecipientEdit(null);
+      toast.success('Recipients saved');
+    },
+    onError: (e: unknown) => { toast.error(e instanceof Error ? e.message : 'Could not save recipients'); },
+    onSettled: () => void invalidate(),
   });
 
   const toggleMutation = useMutation({
@@ -108,7 +141,7 @@ export function WorkspaceNotifications({ scope = 'workspaces', id }: { scope?: N
             <p className="text-sm text-muted-foreground">
               {scope === 'teams'
                 ? 'Notify this team when a change request is filed against a workspace it can access.'
-                : 'Send run events to a webhook, Slack, or Microsoft Teams.'}
+                : 'Send run events by email or to a webhook, Slack, or Microsoft Teams.'}
             </p>
           </div>
         </div>
@@ -129,15 +162,24 @@ export function WorkspaceNotifications({ scope = 'workspaces', id }: { scope?: N
               <Select value={destination} onValueChange={setDestination}>
                 <SelectTrigger id="workspacenotifications-destination"><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {DESTINATIONS.map(d => <SelectItem key={d.value} value={d.value}>{d.label}</SelectItem>)}
+                  {destinations.map(d => <SelectItem key={d.value} value={d.value}>{d.label}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="workspacenotifications-url">URL</Label>
-            <Input id="workspacenotifications-url" value={url} onChange={e => { setUrl(e.target.value); }} placeholder="https://hooks.example.com/..." />
-          </div>
+          {isEmail ? (
+            <div className="space-y-2">
+              <Label htmlFor="notification-recipients">Recipients</Label>
+              <Textarea id="notification-recipients" value={recipients} onChange={e => { setRecipients(e.target.value); }}
+                rows={3} placeholder="ops@example.com" aria-describedby="notification-recipient-help" />
+              <p id="notification-recipient-help" className="text-sm text-muted-foreground">Enter one address per line, up to 10.</p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              <Label htmlFor="workspacenotifications-url">URL</Label>
+              <Input id="workspacenotifications-url" value={url} onChange={e => { setUrl(e.target.value); }} placeholder="https://hooks.example.com/..." />
+            </div>
+          )}
           {destination === 'generic' && (
             <div className="space-y-2">
               <Label htmlFor="workspacenotifications-hmac-token-optional">HMAC token (optional)</Label>
@@ -157,7 +199,7 @@ export function WorkspaceNotifications({ scope = 'workspaces', id }: { scope?: N
           </div>
           <div className="flex justify-end gap-2">
             <Button type="button" variant="outline" size="sm" onClick={() => { setShowForm(false); }}>Cancel</Button>
-            <GradientButton ramp="app" emphasis="secondary" type="button" size="sm" disabled={!name.trim() || !url.trim() || triggers.length === 0 || createMutation.isPending}
+            <GradientButton ramp="app" emphasis="secondary" type="button" size="sm" disabled={!name.trim() || (isEmail ? emailAddresses.length === 0 : !url.trim()) || triggers.length === 0 || createMutation.isPending}
               onClick={() => { createMutation.mutate(); }} className="w-auto gap-1.5">
               {createMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} Create
             </GradientButton>
@@ -177,15 +219,29 @@ export function WorkspaceNotifications({ scope = 'workspaces', id }: { scope?: N
             <div key={c.id} className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-white/10 bg-white/5 dark:bg-black/10 p-4">
               <div className="min-w-0 flex-1 basis-52">
                 <div className="flex flex-wrap items-center gap-2">
-                  <Webhook className="h-4 w-4 text-muted-foreground shrink-0" />
+                  {c.destination_type === 'email'
+                    ? <Mail className="h-4 w-4 text-muted-foreground shrink-0" />
+                    : <Webhook className="h-4 w-4 text-muted-foreground shrink-0" />}
                   <span className="min-w-0 font-medium wrap-anywhere">{c.name}</span>
                   <span className="text-xs px-2 py-0.5 rounded-full bg-purple-500/15 border border-purple-500/20">{c.destination_type}</span>
                   {!c.enabled && <span className="text-xs px-2 py-0.5 rounded-full bg-white/10 text-muted-foreground">disabled</span>}
                 </div>
-                <div className="text-xs text-muted-foreground mt-1 truncate">{c.url}</div>
+                {c.destination_type === 'email'
+                  ? <div className="text-xs text-muted-foreground mt-1 wrap-anywhere">{c.email_addresses.join(', ')}</div>
+                  : <div className="text-xs text-muted-foreground mt-1 truncate">{c.url}</div>}
                 <div className="text-xs text-muted-foreground mt-1">{c.triggers.join(', ')}</div>
               </div>
               <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1">
+                {scope !== 'teams' && c.destination_type === 'email' && (
+                  <Button type="button" variant="ghost" size="sm" aria-label={`Edit recipients for ${c.name}`}
+                    disabled={recipientsMutation.isPending}
+                    onClick={event => {
+                      recipientEditButton.current = event.currentTarget;
+                      setRecipientEdit({ config: c, value: c.email_addresses.join('\n') });
+                    }}>
+                    Edit recipients
+                  </Button>
+                )}
                 <Button type="button" variant="ghost" size="sm" onClick={() => { verifyMutation.mutate(c.id); }} disabled={verifyMutation.isPending} className="gap-1.5" aria-label={`Send test for ${c.name}`}>
                   <Send className="h-4 w-4" /> Test
                 </Button>
@@ -201,6 +257,30 @@ export function WorkspaceNotifications({ scope = 'workspaces', id }: { scope?: N
           ))}
         </div>
       )}
+
+      <Dialog open={recipientEdit !== null} onOpenChange={open => { if (!open) setRecipientEdit(null); }}>
+        {recipientEdit && (
+          <DialogContent onCloseAutoFocus={event => {
+            event.preventDefault();
+            recipientEditButton.current?.focus();
+          }}>
+            <DialogHeader>
+              <DialogTitle>Edit recipients</DialogTitle>
+              <DialogDescription>Enter one address per line, up to 10.</DialogDescription>
+            </DialogHeader>
+            <div className="space-y-2">
+              <Label htmlFor="notification-edit-recipients">Recipients</Label>
+              <Textarea id="notification-edit-recipients" value={recipientEdit.value} rows={3}
+                onChange={e => { setRecipientEdit({ config: recipientEdit.config, value: e.target.value }); }} />
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => { setRecipientEdit(null); }}>Cancel</Button>
+              <GradientButton ramp="app" type="button" disabled={recipientsMutation.isPending || splitRecipients(recipientEdit.value).length === 0}
+                onClick={() => { recipientsMutation.mutate(recipientEdit); }}>Save</GradientButton>
+            </DialogFooter>
+          </DialogContent>
+        )}
+      </Dialog>
 
       <ConfirmDialog
         open={pendingDelete !== null}

@@ -38,8 +38,7 @@ export default function Dashboard() {
   useActivityNotifications(true, 30_000);
 
   const onboarding = onboardingState(stats.data);
-  // Still loading is not the same as "you have nothing": the checklist would flash on every visit.
-  const showGettingStarted = !stats.isLoading && shouldShowGettingStarted(onboarding);
+  const showGettingStarted = !!stats.data && shouldShowGettingStarted(onboarding);
   const firstOrgName = stats.data?.organizations?.[0]?.name;
 
   const greetingName = session?.user.given_name || session?.user.name;
@@ -57,7 +56,9 @@ export default function Dashboard() {
         subtitle={
           orgCount > 0
             ? `What needs you across your ${orgCount === 1 ? 'organization' : `${orgCount} organizations`}`
-            : 'Create an organization to start managing infrastructure'
+            : stats.data
+              ? 'Create an organization to start managing infrastructure'
+              : undefined
         }
       />
 

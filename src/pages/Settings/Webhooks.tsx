@@ -112,7 +112,7 @@ export default function Webhooks() {
   const [copied, setCopied] = useState(false);
   const [copiedAdo, setCopiedAdo] = useState(false);
 
-  const { data: recentDeliveries = [], isLoading: loading, error, refetch: fetchDeliveries } = useQuery({
+  const { data: recentDeliveries = [], isLoading: loading, isFetching, isLoadingError, isRefetchError, error, refetch: fetchDeliveries } = useQuery({
     queryKey: ['webhook-deliveries', orgName],
     queryFn: async () => {
       const response = await apiClient.get<{ data: WebhookEventResource[] }>(
@@ -421,18 +421,23 @@ export default function Webhooks() {
                 </CardDescription>
               </div>
             </div>
-            <Button variant="outline" size="sm" disabled={loading} onClick={() => { void fetchDeliveries(); }}>
-              <RefreshCw className={cn("h-4 w-4 mr-2", loading && "animate-spin")} />
+            <Button variant="outline" size="sm" disabled={isFetching} onClick={() => { void fetchDeliveries(); }}>
+              <RefreshCw className={cn("h-4 w-4 mr-2", isFetching && "animate-spin")} />
               Refresh
             </Button>
           </div>
         </CardHeader>
         <CardContent>
+          {isRefetchError && (
+            <p role="alert" className="mb-4 text-sm text-destructive">
+              Could not refresh webhook deliveries. The last result may be out of date. {error instanceof Error ? error.message : ''}
+            </p>
+          )}
           {loading ? (
             <div className="flex items-center justify-center py-12">
               <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
             </div>
-          ) : error ? (
+          ) : isLoadingError ? (
             <div role="alert" className="text-center py-12 text-muted-foreground">
               <AlertCircle className="h-12 w-12 mx-auto mb-4 opacity-50" />
               <p className="font-medium mb-1">Could not load webhook deliveries</p>

@@ -19,6 +19,8 @@ const mocks = vi.hoisted(() => ({
   getApplyLogs: vi.fn(),
   getLogs: vi.fn(),
   status: { value: 'planning' },
+  operation: { value: 'plan-only' },
+  applyingAt: { value: '2026-12-27T09:05:00Z' },
 }));
 
 vi.mock('@/api/client', () => ({
@@ -33,7 +35,13 @@ vi.mock('@/api/client', () => ({
 }));
 
 vi.mock('@/utils/jsonapi', () => ({
-  getRunFromJsonApi: (resource: Partial<Run>) => ({ ...resource, operation: resource.operation ?? 'plan-only' }),
+  getRunFromJsonApi: (resource: Partial<Run>) => ({
+    ...resource,
+    operation: resource.operation ?? mocks.operation.value,
+    'status-timestamps': resource['status-timestamps'] ?? (mocks.operation.value === 'plan-and-apply'
+      ? { 'planned-at': '2026-12-27T09:00:00Z', 'applying-at': mocks.applyingAt.value }
+      : undefined),
+  }),
 }));
 
 import { useRunPolling } from './useRunPolling';
@@ -55,6 +63,8 @@ describe('useRunPolling', () => {
     vi.useFakeTimers();
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     mocks.status.value = 'planning';
+    mocks.operation.value = 'plan-only';
+    mocks.applyingAt.value = '2026-12-27T09:05:00Z';
     mocks.get.mockImplementation((id: string) =>
       Promise.resolve({ data: { id, status: mocks.status.value } }));
     mocks.getPlanLogs.mockResolvedValue({ bytes: 0, text: '', done: false });
@@ -126,7 +136,8 @@ describe('useRunPolling', () => {
     expect(result.current.applyState?.resources[0].status).toBe('pending');
 
     mocks.status.value = 'applied';
-    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    mocks.getApplyLogs.mockResolvedValue({ bytes: 0, text: '', done: true });
+    await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
     await act(async () => { await vi.advanceTimersByTimeAsync(1); });
     expect(result.current.applyState?.resources[0].status).toBe('completed');
 
@@ -212,17 +223,123 @@ describe('useRunPolling', () => {
     expect(result.current.logs).toBe('opening\n');
 
     mocks.status.value = 'canceled';
-    await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(95000); });
     expect(result.current.run?.status).toBe('canceled');
     expect(result.current.logs).toBe('opening\n');
 
     mocks.getApplyLogs.mockResolvedValue({ bytes: 13, text: 'diagnostics\n', done: true });
     await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
     expect(result.current.logs).toBe('opening\ndiagnostics\n');
-    expect(mocks.getApplyLogs).toHaveBeenLastCalledWith('run-1', { offset: 15 });
+    expect(mocks.getApplyLogs).toHaveBeenLastCalledWith('run-1', { offset: 15, signal: expect.any(AbortSignal) });
 
     const reads = mocks.getApplyLogs.mock.calls.length;
     await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
     expect(mocks.getApplyLogs).toHaveBeenCalledTimes(reads);
   });
+  it('drains multiple tails after the run becomes final', async () => {
+    mocks.status.value = 'planned_and_finished';
+    mocks.getPlanLogs
+      .mockResolvedValueOnce({ bytes: 6, text: 'first\n', done: false })
+      .mockResolvedValueOnce({ bytes: 0, text: '', done: false })
+      .mockResolvedValueOnce({ bytes: 5, text: 'last\n', done: true });
+    const { result } = renderHook(() => useRunPolling({ runId: 'run-1', pollInterval: 2000 }), { wrapper });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(result.current.planLogs).toBe('first\nlast\n');
+    expect(mocks.getPlanLogs.mock.calls.map(([, options]) => options.offset)).toEqual([0, 6, 6]);
+  });
+
+  it('retries a finished plan read while the run settles', async () => {
+    mocks.status.value = 'planned_and_finished';
+    mocks.getPlan.mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce({
+      output: { 'resource-additions': 2 },
+    });
+    const { result } = renderHook(() => useRunPolling({ runId: 'run-1', pollInterval: 2000 }), { wrapper });
+    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    expect(result.current.planOutput).toEqual({ 'resource-additions': 2 });
+  });
+
+
+  it('refreshes the stored apply results after the final log arrives', async () => {
+    mocks.operation.value = 'plan-and-apply';
+    mocks.status.value = 'applying';
+    mocks.getApply.mockResolvedValue({
+      'apply-resources': [{ address: 'terraform_data.first', status: 'pending', action: 'create' }],
+    });
+    mocks.getApplyLogs.mockResolvedValueOnce({ text: '', bytes: 0, done: false })
+      .mockImplementation(() => {
+        mocks.getApply.mockResolvedValue({
+          'apply-resources': [{ address: 'terraform_data.first', status: 'completed', action: 'create' }],
+        });
+        return Promise.resolve({ text: 'last\n', bytes: 5, done: true });
+      });
+    const { result } = renderHook(() => useRunPolling({ runId: 'run-1', pollInterval: 2000 }), { wrapper });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(result.current.applyState?.resources[0]?.status).toBe('pending');
+    mocks.status.value = 'applied';
+    await act(async () => { await vi.advanceTimersByTimeAsync(7000); });
+    expect(result.current.logs).toBe('last\n');
+    expect(result.current.applyState?.resources[0]?.status).toBe('completed');
+  });
+
+  it('keeps polling for stored results when the final apply response has only fallback counts', async () => {
+    mocks.operation.value = 'plan-and-apply';
+    mocks.status.value = 'applied';
+    const fallbackCounts = { 'resource-additions': 0, 'resource-changes': 0, 'resource-destructions': 0 };
+    const resource = { address: 'terraform_data.first', status: 'completed', action: 'create' };
+    mocks.getApply.mockResolvedValue(fallbackCounts);
+    mocks.getApplyLogs.mockResolvedValue({ text: 'last\n', bytes: 5, done: true });
+
+    const { result } = renderHook(() => useRunPolling({ runId: 'run-1', pollInterval: 2000 }), { wrapper });
+    await act(async () => { await vi.advanceTimersByTimeAsync(4500); });
+    expect(result.current.applyLogComplete).toBe(true);
+    expect.soft(result.current.applyState).toBeNull();
+    expect.soft(result.current.apply.data?.settled).toBe(false);
+
+    mocks.getApply.mockResolvedValue({ ...fallbackCounts, 'resource-additions': 1, 'apply-resources': [resource] });
+    await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+    expect(result.current.applyState?.resources).toEqual([resource]);
+    expect(result.current.apply.data?.settled).toBe(true);
+  });
+
+
+  it('clears lost apply output when a new attempt starts and keeps the plan', async () => {
+    mocks.operation.value = 'plan-and-apply';
+    mocks.status.value = 'errored';
+    mocks.getPlan.mockResolvedValue({ output: { 'resource-additions': 1 } });
+    mocks.getApply.mockResolvedValue({
+      'apply-resources': [{ address: 'terraform_data.first', status: 'failed', action: 'create' }],
+    });
+    mocks.getApplyLogs.mockResolvedValue({ bytes: 9, text: 'lost log', done: true });
+    const { result } = renderHook(() => useRunPolling({ runId: 'run-1', pollInterval: 2000 }), { wrapper });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(result.current.applyState?.resources[0]?.status).toBe('failed');
+    expect(result.current.logs).toBe('lost log');
+
+    mocks.status.value = 'applying';
+    mocks.applyingAt.value = '2026-12-27T09:15:00Z';
+    mocks.getApply.mockReturnValue(new Promise(() => {}));
+    mocks.getApplyLogs.mockResolvedValue({ bytes: 0, text: '', done: false });
+    await act(async () => { await result.current.runQuery.refetch(); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(result.current.applyState).toBeNull();
+    expect(result.current.logs).toBe('');
+    expect(result.current.planOutput).toEqual({ 'resource-additions': 1 });
+    expect(mocks.getPlan).toHaveBeenCalledTimes(1);
+    expect(mocks.getApplyLogs.mock.lastCall?.[1].offset).toBe(0);
+  });
+
+  it('aborts an in-flight log read when the page moves to another run', async () => {
+    mocks.getPlanLogs.mockReturnValue(new Promise(() => {}));
+    const { rerender } = renderHook(({ runId }) => useRunPolling({ runId }), {
+      wrapper, initialProps: { runId: 'run-1' },
+    });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(mocks.getPlanLogs.mock.lastCall?.[0]).toBe('run-1');
+    const signal = mocks.getPlanLogs.mock.lastCall?.[1].signal as AbortSignal | undefined;
+    rerender({ runId: 'run-2' });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(signal?.aborted).toBe(true);
+    expect(mocks.getPlanLogs.mock.lastCall?.[0]).toBe('run-2');
+  });
+
 });

@@ -75,6 +75,7 @@ import { ReadError } from '@/components/layout/ReadError';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Input } from '@/components/ui/input';
+import { SensitiveValueInput } from '@/components/variables/SensitiveValueInput';
 import {
   Card,
 } from '@/components/ui/card';
@@ -944,14 +945,23 @@ function JobTemplatePage({ orgName, templateId }: { orgName?: string; templateId
             </div>
             <div>
               <Label htmlFor="var-value">Value</Label>
-              <Input
-                id="var-value"
-                aria-describedby="var-value-hint"
-                type={variableForm.sensitive ? 'password' : 'text'}
-                value={variableForm.value}
-                onChange={(e) => setVariableForm({ ...variableForm, value: e.target.value })}
-                placeholder={editingTemplateVariable?.sensitive ? 'Enter new value (current value is hidden)' : 'variable_value'}
-              />
+              {variableForm.sensitive ? (
+                <SensitiveValueInput
+                  id="var-value"
+                  aria-describedby="var-value-hint"
+                  value={variableForm.value}
+                  onValueChange={(value) => { setVariableForm((form) => ({ ...form, value })); }}
+                  placeholder={editingTemplateVariable?.sensitive ? 'Enter new value (current value is hidden)' : 'variable_value'}
+                />
+              ) : (
+                <Input
+                  id="var-value"
+                  aria-describedby="var-value-hint"
+                  value={variableForm.value}
+                  onChange={(event) => { setVariableForm((form) => ({ ...form, value: event.target.value })); }}
+                  placeholder="variable_value"
+                />
+              )}
               <AnsibleValueHint id="var-value-hint" category={variableForm.category} />
             </div>
             <div>

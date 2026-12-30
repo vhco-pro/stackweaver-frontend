@@ -25,3 +25,7 @@ describe('normalizeSyncState', () => {
     expect(syncStateRank('canceled')).toBeGreaterThan(syncStateRank('syncing'));
   });
 });
+
+it('marks a pending sync with a reason as failed', () => {
+  expect(normalizeSyncState('pending', 'Could not request a sync')).toBe('failed');
+});

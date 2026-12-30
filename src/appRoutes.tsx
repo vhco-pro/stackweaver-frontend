@@ -6,6 +6,7 @@ import { deferredPage } from '@/components/routes/deferredPage';
 const ControlGallery = import.meta.env.DEV ? deferredPage(() => import('./pages/Dev/ControlGallery'), 'ControlGallery') : null;
 const ToastLab = import.meta.env.DEV ? deferredPage(() => import('./pages/Dev/ToastLab'), 'ToastLab') : null;
 const GeneratorLab = import.meta.env.DEV ? deferredPage(() => import('./pages/Dev/GeneratorLab'), 'GeneratorLab') : null;
+const RunPhaseLab = import.meta.env.DEV ? deferredPage(() => import('./pages/Dev/RunPhaseLab'), 'RunPhaseLab') : null;
 
 const NotFound = deferredPage(async () => ({ default: (await import('./pages/NotFound')).NotFound }), 'NotFound');
 const ApplicationProviders = deferredPage(() => import('@/components/routes/ApplicationProviders'), 'ApplicationProviders');
@@ -93,6 +94,7 @@ export const appRoutes = createRoutesFromElements(<>
               {ControlGallery && <Route path="/dev/controls" element={<ControlGallery />} />}
               {ToastLab && <Route path="/dev/toasts" element={<ToastLab />} />}
               {GeneratorLab && <Route path="/dev/generator-tools" element={<GeneratorLab />} />}
+              {RunPhaseLab && <Route path="/dev/run-phases" element={<RunPhaseLab />} />}
               <Route path="/vcs/github/installed" element={<GitHubInstalled />} />
               <Route path="/vcs/github/authorized" element={<GitHubAuthorized />} />
               <Route path="/vcs/azure-devops/callback" element={<AzureDevOpsCallback />} />

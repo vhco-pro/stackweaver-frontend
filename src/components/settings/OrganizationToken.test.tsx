@@ -100,6 +100,22 @@ describe('OrganizationToken', () => {
     expect(organizationsApi.createToken).not.toHaveBeenCalled();
   });
 
+  it('keeps the one-time secret visible when the follow-up read finds no current token', async () => {
+    let finishRead!: (token: null) => void;
+    const pending = new Promise<null>(resolve => { finishRead = resolve; });
+    vi.mocked(organizationsApi.getToken).mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockReturnValueOnce(pending);
+    vi.mocked(organizationsApi.createToken).mockResolvedValue({ id: 'at-1', token: 'secret-value', created_at: '2026-01-01T00:00:00Z' });
+    const user = userEvent.setup();
+    renderToken();
+    await user.click(await screen.findByRole('button', { name: 'Generate token' }));
+    expect(await screen.findByText('secret-value')).toBeVisible();
+
+    await act(async () => { finishRead(null); await pending; });
+    expect(await screen.findByRole('button', { name: 'Generate token' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Regenerate' })).not.toBeInTheDocument();
+    expect(screen.getByText('secret-value')).toBeVisible();
+  });
+
   it('does not show the generated secret after a switch', async () => {
     vi.mocked(organizationsApi.getToken).mockResolvedValue(null);
     vi.mocked(organizationsApi.createToken).mockResolvedValue({ id: 'at-1', token: 'secret-value', created_at: '2026-01-01T00:00:00Z' });

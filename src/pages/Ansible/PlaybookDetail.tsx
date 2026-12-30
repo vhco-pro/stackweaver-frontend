@@ -10,6 +10,9 @@
 
 import { linkedRepository, matchesRepositoryName } from '@/lib/vcs';
 import { useMemo, useRef, useState } from 'react';
+import { useMountEffect } from '@/hooks/useMountEffect';
+import { ReadError } from '@/components/layout/ReadError';
+import { hasStatus } from '@/lib/apiError';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Select,
@@ -112,6 +115,8 @@ export default function PlaybookDetail() {
   return <PlaybookPage key={`${orgName}/${playbookId}`} orgName={orgName} playbookId={playbookId} />;
 }
 
+const MAX_SYNC_READ_FAILURES = 5;
+
 function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: string }) {
   const { currentOrg } = useOrganization();
   const selectedOrg = orgName || currentOrg?.name || '';
@@ -125,13 +130,20 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
   const [section, setSection] = useState<Section | null>(null);
   const [sourceView, setSourceView] = useState<'source' | 'outline'>('source');
   const [launching, setLaunching] = useState<string | null>(null);
-  // True between the sync request and the playbook reporting `syncing`.
+  // Shows that a sync started here is being requested or followed.
   const [syncRequested, setSyncRequested] = useState(false);
   // Set when this user started the sync, so settling it shows a toast.
   const syncStartedHere = useRef(false);
   // Set from the sync request until a read shows it settled: a quick sync can finish before the
   // page ever reads `syncing`.
   const awaitingSettle = useRef(false);
+  const failedSyncReads = useRef(0);
+  const [syncFollowUpStopped, setSyncFollowUpStopped] = useState(false);
+  const mounted = useRef(false);
+  useMountEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  });
   // The header's actions take the lab's full-size button in Modern; Classic keeps the small one it
   // had, as Classic renders exactly as before.
   const headerButtonSize = useControlStyle() === 'modern' ? 'default' : 'sm';
@@ -178,20 +190,39 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
     isLoading: loading,
     data: playbook = null,
     refetch: refetchPlaybook,
+    error: playbookError,
+    isFetching: fetchingPlaybook,
   } = useQuery({
     queryKey: playbookKey,
     queryFn: async (): Promise<AnsiblePlaybook> => {
       const previous = queryClient.getQueryData<AnsiblePlaybook>(playbookKey);
-      const next = getAnsiblePlaybookFromJsonApi((await ansiblePlaybooksApi.get(playbookId!)).data);
-      if ((previous?.last_sync_status === 'syncing' || awaitingSettle.current) && next.last_sync_status !== 'syncing') {
-        awaitingSettle.current = false;
-        syncSettled(next);
+      const following = previous?.last_sync_status === 'syncing' || awaitingSettle.current;
+      try {
+        const next = getAnsiblePlaybookFromJsonApi((await ansiblePlaybooksApi.get(playbookId!)).data);
+        if (mounted.current) {
+          failedSyncReads.current = 0;
+          setSyncFollowUpStopped(false);
+          if (following && next.last_sync_status !== 'syncing') {
+            awaitingSettle.current = false;
+            syncSettled(next);
+          }
+        }
+        return next;
+      } catch (error: unknown) {
+        if (mounted.current && following &&
+          (++failedSyncReads.current >= MAX_SYNC_READ_FAILURES || [401, 403, 404].some(status => hasStatus(error, status)))) {
+          setSyncFollowUpStopped(true);
+          setSyncRequested(false);
+        }
+        throw error;
       }
-      return next;
     },
     enabled: !!playbookId,
-    // Poll while a sync runs; the request above notices when it settles.
-    refetchInterval: (query) => (syncRequested || query.state.data?.last_sync_status === 'syncing' ? 1000 : false),
+    // During sync follow-up the interval retries the read, up to the consecutive failure limit.
+    retry: (count, error) => count < 4 && ![401, 403, 404].some(status => hasStatus(error, status)) &&
+      !awaitingSettle.current && queryClient.getQueryData<AnsiblePlaybook>(playbookKey)?.last_sync_status !== 'syncing',
+    refetchInterval: (query) => !syncFollowUpStopped &&
+      (awaitingSettle.current || query.state.data?.last_sync_status === 'syncing') ? 1000 : false,
   });
 
   // Every template of the playbook: the server filters by playbook where it can, every page is
@@ -208,9 +239,15 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
 
   const { data: jobs = [] } = useQuery({
     queryKey: ['playbook-jobs', selectedOrg, playbookId],
-    queryFn: async () => {
+    queryFn: async ({ queryKey }) => {
       const res = await ansibleJobsApi.listByOrganization(selectedOrg, { page: 1, pageSize: RECENT_JOBS }, { playbookId: playbookId! });
-      return (res.data || []).map(getAnsibleJobFromJsonApi);
+      const next = (res.data || []).map(getAnsibleJobFromJsonApi);
+      const previous = queryClient.getQueryData<typeof next>(queryKey);
+      if (previous?.some((job, index) => job.id !== next[index]?.id || job.status !== next[index]?.status) ||
+        (previous && previous.length !== next.length)) {
+        void queryClient.invalidateQueries({ queryKey: ['playbook-templates', selectedOrg, playbookId] });
+      }
+      return next;
     },
     enabled: !!playbookId && !!selectedOrg,
     refetchInterval: (query) => (query.state.data?.some((j) => j.status === 'running' || j.status === 'pending') ? 5000 : false),
@@ -268,7 +305,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
   });
 
   const editDialogOpen = editingPlaybookId !== null && editingPlaybookId === playbook?.id;
-  const syncing = syncRequested || playbook?.last_sync_status === 'syncing';
+  const syncing = syncRequested || (!syncFollowUpStopped && playbook?.last_sync_status === 'syncing');
 
   function syncSettled(next: AnsiblePlaybook) {
     setSyncRequested(false);
@@ -287,16 +324,25 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
     syncStartedHere.current = true;
     try {
       await ansiblePlaybooksApi.sync(playbook.id);
+      if (!mounted.current) return;
+      failedSyncReads.current = 0;
+      setSyncFollowUpStopped(false);
       awaitingSettle.current = true;
       await refetchPlaybook();
     } catch (err: unknown) {
-      console.error('Failed to sync playbook:', err);
-      toast.error(err instanceof Error ? err.message : 'Failed to sync playbook');
+      if (!mounted.current) return;
+      toast.error(err instanceof Error ? err.message : 'Could not start playbook sync');
       syncStartedHere.current = false;
       awaitingSettle.current = false;
-    } finally {
       setSyncRequested(false);
     }
+  };
+
+  const retryPlaybook = () => {
+    failedSyncReads.current = 0;
+    setSyncFollowUpStopped(false);
+    setSyncRequested(awaitingSettle.current);
+    void refetchPlaybook();
   };
 
   const handleLaunch = async (template: AnsibleJobTemplate) => {
@@ -440,9 +486,12 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
         // An empty path selects the API's default in the new repository.
         changes.playbook_path = editForm.playbook_path;
       }
-      if (Object.keys(changes).length > 0) {
-        await ansiblePlaybooksApi.update(playbook.id, changes);
+      if (Object.keys(changes).length === 0) {
+        closeEditDialog();
+        return;
       }
+      await ansiblePlaybooksApi.update(playbook.id, changes);
+      void queryClient.invalidateQueries({ queryKey: ['playbooks', selectedOrg] });
       closeEditDialog();
       toast.success('Playbook updated successfully');
       void refetchPlaybook();
@@ -460,6 +509,8 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
     setDeleting(true);
     try {
       await ansiblePlaybooksApi.delete(playbook.id, { force });
+      void queryClient.invalidateQueries({ queryKey: ['playbooks', selectedOrg] });
+      queryClient.removeQueries({ queryKey: playbookKey });
       toast.success(force ? 'Playbook and all dependent resources deleted' : 'Playbook deleted successfully');
       void Promise.resolve(navigate(`/app/${orgName}/ansible/playbooks`));
     } catch (err: unknown) {
@@ -482,6 +533,10 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
         <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
       </div>
     );
+  }
+
+  if (!playbook && playbookError && !hasStatus(playbookError, 404)) {
+    return <ReadError message="Could not load playbook" retry={retryPlaybook} fetching={fetchingPlaybook} />;
   }
 
   if (!playbook) {
@@ -521,6 +576,9 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
 
   return (
     <Page className="container py-6 max-w-6xl">
+      {playbookError && (
+        <ReadError message="Could not refresh playbook" retry={retryPlaybook} fetching={fetchingPlaybook} />
+      )}
       <PageHeader
         title={playbook.name}
         subtitle={playbook.description || undefined}

@@ -34,6 +34,8 @@ import { nextSyncOf } from '@/lib/schedules/status';
 import { getRelationships, type JsonApiResource } from '@/utils/jsonapi';
 import { changedFields } from '@/lib/changedFields';
 import { ReadError } from '@/components/layout/ReadError';
+import { useMountEffect } from '@/hooks/useMountEffect';
+import { hasStatus } from '@/lib/apiError';
 import { fetchAllPages } from '@/lib/pagination';
 import { Pager } from '@/components/ui/pager';
 import { Button } from '@/components/ui/button';
@@ -432,11 +434,17 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
   const [syncing, setSyncing] = useState(false);
   const [addingSource, setAddingSource] = useState(false);
   const [syncingSourceId, setSyncingSourceId] = useState<string | null>(null);
+  const syncRequest = useRef<{ sourceId?: string; previousSync?: string; unchangedReads: number } | null>(null);
+  const mounted = useRef(false);
+  useMountEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      syncRequest.current = null;
+    };
+  });
   
   // File content state (for VCS inventories)
-  const [fileContent, setFileContent] = useState<string | null>(null);
-  const [fileContentLoading, setFileContentLoading] = useState(false);
-  const [fileContentError, setFileContentError] = useState<string | null>(null);
   const [sourceForm, setSourceForm] = useState<CreateInventorySourceInput>({
     name: '',
     description: '',
@@ -470,71 +478,112 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
   const { isLoading: loading, data: queryData, refetch, error: loadError, isFetching: loadFetching } = useQuery({
     queryKey: inventoryDetailKey,
     refetchInterval: (query) => {
+      if (syncRequest.current) return 4000;
+      if (query.state.status === 'error') return false;
       const data = query.state.data;
       if (!data) return false;
       const syncing = data.inventory.last_sync_status === 'syncing'
         || data.sources.some((src) => src.status === 'syncing');
       return syncing ? 4000 : false;
     },
-    queryFn: async (): Promise<InventoryDetailData> => {
-      const invRes = await ansibleInventoriesApi.get(inventoryId!);
-      const inv = getAnsibleInventoryFromJsonApi(invRes.data);
-
-      let sourceSupports: string[] = [];
-      const [hostsAll, groupsAll, sourcesRes, vcsConnsResult, azureOIDCResult, credsResult] = await Promise.all([
-        fetchAllPages((page, pageSize) => ansibleHostsApi.list(inventoryId!, { page, pageSize })),
-        fetchAllPages((page, pageSize) => ansibleGroupsApi.list(inventoryId!, { page, pageSize })),
-        fetchAllPages(
-          (page, pageSize) => ansibleInventorySourcesApi.list(inventoryId!, { page, pageSize }),
-          (meta) => { sourceSupports = meta?.supports ?? []; },
-        ),
-        vcsConnectionsApi.list(orgName ?? '', inv.project_id || 'none').catch(() => [] as VCSConnection[]),
-        listAzureOIDCConfigsIfReadable(),
-        fetchAllPages((page, pageSize) => ansibleCredentialsApi.list(orgName!, undefined, { page, pageSize }))
-          .catch(() => null),
-      ]);
-
-      const hostsData = hostsAll.items.map(getAnsibleHostFromJsonApi);
-      const groupsData = groupsAll.items.map((groupResource: JsonApiResource) => {
-        const group = getAnsibleGroupFromJsonApi(groupResource);
-        const hostRelationships = (groupResource.relationships?.hosts as { data?: Array<{ id: string }> | { id: string } })?.data;
-        const hostIds = Array.isArray(hostRelationships)
-          ? hostRelationships.map((h: { id: string }) => h.id)
-          : hostRelationships ? [hostRelationships.id] : [];
-        return { ...group, hostIds };
+    queryFn: () => {
+      const pending = syncRequest.current;
+      return readInventoryDetail(pending).catch((error: unknown) => {
+        if (pending && syncRequest.current === pending) {
+          if ([401, 403, 404].some(status => hasStatus(error, status))) finishSyncRequest();
+          else noteSyncWithoutProgress(pending);
+        }
+        throw error;
       });
-      const sourcesData = sourcesRes.items.map(getAnsibleInventorySourceFromJsonApi);
-
-      const vcsConns = vcsConnsResult;
-      const azureOIDCData = azureOIDCResult.data;
-      const hasOIDC = azureOIDCData.length > 0;
-      const oidcConfig = hasOIDC ? azureOIDCData[0] : null;
-
-      const orgCreds = (credsResult?.items ?? []).map(getAnsibleCredentialFromJsonApi);
-      const allCreds = credentialsForProject(orgCreds, inv.project_id || undefined);
-      const filteredCreds = allCreds.filter(c => ['aws', 'azure', 'gcp', 'vmware'].includes(c.type));
-
-      return {
-        inventory: inv,
-        vcsConnections: vcsConns,
-        hosts: hostsData,
-        groups: groupsData,
-        hostsTotal: hostsAll.total,
-        groupsTotal: groupsAll.total,
-        sources: sourcesData,
-        sourceSupports,
-        credentials: filteredCreds,
-        credentialsFailed: credsResult === null,
-        commandCredentials: orgCreds,
-        hasAzureOIDC: hasOIDC,
-        azureOIDCConfig: oidcConfig,
-      };
     },
     enabled: !!inventoryId && !!orgName,
   });
 
+  async function readInventoryDetail(pending: typeof syncRequest.current): Promise<InventoryDetailData> {
+    const invRes = await ansibleInventoriesApi.get(inventoryId!);
+    const inv = getAnsibleInventoryFromJsonApi(invRes.data);
+
+    let sourceSupports: string[] = [];
+    const [hostsAll, groupsAll, sourcesRes, vcsConnsResult, azureOIDCResult, credsResult] = await Promise.all([
+      fetchAllPages((page, pageSize) => ansibleHostsApi.list(inventoryId!, { page, pageSize })),
+      fetchAllPages((page, pageSize) => ansibleGroupsApi.list(inventoryId!, { page, pageSize })),
+      fetchAllPages(
+        (page, pageSize) => ansibleInventorySourcesApi.list(inventoryId!, { page, pageSize }),
+        (meta) => { sourceSupports = meta?.supports ?? []; },
+      ),
+      vcsConnectionsApi.list(orgName ?? '', inv.project_id || 'none').catch(() => [] as VCSConnection[]),
+      listAzureOIDCConfigsIfReadable(),
+      fetchAllPages((page, pageSize) => ansibleCredentialsApi.list(orgName!, undefined, { page, pageSize })).catch(() => null),
+    ]);
+
+    const hostsData = hostsAll.items.map(getAnsibleHostFromJsonApi);
+    const groupsData = groupsAll.items.map((groupResource: JsonApiResource) => {
+      const group = getAnsibleGroupFromJsonApi(groupResource);
+      const hostRelationships = (groupResource.relationships?.hosts as { data?: Array<{ id: string }> | { id: string } })?.data;
+      const hostIds = Array.isArray(hostRelationships)
+        ? hostRelationships.map((h: { id: string }) => h.id)
+        : hostRelationships ? [hostRelationships.id] : [];
+      return { ...group, hostIds };
+    });
+    const sourcesData = sourcesRes.items.map(getAnsibleInventorySourceFromJsonApi);
+
+    const vcsConns = vcsConnsResult;
+    const azureOIDCData = azureOIDCResult.data;
+    const hasOIDC = azureOIDCData.length > 0;
+    const oidcConfig = hasOIDC ? azureOIDCData[0] : null;
+
+    const orgCreds = (credsResult?.items ?? []).map(getAnsibleCredentialFromJsonApi);
+    const allCreds = credentialsForProject(orgCreds, inv.project_id || undefined);
+    const filteredCreds = allCreds.filter(c => ['aws', 'azure', 'gcp', 'vmware'].includes(c.type));
+
+    if (pending && syncRequest.current === pending) {
+      const source = pending.sourceId ? sourcesData.find(row => row.id === pending.sourceId) : undefined;
+      const status = pending.sourceId ? source?.status : inv.last_sync_status;
+      const lastSync = pending.sourceId ? source?.last_sync_at : inv.last_sync_at;
+      if (status === 'syncing') pending.unchangedReads = 0;
+      else if (status && lastSync !== pending.previousSync) {
+        finishSyncRequest();
+        const name = pending.sourceId ? 'Source sync' : 'Inventory sync';
+        const reason = pending.sourceId ? source?.last_sync_error : inv.last_sync_error;
+        if (status === 'successful') {
+          const count = (pending.sourceId ? source?.hosts_count : inv.last_sync_hosts_discovered) ?? 0;
+          if (count > 0) toast.success(`${name} completed. ${count} host${count === 1 ? '' : 's'} discovered.`);
+          else toast.warning(`${name} completed without discovering hosts. Check the configuration and authentication.`);
+        } else if (status === 'failed') {
+          toast.error(`${name} failed: ${reason || 'Unknown error'}`);
+        } else if (status === 'canceled') {
+          toast.warning(`${name} canceled: ${reason || 'No reason recorded'}`);
+        }
+      } else {
+        noteSyncWithoutProgress(pending);
+      }
+    }
+
+    return {
+      inventory: inv,
+      vcsConnections: vcsConns,
+      hosts: hostsData,
+      groups: groupsData,
+      hostsTotal: hostsAll.total,
+      groupsTotal: groupsAll.total,
+      sources: sourcesData,
+      sourceSupports,
+      credentials: filteredCreds,
+      credentialsFailed: credsResult === null,
+      commandCredentials: orgCreds,
+      hasAzureOIDC: hasOIDC,
+      azureOIDCConfig: oidcConfig,
+    };
+  }
+
   // Derive server data from query result
   const credentialsFailed = queryData?.credentialsFailed ?? false;
+  const createUsesCloudCredential = sourceForm.type !== 'azure' || creatingAzureWithCredential;
+  const editUsesCloudCredential = editSourceForm.type !== 'azure' || editingAzureWithCredential;
+  const editNeedsCredentials = editUsesCloudCredential && (
+    (editSourceForm.credential_id || '') !== (sourceToEdit?.credential_id || '') ||
+    (editingAzureWithCredential && editAzureAuthChosen)
+  );
   const inventory = queryData?.inventory ?? null;
   const inputInventories = new Map(
     allInventories.filter((inv) => inv.type !== 'constructed' && inv.id !== inventory?.id)
@@ -726,6 +775,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
       // Input order is precedence, so a reorder is a change too.
       const inputsChanged = 'input_inventory_ids' in changes;
       const saved = await ansibleInventoriesApi.update(inventory.id, changes);
+      void queryClient.invalidateQueries({ queryKey: ['inventories', orgName] });
       // A refetch that fails does not throw and leaves the old page data, which the form would open with.
       const {
         name, description, source_vars, constructed_limit,
@@ -770,6 +820,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
       await ansibleInventoriesApi.update(inventory.id, {
         description: inlineDescription.trim(),
       });
+      void queryClient.invalidateQueries({ queryKey: ['inventories', orgName] });
       await refetch();
       restoreDescriptionFocus.current = true;
       setIsEditingDescription(false);
@@ -800,6 +851,8 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
     setDeleting(true);
     try {
       await ansibleInventoriesApi.delete(inventory.id, { force });
+      void queryClient.invalidateQueries({ queryKey: ['inventories', orgName] });
+      queryClient.removeQueries({ queryKey: inventoryDetailKey });
       toast.success(force ? 'Inventory and all dependent resources deleted' : 'Inventory deleted successfully');
       void Promise.resolve(navigate(`/app/${orgName}/ansible/inventories`));
     } catch (err: unknown) {
@@ -1211,124 +1264,40 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
     }
   };
 
-  const handleSync = async () => {
-    if (!inventoryId || !inventory) return;
+  function finishSyncRequest() {
+    syncRequest.current = null;
+    setSyncing(false);
+    setSyncingSourceId(null);
+  }
 
-    setSyncing(true);
-    try {
-      await ansibleInventoriesApi.sync(inventoryId);
-      toast.success('Inventory sync started');
-
-      // Poll for updated inventory status (sync is async)
-      let pollCount = 0;
-      const maxPolls = 30; // 30 polls * 2 seconds = 60 seconds max
-      const pollInterval = setInterval(() => {
-        void (async () => {
-          pollCount++;
-          try {
-            const refreshed = await ansibleInventoriesApi.get(inventoryId);
-            const updated = getAnsibleInventoryFromJsonApi(refreshed.data);
-
-            // Refetch all data to keep query cache in sync
-            void refetch();
-
-            // If sync is complete (not syncing anymore), stop polling
-            if (updated.last_sync_status && updated.last_sync_status !== 'syncing') {
-              clearInterval(pollInterval);
-              setSyncing(false);
-              if (updated.last_sync_status === 'successful') {
-                const hostCount = updated.last_sync_hosts_discovered ?? 0;
-                if (hostCount > 0) {
-                  toast.success(`Inventory synced successfully - ${hostCount} host${hostCount === 1 ? '' : 's'} discovered`);
-                } else {
-                  toast.warning('Inventory synced successfully but 0 hosts were discovered. Check the inventory plugin configuration and authentication.');
-                }
-              } else if (updated.last_sync_status === 'failed') {
-                toast.error(`Inventory sync failed: ${updated.last_sync_error || 'Unknown error'}`);
-              } else if (updated.last_sync_status === 'canceled') {
-                toast.warning(`Inventory sync canceled: ${updated.last_sync_error || 'no reason recorded'}`);
-              } else {
-                // Fallback for any other status
-                toast.info(`Inventory sync completed with status: ${updated.last_sync_status}`);
-              }
-            } else if (pollCount >= maxPolls) {
-              // Timeout - stop polling
-              clearInterval(pollInterval);
-              setSyncing(false);
-              toast.warning('Sync is taking longer than expected');
-            }
-          } catch (err) {
-            console.warn('Failed to refresh inventory after sync:', err);
-            clearInterval(pollInterval);
-            setSyncing(false);
-          }
-        })();
-      }, 2000); // Poll every 2 seconds
-    } catch (err: unknown) {
-      console.error('Failed to sync inventory:', err);
-      const errorMessage = err instanceof Error ? err.message : 'Failed to sync inventory';
-      toast.error(errorMessage);
-      setSyncing(false);
+  function noteSyncWithoutProgress(pending: NonNullable<typeof syncRequest.current>) {
+    pending.unchangedReads++;
+    if (pending.unchangedReads >= 15) {
+      finishSyncRequest();
+      toast.warning('Sync is taking longer than expected');
     }
-  };
+  }
 
-  const handleSyncSource = async (sourceId: string) => {
-    setSyncingSourceId(sourceId);
+  const handleSync = async (sourceId?: string) => {
+    if (!inventoryId || !inventory) return;
+    if (sourceId) setSyncingSourceId(sourceId);
+    else setSyncing(true);
+
     try {
-      await ansibleInventorySourcesApi.sync(sourceId);
-      toast.success('Sync started');
-
-      // Poll for updated status (sync runs async in the runner)
-      let pollCount = 0;
-      const maxPolls = 30; // 30 polls × 2s = 60s max
-      const pollInterval = setInterval(() => {
-        void (async () => {
-          pollCount++;
-          try {
-            const sourcesRes = await fetchAllPages((page, pageSize) => ansibleInventorySourcesApi.list(inventoryId!, { page, pageSize }));
-            const updatedSources = sourcesRes.items.map(getAnsibleInventorySourceFromJsonApi);
-
-            const syncedSource = updatedSources.find(s => s.id === sourceId);
-            if (syncedSource && syncedSource.status !== 'syncing') {
-              clearInterval(pollInterval);
-              setSyncingSourceId(null);
-
-              // Refetch all data to keep query cache in sync
-              void refetch();
-
-              if (syncedSource.status === 'successful') {
-                const hostCount = syncedSource.hosts_count ?? 0;
-                if (hostCount > 0) {
-                  toast.success(`Source synced - ${hostCount} host${hostCount === 1 ? '' : 's'} discovered`);
-                } else {
-                  toast.warning('Source synced but 0 hosts discovered. Check configuration and authentication.');
-                }
-              } else if (syncedSource.status === 'failed') {
-                toast.error(`Source sync failed: ${syncedSource.last_sync_error || 'Unknown error'}`);
-              } else if (syncedSource.status === 'canceled') {
-                toast.warning(`Source sync canceled: ${syncedSource.last_sync_error || 'no reason recorded'}`);
-              }
-            } else {
-              // Still syncing - refetch to update UI with intermediate state
-              void refetch();
-
-              if (pollCount >= maxPolls) {
-                clearInterval(pollInterval);
-                setSyncingSourceId(null);
-                toast.warning('Sync is taking longer than expected');
-              }
-            }
-          } catch (err) {
-            console.warn('Failed to poll source sync status:', err);
-            clearInterval(pollInterval);
-            setSyncingSourceId(null);
-          }
-        })();
-      }, 2000);
-    } catch (err: unknown) {
-      console.error('Failed to sync inventory source:', err);
-      toast.error(err instanceof Error ? err.message : 'Failed to sync inventory source');
-      setSyncingSourceId(null);
+      if (sourceId) await ansibleInventorySourcesApi.sync(sourceId);
+      else await ansibleInventoriesApi.sync(inventoryId);
+      if (!mounted.current) return;
+      syncRequest.current = {
+        sourceId,
+        previousSync: sourceId ? sources.find(source => source.id === sourceId)?.last_sync_at : inventory.last_sync_at,
+        unchangedReads: 0,
+      };
+      toast.success(sourceId ? 'Sync started' : 'Inventory sync started');
+      await refetch();
+    } catch (error) {
+      if (!mounted.current) return;
+      finishSyncRequest();
+      toast.error(error instanceof Error ? error.message : 'Could not start sync');
     }
   };
 
@@ -1418,8 +1387,10 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
         : withAzureAuth(editSourceForm, editAzureAuthMethod, '');
       // Only a changed timeout is sent: one stored above a maximum that was lowered since would be
       // refused, and with it whatever else is saved.
-      const { config, ...attributes } = withGCPProjects(updateData, editSourceProjects);
-      const baseline = withGCPProjects(openedSourceForm, openedSourceProjects);
+      const { config, ...attributes } = editSourceProjects === openedSourceProjects
+        ? updateData
+        : withGCPProjects(updateData, editSourceProjects);
+      const baseline = openedSourceForm;
       const changes = changedFields<CreateInventorySourceInput>(baseline, attributes);
       if (JSON.stringify(config) !== JSON.stringify(baseline.config)) changes.config = config;
       if (Object.keys(changes).length > 0) await ansibleInventorySourcesApi.update(sourceToEdit.id, changes);
@@ -1463,44 +1434,21 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
     return sourceTypeIconMap[type]?.bg || 'bg-primary/10';
   };
 
-  // Load file content when switching to content tab
-  const loadFileContent = async () => {
-    if (!inventory || !inventory.vcs_connection_id || !inventory.vcs_repository || !inventory.inventory_path) return;
-    
-    setFileContentLoading(true);
-    setFileContentError(null);
-    try {
-      const [owner, repo] = repository.split('/');
-      if (!owner || !repo) {
-        throw new Error('Invalid repository format');
-      }
-      
-      const res = await vcsConnectionsApi.getFileContent(
-        inventory.vcs_connection_id,
-        owner,
-        repo,
-        inventory.inventory_path,
-        inventory.vcs_branch,
-        inventory.vcs_repository_id,
-      );
-      setFileContent(res.content);
-    } catch (err: unknown) {
-      console.error('Failed to load file content:', err);
-      setFileContentError(err instanceof Error ? err.message : 'Failed to load file content');
-    } finally {
-      setFileContentLoading(false);
-    }
-  };
-
-  // Handle tab change
   // The Sources tab goes away with a VCS inventory's last source.
   const shownTab = activeTab === 'sources' && !hasSources ? 'hosts' : activeTab;
-  const handleTabChange = (tab: string) => {
-    setActiveTab(tab);
-    if (tab === 'content' && !fileContent && !fileContentLoading) {
-      void loadFileContent();
-    }
-  };
+  const { data: fileContent = null, isLoading: fileContentLoading, error: fileContentError, refetch: refetchFile } = useQuery({
+    queryKey: ['inventory-file', inventoryId, inventory?.vcs_connection_id, inventory?.vcs_repository_id,
+      repository, inventory?.vcs_branch, inventory?.inventory_path, inventory?.last_sync_at],
+    enabled: shownTab === 'content' && !!inventory?.vcs_connection_id && !!repository && !!inventory.inventory_path,
+    queryFn: async () => {
+      const [owner, repo] = repository.split('/');
+      if (!owner || !repo) throw new Error('Invalid repository format');
+      const file = await vcsConnectionsApi.getFileContent(
+        inventory!.vcs_connection_id!, owner, repo, inventory!.inventory_path!, inventory!.vcs_branch, inventory!.vcs_repository_id,
+      );
+      return file.content;
+    },
+  });
 
   // Resolve the VCS connection for this inventory (needed for provider-aware URLs)
   const inventoryVcsConn = vcsConnections.find(c => c.id === inventory?.vcs_connection_id);
@@ -1556,6 +1504,9 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
 
   return (
     <Page>
+      {loadError && (
+        <ReadError message="Could not refresh inventory" retry={() => { void refetch(); }} fetching={loadFetching} />
+      )}
       <PageHeader
         backTo={{ to: `/app/${orgName}/ansible/inventories`, label: 'Back to inventories' }}
         title={inventory.name}
@@ -1926,8 +1877,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
           inventoryPath={inventory.inventory_path ?? ''} onClose={() => { setEditRepositoryOpen(false); }}
           onSave={async source => {
             await ansibleInventoriesApi.update(inventory.id, source);
-            setFileContent(null);
-            setFileContentError(null);
+            void queryClient.invalidateQueries({ queryKey: ['inventory-file', inventoryId] });
             await queryClient.invalidateQueries({ queryKey: inventoryDetailKey });
             toast.success('Repository updated');
           }} />
@@ -1936,7 +1886,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
 
       {/* Unified bar: view selector (tabs carry the counts) + Type / Last Sync info + the
           contextual Add action - folds the old stat-card grid and the separate tab row into one. */}
-      <Tabs value={shownTab} onValueChange={handleTabChange} className="space-y-4">
+      <Tabs value={shownTab} onValueChange={setActiveTab} className="space-y-4">
         <SectionSelectorBar
           phoneGrid
           info={
@@ -1986,7 +1936,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                         title="Sync completed with warnings - view in the Syncs tab"
                         aria-label="Sync completed with warnings - view in the Syncs tab"
                         className="cursor-pointer shrink-0"
-                        onClick={() => { handleTabChange('syncs'); }}
+                        onClick={() => { setActiveTab('syncs'); }}
                       >
                         <AlertCircle className="h-4 w-4 text-amber-500" />
                       </button>
@@ -2018,7 +1968,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                   title="Last sync completed with warnings - view in the Syncs tab"
                   aria-label="Last sync completed with warnings - view in the Syncs tab"
                   className="cursor-pointer shrink-0"
-                  onClick={() => { handleTabChange('syncs'); }}
+                  onClick={() => { setActiveTab('syncs'); }}
                 >
                   <AlertCircle className="h-4 w-4 text-amber-500" />
                 </button>
@@ -2839,11 +2789,11 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                   <div className="text-center py-12">
                     <AlertCircle className="h-12 w-12 mx-auto mb-4 text-destructive" />
                     <h3 className="text-lg font-semibold">Failed to Load Content</h3>
-                    <p className="text-muted-foreground">{fileContentError}</p>
+                    <p className="text-muted-foreground">{fileContentError.message}</p>
                     <Button
                       variant="outline"
                       size="sm"
-                      onClick={() => { void loadFileContent(); }}
+                      onClick={() => { void refetchFile(); }}
                       className="mt-4"
                     >
                       <RefreshCw className="h-4 w-4 mr-2" />
@@ -3006,7 +2956,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                     )}
 
                     {/* Cloud Credential (shown for non-Azure, or Azure with credential auth) */}
-                    {!(sourceForm.type === 'azure' && azureAuthMethod !== 'credential') && (
+                    {createUsesCloudCredential && (
                       <div className="space-y-2">
                         <Label htmlFor="source-credential">Cloud Credential</Label>
                         <Select disabled={credentialsFailed}
@@ -3014,7 +2964,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                           onValueChange={(value) => setSourceForm({ ...sourceForm, credential_id: value === 'none' ? undefined : value })}
                         >
                           <SelectTrigger id="source-credential">
-                            <SelectValue placeholder={creatingAzureWithCredential ? 'Select an Azure credential' : 'Select credential (optional)'} />
+                            <SelectValue placeholder={creatingAzureWithCredential ? 'Select an Azure credential' : 'Select credential (optional)'}>{credentialsFailed ? 'Credentials unavailable' : undefined}</SelectValue>
                           </SelectTrigger>
                           <SelectContent>
                             {!creatingAzureWithCredential && <SelectItem value="none">None (use environment)</SelectItem>}
@@ -3032,9 +2982,9 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                           </SelectContent>
                         </Select>
                         {credentialsFailed && (
-                          <ReadError message="Cloud credentials could not be loaded" retry={() => { void refetch(); }} />
+                          <ReadError message="Cloud credentials could not be loaded" retry={() => { void refetch(); }} fetching={loadFetching} />
                         )}
-                        {!creatingAzureWithCredential && (
+                        {!credentialsFailed && !creatingAzureWithCredential && (
                           <FieldHint size="sm">Select a cloud credential or leave empty to use environment variables.</FieldHint>
                         )}
                       </div>
@@ -3127,7 +3077,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                       ramp="app"
                       className="w-auto px-4 py-2"
                       onClick={() => { void handleAddSource(); }}
-                      disabled={addingSource || (sourceForm.type === 'gcp' && !sourceProjects.trim())}
+                      disabled={addingSource || (createUsesCloudCredential && credentialsFailed) || (sourceForm.type === 'gcp' && !sourceProjects.trim())}
                     >
                       {addingSource && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                       Add Source
@@ -3202,8 +3152,8 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                         <Button
                           variant="outline"
                           size="sm"
-                          onClick={() => { void handleSyncSource(source.id); }}
-                          disabled={syncingSourceId === source.id || source.status === 'syncing'}
+                          onClick={() => { void handleSync(source.id); }}
+                          disabled={syncing || !!syncingSourceId || source.status === 'syncing'}
                         >
                           {syncingSourceId === source.id || source.status === 'syncing' ? (
                             <Loader2 className="h-4 w-4 animate-spin" />
@@ -3502,7 +3452,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
             )}
 
             {/* Cloud Credential (shown for non-Azure, or Azure with credential auth) */}
-            {!(editSourceForm.type === 'azure' && editAzureAuthMethod !== 'credential') && (
+            {editUsesCloudCredential && (
               <div className="space-y-2">
                 <Label htmlFor="edit-source-credential">Cloud Credential</Label>
                 <Select disabled={credentialsFailed}
@@ -3510,7 +3460,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                   onValueChange={(value) => setEditSourceForm({ ...editSourceForm, credential_id: value === 'none' ? '' : value })}
                 >
                   <SelectTrigger id="edit-source-credential">
-                    <SelectValue placeholder={editingAzureWithCredential ? 'Select an Azure credential' : 'Select credential (optional)'} />
+                    <SelectValue placeholder={editingAzureWithCredential ? 'Select an Azure credential' : 'Select credential (optional)'}>{credentialsFailed ? 'Credentials unavailable' : undefined}</SelectValue>
                   </SelectTrigger>
                   <SelectContent>
                     {!editingAzureWithCredential && <SelectItem value="none">None (use environment)</SelectItem>}
@@ -3528,7 +3478,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                   </SelectContent>
                 </Select>
                 {credentialsFailed && (
-                  <ReadError message="Cloud credentials could not be loaded" retry={() => { void refetch(); }} />
+                  <ReadError message="Cloud credentials could not be loaded" retry={() => { void refetch(); }} fetching={loadFetching} />
                 )}
               </div>
             )}
@@ -3683,7 +3633,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
               ramp="app"
               className="w-auto px-4 py-2"
               onClick={() => { void handleUpdateSource(); }}
-              disabled={editingSource || (editSourceForm.type === 'gcp' && !editSourceProjects.trim())}
+              disabled={editingSource || (editNeedsCredentials && credentialsFailed) || (editSourceForm.type === 'gcp' && !editSourceProjects.trim())}
             >
               {editingSource && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Save Changes

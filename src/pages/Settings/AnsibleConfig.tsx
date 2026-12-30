@@ -6,6 +6,7 @@ import { useParams } from 'react-router-dom';
 import { FileText, Save, Trash2, Loader2, Building2, FolderKanban, Info, Terminal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
+import { ReadError } from '@/components/layout/ReadError';
 import { Page, PageDialogContent } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { dangerOutline } from '@/lib/surfaces';
@@ -18,6 +19,7 @@ import {
   projectsApi,
 } from '@/api/client';
 import { ansibleConfigApi, type AnsibleConfig } from '@/api/ansible';
+import { hasStatus } from '@/lib/apiError';
 import { toast } from '@/lib/toast';
 import {
   Dialog,
@@ -78,7 +80,11 @@ type ConfigResponse = Awaited<ReturnType<typeof ansibleConfigApi.getByOrganizati
 
 async function loadConfig(request: Promise<ConfigResponse>, parse: (response: ConfigResponse) => AnsibleConfig) {
   try {
-    const config = parse(await request);
+    const response = await request;
+    if (typeof response.data?.attributes?.['config-content'] !== 'string') {
+      throw new Error('The configuration response has no content.');
+    }
+    const config = parse(response);
     return { config, canWrite: !config.masked };
   } catch (error) {
     const missing = error instanceof Error ? error as Error & { status?: number; meta?: { 'can-write'?: unknown } } : null;
@@ -115,7 +121,7 @@ export default function AnsibleConfiguration() {
   // that wrote them into component state and returned nothing left the cache empty, so a second
   // mount inside the stale window fetched nothing and showed both inputs blank (#896).
   const orgSettingsQueryKey = ['ansibleOrgRetention', orgName];
-  const { data: orgSettings } = useQuery({
+  const orgSettingsQuery = useQuery({
     queryKey: orgSettingsQueryKey,
     queryFn: async (): Promise<OrgAnsibleSettings> => {
       const org = await organizationsApi.get(orgName!);
@@ -126,6 +132,12 @@ export default function AnsibleConfiguration() {
     },
     enabled: !!orgName,
   });
+
+  const orgSettings = orgSettingsQuery.data;
+  const orgSettingsLoadFailed = orgSettingsQuery.isLoadingError
+    || hasStatus(orgSettingsQuery.error, 401)
+    || hasStatus(orgSettingsQuery.error, 403);
+  const retryOrgSettings = () => { void orgSettingsQuery.refetch(); };
 
   // Each input shows the user's unsaved edit while there is one, and the stored value otherwise.
   // A save writes the stored value into the cache and drops the edit, each field on its own, so
@@ -138,7 +150,7 @@ export default function AnsibleConfiguration() {
   const adhocDirty = adhocDraft !== null;
 
   const handleSaveAdhocModules = async () => {
-    if (!orgName) return;
+    if (!orgName || !orgSettings) return;
     setSavingAdhoc(true);
     try {
       await organizationsApi.update(orgName, {
@@ -160,7 +172,7 @@ export default function AnsibleConfiguration() {
   };
 
   const handleSaveRetention = async () => {
-    if (!orgName || retentionDays === '') return;
+    if (!orgName || !orgSettings || retentionDays === '') return;
     setSavingRetention(true);
     try {
       await organizationsApi.update(orgName, {
@@ -470,6 +482,10 @@ export default function AnsibleConfiguration() {
             </CardContent>
           </Card>
 
+          {orgSettingsQuery.isRefetchError && !orgSettingsLoadFailed && (
+            <ReadError message="Could not refresh Ansible settings" retry={retryOrgSettings} fetching={orgSettingsQuery.isFetching} />
+          )}
+
           {/* Job retention */}
           <Card className="mt-4">
             <CardHeader>
@@ -483,34 +499,40 @@ export default function AnsibleConfiguration() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2">
-              <div className="flex items-end gap-3">
-                <div className="space-y-2">
-                  <Label htmlFor="retention-days">Retention (days)</Label>
-                  <Input
-                    id="retention-days"
-                    type="number"
-                    min="0"
-                    className="w-40"
-                    aria-describedby="retention-days-hint"
-                    value={retentionDays}
-                    onChange={(e) => { setRetentionDraft(e.target.value); }}
-                  />
-                </div>
-                <GradientButton
-                  ramp="app" emphasis="secondary"
-                  className="w-auto"
-                  onClick={() => { void handleSaveRetention(); }}
-                  disabled={savingRetention || !retentionDirty || retentionDays === ''}
-                >
-                  {savingRetention ? (
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  ) : (
-                    <Save className="h-4 w-4 mr-2" />
-                  )}
-                  Save
-                </GradientButton>
-              </div>
-              <FieldHint size="sm" id="retention-days-hint">0 = keep jobs forever.</FieldHint>
+              {orgSettingsLoadFailed ? (
+                <ReadError message="Could not load the job retention" retry={retryOrgSettings} fetching={orgSettingsQuery.isFetching} />
+              ) : orgSettings && (
+                <>
+                  <div className="flex items-end gap-3">
+                    <div className="space-y-2">
+                      <Label htmlFor="retention-days">Retention (days)</Label>
+                      <Input
+                        id="retention-days"
+                        type="number"
+                        min="0"
+                        className="w-40"
+                        aria-describedby="retention-days-hint"
+                        value={retentionDays}
+                        onChange={(e) => { setRetentionDraft(e.target.value); }}
+                      />
+                    </div>
+                    <GradientButton
+                      ramp="app" emphasis="secondary"
+                      className="w-auto"
+                      onClick={() => { void handleSaveRetention(); }}
+                      disabled={savingRetention || !retentionDirty || retentionDays === ''}
+                    >
+                      {savingRetention ? (
+                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      ) : (
+                        <Save className="h-4 w-4 mr-2" />
+                      )}
+                      Save
+                    </GradientButton>
+                  </div>
+                  <FieldHint size="sm" id="retention-days-hint">0 = keep jobs forever.</FieldHint>
+                </>
+              )}
             </CardContent>
           </Card>
 
@@ -528,31 +550,37 @@ export default function AnsibleConfiguration() {
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-2">
-              <div className="flex items-end gap-3">
-                <div className="space-y-2 flex-1">
-                  <Label htmlFor="adhoc-modules">Allowed modules</Label>
-                  <Input
-                    id="adhoc-modules"
-                    placeholder="command,shell,ping,setup,..."
-                    value={adhocModules}
-                    onChange={(e) => { setAdhocDraft(e.target.value); }}
-                    mono
-                  />
-                </div>
-                <GradientButton
-                  ramp="app" emphasis="secondary"
-                  className="w-auto"
-                  onClick={() => { void handleSaveAdhocModules(); }}
-                  disabled={savingAdhoc || !adhocDirty}
-                >
-                  {savingAdhoc ? (
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                  ) : (
-                    <Save className="h-4 w-4 mr-2" />
-                  )}
-                  Save
-                </GradientButton>
-              </div>
+              {orgSettingsLoadFailed ? (
+                <ReadError message="Could not load the ad hoc module allowlist" retry={retryOrgSettings} fetching={orgSettingsQuery.isFetching} />
+              ) : orgSettings && (
+                <>
+                  <div className="flex items-end gap-3">
+                    <div className="space-y-2 flex-1">
+                      <Label htmlFor="adhoc-modules">Allowed modules</Label>
+                      <Input
+                        id="adhoc-modules"
+                        placeholder="command,shell,ping,setup,..."
+                        value={adhocModules}
+                        onChange={(e) => { setAdhocDraft(e.target.value); }}
+                        mono
+                      />
+                    </div>
+                    <GradientButton
+                      ramp="app" emphasis="secondary"
+                      className="w-auto"
+                      onClick={() => { void handleSaveAdhocModules(); }}
+                      disabled={savingAdhoc || !adhocDirty}
+                    >
+                      {savingAdhoc ? (
+                        <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                      ) : (
+                        <Save className="h-4 w-4 mr-2" />
+                      )}
+                      Save
+                    </GradientButton>
+                  </div>
+                </>
+              )}
             </CardContent>
           </Card>
         </TabsContent>

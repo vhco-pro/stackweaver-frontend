@@ -1,7 +1,7 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { projectsApi, teamAccessApi, workspacesApi } from '@/api/client';
@@ -114,7 +114,7 @@ it('opens and scrolls to the Team access section by project ID', async () => {
 
 it('does not request team access when the project read is refused', async () => {
   vi.mocked(teamAccessApi.list).mockClear();
-  vi.mocked(projectsApi.get).mockRejectedValue(new Error('Forbidden'));
+  vi.mocked(projectsApi.get).mockRejectedValue(Object.assign(new Error('Forbidden'), { status: 403 }));
   show();
   expect(await screen.findByText('Project not found')).toBeVisible();
   expect(vi.mocked(teamAccessApi.list)).not.toHaveBeenCalled();
@@ -126,4 +126,22 @@ it('shows Team access to a project reader who cannot list organization Ansible r
   expect(await screen.findByRole('region', { name: 'Granted here' })).toBeVisible();
   expect(screen.getByText('Some Ansible resources are hidden because of your access.')).toBeVisible();
   expect(screen.queryByRole('button', { name: 'Add team' })).not.toBeInTheDocument();
+});
+
+
+it('keeps the project available when an Ansible list cannot load', async () => {
+  vi.mocked(ansibleCredentialsApi.list).mockRejectedValueOnce(Object.assign(new Error('Unavailable'), { status: 503 }));
+  show();
+  expect(await screen.findByRole('heading', { name: 'core' })).toBeVisible();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load project credentials');
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await waitFor(() => { expect(screen.queryByRole('alert')).not.toBeInTheDocument(); });
+});
+
+it('offers a retry when a temporary error prevents reading the project', async () => {
+  vi.mocked(projectsApi.get).mockRejectedValueOnce(Object.assign(new Error('Unavailable'), { status: 503 }));
+  show();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load project');
+  fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByRole('heading', { name: 'core' })).toBeVisible();
 });

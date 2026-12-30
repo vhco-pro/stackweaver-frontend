@@ -82,15 +82,7 @@ const successfulApply = [
 
 function storedState(statuses: Record<string, string>): NonNullable<ViewerProps['applyState']> {
   const resources = Object.entries(statuses).map(([address, status]) => ({ address, status, action: 'create' }));
-  return {
-    resources,
-    summary: {
-      additions: resources.filter((r) => r.status === 'completed').length,
-      changes: 0,
-      destructions: 0,
-      failed: resources.filter((r) => r.status === 'failed').length,
-    },
-  };
+  return { resources };
 }
 
 function setup(props: Partial<ViewerProps>) {
@@ -231,7 +223,7 @@ describe('ApplyOutputViewer: a run that finishes while its page is open', () => 
     ['is empty', storedState({})],
   ])('shows every resource completed when the stored state %s', (_, applyState) => {
     const { rerender } = render(viewer({ isApplying: true, applyState, logs: 'terraform_data.first: Creating...\n' }));
-    rerender(viewer({ isApplied: true, applyState, logs: successfulApply }));
+    rerender(viewer({ isApplied: true, applyState, logs: 'Apply complete! Resources: 2 added, 0 changed, 0 destroyed.' }));
     expect(statuses()).toEqual(done);
   });
 
@@ -294,4 +286,80 @@ describe('ApplyOutputViewer: an apply whose plan only moves or imports resources
 
     expect(screen.getByText('No resources were modified')).toBeInTheDocument();
   });
+});
+
+it('updates a replacement with an indexed address as each complete lifecycle line arrives', () => {
+  const address = 'module.net.terraform_data.route["10.0.0.0/16"]';
+  const planOutput = { resource_changes: [{ address, change: { actions: ['create', 'delete'] } }] };
+  const view = (logs: string) => <RunDisplayPreferencesProvider>
+    <ApplyOutputViewer logs={logs} planOutput={planOutput} isApplied={false} isApplying />
+  </RunDisplayPreferencesProvider>;
+  const { container, rerender } = render(view(`${address}: Creating...\n${address}: Creation complete aft`));
+  const row = () => container.querySelector('[data-resource-address]');
+  expect(row()).toHaveAttribute('data-resource-status', 'applying');
+  const created = `${address}: Creating...\n${address}: Creation complete after 0s [id=new]\n`;
+  rerender(view(created));
+  expect(row()).toHaveAttribute('data-resource-status', 'applying');
+  rerender(view(created + `${address} (deposed object deadbeef): Destruction complete after 0s\n`));
+  expect(row()).toHaveAttribute('data-resource-status', 'completed');
+  expect(screen.getByText('Replaced')).toBeVisible();
+});
+
+it('uses stored rows when the plan has no values and ignores a partial log line', () => {
+  const { container } = render(<RunDisplayPreferencesProvider>
+    <ApplyOutputViewer logs={'terraform_data.first: Creating...\nterraform_data.first: Creation complete after 0s [id=par'}
+      isApplied={false} isApplying applyState={storedState({
+        'terraform_data.first': 'pending', 'terraform_data.stored_only': 'completed',
+      })} />
+  </RunDisplayPreferencesProvider>);
+  expect(container.querySelector('[data-resource-address="terraform_data.first"]')).toHaveAttribute('data-resource-status', 'applying');
+  expect(container.querySelector('[data-resource-address="terraform_data.stored_only"]')).toHaveAttribute('data-resource-status', 'completed');
+});
+
+it('keeps an indexed diagnostic on its exact row even when the file names the unindexed resource', () => {
+  const first = 'module.net.terraform_data.item["a,b"]';
+  const second = 'module.other.terraform_data.item["a,b"]';
+  setup({
+    planOutput: { resource_changes: [first, second].map(address => ({ address, change: { actions: ['create'] } })) },
+    isFailed: true,
+    logs: ['╷', '│ Error: local-exec provisioner error', `│   with ${first},`,
+      '│   on main.tf line 2, in resource "terraform_data" "item":', '╵'].join('\n'),
+  });
+  expect(statuses()).toEqual({ [first]: 'failed', [second]: 'pending' });
+});
+
+it.each([true, false])('keeps distinct protected resource progress with plan indexes %s', (indexed) => {
+  const address = 'terraform_data.example[…]';
+  setup({
+    logs: 'Execution failed.',
+    isFailed: true,
+    planOutput: { resource_changes: [0, 1, 2].map(resource_index => ({
+      address, resource_index, change: { actions: ['create'] },
+    })) },
+    applyState: { resources: [
+      { address, action: 'create', status: 'failed', ...(indexed && { resource_index: 1 }) },
+      { address, action: 'create', status: 'completed', ...(indexed && { resource_index: 0 }) },
+    ] },
+  });
+  expect(screen.getByText('Added').parentElement).toHaveTextContent('1');
+  expect(screen.getByText('Failed', { selector: 'span.text-muted-foreground' }).parentElement).toHaveTextContent('1');
+  if (indexed) {
+    const cards = document.querySelectorAll(`[data-resource-address="${address}"]`);
+    expect(Array.from(cards, card => card.getAttribute('data-resource-status'))).toEqual(['completed', 'failed', 'pending']);
+    expect(screen.getByText('Not started')).toBeVisible();
+  } else {
+    expect(screen.queryByText(address)).not.toBeInTheDocument();
+    expect(screen.getByText('Progress for 3 resources with hidden instance keys')).toBeVisible();
+    expect(screen.getByText('1 completed · 1 failed · 1 not started')).toBeVisible();
+  }
+});
+
+it('matches a literal mask inside an unprotected instance key', () => {
+  const address = 'terraform_data.example["literal[…]key"]';
+  setup({
+    planOutput: { resource_changes: [{ address, change: { actions: ['create'] } }] },
+    applyState: { resources: [{ address, status: 'completed', action: 'create' }] },
+  });
+
+  expect(statuses()).toEqual({ [address]: 'completed' });
 });

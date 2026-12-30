@@ -7,7 +7,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ansibleHostsApi,
@@ -22,6 +22,8 @@ import { agentPoolsApi, variableSetsApi, type AgentPool } from '@/api/client';
 import { effectiveSettingsApi } from '@/api/runPlacement';
 import type { JsonApiResource } from '@/utils/jsonapi';
 import { identityBindingOptions } from '@/test/identityBindings';
+import { toast } from '@/lib/toast';
+import JobDetail from './JobDetail';
 import JobTemplateDetail from './JobTemplateDetail';
 
 vi.mock('@/api/ansible', () => ({
@@ -37,7 +39,7 @@ vi.mock('@/api/ansible', () => ({
     updateVariable: vi.fn(),
     deleteVariable: vi.fn(),
   },
-  ansibleJobsApi: { listByOrganization: vi.fn(), listByProject: vi.fn(), get: vi.fn() },
+  ansibleJobsApi: { listByOrganization: vi.fn(), listByProject: vi.fn(), get: vi.fn(), getEvents: vi.fn(), cancel: vi.fn(), relaunch: vi.fn() },
   ansibleLaunchPoolsApi: { forProject: vi.fn() },
   ansiblePlaybooksApi: { get: vi.fn(), listByOrganization: vi.fn() },
   ansibleInventoriesApi: { get: vi.fn(), list: vi.fn() },
@@ -213,6 +215,11 @@ function serve() {
   vi.mocked(effectiveSettingsApi.get).mockImplementation(() => Promise.resolve(effective));
 }
 
+function BrowserBack() {
+  const navigate = useNavigate();
+  return <button onClick={() => { void navigate(-1); }}>Browser Back</button>;
+}
+
 function renderPage(search = '') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
   return render(
@@ -220,6 +227,7 @@ function renderPage(search = '') {
       <MemoryRouter initialEntries={[`/app/acme/ansible/job-templates/tpl-1${search}`]}>
         <Routes>
           <Route path="/app/:orgName/ansible/job-templates/:templateId" element={<JobTemplateDetail />} />
+          <Route path="/app/:orgName/ansible/jobs/:jobId" element={<><BrowserBack /><JobDetail /></>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -241,6 +249,50 @@ beforeEach(() => {
     run_timeout: { value: 3600, level: 'organization' },
   };
   serve();
+});
+
+it.each([
+  { action: 'Cancel job', initialStatus: 'pending', changedId: 'job-1', changedStatus: 'canceled', toastMessage: 'Job canceled successfully' },
+  { action: 'Relaunch', initialStatus: 'successful', changedId: 'job-2', changedStatus: 'pending', toastMessage: 'Job relaunched successfully' },
+])('refreshes recent template jobs after $action from the job detail', async ({ action, initialStatus, changedId, changedStatus, toastMessage }) => {
+  template = templateResource({ 'recent-runs': [] });
+  const original = {
+    ...job('job-1', initialStatus, 10, { 'job-type': 'run' }),
+    relationships: {
+      template: { data: { id: 'tpl-1', type: 'ansible-job-templates' } },
+      playbook: { data: { id: 'pb-1', type: 'ansible-playbooks' } },
+      project: { data: { id: 'proj-1', type: 'projects' } },
+    },
+  };
+  const changed = { ...original, id: changedId, attributes: { ...original.attributes, status: changedStatus } };
+  jobs = [original];
+  vi.mocked(ansibleJobsApi.get).mockImplementation((id) => Promise.resolve({ data: jobs.find((entry) => entry.id === id)! }));
+  vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
+  vi.mocked(ansibleJobsApi.cancel).mockImplementation(() => {
+    jobs = [changed];
+    return Promise.resolve({ data: changed });
+  });
+  vi.mocked(ansibleJobsApi.relaunch).mockImplementation(() => {
+    jobs = [changed, original];
+    return Promise.resolve({ data: changed });
+  });
+
+  renderPage();
+  const user = userEvent.setup();
+  const row = await screen.findByTestId('recent-job-job-1');
+  expect(within(row).getByText(initialStatus, { exact: false })).toBeInTheDocument();
+  await user.click(within(row).getByRole('link', { name: 'nightly patch job-1' }));
+  await user.click(await screen.findByRole('button', { name: action }));
+  await waitFor(() => { expect(toast.success).toHaveBeenCalledWith(toastMessage); });
+  await screen.findByRole('link', { name: 'Back to jobs' });
+  await user.click(screen.getByRole('button', { name: 'Browser Back' }));
+  if (action === 'Relaunch') {
+    await user.click(screen.getByRole('button', { name: 'Browser Back' }));
+  }
+  await waitFor(() => {
+    const returnedRow = screen.getByTestId(`recent-job-${changedId}`);
+    expect(within(returnedRow).getByText(changedStatus, { exact: false })).toBeInTheDocument();
+  });
 });
 
 describe('job template identity binding options', () => {
@@ -585,6 +637,28 @@ describe('schedules against an API that ignores the filter (AC-09)', () => {
 });
 
 describe('variables management (AC-03)', () => {
+  it('saves a sensitive template variable with its pasted line breaks', async () => {
+    const user = userEvent.setup();
+    const certificate = 'certificate header\ncertificate data\n';
+    vi.mocked(ansibleJobTemplatesApi.createVariable).mockResolvedValue({} as never);
+    renderPage();
+    await loaded();
+    await user.click(screen.getByRole('tab', { name: /Variables/ }));
+    await user.click(await screen.findByRole('button', { name: /^Add variable$/i }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Add Template Variable' }));
+    await user.type(dialog.getByLabelText('Key'), 'CERT');
+    await user.click(dialog.getByRole('checkbox', { name: /^Sensitive/ }));
+    await user.click(dialog.getByLabelText('Value'));
+    await user.paste(certificate);
+    expect(dialog.getByLabelText('Value')).toHaveAttribute('type', 'password');
+    await user.click(dialog.getByRole('button', { name: 'Create' }));
+    await waitFor(() => {
+      expect(ansibleJobTemplatesApi.createVariable).toHaveBeenCalledWith('tpl-1', expect.objectContaining({
+        key: 'CERT', value: certificate, sensitive: true,
+      }));
+    });
+  });
+
   it('refetches the preview after a template variable is deleted', async () => {
     const user = userEvent.setup();
     vi.mocked(ansibleJobTemplatesApi.effectiveVariables).mockResolvedValue({

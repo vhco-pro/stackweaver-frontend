@@ -159,7 +159,7 @@ function parsePlainTextErrors(logs: string): ParsedError[] {
     
     // Match "with" line: "with data.proxmox_virtual_environment_version.version,"
     if (line.includes('with ') && line.includes(',')) {
-      const withMatch = line.match(/with\s+(.+?),/);
+      const withMatch = line.match(/^with\s+(.+),\s*$/);
       if (withMatch && !currentError.resource) {
         currentError.resource = withMatch[1] || undefined;
       }
@@ -174,7 +174,7 @@ function parsePlainTextErrors(logs: string): ParsedError[] {
         currentError.line = parseInt(locationMatch[2] || '0', 10) || undefined;
         // Extract resource from "in resource "type" "name"" or "in data "type" "name"" format
         const resourceMatch = locationMatch[3]?.match(/(?:resource|data)\s+"([^"]+)"\s+"([^"]+)"/);
-        if (resourceMatch) {
+        if (resourceMatch && !currentError.resource) {
           currentError.resource = `${resourceMatch[1]}.${resourceMatch[2]}`;
         } else if (locationMatch[3] && !currentError.resource) {
           currentError.resource = locationMatch[3];

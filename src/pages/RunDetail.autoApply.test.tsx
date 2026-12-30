@@ -33,6 +33,8 @@ function showRun(attributes: Record<string, unknown>, refetch = vi.fn()) {
       logs: null,
       planLogs: null,
       applyState: null,
+      applyLogComplete: false,
+      applyDrainExpired: false,
       runQuery: idle, plan: idle, planLog: idle, apply: idle, applyLog: idle,
       loading: false,
       refetch,

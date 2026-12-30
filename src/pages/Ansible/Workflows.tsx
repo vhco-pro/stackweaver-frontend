@@ -3,7 +3,7 @@
 import { fetchAllPages } from '@/lib/pagination';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { usePermissions } from '@/hooks/usePermissions';
 import {
@@ -342,17 +342,14 @@ export default function Workflows() {
                 {filteredWorkflows.map((workflow) => (
                   <TableRow key={workflow.id}>
                     <TableCell>
-                      <Link 
-                        to={`/${selectedOrg}/ansible/workflows/${workflow.id}`}
-                        className="flex flex-col hover:text-primary max-sm:min-h-11 max-sm:justify-center"
-                      >
+                      <div className="flex flex-col">
                         <span className="font-medium">{workflow.name}</span>
                         {workflow.description && (
                           <span className="text-sm text-muted-foreground line-clamp-1">
                             {workflow.description}
                           </span>
                         )}
-                      </Link>
+                      </div>
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1">

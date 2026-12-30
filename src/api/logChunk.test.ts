@@ -78,3 +78,10 @@ describe('parseLogChunk', () => {
     expect(c1.text + c2.text).toBe(body);
   });
 });
+
+it('re-reads a split UTF-8 character from its first byte', () => {
+  const bytes = new TextEncoder().encode('a€b\x03');
+  const first = parseLogChunk(bytes.subarray(0, 3));
+  expect(first).toEqual({ text: 'a', bytes: 1, done: false });
+  expect(parseLogChunk(bytes.subarray(first.bytes))).toEqual({ text: '€b', bytes: 5, done: true });
+});

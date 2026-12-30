@@ -2,12 +2,16 @@
 
 import { type ReactNode } from 'react';
 import { PhaseBox } from './PhaseBox';
+import { planCounts, type PhaseCounts } from './phaseSummary';
 import type { Run } from '@/api/client';
 
 interface UnifiedPhaseTimelineProps {
   run: Run;
   planOutput?: Record<string, unknown> | null;
   applyOutput?: string | null;
+  applySummary?: PhaseCounts;
+  collapsedApplyContent?: (expand: () => void) => ReactNode;
+  onApplyCollapse?: () => void;
   planOutputLoading?: boolean;
   applyOutputLoading?: boolean;
   isApplyStarting?: boolean;
@@ -37,6 +41,9 @@ interface UnifiedPhaseTimelineProps {
 export function UnifiedPhaseTimeline({
   run,
   planOutput,
+  applySummary,
+  collapsedApplyContent,
+  onApplyCollapse,
   applyOutput, // Required by interface but not used
   planOutputLoading = false, // Required by interface but not used
   applyOutputLoading = false, // Required by interface but not used
@@ -73,6 +80,7 @@ export function UnifiedPhaseTimeline({
   const canceled = run.status === 'canceled' || run.status === 'force_canceled';
   const discarded = run.status === 'discarded';
   const applyStarted = applyingAt !== undefined;
+  const planSummary = plannedAt ? planCounts(planOutput) : undefined;
 
   // Determine Plan Phase status and title. planned-at is set the moment the plan finishes, so a
   // plan with it is finished whatever happened to the run afterwards.
@@ -223,6 +231,7 @@ export function UnifiedPhaseTimeline({
             title={getPlanPhaseProps().title}
             timestamp={getPlanPhaseProps().timestamp}
             status={getPlanPhaseProps().status}
+            summary={planSummary}
             defaultExpanded={getPlanPhaseDefaultExpanded()}
             collapsible={isPlanPhaseCollapsible()}
             actionButtons={renderActionButtons()}
@@ -248,6 +257,9 @@ export function UnifiedPhaseTimeline({
                   title={getApplyPhaseProps().title}
                   timestamp={getApplyPhaseProps().timestamp}
                   status={getApplyPhaseProps().status}
+                  summary={applySummary}
+                  collapsedContent={collapsedApplyContent}
+                  onCollapse={onApplyCollapse}
                   defaultExpanded={getApplyPhaseDefaultExpanded()}
                   collapsible={true}
                   showConnectionLine={false}
@@ -276,6 +288,7 @@ export function UnifiedPhaseTimeline({
             title={getPlanPhaseProps().title}
             timestamp={getPlanPhaseProps().timestamp}
             status={getPlanPhaseProps().status}
+            summary={planSummary}
             defaultExpanded={getPlanPhaseDefaultExpanded()}
             collapsible={isPlanPhaseCollapsible()}
             showConnectionLine={false}
@@ -301,6 +314,7 @@ export function UnifiedPhaseTimeline({
             title={getPlanPhaseProps().title}
             timestamp={getPlanPhaseProps().timestamp}
             status={getPlanPhaseProps().status}
+            summary={planSummary}
             defaultExpanded={getPlanPhaseDefaultExpanded()}
             collapsible={isPlanPhaseCollapsible()}
             actionButtons={renderActionButtons()}
@@ -323,6 +337,9 @@ export function UnifiedPhaseTimeline({
                   title={getApplyPhaseProps().title}
                   timestamp={getApplyPhaseProps().timestamp}
                   status={getApplyPhaseProps().status}
+                  summary={applySummary}
+                  collapsedContent={collapsedApplyContent}
+                  onCollapse={onApplyCollapse}
                   defaultExpanded={getApplyPhaseDefaultExpanded()}
                   collapsible={true}
                   showConnectionLine={false}

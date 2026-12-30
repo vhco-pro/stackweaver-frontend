@@ -12,6 +12,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Settings from './Settings';
 
 const platform = vi.hoisted(() => ({ isSiteAdmin: false }));
+const grants = vi.hoisted(() => ({ workspaces: true, runTasks: false }));
 
 vi.mock('@/hooks/usePlatformAdmin', () => ({
   usePlatformAdmin: () => ({
@@ -24,7 +25,7 @@ vi.mock('@/hooks/usePlatformAdmin', () => ({
 }));
 
 vi.mock('@/hooks/usePermissions', () => ({
-  usePermissions: () => ({ canManageWorkspaces: true }),
+  usePermissions: () => ({ canManageWorkspaces: grants.workspaces, permissions: { 'org:manage-run-tasks': grants.runTasks } }),
 }));
 
 // By default no session email, so the hub's membership and agent-pool probes stay disabled.
@@ -43,6 +44,8 @@ vi.mock('@/api/client', () => ({
 let client: QueryClient;
 
 beforeEach(() => {
+  grants.workspaces = true;
+  grants.runTasks = false;
   probes.usage.mockRejectedValue(Object.assign(new Error('not found'), { status: 404 }));
 });
 
@@ -196,4 +199,18 @@ describe('Settings hub: the credential types card', () => {
     await settled();
     await waitFor(() => { expect(screen.queryByRole('link', { name: /Credential Types/ })).not.toBeInTheDocument(); });
   });
+});
+
+
+it.each([
+  { workspaces: true, runTasks: false, visible: true },
+  { workspaces: false, runTasks: true, visible: true },
+  { workspaces: false, runTasks: false, visible: false },
+])('shows Run Tasks with the workspace grant $workspaces or run task grant $runTasks', ({ workspaces, runTasks, visible }) => {
+  grants.workspaces = workspaces;
+  grants.runTasks = runTasks;
+  renderAt('/app/acme/settings');
+  const link = screen.queryByRole('link', { name: /Run Tasks/ });
+  if (visible) expect(link).toHaveAttribute('href', '/app/acme/settings/run-tasks');
+  else expect(link).not.toBeInTheDocument();
 });

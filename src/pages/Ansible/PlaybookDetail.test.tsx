@@ -7,7 +7,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ansibleJobTemplatesApi,
@@ -19,6 +19,7 @@ import { vcsConnectionsApi, type Repository } from '@/api/client';
 import { HOST_STATUS_META } from '@/components/ansible/hostStatus';
 import { toast } from '@/lib/toast';
 import type { JsonApiResource } from '@/utils/jsonapi';
+import JobDetail from './JobDetail';
 import PlaybookDetail from './PlaybookDetail';
 
 vi.mock('@/api/ansible', () => ({
@@ -32,7 +33,7 @@ vi.mock('@/api/ansible', () => ({
     sourceStatus: vi.fn(),
   },
   ansibleJobTemplatesApi: { listByOrganization: vi.fn(), launch: vi.fn() },
-  ansibleJobsApi: { listByOrganization: vi.fn() },
+  ansibleJobsApi: { listByOrganization: vi.fn(), get: vi.fn(), getEvents: vi.fn(), relaunch: vi.fn() },
   ansibleSchedulesApi: { list: vi.fn() },
 }));
 
@@ -162,12 +163,23 @@ const missingSnapshot = () => Object.assign(new Error('The playbook snapshot is 
   status: 409, code: 'playbook-snapshot-missing', errorDocument: true,
 });
 
+function JobPage() {
+  const navigate = useNavigate();
+  return (
+    <>
+      <JobDetail />
+      <button type="button" onClick={() => { void navigate(-1); }}>Back</button>
+    </>
+  );
+}
+
 function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/app/acme/ansible/playbooks/pb-1']}>
         <Routes>
           <Route path="/app/:orgName/ansible/playbooks/:playbookId" element={<PlaybookDetail />} />
+          <Route path="/app/:orgName/ansible/jobs/:jobId" element={<JobPage />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -402,6 +414,32 @@ describe('sections', () => {
 });
 
 describe('Recent jobs', () => {
+  it('shows a relaunched job when returning to the playbook', async () => {
+    const user = userEvent.setup();
+    const original = job('job-1', 'tpl-1', 'successful', { 'job-type': 'run' });
+    const relaunched = job('job-2', 'tpl-1', 'pending', { 'job-type': 'run' }, 0);
+    jobList = [original];
+    vi.mocked(ansibleJobsApi.get).mockImplementation((id) => Promise.resolve({ data: id === 'job-1' ? original : relaunched }));
+    vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
+    vi.mocked(ansibleJobsApi.relaunch).mockImplementation(() => {
+      jobList = [relaunched, original];
+      return Promise.resolve({ data: relaunched });
+    });
+    renderPage();
+
+    await user.click(await screen.findByRole('tab', { name: /Recent jobs/ }));
+    const row = await screen.findByTestId('recent-job-job-1');
+    await user.click(within(row).getByRole('link', { name: 'job-1' }));
+    await user.click(await screen.findByRole('button', { name: 'Relaunch' }));
+    await screen.findByRole('heading', { name: 'job job-2' });
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await screen.findByRole('heading', { name: 'job job-1' });
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+    await user.click(await screen.findByRole('tab', { name: /Recent jobs/ }));
+
+    expect(await screen.findByTestId('recent-job-job-2')).toBeInTheDocument();
+  });
+
   it('shows only the statuses with hosts, bars in the status colours, and the filtered Jobs link', async () => {
     const user = userEvent.setup();
     jobList = [
@@ -496,6 +534,15 @@ describe('against an API without the additions', () => {
   });
 });
 
+it('retries an unavailable playbook read', async () => {
+  serve(playbookResource());
+  vi.mocked(ansiblePlaybooksApi.get).mockRejectedValueOnce(Object.assign(new Error('Unavailable'), { status: 403 }));
+  renderPage();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load playbook');
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  await loaded();
+});
+
 describe('edit dialog', () => {
   it('retries the saved connection when listing repositories is refused', async () => {
     const reason = 'GitHub could not list repositories.';
@@ -511,6 +558,18 @@ describe('edit dialog', () => {
     expect(edit.queryByText(/No repositories found/)).not.toBeInTheDocument();
     await user.click(edit.getByRole('button', { name: 'Retry' }));
     expect(await edit.findByText('No repositories found for this connection.')).toBeVisible();
+  });
+
+  it('clears a description without sending the repository, branch or path', async () => {
+    const user = userEvent.setup();
+    serve(playbookResource());
+    renderPage();
+    await loaded();
+    await user.click(screen.getByRole('button', { name: /^Edit$/ }));
+    const edit = within(screen.getByRole('dialog', { name: 'Edit Playbook' }));
+    await user.clear(edit.getByLabelText('Description'));
+    await user.click(edit.getByRole('button', { name: 'Save Changes' }));
+    expect(ansiblePlaybooksApi.update).toHaveBeenCalledWith('pb-1', { description: '' });
   });
 
   it('opens with the saved playbook configuration', async () => {

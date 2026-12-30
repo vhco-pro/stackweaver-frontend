@@ -1,9 +1,11 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { useState, useMemo } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { Server, Activity, Clock, Cpu, Tag, Trash2, Edit2, Loader2, BarChart3, PauseCircle } from 'lucide-react';
+import { hasStatus } from '@/lib/apiError';
+import { ReadError } from '@/components/layout/ReadError';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Page, PageDialogContent } from '@/components/layout/Page';
@@ -46,13 +48,15 @@ function RunnerPage({ orgName, runnerId }: { orgName?: string; runnerId?: string
     labels: '',
   });
 
-  const { data: runner = null, isLoading: loading, refetch: refetchRunner } = useQuery({
+  const queryClient = useQueryClient();
+  const { data: runner = null, isLoading: loading, error: runnerError, isFetching, refetch: refetchRunner } = useQuery({
     queryKey: ['runner', runnerId],
     queryFn: () => runnersApi.get(runnerId!),
     enabled: !!runnerId,
     refetchInterval: (query) => {
+      if ([401, 403, 404].some(status => hasStatus(query.state.error, status))) return false;
       const status = query.state.data?.status;
-      return status === 'online' || status === 'busy' ? 10_000 : false;
+      return status === 'online' || status === 'busy' ? 10_000 : 30_000;
     },
   });
 
@@ -85,6 +89,7 @@ function RunnerPage({ orgName, runnerId }: { orgName?: string; runnerId?: string
       toast.success('Launcher updated');
       closeEditDialog();
       void refetchRunner();
+      void queryClient.invalidateQueries({ queryKey: ['runners', orgName] });
     } catch (err) {
       console.error('Failed to update launcher:', err);
       toast.error('Failed to update launcher');
@@ -110,6 +115,7 @@ function RunnerPage({ orgName, runnerId }: { orgName?: string; runnerId?: string
     try {
       setDeleting(true);
       await deleteTreatingNotFoundAsDone(() => runnersApi.delete(runner.id));
+      await queryClient.invalidateQueries({ queryKey: ['runners', orgName] });
       toast.success('Launcher deleted');
       void navigate(`/app/${orgName}/settings/runners`);
     } catch (err) {
@@ -166,9 +172,8 @@ function RunnerPage({ orgName, runnerId }: { orgName?: string; runnerId?: string
       ? jobsWithDuration.reduce((sum, j) => sum + j.duration_ms, 0) / jobsWithDuration.length
       : 0;
 
-    const successRate = totalJobs > 0
-      ? Math.round((completedJobs.length / totalJobs) * 100)
-      : 0;
+    const endedJobs = completedJobs.length + failedJobs.length;
+    const successRate = endedJobs ? Math.round((completedJobs.length / endedJobs) * 100) : null;
 
     return {
       totalJobs,
@@ -187,7 +192,11 @@ function RunnerPage({ orgName, runnerId }: { orgName?: string; runnerId?: string
     );
   }
 
-  if (!runner) {
+  if (!runner && runnerError && !hasStatus(runnerError, 404)) {
+    return <ReadError message="Could not load launcher" retry={() => { void refetchRunner(); }} fetching={isFetching} />;
+  }
+
+  if (!runner || hasStatus(runnerError, 404)) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[400px] gap-4">
         <Server className="h-16 w-16 text-muted-foreground/50" />
@@ -201,6 +210,9 @@ function RunnerPage({ orgName, runnerId }: { orgName?: string; runnerId?: string
 
   return (
     <Page ramp="runners" className="space-y-8">
+      {runnerError && (
+        <ReadError message="Could not refresh launcher" retry={() => { void refetchRunner(); }} fetching={isFetching} />
+      )}
       {/* Header */}
       <PageHeader
         title={runner.name}
@@ -392,11 +404,11 @@ function RunnerPage({ orgName, runnerId }: { orgName?: string; runnerId?: string
                 <span className="text-muted-foreground">Success Rate</span>
                 <span className={cn(
                   "font-medium",
-                  metrics.successRate >= 80 && "text-green-600 dark:text-green-400",
-                  metrics.successRate >= 50 && metrics.successRate < 80 && "text-yellow-600 dark:text-yellow-400",
-                  metrics.successRate < 50 && "text-red-600 dark:text-red-400"
+                  metrics.successRate !== null && metrics.successRate >= 80 && "text-green-600 dark:text-green-400",
+                  metrics.successRate !== null && metrics.successRate >= 50 && metrics.successRate < 80 && "text-yellow-600 dark:text-yellow-400",
+                  metrics.successRate !== null && metrics.successRate < 50 && "text-red-600 dark:text-red-400"
                 )}>
-                  {metrics.successRate}%
+                  {metrics.successRate === null ? 'Unavailable' : `${metrics.successRate}%`}
                 </span>
               </div>
               {metrics.avgDurationMs > 0 && (

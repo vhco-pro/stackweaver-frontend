@@ -227,7 +227,9 @@ it('shows rows and counts after retrying failed state requests', async () => {
 
 it('shows the state error detail in each state tab', async () => {
   const detail = "The state cannot be opened with this installation's encryption key. Ask your administrator to check ENCRYPTION_KEY.";
-  vi.spyOn(apiClient, 'get').mockRejectedValue(Object.assign(new Error(detail), { status: 409 }));
+  vi.spyOn(apiClient, 'get').mockImplementation(path => path.includes('current-state-version-')
+    ? Promise.reject(Object.assign(new Error(detail), { status: 409 }))
+    : Promise.resolve({ data: [] }));
   renderWorkspace();
   const user = userEvent.setup();
 

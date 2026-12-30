@@ -60,9 +60,12 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { isRunSettled } from '@/lib/runSettled';
+import { resolveApplyRows } from '@/components/runs/applyOutputParsing';
+import { applyCounts } from '@/components/runs/phaseSummary';
 import { runErrorPhase } from '@/components/runs/runErrorPhase';
 
 const opentofuBrand = brandById('opentofu');
+const protectedApplyLogHeader = 'OpenTofu apply started.\nProtected plan delivery\n';
 
 export default function RunDetail() {
   const { runId, orgName, workspaceName } = useParams<{
@@ -78,11 +81,13 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
   const id = runId;
   const org = orgName;
   const wsName = workspaceName;
+  const workspacesPath = org ? `/app/${org}/workspaces` : '/workspaces';
   const [cancelling, setCancelling] = useState(false);
   const [applying, setApplying] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [applyDialogOpen, setApplyDialogOpen] = useState(false);
   const [discardDialogOpen, setDiscardDialogOpen] = useState(false);
+  const [openRawApply, setOpenRawApply] = useState(false);
   const runStatusRef = useRef<string | null>(null);
   const applyPhaseRef = useRef<HTMLDivElement | null>(null);
   const actionButtonsRef = useRef<HTMLDivElement | null>(null);
@@ -102,6 +107,8 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
     logs: polledLogs,
     planLogs: polledPlanLogs,
     applyState: polledApplyState,
+    applyLogComplete,
+    applyDrainExpired,
     loading: pollingLoading,
     runQuery,
     plan: planQuery,
@@ -171,6 +178,16 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
   const runOutputs = outputsQuery.data;
   const placement = placementQuery.data;
   const imagePullFailure = run?.status === 'errored' ? placement?.image_pull : undefined;
+  const errorPlacement = run ? runErrorPhase(run) : null;
+  const applySucceeded = run?.status === 'applied';
+  const applyFailed = errorPlacement?.phase === 'apply';
+  const applyCanceled = (run?.status === 'canceled' || run?.status === 'force_canceled')
+    && run['status-timestamps']?.['applying-at'] !== undefined;
+  const { rows: applyRows, allErrorsOnRows, hasDiagnostics: hasApplyDiagnostics } = useMemo(() => resolveApplyRows({
+    plan: planOutput, stored: polledApplyState?.resources, logs: runLogs ?? '',
+    logsComplete: applyLogComplete, isApplied: applySucceeded, isFailed: applyFailed, isCancelled: applyCanceled,
+  }), [planOutput, polledApplyState, runLogs, applyLogComplete, applySucceeded, applyFailed, applyCanceled]);
+
 
   // Adjust polling frequency based on run status - poll faster (750ms) during the
   // apply phase for real-time resource updates, 2s otherwise. Derived during render
@@ -377,7 +394,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
             The run you're looking for doesn't exist or you don't have access to it.
           </p>
           <Button variant="outline" asChild>
-            <Link to="/workspaces">Back to Workspaces</Link>
+            <Link to={workspacesPath}>Back to Workspaces</Link>
           </Button>
         </Surface>
       </div>
@@ -438,7 +455,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
       })
       .catch((err: unknown) => {
         console.error('Applying run:', err);
-        toast.error(err instanceof Error ? err.message : 'Could not apply run');
+        toast.error(apiErrorDetail(err, 'Could not apply run'));
         refetchRun();
         setIsApplyStarting(false); // Clear flag on error
         setApplying(false);
@@ -461,9 +478,9 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
         // Refetch run to get updated status (polling hook will pick it up on next poll)
         refetchRun();
       })
-      .catch((err) => {
-        console.error('Failed to discard run:', err);
-        toast.error('Failed to discard run');
+      .catch((err: unknown) => {
+        console.error('Discarding plan:', err);
+        toast.error(apiErrorDetail(err, 'Could not discard plan'));
       })
       .finally(() => {
         setDiscarding(false);
@@ -481,7 +498,20 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
     );
   }
 
-  const errorPlacement = runErrorPhase(run);
+  const finishedApply = run.status === 'applied' || run.status === 'post_apply_running' || run.status === 'post_apply_completed';
+  const storedSummary = polledApplyState?.summary;
+  const storedCounts = storedSummary && {
+    add: storedSummary.additions, change: storedSummary.changes, destroy: storedSummary.destructions,
+  };
+  const phaseSummary = applyFailed || finishedApply ? applyCounts(applyRows, applyFailed) ?? storedCounts : undefined;
+  const applyOutputReady = !!polledApplyState || (!!planOutput && applyLogQuery.data?.done === true);
+  // Protected apply logs can arrive before the plan, which has a separate access check.
+  const publicApplyLog = !!runLogs && (runLogs.startsWith(protectedApplyLogHeader)
+    || (!applyLogQuery.data?.done && protectedApplyLogHeader.startsWith(runLogs)));
+  const platformError = imagePullFailure || run.error_message;
+  const applyError = applyFailed
+    ? imagePullFailure || (hasApplyDiagnostics ? runLogs : platformError || runLogs)
+    : undefined;
 
   return (
     <Page>
@@ -515,7 +545,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
           </>
         ) : (
           <>
-            <Link to="/workspaces" className="touch-target hover:text-foreground transition-colors">
+            <Link to={workspacesPath} className="touch-target hover:text-foreground transition-colors">
               Workspaces
             </Link>
             <span>/</span>
@@ -661,6 +691,18 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
           planHasChanges={planHasChanges}
           preparePhase={run.preparation_id && <PreparePhase preparationId={run.preparation_id} runSettled={runSettled} />}
           prepareFailed={prepareFailed}
+          applySummary={phaseSummary}
+          onApplyCollapse={() => { setOpenRawApply(false); }}
+          collapsedApplyContent={applyError && errorPlacement ? (expand) => (
+            <ErrorDisplay
+              logs={applyError}
+              title={errorPlacement.title}
+              collapsed
+              trace={runLogs ?? ''}
+              publicLog={publicApplyLog}
+              onViewRawOutput={runLogs?.trim() ? () => { setOpenRawApply(true); expand(); } : undefined}
+            />
+          ) : undefined}
           children={{
             planPhaseContent: prepareFailed ? <p className="text-sm text-muted-foreground">Not started.</p> : (
               <>
@@ -689,8 +731,8 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
                   </div>
                 ) : null}
                 {/* The plan phase shows why a run errored before any apply started, including after its plan finished */}
-                {errorPlacement?.phase === 'plan' && (imagePullFailure || run.error_message || runLogs) && (
-                  <ErrorDisplay logs={imagePullFailure || run.error_message || runLogs || ''} title={errorPlacement.title} />
+                {errorPlacement?.phase === 'plan' && (platformError || planLogs || runLogs) && (
+                  <ErrorDisplay logs={platformError || planLogs || runLogs || ''} title={errorPlacement.title} />
                 )}
                 {/* Hide OutputViewer if plan failed (no planned-at timestamp) to avoid showing "No changes detected" alongside errors */}
                 {/* Only show plan output/no changes message when plan has actually completed (has planned-at timestamp) */}
@@ -744,8 +786,8 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
                 {/* A lost apply is re-queued by a person, never on its own (decision 16) */}
                 {id && isLostApply(run) && <LostApplyRequeue runId={id} onRequeued={() => { refetchRun(); }} />}
                 {/* The apply phase shows why a run errored once its apply started */}
-                {errorPlacement?.phase === 'apply' && (imagePullFailure || run.error_message || runLogs) && (
-                  <ErrorDisplay logs={imagePullFailure || run.error_message || runLogs || ''} title={errorPlacement.title} />
+                {applyError && errorPlacement && (!allErrorsOnRows || imagePullFailure) && (
+                  <ErrorDisplay logs={applyError} title={errorPlacement.title} trace={runLogs ?? ''} publicLog={publicApplyLog} />
                 )}
                 {/* Show ApplyOutputViewer if we have planOutput, runLogs, or applyState (for cancelled runs) */}
                 {/* Only pass apply logs (runLogs) - never pass plan logs to ApplyOutputViewer */}
@@ -753,22 +795,26 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
                   <ApplyOutputViewer
                     logs={runLogs || ''}
                     showJsonViewer={!applyLogQuery.isError || !!runLogs}
-                    resourceReadFailed={planQuery.isError || applyStateQuery.isError || applyLogQuery.isError}
+                    outputReady={applyOutputReady}
+                    resourceReadFailed={planQuery.isError || applyStateQuery.isError || applyLogQuery.isError
+                      || (applyDrainExpired && !applyOutputReady)}
                     planOutput={planOutput || undefined}
                     refreshedResourceCount={run.status === 'applied' ? refreshDriftCount : 0}
-                    isApplied={run.status === 'applied'}
+                    isApplied={applySucceeded}
                     isApplying={run.status === 'applying' || isApplyStarting}
                     isCancelled={(run.status === 'canceled' || run.status === 'force_canceled') && run['status-timestamps']?.['applying-at'] !== undefined}
                     isFailed={run.status === 'errored' && run['status-timestamps']?.['applying-at'] !== undefined}
                     applyState={polledApplyState || undefined}
                     runId={id || undefined}
                     runOutputs={runOutputs ?? undefined}
-                    isDestroyRun={run.operation === 'destroy'}
+                    applyRows={applyRows}
+                    openRawOutput={openRawApply}
+                    onRawOutputChange={() => { setOpenRawApply(false); }}
                   />
                 ) : !applyStateQuery.isError && !applyLogQuery.isError && (
                   <div className="border rounded-lg p-8 text-center text-muted-foreground">
-                    <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2" />
-                    <p>Loading apply output...</p>
+                    {!applyDrainExpired && <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2" />}
+                    <p>{applyDrainExpired ? 'Apply resource results are unavailable.' : 'Loading apply output...'}</p>
                   </div>
                 )}
               </>

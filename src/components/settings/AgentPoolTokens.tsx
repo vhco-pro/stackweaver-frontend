@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ReadError } from '@/components/layout/ReadError';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { agentTokensApi, type AgentToken } from '@/api/client';
 import { Button } from '@/components/ui/button';
@@ -51,7 +52,7 @@ export function AgentPoolTokens({ poolId }: { poolId: string }) {
   const [revoking, setRevoking] = useState<AgentToken | null>(null);
   const [graceHours, setGraceHours] = useState(DEFAULT_GRACE_HOURS);
 
-  const { data: tokens = [], isLoading } = useQuery({
+  const { data: tokens = [], isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ['agentTokens', poolId],
     queryFn: () => agentTokensApi.list(poolId),
     enabled: !!poolId,
@@ -186,10 +187,13 @@ export function AgentPoolTokens({ poolId }: { poolId: string }) {
       </div>
 
       {/* Token list */}
+      {isError && (
+        <ReadError message="Could not load agent tokens" retry={() => { void refetch(); }} fetching={isFetching} />
+      )}
       {isLoading ? (
         <div className="flex items-center gap-2 text-muted-foreground text-sm"><Loader2 className="h-4 w-4 animate-spin" /> Loading…</div>
       ) : tokens.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No agent tokens yet.</p>
+        !isError && <p className="text-sm text-muted-foreground">No agent tokens yet.</p>
       ) : (
         <ul className="space-y-2">
           {tokens.map((t) => {

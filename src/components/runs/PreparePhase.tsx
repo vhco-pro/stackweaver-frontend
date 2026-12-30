@@ -49,9 +49,9 @@ export function PreparePhase({ preparationId, runSettled }: { preparationId: str
       status={status}
       defaultExpanded={status !== 'completed'}
       headerActions={(
-        <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <span className="flex max-w-[clamp(6rem,calc(100vw-14rem),9rem)] items-center gap-1.5 text-xs text-muted-foreground sm:max-w-none">
           <ToolName id={p.tool} />
-          {took && <span>· {took}</span>}
+          {took && <span className="shrink-0 whitespace-nowrap">· {took}</span>}
         </span>
       )}
     >
@@ -61,17 +61,23 @@ export function PreparePhase({ preparationId, runSettled }: { preparationId: str
 }
 
 function PrepareContent({ preparation: p, live }: { preparation: Preparation; live: boolean }) {
+  const failureMessage = p.status === 'failed' && p.errorMessage;
   const output = useQuery({
     queryKey: ['preparation-output', p.id, p.status],
     queryFn: () => preparationApi.output(p.id),
+    enabled: !p.outputWithheld,
     refetchInterval: live ? 2000 : false,
   });
   return (
     <div className="space-y-3">
       {p.status === 'failed' && (
-        <p role="alert" className="text-sm">{p.errorMessage.replace(/\.$/, '')}. No plan ran, and nothing changed.</p>
+        <p role="alert" className="text-sm">
+          {failureMessage && `${failureMessage.replace(/\.$/, '')}. `}No plan ran, and nothing changed.
+        </p>
       )}
-      {output.error ? (
+      {p.outputWithheld ? (
+        !failureMessage && <p className="text-sm text-muted-foreground">Preparation output is available to readers with full state access.</p>
+      ) : output.error ? (
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <span className="text-destructive">{output.error.message}</span>
           <Button variant="outline" size="sm" onClick={() => { void output.refetch(); }}>Try again</Button>

@@ -177,6 +177,8 @@ export default function Playbooks() {
       return items.map(getAnsiblePlaybookFromJsonApi);
     },
     enabled: !!selectedOrg,
+    refetchInterval: (query) => query.state.data?.some((playbook) =>
+      normalizeSyncState(playbook.last_sync_status, playbook.last_sync_error) === 'syncing') ? 5000 : false,
   });
 
   // Reopen the create dialog after a GitHub OAuth redirect (a full page load, so

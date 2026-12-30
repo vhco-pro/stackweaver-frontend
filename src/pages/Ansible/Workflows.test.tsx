@@ -376,3 +376,9 @@ describe('Workflows: options that had no effect', () => {
     expect(attributes).toEqual(expect.objectContaining({ name: 'release', 'ask-variables-on-launch': true }));
   });
 });
+
+it('lists a workflow without a link to an unavailable detail route', async () => {
+  renderPage();
+  const workflowName = await screen.findByText('nightly-flow');
+  expect(workflowName.closest('a')).toBeNull();
+});

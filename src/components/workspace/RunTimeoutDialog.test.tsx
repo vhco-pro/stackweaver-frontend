@@ -81,3 +81,8 @@ describe('RunTimeoutDialog', () => {
     expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
   });
 });
+
+it('presents the TFE compatibility text as a note', () => {
+  renderDialog();
+  expect(screen.getByRole('note')).toHaveTextContent('TFE-compatible clients will ignore this setting.');
+});

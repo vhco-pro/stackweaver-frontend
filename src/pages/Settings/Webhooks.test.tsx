@@ -1,7 +1,7 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Webhooks from './Webhooks';
@@ -47,6 +47,25 @@ describe('Webhooks deliveries', () => {
     get.mockResolvedValue({ data: [] });
     renderPage();
     expect(await screen.findByText('No recent webhook deliveries')).toBeInTheDocument();
+  });
+
+  it.each([
+    { data: [event('acme/infra')], shown: 'acme/infra' },
+    { data: [], shown: 'No recent webhook deliveries' },
+  ])('keeps $shown visible and reports a failed refresh', async ({ data, shown }) => {
+    get.mockResolvedValueOnce({ data });
+    renderPage();
+    expect(await screen.findByText(shown)).toBeInTheDocument();
+
+    get.mockRejectedValueOnce(new Error('The API is restarting.'));
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not refresh webhook deliveries');
+    expect(screen.getByRole('alert')).toHaveTextContent('The API is restarting.');
+    expect(screen.getByText(shown)).toBeInTheDocument();
+
+    get.mockResolvedValueOnce({ data });
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    await waitFor(() => { expect(screen.queryByRole('alert')).not.toBeInTheDocument(); });
   });
 
   // #1382, AC-13. A webhook delivery, and an event from an API that does not say, carry no mark.

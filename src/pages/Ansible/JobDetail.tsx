@@ -1,5 +1,6 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
+import { hasStatus } from '@/lib/apiError';
 import { ReadError } from '@/components/layout/ReadError';
 import { useState, useMemo, type ReactNode } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
@@ -99,6 +100,7 @@ const EVENTS_PAGE_SIZE = 500;
 const SUMMARY_ABOVE_EVENTS = 5000;
 
 const isActive = (status?: string) => ['pending', 'running'].includes(status ?? '');
+const INITIAL_EVENT_RETRY_WINDOW_MS = 15_000;
 
 const CANCEL_MARKER = 'Stackweaver: the job was canceled.';
 const CANCEL_REPORT_WAIT_MS = 5 * 60_000;
@@ -327,7 +329,8 @@ export default function JobDetail() {
     queryFn: async () => {
       const cached = queryClient.getQueryData<JobEventsData>(['jobEvents', jobId]);
 
-      if (cached) {
+      // An empty read has no cursor and may precede the first large batch of events.
+      if (cached && cached.events.length > 0) {
         const freshEvents = await readNewEvents(jobId!, cached.events, cached.summary, !jobRunning);
         const events = freshEvents.length ? [...cached.events, ...freshEvents] : cached.events;
         return {
@@ -358,7 +361,14 @@ export default function JobDetail() {
       return { ...eventProgress(queryClient, eventJob!, eventsData), output: outputData, summary };
     },
     enabled: !!jobId && jobStatus !== undefined,
-    refetchInterval: (query) => (jobRunning || !query.state.data?.settled ? 3000 : false),
+    refetchInterval: ({ state }) => {
+      if (jobRunning || state.data?.settled === false) return 3000;
+      // Allow a short recovery window after seeing the terminal status, even if earlier reads failed.
+      const awaitingFirstRead = state.status === 'error' && !state.data &&
+        state.errorUpdatedAt < jobDetailQuery.dataUpdatedAt + INITIAL_EVENT_RETRY_WINDOW_MS &&
+        ![401, 403, 404].some(status => hasStatus(state.error, status));
+      return awaitingFirstRead ? 3000 : false;
+    },
   });
 
   // A sliced launch is one run to the person who launched it and N jobs to the
@@ -388,13 +398,12 @@ export default function JobDetail() {
           // Siblings are always fetched in the summary projection: the merged
           // grid only needs their shape, and the drawer fetches the one event
           // it opens from whichever slice owns it.
-          const events: AnsibleJobEvent[] = [];
           const first = await ansibleJobsApi.getEvents(sibling.id, { page: 1, pageSize: EVENTS_PAGE_SIZE, summary: true });
-          events.push(...(first.data || []).map(getAnsibleJobEventFromJsonApi));
+          const events = (first.data ?? []).map(getAnsibleJobEventFromJsonApi);
           const totalPages = first.meta?.pagination?.['total-pages'] ?? 1;
           for (let page = 2; page <= totalPages; page++) {
-            const res = await ansibleJobsApi.getEvents(sibling.id, { page, pageSize: EVENTS_PAGE_SIZE, summary: true });
-            events.push(...(res.data || []).map(getAnsibleJobEventFromJsonApi));
+            const response = await ansibleJobsApi.getEvents(sibling.id, { page, pageSize: EVENTS_PAGE_SIZE, summary: true });
+            events.push(...(response.data ?? []).map(getAnsibleJobEventFromJsonApi));
           }
           return { ...identity, ...eventProgress(queryClient, sibling, events) };
         }),
@@ -429,6 +438,14 @@ export default function JobDetail() {
   const events = useMemo(() => jobEventsQuery.data?.events ?? [], [jobEventsQuery.data]);
   const output = jobEventsQuery.data?.output ?? '';
 
+  const refreshRelatedJobs = (templateId?: string) => {
+    void queryClient.invalidateQueries({ queryKey: ['jobs', orgName] });
+    void queryClient.invalidateQueries({ queryKey: ['jobTemplates', orgName] });
+    void queryClient.invalidateQueries({ queryKey: ['playbook-jobs', orgName] });
+    void queryClient.invalidateQueries({ queryKey: ['playbook-templates', orgName] });
+    if (templateId) void queryClient.invalidateQueries({ queryKey: ['jobTemplateDetail', templateId, orgName] });
+  };
+
   const handleCancel = async () => {
     if (!job) return;
 
@@ -438,6 +455,7 @@ export default function JobDetail() {
       const canceledJob = getAnsibleJobFromJsonApi(response.data);
       observeCancellation(queryClient, canceledJob);
       queryClient.setQueryData(['jobDetail', jobId], (prev: typeof jobDetailQuery.data) => prev ? { ...prev, job: canceledJob } : prev);
+      refreshRelatedJobs(canceledJob.job_template_id ?? job.job_template_id);
       toast.success('Job canceled successfully');
     } catch (err) {
       console.error('Failed to cancel job:', err);
@@ -454,6 +472,7 @@ export default function JobDetail() {
     try {
       const response = await ansibleJobsApi.relaunch(job.id);
       const newJob = getAnsibleJobFromJsonApi(response.data);
+      refreshRelatedJobs(newJob.job_template_id ?? job.job_template_id);
       toast.success('Job relaunched successfully');
       void Promise.resolve(navigate(`/app/${orgName}/ansible/jobs/${newJob.id}`));
     } catch (err) {
@@ -921,10 +940,18 @@ export default function JobDetail() {
         ['job', jobDetailQuery],
         ['playbook', playbookQuery],
         ['inventory', inventoryQuery],
-        ['sibling job slices', siblingSlicesQuery],
       ] as const).map(([name, query]) => query.isError && (
         <ReadError key={name} message={`Could not load ${name}`} retry={() => { void query.refetch(); }} fetching={query.isFetching} />
       ))}
+
+      {siblingSlicesQuery.isError && (
+        <ReadError message={siblingSlicesQuery.isRefetchError ? 'Could not refresh sibling job slices' : 'Could not load sibling job slices'}
+          retry={() => { void siblingSlicesQuery.refetch(); }} fetching={siblingSlicesQuery.isFetching} />
+      )}
+      {jobEventsQuery.isRefetchError && (
+        <ReadError message="Could not refresh job output"
+          retry={() => { void jobEventsQuery.refetch(); }} fetching={jobEventsQuery.isFetching} />
+      )}
 
       {/* Ran on inventory a refresh before it did not update, or was stopped because of that */}
       <InventorySyncWarningsAlert warnings={job.inventory_sync_warnings ?? []} didNotRun={stoppedByInventory(job)} />
@@ -992,7 +1019,7 @@ export default function JobDetail() {
               <Info className="h-4 w-4" />
               Details
             </TabsTrigger>
-            {hostFacts.size > 0 && (
+            {(hostFacts.size > 0 || jobEventsQuery.data?.summary) && (
               <TabsTrigger value="hostfacts" className="flex items-center gap-1.5">
                 <Monitor className="h-4 w-4" />
                 Host Facts
@@ -1010,7 +1037,7 @@ export default function JobDetail() {
             summaryMode={jobEventsQuery.data?.summary ?? false}
             jobStatus={job.status}
             isLoading={jobEventsQuery.isPending}
-            isError={jobEventsQuery.isError}
+            isError={jobEventsQuery.isLoadingError}
             onRetry={() => { void jobEventsQuery.refetch(); }}
             rawOutput={output}
             onCopyOutput={() => { void handleCopyOutput(); }}
@@ -1309,8 +1336,17 @@ export default function JobDetail() {
             <Card>
               <CardContent className="p-8 text-center text-muted-foreground">
                 <Monitor className="h-8 w-8 mx-auto mb-2 opacity-50" />
-                <p>No host facts available.</p>
-                <p className="text-xs mt-1">Facts are collected during the "Gathering Facts" task.</p>
+                {jobEventsQuery.data?.summary ? (
+                  <>
+                    <p>The summary omits host facts.</p>
+                    <p className="text-xs mt-1">Open a host's "Gathering Facts" result in the run to read them.</p>
+                  </>
+                ) : (
+                  <>
+                    <p>No host facts available.</p>
+                    <p className="text-xs mt-1">Facts are collected during the "Gathering Facts" task.</p>
+                  </>
+                )}
               </CardContent>
             </Card>
           )}

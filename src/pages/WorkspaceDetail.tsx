@@ -1,7 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { RepositoryRename, RepositoryStatusNotice } from '@/components/vcs/RepositoryStatusNotice';
-import { lazy, Suspense, useCallback, useState } from 'react';
+import { lazy, Suspense, useCallback, useRef, useState } from 'react';
 import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -21,6 +21,7 @@ import {
 import { getRunFromJsonApi } from '@/utils/jsonapi';
 import { calculateRunDuration, isRunActive, listedRuns, runMatchesStatusFilter, workspaceRunsPollInterval, type RunStatusFilter } from './WorkspaceDetail.helpers';
 import { variableSetAttachmentSummary } from '@/lib/variableSets';
+import { useMountEffect } from '@/hooks/useMountEffect';
 import { useNow } from '@/hooks/useNow';
 import { useAuth } from '@/contexts/AuthContext';
 import { workspaceDiagramApi } from '@/api/workspaceDiagram';
@@ -57,6 +58,7 @@ import { Badge } from '@/components/ui/badge';
 import { StatusBadge } from '@/components/runs/StatusBadge';
 import { computeDisplayStatus } from '@/utils/runStatus';
 import { Input } from '@/components/ui/input';
+import { SensitiveValueInput } from '@/components/variables/SensitiveValueInput';
 import { SearchField } from '@/components/ui/search-field';
 import { Label } from '@/components/ui/label';
 import {
@@ -161,6 +163,11 @@ export default function WorkspaceDetail() {
 
 function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspaceName?: string }) {
   const navigate = useNavigate();
+  const mounted = useRef(false);
+  useMountEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  });
   const queryClient = useQueryClient();
   const [moveDialogOpen, setMoveDialogOpen] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -296,7 +303,6 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
     queryFn: async () => {
       console.log('WorkspaceDetail: Fetching workspace', { orgName, workspaceName });
       const workspaceRes = await workspacesApi.get(orgName!, workspaceName!);
-      console.log('WorkspaceDetail: Workspace fetched', workspaceRes);
       
       if (!workspaceRes || !workspaceRes.id) {
         console.error('WorkspaceDetail: Invalid workspace response', workspaceRes);
@@ -307,7 +313,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
       // Fetch all data in parallel
       const [statesRes, varsRes, varSetsRes, platformKeysRes] = await Promise.all([
         stateVersionsApi.list(workspaceRes.id).catch(() => null),
-        variablesApi.list(workspaceRes.id).catch(() => []),
+        variablesApi.list(workspaceRes.id).catch(() => null),
         variableSetsApi.listForWorkspace(workspaceRes.id).catch(() => null),
         variablesApi.getPlatformVariableKeys(workspaceRes.id).catch(() => []),
       ]);
@@ -316,7 +322,8 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
         workspace: workspaceRes,
         stateVersions: statesRes?.data ?? null,
         statesPagination: statesRes?.pagination,
-        variables: Array.isArray(varsRes) ? varsRes as Variable[] : [],
+        variablesReadError: varsRes === null,
+        variables: varsRes ?? [],
         variableSets: varSetsRes,
         platformVariableKeys: Array.isArray(platformKeysRes) ? platformKeysRes as string[] : [],
       };
@@ -341,7 +348,12 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
       }
       return { runs: uniqueRuns, meta: runsRes.meta };
     } : skipToken,
-    refetchInterval: query => workspaceRunsPollInterval(query.state.data?.runs ?? []),
+    refetchInterval: ({ state }) => {
+      if (state.status === 'error') {
+        return [401, 403, 404].some(status => hasStatus(state.error, status)) ? false : 15_000;
+      }
+      return workspaceRunsPollInterval(state.data?.runs ?? []);
+    },
   });
   const repository = currentRepository(workspace);
   const diagramAvailability = useQuery({
@@ -386,9 +398,14 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
     enabled: !!workspace?.id,
   });
   const effectiveVersion = effectiveSettings?.tofu_version;
-  const runs = runHistory.data?.runs ?? [];
+  const runsDenied = [401, 403, 404].some(status => hasStatus(runHistory.error, status));
+  const runs = runsDenied ? [] : runHistory.data?.runs ?? [];
+  const runsError = runHistory.error && (
+    <ReadError message={`Could not load run history. ${runHistory.error.message}`}
+      retry={() => { void runHistory.refetch(); }} fetching={runHistory.isFetching} />
+  );
   const stateVersions = workspaceData?.stateVersions ?? [];
-  const runsTotalPages = Math.max(1, runHistory.data?.meta?.pagination?.['total-pages'] ?? 1);
+  const runsTotalPages = runsDenied ? 1 : Math.max(1, runHistory.data?.meta?.pagination?.['total-pages'] ?? 1);
   const statesTotalPages = Math.max(1, workspaceData?.statesPagination?.['total-pages'] ?? 1);
   const runsPage = Math.min(requestedRunsPage, runsTotalPages);
   const statesPage = Math.min(requestedStatesPage, statesTotalPages);
@@ -403,7 +420,8 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
     queryFn: async () => (await stateVersionsApi.list(workspace!.id, statesPage)).data,
     enabled: !!workspace?.id && activeTab === 'states' && statesPage > 1,
   });
-  const pageRuns = runsPage === 1 ? runs : olderRuns.data ?? [];
+  const olderRunsDenied = [401, 403, 404].some(status => hasStatus(olderRuns.error, status));
+  const pageRuns = runsPage === 1 ? runs : olderRunsDenied ? [] : olderRuns.data ?? [];
   // The orchestrator skips a run trigger whose target has no configuration yet, and a repository
   // workspace gets its first one from a run, so the empty run list says so.
   const { data: runTriggerSources = [] } = useQuery({
@@ -413,7 +431,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
       && (runsPage === 1 ? runHistory.isSuccess : olderRuns.isSuccess) && pageRuns.length === 0,
   });
   const pageStates = statesPage === 1 ? stateVersions : olderStates.data ?? [];
-  const variables = workspaceData?.variables ?? [];
+  const variables: Variable[] = workspaceData?.variables ?? [];
   const variableSets = workspaceData?.variableSets ?? [];
   const platformVariableKeys = workspaceData?.platformVariableKeys ?? [];
 
@@ -755,7 +773,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
   };
 
   const countRuns = (filter: RunStatusFilter) =>
-    runsTotalPages === 1 ? runs.filter((run) => runMatchesStatusFilter(run, filter)).length : undefined;
+    runsTotalPages === 1 && !runHistory.isError ? runs.filter((run) => runMatchesStatusFilter(run, filter)).length : undefined;
   const filteredRuns = pageRuns.filter(run => {
     const matchesSearch = searchQuery === '' ||
       run.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -793,7 +811,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
   // Materialized current-state resources/outputs (State Storage Rework) - served from the
   // dedicated tables, so the tabs/counts no longer parse the raw state blob.
   const currentResources = useQuery({
-    queryKey: ['current-state-resources', workspace?.id],
+    queryKey: ['current-state-resources', workspace?.id, latestStateVersionSummary?.id],
     retry: false,
     queryFn: () => stateVersionsApi.currentResources(workspace!.id),
     enabled: !!workspace?.id,
@@ -1116,6 +1134,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
 
         {/* Overview Tab */}
         <TabsContent value="overview" className="space-y-6 mt-6">
+          {runsError}
           {latestRun && (
             <div>
               <h2 className="text-xl font-semibold mb-4">Latest Run</h2>
@@ -1637,11 +1656,11 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
           <div className="flex items-center justify-between gap-4 max-sm:flex-col max-sm:items-stretch">
             {/* Icon and count only once the full labels no longer fit beside the search */}
             <StatusFilterChips className="sm:flex-1">
-              <StatusFilterChip icon={Layers} label="All" count={runsTotalPages === 1 ? runs.length : runHistory.data?.meta?.pagination?.['total-count'] ?? undefined} tone="purple"
+              <StatusFilterChip icon={Layers} label="All" count={runHistory.isError ? undefined : runsTotalPages === 1 ? runs.length : runHistory.data?.meta?.pagination?.['total-count'] ?? undefined} tone="purple"
                 active={statusFilter === 'all'} onClick={() => { setStatusFilter('all'); }} />
               <StatusFilterChip icon={XCircle} label="Errored" count={countRuns('errored')} tone="red"
                 active={statusFilter === 'errored'} onClick={() => { setStatusFilter('errored'); }} />
-              <StatusFilterChip icon={Loader2} iconClassName={runs.some(r => runMatchesStatusFilter(r, 'running')) ? 'animate-spin' : undefined}
+              <StatusFilterChip icon={Loader2} iconClassName={pageRuns.some(r => runMatchesStatusFilter(r, 'running')) ? 'animate-spin' : undefined}
                 label="Running" count={countRuns('running')} tone="blue"
                 active={statusFilter === 'running'} onClick={() => { setStatusFilter('running'); }} />
               <StatusFilterChip icon={Pause} label="On Hold" count={countRuns('on_hold')} tone="gray"
@@ -1663,11 +1682,12 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All Status</SelectItem>
+                  <SelectItem value="on_hold">On Hold</SelectItem>
                   <SelectItem value="pending">Pending</SelectItem>
                   <SelectItem value="running">Running</SelectItem>
-                  <SelectItem value="completed">Completed</SelectItem>
-                  <SelectItem value="failed">Failed</SelectItem>
-                  <SelectItem value="canceled">Cancelled</SelectItem>
+                  <SelectItem value="success">Completed</SelectItem>
+                  <SelectItem value="errored">Failed</SelectItem>
+                  <SelectItem value="canceled">Canceled</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -1676,18 +1696,17 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
           {runsTotalPages > 1 && (
             <p className="text-sm text-muted-foreground">Search and filters cover the runs on this page.</p>
           )}
-          {runHistory.isError && (
-            <ReadError message="Could not load run history" retry={() => { void runHistory.refetch(); }} fetching={runHistory.isFetching} />
+          {runsError}
+          {runsPage > 1 && olderRuns.isError && (
+            <ReadError message="Could not load these runs" fetching={olderRuns.isFetching} retry={() => { void olderRuns.refetch(); }} />
           )}
           {runsPage === 1 && runHistory.isLoading ? (
             <p role="status" className="text-center py-12 text-muted-foreground">Loading run history...</p>
-          ) : runsPage > 1 && olderRuns.isError ? (
-            <ReadError message="Could not load these runs" fetching={olderRuns.isFetching} retry={() => { void olderRuns.refetch(); }} />
           ) : runsPage > 1 && olderRuns.isPending ? (
             <p role="status">Loading runs…</p>
           ) : filteredRuns.length === 0 && pageRuns.length > 0 ? (
             <p className="py-12 text-center text-muted-foreground">{runsTotalPages > 1 ? 'No runs on this page match.' : 'No runs match.'}</p>
-          ) : filteredRuns.length === 0 ? !(runsPage === 1 && runHistory.isError) && (
+          ) : filteredRuns.length === 0 ? !(runsPage === 1 ? runHistory.isError : olderRuns.isError) && (
             <div className="text-center py-12 text-muted-foreground border rounded-lg">
               <p>No runs found.</p>
               <p className="text-sm mt-2">
@@ -1951,11 +1970,13 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
 
           {/* Workspace Variables Section */}
           <div>
-            <h3 className="text-lg font-semibold mb-4">Workspace variables ({variables.length})</h3>
+            <h3 className="text-lg font-semibold mb-4">Workspace variables{workspaceData?.variablesReadError ? '' : ` (${variables.length})`}</h3>
             <p className="text-sm text-muted-foreground mb-4">
               These variables override variables with the same type and key from ordinary variable sets.
             </p>
-            {variables.length === 0 ? (
+            {workspaceData?.variablesReadError ? (
+              <ReadError message="Could not load workspace variables" retry={() => { void refetchData(); }} fetching={isFetching} />
+            ) : variables.length === 0 ? (
               <div className="text-center py-12 text-muted-foreground border rounded-lg">
                 <p>There are no variables added.</p>
               </div>
@@ -2171,13 +2192,21 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
             </div>
             <div>
               <Label htmlFor="var-value">Value</Label>
-              <Input
-                id="var-value"
-                type={variableForm.sensitive ? 'password' : 'text'}
-                value={variableForm.value}
-                onChange={(e) => setVariableForm({ ...variableForm, value: e.target.value })}
-                placeholder={editingVariable?.sensitive ? 'Enter new value (current value is hidden)' : 'variable_value'}
-              />
+              {variableForm.sensitive ? (
+                <SensitiveValueInput
+                  id="var-value"
+                  value={variableForm.value}
+                  onValueChange={(value) => { setVariableForm((form) => ({ ...form, value })); }}
+                  placeholder={editingVariable?.sensitive ? 'Enter new value (current value is hidden)' : 'variable_value'}
+                />
+              ) : (
+                <Input
+                  id="var-value"
+                  value={variableForm.value}
+                  onChange={(event) => { setVariableForm((form) => ({ ...form, value: event.target.value })); }}
+                  placeholder="variable_value"
+                />
+              )}
             </div>
             <div>
               <Label htmlFor="var-description">Description (optional)</Label>
@@ -2522,7 +2551,12 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
           onOpenChange={setEditWorkspaceDialogOpen}
           orgName={orgName}
           workspace={workspace}
-          onUpdated={() => {
+          onUpdated={(name) => {
+            if (name !== workspaceName) {
+              if (!mounted.current) return;
+              void navigate(`/app/${orgName}/workspaces/${encodeURIComponent(name)}${activeTab === 'overview' ? '' : `?tab=${activeTab}`}`, { replace: true });
+              return;
+            }
             void refetchData();
           }}
         />

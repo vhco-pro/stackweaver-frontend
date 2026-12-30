@@ -29,6 +29,7 @@ import {
 import { agentPoolsApi, projectsApi } from '@/api/client';
 import type { PlaybookSelection } from '@/components/ansible/playbook-selection';
 import type { JsonApiResource } from '@/utils/jsonapi';
+import JobDetail from './JobDetail';
 import JobTemplates from './JobTemplates';
 
 const launchPools = vi.hoisted(() => ({ forProject: vi.fn(), forInventory: vi.fn() }));
@@ -43,10 +44,10 @@ vi.mock('@/api/ansible', () => ({
     delete: vi.fn(),
     launch: vi.fn(),
   },
-  ansiblePlaybooksApi: { findOrCreate: vi.fn(), listByOrganization: vi.fn() },
+  ansiblePlaybooksApi: { get: vi.fn(), findOrCreate: vi.fn(), listByOrganization: vi.fn() },
   ansibleInventoriesApi: { list: vi.fn() },
   ansibleCredentialsApi: { list: vi.fn() },
-  ansibleJobsApi: { listByOrganization: vi.fn() },
+  ansibleJobsApi: { listByOrganization: vi.fn(), get: vi.fn(), getEvents: vi.fn(), cancel: vi.fn(), relaunch: vi.fn() },
 }));
 
 vi.mock('@/api/client', () => ({ agentPoolsApi: { list: vi.fn() }, projectsApi: { get: vi.fn() } }));
@@ -154,23 +155,23 @@ let serverJobs: JsonApiResource[];
 const cachingClient = () =>
   new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
 
-function JobPage() {
+function JobPage({ detail = false }: { detail?: boolean }) {
   const navigate = useNavigate();
   return (
     <div>
-      <h1>Job page</h1>
+      {detail ? <JobDetail /> : <h1>Job page</h1>}
       <button type="button" onClick={() => { void navigate(-1); }}>Back</button>
     </div>
   );
 }
 
-function renderPage(client: QueryClient) {
+function renderPage(client: QueryClient, detail = false) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/app/acme/ansible/job-templates']}>
         <Routes>
           <Route path="/app/:orgName/ansible/job-templates" element={<JobTemplates />} />
-          <Route path="/app/:orgName/ansible/jobs/:jobId" element={<JobPage />} />
+          <Route path="/app/:orgName/ansible/jobs/:jobId" element={<JobPage detail={detail} />} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -222,6 +223,8 @@ beforeEach(() => {
   serverTemplates = [template('tpl-1', 'deploy-web'), template('tpl-2', 'patch-fleet')];
   serverSupports = undefined;
   serverJobs = [job('job-1', 'tpl-1', 'successful')];
+  // The earlier list also reads individual jobs. Both queries must be able to render the template.
+  vi.mocked(ansibleJobsApi.listByOrganization).mockImplementation(() => Promise.resolve({ data: serverJobs }));
   vi.mocked(ansibleJobTemplatesApi.listByOrganization).mockImplementation(() =>
     Promise.resolve({ data: [...serverTemplates], meta: serverSupports && { supports: serverSupports } }));
   vi.mocked(ansibleJobTemplatesApi.get).mockImplementation((id) => {
@@ -257,6 +260,54 @@ beforeEach(() => {
 });
 
 describe('JobTemplates: a return inside the stale window', () => {
+  it.each([
+    { action: 'Cancel job', before: 'pending', after: 'canceled', lastId: 'job-1' },
+    { action: 'Relaunch', before: 'successful', after: 'pending', lastId: 'job-2' },
+  ])('shows the current last run after $action from the job detail', async ({ action, before, after, lastId }) => {
+    const user = userEvent.setup();
+    const original = job('job-1', 'tpl-1', before);
+    original.relationships = {
+      ...original.relationships,
+      playbook: { data: { id: 'pb-1', type: 'ansible-playbooks' } },
+    };
+    original.attributes = { ...original.attributes, name: 'Deploy web job', 'job-type': 'run' };
+    const changed = { ...original, id: lastId, attributes: { ...original.attributes, status: after } };
+    serverJobs = [original];
+    vi.mocked(ansibleJobTemplatesApi.listByOrganization).mockImplementation(() => Promise.resolve({
+      data: serverTemplates.map((entry) => ({
+        ...entry,
+        attributes: {
+          ...entry.attributes,
+          'recent-runs': entry.id === 'tpl-1' ? serverJobs.map(({ id, attributes }) => ({ id, ...attributes })) : [],
+        },
+      })),
+    }));
+    vi.mocked(ansiblePlaybooksApi.get).mockResolvedValue({ data: named('pb-1', 'ansible-playbooks', 'site.yml') });
+    vi.mocked(ansibleJobsApi.get).mockImplementation((id) => Promise.resolve({ data: id === 'job-2' ? changed : original }));
+    vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
+    vi.mocked(ansibleJobsApi.cancel).mockImplementation(() => {
+      serverJobs = [changed];
+      return Promise.resolve({ data: changed });
+    });
+    vi.mocked(ansibleJobsApi.relaunch).mockImplementation(() => {
+      serverJobs = [changed, original];
+      return Promise.resolve({ data: changed });
+    });
+    renderPage(cachingClient(), true);
+
+    await user.click((await card('deploy-web')).getByRole('link', { name: new RegExp(before) }));
+    await user.click(await screen.findByRole('button', { name: action }));
+    if (lastId === 'job-2') {
+      await waitFor(() => { expect(ansibleJobsApi.get).toHaveBeenCalledWith('job-2'); });
+      await user.click(screen.getByRole('button', { name: 'Back' }));
+      await screen.findByRole('heading', { name: 'Deploy web job' });
+    }
+    await user.click(screen.getByRole('button', { name: 'Back' }));
+
+    expect(await screen.findByRole('link', { name: new RegExp(after) }))
+      .toHaveAttribute('href', `/app/acme/ansible/jobs/${lastId}`);
+  });
+
   it('links the template title to its details', async () => {
     renderPage(cachingClient());
     expect(await screen.findByRole('link', { name: 'deploy-web' }))
@@ -1071,4 +1122,15 @@ it('displays the latest aggregated run and hides history when the API withholds 
   expect(await screen.findByRole('link', { name: /failed/i })).toHaveAttribute('href', '/app/acme/ansible/jobs/first-slice');
   expect(screen.getByText('Run history unavailable')).toBeVisible();
   expect(ansibleJobsApi.listByOrganization).not.toHaveBeenCalled();
+});
+
+it('uses the combined run status and links to the failed slice', async () => {
+  serverTemplates[0].attributes['recent-runs'] = [{
+    id: 'job-1', status: 'failed', 'created-at': '2026-12-01T10:00:00Z',
+    'job-count': 2, 'failed-job-id': 'job-2',
+  }];
+  renderPage(cachingClient());
+  const templateCard = await card('deploy-web');
+  expect(templateCard.queryByText('successful')).not.toBeInTheDocument();
+  expect(templateCard.getByRole('link', { name: /failed/i })).toHaveAttribute('href', '/app/acme/ansible/jobs/job-2');
 });

@@ -4,6 +4,15 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { runsApi, type LogChunk, type Run } from '@/api/client';
 import { getRunFromJsonApi } from '@/utils/jsonapi';
 import { isCanceledRunStatus, isFinalRunStatus } from '@/utils/runStatus';
+import type { StoredApplyResource } from '@/components/runs/applyOutputParsing';
+
+const FINAL_DRAIN_MS = 30_000;
+// Allow the server's 90-second diagnostic window to close after cancellation.
+const CANCELED_APPLY_DRAIN_MS = 120_000;
+
+function canDrain(finalAt: number | undefined, drainMs = FINAL_DRAIN_MS) {
+  return finalAt === undefined || Date.now() - finalAt < drainMs;
+}
 
 interface UseRunPollingOptions {
   runId: string | null;
@@ -16,45 +25,33 @@ interface RunLog {
   text: string;
   offset: number;
   done: boolean;
-  settled: boolean;
 }
-
-// Allow the server's 90-second diagnostic window to close. Older or empty
-// apply streams may never send an end marker.
-const canceledApplyTailWait = 120_000;
 
 /** Keep the assembled text and raw byte cursor together, so a failed read can retry the same tail. */
 function useRunLog(
   queryKey: readonly unknown[],
-  read: (offset: number) => Promise<LogChunk>,
+  read: (offset: number, signal: AbortSignal) => Promise<LogChunk>,
   enabled: boolean,
   pollInterval: number,
   finalAt: number | undefined,
-  tailWait = 0,
+  drainMs = FINAL_DRAIN_MS,
 ) {
   const client = useQueryClient();
   return useQuery({
     queryKey,
-    queryFn: async (): Promise<RunLog> => {
+    queryFn: async ({ signal }): Promise<RunLog> => {
       const previous = client.getQueryData<RunLog>(queryKey);
       if (previous?.done) return previous;
       const offset = previous?.offset ?? 0;
-      const settled = finalAt !== undefined && Date.now() >= finalAt + tailWait;
-      const chunk = await read(offset);
+      const chunk = await read(offset, signal);
       return {
         text: (previous?.text ?? '') + chunk.text,
         offset: offset + chunk.bytes,
         done: chunk.done,
-        settled,
       };
     },
     enabled,
-    refetchInterval: (query) => {
-      if (query.state.data?.done || query.state.data?.settled) return false;
-      // If the final read or a read during the diagnostic wait fails, the page offers a retry.
-      if (finalAt !== undefined && query.state.errorUpdatedAt >= finalAt) return false;
-      return pollInterval;
-    },
+    refetchInterval: (query) => !query.state.data?.done && canDrain(finalAt, drainMs) ? pollInterval : false,
     refetchOnWindowFocus: false,
   });
 }
@@ -76,7 +73,7 @@ export function useRunPolling({
     queryKey: runKey,
     queryFn: async ({ signal }) => {
       const previous = client.getQueryData<Run>(runKey);
-      const run = getRunFromJsonApi((await runsApi.get(runId!)).data);
+      const run = getRunFromJsonApi((await runsApi.get(runId!, signal)).data);
       if (!signal.aborted && previous && previous.status !== run.status) onStatusChange?.(run);
       return run;
     },
@@ -88,70 +85,74 @@ export function useRunPolling({
   const finalAt = isFinalRunStatus(run?.status) ? runQuery.dataUpdatedAt : undefined;
   const planned = run?.['status-timestamps']?.['planned-at'] !== undefined;
   const twoPhases = run?.operation === 'plan-and-apply' || run?.operation === 'destroy';
-  const applying = run?.['status-timestamps']?.['applying-at'] !== undefined;
-  const canceledDuringApply = applying && isCanceledRunStatus(run?.status);
+  const applyingAt = run?.['status-timestamps']?.['applying-at'];
+  const applying = applyingAt !== undefined;
+  const applied = run?.status === 'applied' || run?.status === 'post_apply_running' || run?.status === 'post_apply_completed';
   const planOperation = twoPhases || run?.operation === 'plan-only' || run?.operation === 'plan';
 
   const plan = useQuery({
-    queryKey: ['run-plan-document', runId],
-    queryFn: async () => {
+    queryKey: ['run-plan-document', runId, planned],
+    queryFn: async ({ signal }) => {
       try {
-        return await runsApi.getPlanDocument(runId!);
+        return await runsApi.getPlanDocument(runId!, signal);
       } catch (error) {
         if (isMissing(error) && !planned) return null;
         throw error;
       }
     },
     enabled: active && (planned || finalAt !== undefined),
-    refetchInterval: (query) => finalAt === undefined && query.state.status === 'error' ? pollInterval : false,
+    refetchInterval: (query) => canDrain(finalAt) && query.state.status === 'error' ? pollInterval : false,
     refetchOnWindowFocus: false,
   });
   const planLog = useRunLog(
     ['run-plan-log', runId],
-    (offset) => runsApi.getPlanLogs(runId!, { offset }),
+    (offset, signal) => runsApi.getPlanLogs(runId!, { offset, signal }),
     active && planOperation, pollInterval, finalAt,
   );
+  const streamApply = twoPhases && (applying || applied || run.status === 'applying');
+  const applyDrainMs = applying && run?.status === 'canceled' ? CANCELED_APPLY_DRAIN_MS : FINAL_DRAIN_MS;
+  const streamOther = !planOperation && run?.status === 'errored';
+  const applyLog = useRunLog(
+    ['run-apply-log', runId, applyingAt],
+    (offset, signal) => streamApply
+      ? runsApi.getApplyLogs(runId!, { offset, signal })
+      : runsApi.getLogs(runId!, { offset, signal }),
+    active && (streamApply || streamOther), pollInterval, finalAt, applyDrainMs,
+  );
+  const applyLogDone = applyLog.data?.done === true;
+  const applySettled = (applied || finalAt !== undefined) && (!streamApply || applyLogDone);
   const apply = useQuery({
-    // The state read while the run applies names resources that have not finished. A key of its own reads
-    // it again once the run has ended, and never shows the earlier one as the result.
-    queryKey: ['run-apply-state', runId, finalAt === undefined ? 'applying' : 'final'],
-    queryFn: async () => {
+    // Each attempt has its own progress, and a final run starts a fresh result read.
+    queryKey: ['run-apply-state', runId, applyingAt, finalAt !== undefined],
+    queryFn: async ({ signal }) => {
       try {
-        const response = await runsApi.getApply(runId!);
-        const resources = response['apply-resources'] as Array<{
-          address: string;
-          status: string;
-          resource_id?: string;
-          created_at?: string;
-          action: string;
-          error_message?: string;
-          details?: string;
-        }> | undefined;
-        if (!resources) return null;
+        const response = await runsApi.getApply(runId!, signal);
+        const resources = response['apply-resources'] as StoredApplyResource[] | undefined;
+        // The API also sends counts derived from the plan before apply results exist.
+        if (resources === undefined) return { state: null, settled: false };
         const summary = response['apply-summary'] as { additions: number; changes: number; destructions: number; failed: number } | undefined;
-        return { resources, summary: summary ?? {
-          additions: (response['resource-additions'] as number | undefined) ?? 0,
-          changes: (response['resource-changes'] as number | undefined) ?? 0,
-          destructions: (response['resource-destructions'] as number | undefined) ?? 0,
-          failed: 0,
-        } };
+        const additions = response['resource-additions'] as number | undefined;
+        const changes = response['resource-changes'] as number | undefined;
+        const destructions = response['resource-destructions'] as number | undefined;
+        const counts = summary ?? (additions !== undefined || changes !== undefined || destructions !== undefined
+          ? { additions: additions ?? 0, changes: changes ?? 0, destructions: destructions ?? 0, failed: 0 }
+          : undefined);
+        return { state: { resources, summary: counts }, settled: applySettled };
       } catch (error) {
-        if (isMissing(error) && !applying && run?.status !== 'applied') return null;
+        if (isMissing(error) && !applying && !applied) return { state: null, settled: applySettled };
         throw error;
       }
     },
-    enabled: active && twoPhases && (applying || run.status === 'applying' || run.status === 'applied' || run.status === 'errored' || isCanceledRunStatus(run.status)),
-    refetchInterval: (query) => finalAt === undefined && query.state.status === 'error' ? pollInterval : false,
+    enabled: active && twoPhases && (applying || applied || run.status === 'applying' || run.status === 'errored' || isCanceledRunStatus(run.status)),
+    refetchInterval: (query) => {
+      // The final status can arrive before progress derived from the log is complete.
+      return canDrain(finalAt, applyDrainMs) && (!query.state.data?.settled || query.state.status === 'error') ? pollInterval : false;
+    },
     refetchOnWindowFocus: false,
   });
-  const applyLog = useRunLog(
-    ['run-apply-log', runId, run?.['status-timestamps']?.['applying-at']],
-    (offset) => twoPhases ? runsApi.getApplyLogs(runId!, { offset }) : runsApi.getLogs(runId!, { offset }),
-    active && ((twoPhases && (run.status === 'applying' || run.status === 'applied' || canceledDuringApply)) || run?.status === 'errored'),
-    pollInterval, finalAt, canceledDuringApply && run.status === 'canceled' ? canceledApplyTailWait : 0,
-  );
 
   const output = plan.data?.output;
+  const applyDrainExpired = !canDrain(finalAt, applyDrainMs);
   return {
     run: run ?? null,
     planOutput: output && !Array.isArray(output) && Object.keys(output).length > 0 ? output : null,
@@ -159,7 +160,9 @@ export function useRunPolling({
     canReadPlanValues: plan.data?.canReadValues === true,
     logs: applyLog.data?.text ?? null,
     planLogs: planLog.data?.text ?? null,
-    applyState: apply.data ?? null,
+    applyState: apply.data?.state ?? null,
+    applyLogComplete: applyLogDone || (applyDrainExpired && !applyLog.isFetching),
+    applyDrainExpired,
     runQuery,
     plan,
     planLog,

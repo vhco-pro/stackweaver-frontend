@@ -97,6 +97,29 @@ describe('Users: the team members dialog', () => {
     });
   });
 
+  it('keeps the selection for retry when the first write is refused', async () => {
+    vi.mocked(teamsApi.listOrganizationMemberships).mockResolvedValue({ data: [membership('ann')] });
+    vi.mocked(teamsApi.addOrganizationMemberships).mockRejectedValue(new Error('Addition refused'));
+    const user = await openTeams();
+    const dialog = await openMembers(user, 'beta');
+    const ann = await dialog.findByRole('checkbox', { name: 'Select ann@example.com' });
+    const bob = dialog.getByRole('checkbox', { name: 'Select bob@example.com' });
+    await user.click(ann);
+    await user.click(bob);
+    const save = dialog.getByRole('button', { name: 'Save Changes' });
+    await user.click(save);
+
+    expect(teamsApi.addOrganizationMemberships).toHaveBeenCalledWith('beta', ['bob']);
+    await waitFor(() => { expect(save).toBeEnabled(); });
+    expect(teamsApi.removeOrganizationMemberships).not.toHaveBeenCalled();
+    expect(ann).not.toBeChecked();
+    expect(bob).toBeChecked();
+
+    await user.click(save);
+    expect(teamsApi.addOrganizationMemberships).toHaveBeenCalledTimes(2);
+    await waitFor(() => { expect(save).toBeEnabled(); });
+  });
+
   it('refreshes the saved roster after the addition succeeds and the removal is refused', async () => {
     const members = [membership('ann')];
     vi.mocked(teamsApi.listOrganizationMemberships).mockImplementation(() => Promise.resolve({ data: [...members] }));

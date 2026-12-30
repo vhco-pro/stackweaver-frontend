@@ -11,31 +11,67 @@
 
 import { XCircle, Download, AlertTriangle, Lightbulb } from 'lucide-react';
 import type React from 'react';
+import { Surface } from '@/components/ui/surface';
 import { Button } from '@/components/ui/button';
 import { parseTerraformErrors, type ParsedError } from '@/utils/terraformErrorParser';
+import { stripAnsi } from './applyOutputParsing';
 
 interface ErrorDisplayProps {
   logs: string;
   title?: string;
   className?: string;
+  collapsed?: boolean;
+  trace?: string;
+  publicLog?: boolean;
+  onViewRawOutput?: () => void;
 }
 
-export function ErrorDisplay({ logs, title = 'Error', className }: ErrorDisplayProps) {
+export function ErrorDisplay({ logs, title = 'Error', className, collapsed, trace, publicLog = false, onViewRawOutput }: ErrorDisplayProps) {
   const parseResult = parseTerraformErrors(logs);
-  const { errors, warnings, fullTrace, hasTrace } = parseResult;
+  const { errors, warnings, hasTrace } = parseResult;
+  const fullTrace = trace ?? parseResult.fullTrace;
+  const downloadLabel = publicLog ? 'Download public log' : 'Download full trace';
   
   const handleDownload = () => {
     const blob = new Blob([fullTrace], { type: 'text/plain' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `terraform-error-trace-${new Date().toISOString()}.txt`;
+    const filename = publicLog ? 'public-apply-log' : 'terraform-error-trace';
+    a.download = `${filename}-${new Date().toISOString()}.txt`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   };
   
+  if (collapsed) {
+    const traceAvailable = fullTrace.trim() !== '';
+    const message = stripAnsi(logs).trim();
+    const firstLine = message.split(/\r?\n/, 1)[0].slice(0, 240);
+    const fallback = traceAvailable && (firstLine !== message || !firstLine)
+      ? 'Open the raw output to see the error details.'
+      : firstLine + (firstLine !== message ? '...' : '');
+    const remaining = errors.length - 1;
+    return (
+      <Surface variant="notice" tone="red" role="alert" className="space-y-3 p-4">
+        <h3 className="flex items-center gap-2 font-semibold text-red-700 dark:text-red-400">
+          <XCircle aria-hidden="true" className="size-5 shrink-0" />
+          {title}
+        </h3>
+        {errors[0] ? <ErrorCard error={errors[0]} /> : <p className="break-words text-sm">{fallback}</p>}
+        {remaining > 0 && (
+          <p className="text-sm text-muted-foreground">{remaining} more {remaining === 1 ? 'error' : 'errors'} in the trace</p>
+        )}
+        <p className="text-sm text-muted-foreground">Open the phase to see its resources and errors.</p>
+        <div className="flex flex-wrap gap-2">
+          {traceAvailable && <Button variant="outline" size="sm" onClick={handleDownload}>{downloadLabel}</Button>}
+          {onViewRawOutput && <Button variant="outline" size="sm" onClick={onViewRawOutput}>View raw output</Button>}
+        </div>
+      </Surface>
+    );
+  }
+
   // Only show errors here - warnings are displayed in the top-level banner in RunDetail
   // If no errors found (only warnings, or nothing), don't show the error panel at all
   if (errors.length === 0) {
@@ -75,7 +111,7 @@ export function ErrorDisplay({ logs, title = 'Error', className }: ErrorDisplayP
                 className="text-xs"
               >
                 <Download className="h-3 w-3 mr-1.5" />
-                Download Full Trace
+                {downloadLabel}
               </Button>
             </div>
           </div>
@@ -106,7 +142,7 @@ export function ErrorDisplay({ logs, title = 'Error', className }: ErrorDisplayP
               className="text-xs h-7 shrink-0"
             >
               <Download className="h-3 w-3 mr-1.5" />
-              Download Full Trace
+              {downloadLabel}
             </Button>
           )}
         </div>
@@ -206,7 +242,7 @@ function ErrorCard({ error }: { error: ParsedError }) {
     <div className="bg-red-50 dark:bg-red-950/30 border border-red-500/30 rounded-md p-4">
       <div className="flex items-start gap-3">
         <AlertTriangle className="h-5 w-5 text-red-600 dark:text-red-500 shrink-0 mt-0.5" />
-        <div className="flex-1 space-y-3">
+        <div className="min-w-0 flex-1 space-y-3">
           {/* Error Type - red text */}
           <div className="font-semibold text-red-700 dark:text-red-400 text-sm">
             Error: {errorType}
@@ -225,7 +261,7 @@ function ErrorCard({ error }: { error: ParsedError }) {
               {error.file && error.line && (
                 <div className="flex items-start gap-2">
                   <span className="text-red-800/80 dark:text-gray-300/70 min-w-[2.5rem]">on</span>
-                  <code className="text-red-950 dark:text-gray-100 font-mono bg-red-100/80 dark:bg-muted/40 px-1.5 py-0.5 rounded-sm">
+                  <code className="wrap-anywhere text-red-950 dark:text-gray-100 font-mono bg-red-100/80 dark:bg-muted/40 px-1.5 py-0.5 rounded-sm">
                     {error.file}
                   </code>
                   <span className="text-red-800/80 dark:text-gray-300/70">line {error.line}</span>
@@ -234,7 +270,7 @@ function ErrorCard({ error }: { error: ParsedError }) {
               {error.resource && (
                 <div className="flex items-start gap-2">
                   <span className="text-red-800/80 dark:text-gray-300/70 min-w-[2.5rem]">in</span>
-                  <code className="text-red-950 dark:text-gray-100 font-mono bg-red-100/80 dark:bg-muted/40 px-1.5 py-0.5 rounded-sm">
+                  <code className="wrap-anywhere text-red-950 dark:text-gray-100 font-mono bg-red-100/80 dark:bg-muted/40 px-1.5 py-0.5 rounded-sm">
                     {error.resource}
                   </code>
                 </div>

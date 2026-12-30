@@ -100,6 +100,28 @@ describe('Run Images', () => {
     });
   });
 
+  it('edits the description without rewriting the image or its credential', async () => {
+    vi.mocked(runImagesApi.update).mockResolvedValue(image);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(within(await screen.findByTestId('run-image-row')).getByRole('button', { name: /edit/i }));
+    await user.clear(screen.getByLabelText('Description'));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(runImagesApi.update).toHaveBeenCalledWith(image.id, { description: '' });
+  });
+
+  it('offers a retry instead of an empty credential picker after a refused read', async () => {
+    vi.mocked(ansibleCredentialsApi.list).mockRejectedValueOnce(new Error('Unavailable'));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Add run image' }));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(await dialog.findByRole('alert')).toHaveTextContent('Registry credentials could not be loaded');
+    expect(dialog.getByRole('combobox', { name: 'Registry credential' })).toBeDisabled();
+    await user.click(dialog.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => { expect(dialog.getByRole('combobox', { name: 'Registry credential' })).toBeEnabled(); });
+  });
+
   it('offers to add the first image when there is none', async () => {
     vi.mocked(runImagesApi.list).mockResolvedValue([]);
     renderPage();

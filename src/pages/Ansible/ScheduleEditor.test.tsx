@@ -44,8 +44,7 @@ function schedule(attrs: Record<string, unknown> = {}) {
   };
 }
 
-function renderAt(path: string) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderAt(path: string, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[path]}>
@@ -174,7 +173,72 @@ describe('Schedule editor', { timeout: 15_000 }, () => {
     expect(ansibleSchedulesApi.update).not.toHaveBeenCalled();
   });
 
+  it('shows and saves the active window in the schedule zone', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(schedule({ 'start-date-time': '2027-05-01T13:00:00Z' }));
+    vi.mocked(ansibleSchedulesApi.update).mockResolvedValue(schedule());
+    renderAt('/app/acme/ansible/schedules/sched-1/edit');
+    await waitFor(() => { expect(screen.getByLabelText('Starts')).toBeEnabled(); });
+    expect(screen.getByLabelText<HTMLInputElement>('Starts').value.replace('T', ' ')).toBe('2027-05-01 09:00');
+    expect(screen.getByText('Times are in US/Eastern.')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Ends'), '2027-06-01 18:00');
+    await user.tab();
+    await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+    await waitFor(() => { expect(ansibleSchedulesApi.update).toHaveBeenCalled(); });
+    expect(vi.mocked(ansibleSchedulesApi.update).mock.calls[0]).toEqual(['sched-1', { end_date_time: '2027-06-01T22:00:00.000Z' }]);
+  });
+
+  // 02:30 comes twice in Brussels on 2027-10-31; the stored bound is the second one.
+  it('keeps a stored bound that names the second of two equal times', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(schedule({ timezone: 'Europe/Brussels', 'start-date-time': '2027-10-31T01:30:00Z' }));
+    vi.mocked(ansibleSchedulesApi.update).mockResolvedValue(schedule());
+    renderAt('/app/acme/ansible/schedules/sched-1/edit');
+    await waitFor(() => { expect(screen.getByLabelText('Starts')).toBeEnabled(); });
+    const previewed = () => get.mock.calls.map(([url]) => decodeURIComponent(String(url))).filter((url) => url.includes('2027-10-31'));
+    await waitFor(() => { expect(previewed().length).toBeGreaterThan(0); });
+    expect(previewed().every((url) => url.includes('2027-10-31T01:30'))).toBe(true);
+    await user.type(screen.getByLabelText(/^Name/), ' two');
+    await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+    await waitFor(() => { expect(ansibleSchedulesApi.update).toHaveBeenCalled(); });
+    expect(vi.mocked(ansibleSchedulesApi.update).mock.calls[0]).toEqual(['sched-1', { name: 'web-baseline-check two' }]);
+  });
+
+  it('moves both bounds with a new zone, so the times shown stay', async () => {
+    const user = userEvent.setup();
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(schedule({ 'start-date-time': '2027-05-01T13:00:00Z', 'end-date-time': '2027-06-01T22:00:00Z' }));
+    vi.mocked(ansibleSchedulesApi.update).mockResolvedValue(schedule());
+    renderAt('/app/acme/ansible/schedules/sched-1/edit');
+    await waitFor(() => { expect(screen.getByLabelText('Starts')).toBeEnabled(); });
+    await user.click(screen.getByRole('combobox', { name: /Time zone/ }));
+    await user.keyboard('Europe/Brussels');
+    await user.click((await screen.findAllByRole('option', { name: /Europe\/Brussels/ }))[0]);
+    await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+    await waitFor(() => { expect(ansibleSchedulesApi.update).toHaveBeenCalled(); });
+    expect(vi.mocked(ansibleSchedulesApi.update).mock.calls[0]).toEqual(['sched-1', {
+      timezone: 'Europe/Brussels', start_date_time: '2027-05-01T07:00:00.000Z', end_date_time: '2027-06-01T16:00:00.000Z',
+    }]);
+  });
+
+  it('refuses a time the clocks skip', async () => {
+    const user = userEvent.setup();
+    renderAt('/app/acme/ansible/schedules/sched-1/edit');
+    await waitFor(() => { expect(screen.getByLabelText('Ends')).toBeEnabled(); });
+    await user.type(screen.getByLabelText('Ends'), '2028-03-12 02:30');
+    await user.tab();
+    await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+    expect(await screen.findByText('The clocks in US/Eastern skip this time.')).toBeInTheDocument();
+    expect(ansibleSchedulesApi.update).not.toHaveBeenCalled();
+  });
+
   it('offers every type the API lists, each with its own target picker', async () => {
+    vi.mocked(ansibleWorkflowsApi.list).mockImplementation((_org, params) => Promise.resolve(
+      params?.page === 2
+        ? { data: [{ id: 'wf-2', type: 'ansible-workflows', attributes: { name: 'nightly-flow' } }] }
+        : { data: [], meta: { pagination: {
+          'current-page': 1, 'page-size': 100, 'prev-page': null, 'next-page': 2, 'total-pages': 2, 'total-count': 101,
+        } } },
+    ));
     const user = userEvent.setup();
     renderAt('/app/acme/ansible/schedules/new');
     const types = await screen.findByRole('group', { name: 'Schedule type' });
@@ -325,6 +389,22 @@ describe('Schedule editor', { timeout: 15_000 }, () => {
     await user.click(screen.getByRole('button', { name: 'Save schedule' }));
     await waitFor(() => { expect(ansibleSchedulesApi.update).toHaveBeenCalled(); });
     expect(vi.mocked(ansibleSchedulesApi.update).mock.calls[0]).toEqual(['sched-1', { name: 'renamed' }]);
+  });
+
+
+  it('invalidates the warm inventory next sync after saving a schedule', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+    const key = ['inventorySourceNextSyncs', 'acme', ['src-1']];
+    client.setQueryData(key, []);
+    vi.mocked(ansibleSchedulesApi.update).mockResolvedValue(schedule());
+    renderAt('/app/acme/ansible/schedules/sched-1/edit', client);
+    const user = userEvent.setup();
+    const name = await screen.findByLabelText(/Name/);
+    await user.clear(name);
+    await user.type(name, 'Renamed');
+    await user.click(screen.getByRole('button', { name: 'Save schedule' }));
+    await screen.findByText('detail page');
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
   });
 
   it('shows a server 400 at the field it names', async () => {

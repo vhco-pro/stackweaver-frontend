@@ -8,7 +8,7 @@
  */
 
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowRight, CalendarClock, CalendarRange, CheckCircle2, ChevronDown, Clock, Globe, Info, Pause, Pencil, Play,
@@ -40,6 +40,7 @@ import { th as labTh, td as labTd, row as labRow, foot as labFoot } from '@/comp
 import { FailureActions, LastStatus, SkippedRow } from '@/components/ansible/schedules/ScheduleBits';
 import { pillBase, pillTone } from '@/components/ansible/playbook-detail/pillStyle';
 import { describeRecurrence } from '@/lib/schedules/recurrence';
+import { invalidateScheduleQueries } from '@/lib/schedules/queries';
 import { fetchScheduleUpcoming, hasRecentRuns } from '@/lib/schedules/api';
 import { SCHEDULE_TYPE_LABEL, scheduleRunHref, useScheduleTargets, workflowRunHref } from '@/lib/schedules/targets';
 import { areRunsWithheld, cutJobsNote, cutRunsNote, followedSync, isLaunchRefused, lastSkipText, lastWorkflowRunOf, latestFailureOf, MISSING_RUN_TEXT, nextRunOf, recentRunTotal, scheduleRefreshInterval, splitRecentRuns, unknownRunOf, zoneAbbreviation } from '@/lib/schedules/status';
@@ -73,8 +74,8 @@ function launchValues(schedule: AnsibleSchedule): { key: string; value: string; 
   return out;
 }
 
-function isoDate(iso: string): string {
-  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+function isoDate(iso: string, timeZone?: string): string {
+  return new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone });
 }
 
 export default function ScheduleDetail() {
@@ -127,11 +128,8 @@ function SchedulePage({ orgName, scheduleId }: { orgName: string; scheduleId: st
   });
   const { targetOf } = useScheduleTargets(orgName, schedule ? [schedule] : []);
 
-  const refresh = () => {
-    void scheduleQuery.refetch();
-    void upcomingQuery.refetch();
-    void jobsQuery.refetch();
-  };
+  const queryClient = useQueryClient();
+  const refresh = () => { invalidateScheduleQueries(queryClient, orgName, scheduleId); };
 
   const toggle = async () => {
     if (!schedule) return;
@@ -165,6 +163,7 @@ function SchedulePage({ orgName, scheduleId }: { orgName: string; scheduleId: st
     if (!schedule) return;
     try {
       await ansibleSchedulesApi.delete(schedule.id);
+      refresh();
       toast.success(`${schedule.name} deleted`);
       void navigate(`/app/${orgName}/ansible/schedules`);
     } catch (err: unknown) {
@@ -313,7 +312,7 @@ function SchedulePage({ orgName, scheduleId }: { orgName: string; scheduleId: st
               <span className={cellKey}><CalendarRange aria-hidden="true" className="h-3.5 w-3.5" />Active</span>
               <span className={cellValue}>
                 {schedule.start_date_time || schedule.end_date_time
-                  ? `${schedule.start_date_time ? isoDate(schedule.start_date_time) : 'Now'} to ${schedule.end_date_time ? isoDate(schedule.end_date_time) : 'no end'}`
+                  ? `${schedule.start_date_time ? isoDate(schedule.start_date_time, schedule.timezone) : 'Now'} to ${schedule.end_date_time ? isoDate(schedule.end_date_time, schedule.timezone) : 'no end'}`
                   : 'Always'}
               </span>
               <span className={cellSub}>{schedule.start_date_time || schedule.end_date_time ? 'start and end included' : 'no start or end date'}</span>

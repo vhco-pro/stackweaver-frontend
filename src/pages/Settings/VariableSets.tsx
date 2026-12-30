@@ -14,6 +14,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import { SensitiveValueInput } from '@/components/variables/SensitiveValueInput';
 import { Label } from '@/components/ui/label';
 import { FieldHint } from '@/components/ui/field';
 import { RadioGroup, RadioOption } from '@/components/ui/radio-group';
@@ -168,6 +169,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
     key: '',
     value: '',
     sensitive: false,
+    hcl: false,
     encrypted: false,
     category: 'terraform',
     description: '',
@@ -184,6 +186,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
     encrypted: boolean;
     category: string;
     description: string;
+    hcl: boolean;
   }>>([]);
 
   // Counts the dialogs opened. An answer that belongs to an earlier one is ignored, so a slow answer
@@ -262,7 +265,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
     setManageDialogOpen(false);
     setAssignmentsNeedReload(false);
     setVariableSetForm(emptyForm);
-    setVariableForm({ key: '', value: '', sensitive: false, encrypted: false, category: 'terraform', description: '' });
+    setVariableForm({ key: '', value: '', sensitive: false, hcl: false, encrypted: false, category: 'terraform', description: '' });
     setShowSelectedProjects(false);
     setShowSelectedWorkspaces(false);
     setAssignedProjects([]);
@@ -270,6 +273,10 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
     setManageDialogTab('general');
   };
 
+  const refreshAfterWrite = () => {
+    void refetchVariableSets();
+    invalidateWorkspaceDetails();
+  };
   const handleCreateVariableSet = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!orgName) return;
@@ -295,7 +302,8 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
         workspaceIds: wholeOwner ? [] : variableSetForm.selectedWorkspaces,
         variables: initialVariables.map(variable => ({
           key: variable.key.trim(),
-          value: variable.value.trim(),
+          value: variable.value,
+          hcl: variable.category === 'terraform' && variable.hcl,
           sensitive: variable.sensitive,
           category: variable.category,
           description: variable.description.trim() || undefined,
@@ -303,17 +311,16 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
       });
 
       toast.success('Variable set created successfully');
-      invalidateWorkspaceDetails();
       
       // Always reload to get the full set with variables
-      void refetchVariableSets();
+      refreshAfterWrite();
       
       setCreateDialogOpen(false);
       setVariableSetForm(emptyForm);
       setInitialVariables([]);
       setShowSelectedProjects(false);
       setShowSelectedWorkspaces(false);
-      setVariableForm({ key: '', value: '', sensitive: false, encrypted: false, category: 'terraform', description: '' });
+      setVariableForm({ key: '', value: '', sensitive: false, hcl: false, encrypted: false, category: 'terraform', description: '' });
     } catch (err: unknown) {
       const errorMessage = err && typeof err === 'object' && 'message' in err
         ? String((err).message)
@@ -338,7 +345,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
     }
 
     setInitialVariables([...initialVariables, { ...variableForm }]);
-    setVariableForm({ key: '', value: '', sensitive: false, encrypted: false, category: 'terraform', description: '' });
+    setVariableForm({ key: '', value: '', sensitive: false, hcl: false, encrypted: false, category: 'terraform', description: '' });
   };
 
   const handleRemoveInitialVariable = (index: number) => {
@@ -421,9 +428,8 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
     try {
       await variableSetsApi.delete(orgName, selectedVariableSet.id);
       toast.success('Variable set deleted successfully');
-      invalidateWorkspaceDetails();
       selectSet(null);
-      void refetchVariableSets();
+      refreshAfterWrite();
       setDeleteDialogOpen(false);
     } catch (err: unknown) {
       const errorMessage = err && typeof err === 'object' && 'message' in err
@@ -466,7 +472,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
       });
       resetAssignments(assignments, wholeOwner);
 
-      setVariableForm({ key: '', value: '', sensitive: false, encrypted: false, category: 'terraform', description: '' });
+      setVariableForm({ key: '', value: '', sensitive: false, hcl: false, encrypted: false, category: 'terraform', description: '' });
       setManageDialogTab('general');
       setManageDialogOpen(true);
     } catch (err) {
@@ -495,15 +501,16 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
     try {
       await variableSetsApi.createVariable(orgName, selectedVariableSet.id, {
         key: variableForm.key.trim(),
-        value: variableForm.value.trim(),
+        value: variableForm.value,
+        hcl: variableForm.category === 'terraform' && variableForm.hcl,
         sensitive: variableForm.sensitive,
         encrypted: variableForm.encrypted,
         category: variableForm.category,
         description: variableForm.description.trim() || undefined,
       });
+      refreshAfterWrite();
       toast.success('Variable added successfully');
-      invalidateWorkspaceDetails();
-      if (dialog === dialogNumber.current) setVariableForm({ key: '', value: '', sensitive: false, encrypted: false, category: 'terraform', description: '' });
+      if (dialog === dialogNumber.current) setVariableForm({ key: '', value: '', sensitive: false, hcl: false, encrypted: false, category: 'terraform', description: '' });
       // Reload variable set to get updated variables
       await refreshSet(selectedVariableSet.id);
     } catch (err: unknown) {
@@ -525,6 +532,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
         key: variable.key,
         value: variable.value,
         sensitive: variable.sensitive,
+        hcl: false,
         encrypted: false,
         category: variable.category,
         description: '',
@@ -571,7 +579,6 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
     const dialog = dialogNumber.current;
     const result = await importedVariablesQuery.refetch();
     if (result.isSuccess && dialog === dialogNumber.current) setSelectedVariableSet(result.data);
-    void refetchVariableSets();
   };
 
   const handleDeleteVariable = async (variableId: string) => {
@@ -580,8 +587,8 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
     setDeleting(true);
     try {
       await variableSetsApi.deleteVariable(orgName, selectedVariableSet.id, variableId);
+      refreshAfterWrite();
       toast.success('Variable deleted successfully');
-      invalidateWorkspaceDetails();
       // Reload variable set
       await refreshSet(selectedVariableSet.id);
       setDeleteVariableDialogOpen(false);
@@ -724,7 +731,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
         if (!open) {
           setVariableSetForm(emptyForm);
           setInitialVariables([]);
-          setVariableForm({ key: '', value: '', sensitive: false, encrypted: false, category: 'terraform', description: '' });
+          setVariableForm({ key: '', value: '', sensitive: false, hcl: false, encrypted: false, category: 'terraform', description: '' });
           setShowSelectedProjects(false);
           setShowSelectedWorkspaces(false);
         }
@@ -1099,7 +1106,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                             <TableCell className="font-mono text-sm">
                               {variable.sensitive ? '••••••••' : variable.value}
                             </TableCell>
-                            <TableCell>{variable.category}</TableCell>
+                            <TableCell>{variable.category}{variable.hcl && ' (HCL)'}</TableCell>
                             <TableCell className="text-right">
                               <Button
                                 variant="ghost"
@@ -1152,16 +1159,21 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                   </div>
                   <div>
                     <Label htmlFor="create-var-value">Value *</Label>
-                    <Input
-                      id="create-var-value"
-                      aria-describedby="create-var-value-hint"
-                      type={variableForm.sensitive ? 'password' : 'text'}
-                      value={variableForm.value}
-                      onChange={(e) => setVariableForm({ ...variableForm, value: e.target.value })}
-                      placeholder="variable_value"
-                      disabled={creating}
-                    />
+                    {variableForm.sensitive ? (
+                      <SensitiveValueInput id="create-var-value" aria-describedby="create-var-value-hint" placeholder="variable_value"
+                        value={variableForm.value} disabled={creating} onValueChange={(value) => { setVariableForm((form) => ({ ...form, value })); }} />
+                    ) : (
+                      <Textarea id="create-var-value" aria-describedby="create-var-value-hint" placeholder="variable_value" rows={2} spellCheck={false}
+                        value={variableForm.value} disabled={creating} onChange={(event) => { const value = event.target.value; setVariableForm((form) => ({ ...form, value })); }} />
+                    )}
                     <AnsibleValueHint id="create-var-value-hint" category={variableForm.category} />
+                    {variableForm.category === 'terraform' && (
+                      <div className="flex items-center gap-2">
+                        <Checkbox id="create-var-hcl" checked={variableForm.hcl} disabled={creating}
+                          onCheckedChange={(checked) => { setVariableForm((draft) => ({ ...draft, hcl: checked === true })); }} />
+                        <Label variant="choice" htmlFor="create-var-hcl">HCL</Label>
+                      </div>
+                    )}
                   </div>
                   <div>
                     <Label htmlFor="create-var-description">Description</Label>
@@ -1329,7 +1341,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                           <TableCell className="font-mono text-sm">
                             {variable.sensitive ? '••••••••' : variable.value}
                           </TableCell>
-                          <TableCell>{variable.category}</TableCell>
+                          <TableCell>{variable.category}{variable.hcl && ' (HCL)'}</TableCell>
                           <TableCell className="text-right">
                             <Button
                               variant="ghost"
@@ -1389,16 +1401,21 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                 </div>
                 <div>
                   <Label htmlFor="manage-var-value">Value *</Label>
-                  <Input
-                    id="manage-var-value"
-                    aria-describedby="manage-var-value-hint"
-                    type={variableForm.sensitive ? 'password' : 'text'}
-                    value={variableForm.value}
-                    onChange={(e) => setVariableForm({ ...variableForm, value: e.target.value })}
-                    placeholder="variable_value"
-                    disabled={saving}
-                  />
+                  {variableForm.sensitive ? (
+                    <SensitiveValueInput id="manage-var-value" aria-describedby="manage-var-value-hint" placeholder="variable_value"
+                      value={variableForm.value} disabled={saving} onValueChange={(value) => { setVariableForm((form) => ({ ...form, value })); }} />
+                  ) : (
+                    <Textarea id="manage-var-value" aria-describedby="manage-var-value-hint" placeholder="variable_value" rows={2} spellCheck={false}
+                      value={variableForm.value} disabled={saving} onChange={(event) => { const value = event.target.value; setVariableForm((form) => ({ ...form, value })); }} />
+                  )}
                   <AnsibleValueHint id="manage-var-value-hint" category={variableForm.category} />
+                    {variableForm.category === 'terraform' && (
+                      <div className="flex items-center gap-2">
+                        <Checkbox id="manage-var-hcl" checked={variableForm.hcl} disabled={saving}
+                          onCheckedChange={(checked) => { setVariableForm((draft) => ({ ...draft, hcl: checked === true })); }} />
+                        <Label variant="choice" htmlFor="manage-var-hcl">HCL</Label>
+                      </div>
+                    )}
                 </div>
                 <div>
                   <Label htmlFor="manage-var-description">Description</Label>
@@ -1760,7 +1777,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
         targetLabel="variable set"
         onImportVariable={handleImportVariable}
         onImported={() => {
-          invalidateWorkspaceDetails();
+          refreshAfterWrite();
           void handleImportedVariables();
         }}
       />

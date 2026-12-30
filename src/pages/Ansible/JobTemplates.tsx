@@ -762,7 +762,7 @@ export default function JobTemplates() {
                       const { icon, className } = getStatusStyles(run.status);
                       return (
                         <Link
-                          to={`/app/${selectedOrg}/ansible/jobs/${run.id}`}
+                          to={`/app/${selectedOrg}/ansible/jobs/${('failed_job_id' in run && run.failed_job_id) || run.id}`}
                           className="touch-target relative z-10 flex items-center gap-1.5 text-sm hover:underline"
                         >
                           <span className={className}>{icon}</span>

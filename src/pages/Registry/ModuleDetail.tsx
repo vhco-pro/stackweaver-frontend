@@ -36,7 +36,7 @@ import { cn } from '@/lib/utils';
 import { currentRepository, linkedRepository, getVcsProviderIcon, getVcsRepoUrl } from '@/lib/vcs';
 // eslint-disable-next-line no-restricted-imports -- legitimate dependency-based effect
 import { useEffect, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { HclSyntaxHighlighter } from '@/components/code/HclSyntaxHighlighter';
 // READMEs are untrusted: vhcopress renders them without raw HTML (no trustedHtml).
@@ -283,6 +283,7 @@ export default function ModuleDetail() {
 
 function ModulePage({ orgName, moduleName, provider }: { orgName?: string; moduleName?: string; provider?: string }) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [selectedVersion, setSelectedVersion] = useState<ModuleVersion | null>(null);
   const [activeTab, setActiveTab] = useState<TabType>('inputs');
   const [uploadDialogOpen, setUploadDialogOpen] = useState(false);
@@ -353,6 +354,7 @@ function ModulePage({ orgName, moduleName, provider }: { orgName?: string; modul
       setSelectedVersion(null); // Reset so the refreshed result selects its first version
       void moduleQuery.refetch();
       void versionsQuery.refetch();
+      void queryClient.invalidateQueries({ queryKey: ['modules', orgName] });
     } catch (err: unknown) {
       console.error('Failed to publish version:', err);
       const errorMessage = err && typeof err === 'object' && 'message' in err
@@ -1106,9 +1108,14 @@ function ModulePage({ orgName, moduleName, provider }: { orgName?: string; modul
               await registryApi.modules.deleteVersion(orgName, moduleName, provider, confirmDialog.version);
               toast.success(`Version ${confirmDialog.version} deleted successfully`);
               setSelectedVersion(null);
-              await Promise.all([moduleQuery.refetch(), versionsQuery.refetch()]);
+              await Promise.all([
+                moduleQuery.refetch(),
+                versionsQuery.refetch(),
+                queryClient.invalidateQueries({ queryKey: ['modules', orgName] }),
+              ]);
             } else if (confirmDialog.kind === 'module') {
               await registryApi.modules.delete(orgName, moduleName, provider);
+              queryClient.removeQueries({ queryKey: ['modules', orgName], type: 'inactive' });
               toast.success('Module deleted successfully');
               setManageDialogOpen(false);
               setConfirmDialog(null);

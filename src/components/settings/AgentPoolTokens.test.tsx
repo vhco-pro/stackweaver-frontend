@@ -42,6 +42,18 @@ describe('AgentPoolTokens rotate', () => {
     });
   });
 
+  it('reports an unreadable token list and retries it', async () => {
+    vi.mocked(agentTokensApi.list).mockRejectedValueOnce(new Error('Unavailable'));
+    const user = userEvent.setup();
+    renderTokens();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Could not load agent tokens');
+    expect(screen.queryByText('No agent tokens yet.')).not.toBeInTheDocument();
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('prod agents')).toBeVisible();
+  });
+
   it('rotates with the default grace window and reveals the new token once', async () => {
     const user = userEvent.setup();
     renderTokens();

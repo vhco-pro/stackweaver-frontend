@@ -86,6 +86,19 @@ export function utcOffsetSecondsAt(at: number, timeZone: string): number {
   return (Date.parse(`${day}T${time}:00Z`) - Math.floor(at / 60_000) * 60_000) / 1000;
 }
 
+/** The first instant for a schedule wall time, or null if the clocks skip it. */
+export function scheduleWindowInstant(value: string, timeZone: string): string | null {
+  const wall = Date.parse(`${value}Z`);
+  if (!Number.isFinite(wall)) return null;
+  const day = 86_400_000;
+  for (const sample of [wall - day, wall + day]) {
+    const instant = wall - utcOffsetSecondsAt(sample, timeZone) * 1000;
+    const local = zonedParts(instant, timeZone);
+    if (`${local.day.padStart(10, '0')}T${local.time}` === value) return new Date(instant).toISOString();
+  }
+  return null;
+}
+
 /** "UTC+1", "UTC+10:30", "UTC" for an offset in seconds. */
 export function utcOffsetLabel(offsetSeconds: number): string {
   if (offsetSeconds === 0) return 'UTC';

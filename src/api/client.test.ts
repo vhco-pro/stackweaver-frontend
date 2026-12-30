@@ -81,6 +81,91 @@ const organizationResponse = {
 };
 const runResponse = { data: { id: 'run-1', type: 'runs', attributes: { status: 'pending' } } };
 
+describe('run request cancellation and deadlines', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('keeps the JSON request deadline active while the body is read without a caller signal', async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn((_url: string, init: RequestInit) => {
+      const response = new Response(JSON.stringify(runResponse), {
+        headers: { 'Content-Type': 'application/json' },
+      });
+      vi.spyOn(response, 'text').mockImplementation(async () => {
+        await vi.advanceTimersByTimeAsync(30_000);
+        expect(init.signal?.aborted).toBe(true);
+        return JSON.stringify(runResponse);
+      });
+      return Promise.resolve(response);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(runsApi.get('run-1')).resolves.toEqual(runResponse);
+  });
+
+  it('returns the caller abort reason without retrying an in-flight request', async () => {
+    vi.useFakeTimers();
+    const caller = new AbortController();
+    const reason = new DOMException('Run changed', 'AbortError');
+    const fetchMock = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_, reject) => {
+      init.signal?.addEventListener('abort', () => { reject(reason); }, { once: true });
+    }));
+    vi.stubGlobal('fetch', fetchMock);
+    const result = runsApi.get('run-1', caller.signal).catch((error: unknown) => error);
+    caller.abort(reason);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(vi.getTimerCount()).toBe(0);
+    await expect(result).resolves.toBe(reason);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not send another request if the caller aborts during retry backoff', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const caller = new AbortController();
+    const reason = new DOMException('Run changed', 'AbortError');
+    const fetchMock = vi.fn().mockRejectedValue(new TypeError('Network unavailable'));
+    vi.stubGlobal('fetch', fetchMock);
+    const rejection = expect(runsApi.get('run-1', caller.signal)).rejects.toBe(reason);
+    await vi.advanceTimersByTimeAsync(0);
+    caller.abort(reason);
+    await vi.runAllTimersAsync();
+    await rejection;
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends a stalled apply log body read after 20 seconds', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => {
+      const controller = new AbortController();
+      setTimeout(() => { controller.abort(new DOMException('Log read timed out', 'TimeoutError')); }, ms);
+      return controller.signal;
+    });
+    vi.stubGlobal('fetch', vi.fn((_url: string, init: RequestInit) => {
+      const response = new Response('apply log');
+      vi.spyOn(response, 'arrayBuffer').mockImplementation(() => new Promise((_, reject) => {
+        init.signal?.addEventListener('abort', () => {
+          const reason: unknown = init.signal?.reason;
+          reject(reason instanceof DOMException ? reason : new Error('Missing log abort reason'));
+        }, { once: true });
+      }));
+      return Promise.resolve(response);
+    }));
+    const caller = new AbortController();
+    let completed = false;
+    const result = runsApi.getApplyLogs('run-1', { signal: caller.signal })
+      .catch((error: unknown) => error)
+      .finally(() => { completed = true; });
+    await vi.advanceTimersByTimeAsync(19_999);
+    expect(completed).toBe(false);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(completed).toBe(true);
+    await expect(result).resolves.toMatchObject({ name: 'TimeoutError' });
+  });
+});
+
 // The API has one error contract, the JSON:API error document, and the client reads that and
 // nothing else. A flat {"error": "..."} body has no producer on any route this client calls, so
 // it is treated like any other body the client does not understand: the status fallback.
@@ -1667,6 +1752,26 @@ describe('variable set ownership and attachments', () => {
         meta: { 'expected-workspace-ids': ['ws-1'] },
         relationships: { workspaces: { data: [] } },
       },
+    });
+  });
+});
+
+describe('replacing tags', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it.each([
+    { type: 'projects', id: 'prj-1', setTags: projectsApi.setTags },
+    { type: 'workspaces', id: 'ws-1', setTags: workspacesApi.setTags },
+  ])('clears tags through the $type update', async ({ type, id, setTags }) => {
+    const sent = captureRequest({ data: { id, type, attributes: {} } });
+
+    await setTags(id, []);
+
+    const request = sent();
+    expect(request.url).toMatch(new RegExp(`/${type}/${id}$`));
+    expect(request.method).toBe('PATCH');
+    expect(request.body).toEqual({
+      data: { type, id, relationships: { 'tag-bindings': { data: [] } } },
     });
   });
 });

@@ -42,9 +42,11 @@ import { ToggleChips } from '@/components/ui/toggle-chips';
 import { TimeInput } from '@/components/ui/time-input';
 import { useNow } from '@/hooks/useNow';
 import { buildRecurrence, describeRecurrence, lastReachedHour, parseRecurrence, type RecurrenceFields } from '@/lib/schedules/recurrence';
+import { invalidateScheduleQueries } from '@/lib/schedules/queries';
 import { fetchSchedulePreview, scheduleListCapabilities, type Upcoming } from '@/lib/schedules/api';
 import { containsNumericExtraVars, formatScheduleExtraVars, parseScheduleExtraVars } from '@/lib/schedules/extra-vars';
 import { SCHEDULE_TYPE_LABEL, useTargetCatalogue } from '@/lib/schedules/targets';
+import { scheduleWindowInstant, zonedParts } from '@/lib/schedules/time';
 import { defaultScheduleZone, scheduleTimezones } from '@/lib/schedules/timezones';
 import { upcomingFootnote, upcomingItems } from '@/lib/schedules/upcomingRows';
 import { textScale } from '@/lib/controlStyles';
@@ -204,14 +206,10 @@ function offsetNow(zone: string, now: number): string {
   }
 }
 
-/** An RFC 3339 instant as a datetime-local value, in the browser's zone. */
-function toLocalInput(iso: string | undefined): string {
+function windowInput(iso: string | undefined, timezone: string): string {
   if (!iso) return '';
-  const d = new Date(iso);
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-function fromLocalInput(value: string): string | null {
-  return value ? new Date(value).toISOString() : null;
+  const { day, time } = zonedParts(iso, timezone);
+  return `${day.padStart(10, '0')}T${time}`;
 }
 
 /** The API's default limit on a late occurrence, in seconds. */
@@ -385,10 +383,7 @@ export default function ScheduleEditor() {
           queryClient.cancelQueries(listForecast),
           queryClient.cancelQueries(detailForecast),
         ]);
-        void queryClient.invalidateQueries(list);
-        void queryClient.invalidateQueries(listForecast);
-        void queryClient.invalidateQueries({ queryKey: ['schedule', id] });
-        void queryClient.invalidateQueries(detailForecast);
+        invalidateScheduleQueries(queryClient, orgName, id);
         void navigate(`/app/${orgName}/ansible/schedules/${id}`);
       }}
     />
@@ -438,8 +433,8 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
   const [target, setTarget] = useState(initial ? targetOfSchedule(initial) : prefillTarget ?? '');
   const [builder, setBuilder] = useState<Builder>(() => builderFrom(initial?.cron ?? '0 6-20/2 * * *'));
   const [timezone, setTimezone] = useState(initial?.timezone ?? defaultScheduleZone());
-  const [start, setStart] = useState(toLocalInput(initial?.start_date_time));
-  const [end, setEnd] = useState(toLocalInput(initial?.end_date_time));
+  const [start, setStart] = useState(windowInput(initial?.start_date_time, timezone));
+  const [end, setEnd] = useState(windowInput(initial?.end_date_time, timezone));
   const storedValues = launchValuesOf(cfg);
   const [values, setValues] = useState<LaunchValues>(storedValues);
   const [errors, setErrors] = useState<Partial<Record<FieldKey, string>>>({});
@@ -453,7 +448,16 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
 
   // The preview of the unsaved values, 300 ms after the last change; an older answer is never
   // shown for newer input, because the query is keyed by the input and a superseded one aborts.
-  const previewInput = { cron, timezone, start: windowEditable ? fromLocalInput(start) ?? undefined : initial?.start_date_time, end: windowEditable ? fromLocalInput(end) ?? undefined : initial?.end_date_time };
+  const instantOf = (value: string, stored: string | undefined) =>
+    stored && timezone === initial?.timezone && windowInput(stored, timezone) === value
+      ? stored : scheduleWindowInstant(value, timezone);
+  const startAt = instantOf(start, initial?.start_date_time);
+  const endAt = instantOf(end, initial?.end_date_time);
+  const previewInput = {
+    cron, timezone,
+    start: windowEditable ? startAt ?? undefined : initial?.start_date_time,
+    end: windowEditable ? endAt ?? undefined : initial?.end_date_time,
+  };
   const preview = useQuery<Upcoming | null>({
     queryKey: ['schedule-preview', orgName, previewInput],
     enabled: !!orgName && cron.split(' ').length === 5,
@@ -556,6 +560,9 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
       const key = input.id === idOf('start') ? 'window' : input.id === idOf('end') ? 'windowEnd' : 'cron';
       next[key] ??= input.validationMessage;
     }
+    const skipped = `The clocks in ${timezone} skip this time.`;
+    if (windowEditable && start && !startAt) next.window ??= skipped;
+    if (windowEditable && end && !endAt) next.windowEnd ??= skipped;
     setErrors(next);
     if (Object.keys(next).length) return;
 
@@ -585,18 +592,16 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
         if (type === 'job_template' && changed.length) patch.config = config;
         if (takesGrace && grace !== initial.misfire_grace) patch.misfire_grace = grace;
         if (patchesWindow) {
-          const s = fromLocalInput(start);
-          const e = fromLocalInput(end);
-          if ((s ?? null) !== (initial.start_date_time ?? null) && toLocalInput(initial.start_date_time) !== start) patch.start_date_time = s;
-          if ((e ?? null) !== (initial.end_date_time ?? null) && toLocalInput(initial.end_date_time) !== end) patch.end_date_time = e;
+          if (startAt !== (initial.start_date_time ?? null)) patch.start_date_time = startAt;
+          if (endAt !== (initial.end_date_time ?? null)) patch.end_date_time = endAt;
         }
         await ansibleSchedulesApi.update(initial.id, patch);
         id = initial.id;
       } else {
         const input: CreateScheduleInput = {
           name, description, type, cron, timezone,
-          start_date_time: fromLocalInput(start) ?? undefined,
-          end_date_time: fromLocalInput(end) ?? undefined,
+          start_date_time: startAt ?? undefined,
+          end_date_time: endAt ?? undefined,
           config,
           job_template_id: type === 'job_template' ? target : undefined,
           inventory_source_id: type === 'inventory_source' ? target : undefined,
@@ -782,6 +787,7 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
                 <DateTimeInput id={idOf('end')} value={end} disabled={!windowEditable} onValueChange={setEnd} placeholder="Never" />
               </Field>
             </div>
+            {windowEditable && <FieldHint className="mt-2">Times are in {timezone}.</FieldHint>}
             {!windowEditable && <FieldHint className="mt-2">This API sets the active window when a schedule is created; it cannot change it here.</FieldHint>}
           </section>
 
