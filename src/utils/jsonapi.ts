@@ -147,6 +147,7 @@ export function getRunFromJsonApi(resource: JsonApiResource): Run {
     plan_only: getAttribute<boolean>(resource, 'plan-only', false),
     source: getAttribute<string>(resource, 'source'),
     configuration_version_id: getRunConfigurationVersionId(resource),
+    preparation_id: getRelationship(resource, 'preparation')?.id,
     'configuration-version-source': getAttribute<string>(resource, 'configuration-version-source'),
     'commit-hash': getAttribute<string>(resource, 'commit-hash'),
     committer: getAttribute<string>(resource, 'committer'),

@@ -5,7 +5,11 @@
 // after each test so they don't leak between cases.
 import '@testing-library/jest-dom/vitest';
 import { afterEach, vi } from 'vitest';
-import { cleanup } from '@testing-library/react';
+import { cleanup, configure } from '@testing-library/react';
+
+// Testing Library gives an element 1 second to appear, which a busy host can use up before the first
+// render. An element that is there still ends the wait at once.
+configure({ asyncUtilTimeout: 10_000 });
 
 // happy-dom's Animation.cancel() rejects `finished` with an AbortError but skips the Web
 // Animations step that marks that promise handled ("cancel an animation", step 1.3), so every

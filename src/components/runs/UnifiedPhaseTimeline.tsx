@@ -20,6 +20,10 @@ interface UnifiedPhaseTimelineProps {
   actionButtonsRef?: React.RefObject<HTMLDivElement | null>;
   applyPhaseRef?: React.RefObject<HTMLDivElement | null>;
   planHasChanges?: boolean; // Whether plan has changes (to determine if apply phase should be shown)
+  /** The Prepare phase of a run whose configuration a tool generates. */
+  preparePhase?: ReactNode;
+  /** The preparation did not succeed, so no plan started. */
+  prepareFailed?: boolean;
   children?: {
     planPhaseContent?: ReactNode;
     applyPhaseContent?: ReactNode;
@@ -46,6 +50,8 @@ export function UnifiedPhaseTimeline({
   actionButtonsRef,
   applyPhaseRef,
   planHasChanges,
+  preparePhase,
+  prepareFailed = false,
   children,
 }: UnifiedPhaseTimelineProps) {
   // Suppress unused variable warnings for props required by interface
@@ -77,7 +83,7 @@ export function UnifiedPhaseTimeline({
     if (plannedAt) {
       status = 'completed';
       title = 'Plan Finished';
-    } else if (canceled || discarded) {
+    } else if (canceled || discarded || prepareFailed) {
       status = 'cancelled';
     } else if (run.status === 'planning') {
       status = 'running';
@@ -122,6 +128,7 @@ export function UnifiedPhaseTimeline({
   // waiting for a confirmation, errored, stopped before it finished, or finished with nothing to
   // apply), collapsed once the apply is the story.
   const getPlanPhaseDefaultExpanded = () => {
+    if (prepareFailed) return false;
     if ((canceled || discarded) && !plannedAt) return true;
     // An error before any apply shows in the plan phase, so it opens there.
     if (errored) return !applyStarted;
@@ -206,6 +213,7 @@ export function UnifiedPhaseTimeline({
 
   return (
     <div className="space-y-0">
+      {preparePhase}
       {/* Plan-and-Apply Runs */}
       {run.operation === 'plan-and-apply' && (
         <>
