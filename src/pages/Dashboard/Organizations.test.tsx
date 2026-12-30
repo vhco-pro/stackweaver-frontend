@@ -25,3 +25,11 @@ describe('Organizations route intent', () => {
     expect(prefetch).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('Organizations summary', () => {
+  it('counts one of each in the singular', () => {
+    const one = dashboardStats({ organizations: [orgStats({ name: 'demo' })], projects: 1, terraform_workspaces: 1, ansible_playbooks: 1 });
+    const view = render(<MemoryRouter><Organizations stats={one} isLoading={false} isError={false} onRetry={() => undefined} /></MemoryRouter>);
+    expect(view.getByText('1 project · 1 workspace · 1 playbook')).toBeInTheDocument();
+  });
+});

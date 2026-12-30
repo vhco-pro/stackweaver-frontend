@@ -220,6 +220,14 @@ describe('the variables a job sets itself', () => {
   };
   const reservedMark = 'Reserved: not passed to the job';
 
+  it('counts one job variable in the singular', async () => {
+    vi.mocked(ansibleJobTemplatesApi.effectiveVariables).mockResolvedValue({
+      meta: { 'effective-variables': { ...withJobVariables, 'job-variables': [{ name: 'awx_job_id', condition: 'Always' }] } },
+    });
+    renderSection();
+    expect(await screen.findByText('1 variable')).toBeInTheDocument();
+  });
+
   it('lists each name with its condition, closed until opened', async () => {
     const user = userEvent.setup();
     vi.mocked(ansibleJobTemplatesApi.effectiveVariables).mockResolvedValue({ meta: { 'effective-variables': withJobVariables } });

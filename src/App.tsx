@@ -12,6 +12,7 @@ import { ControlStyleProvider } from '@/contexts/ControlStyleContext';
 import { ToastStyleProvider } from '@/contexts/ToastStyleContext';
 import { NotificationContainer } from '@/components/notifications/NotificationContainer';
 import { ConnectionStatus } from '@/components/ConnectionStatus';
+import { GitHubInstallationsDialog } from '@/components/vcs/GitHubInstallationsDialog';
 import { RoutePreloadProvider } from '@/components/routes/RoutePreloadContext';
 import { preloadRoute } from '@/components/routes/preloadRoute';
 import { appRoutes } from './appRoutes';
@@ -34,6 +35,8 @@ function AppContent() {
           <NotificationContainer notifications={notifications} onDismiss={dismissNotification} />
           <ConnectionStatus />
           <AppRoutes />
+          {/* Opens on whichever page a GitHub connection was started from. */}
+          <GitHubInstallationsDialog />
           <Toaster />
         </div>
       </RoutePreloadProvider>

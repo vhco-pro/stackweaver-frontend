@@ -21,6 +21,7 @@ import { CodeBlock } from '@/components/code/CodeBlock';
 import { CaptureContentDetails } from '@/components/vcs/CaptureContentDetails';
 import { captureContentOf } from '@/lib/captureContent';
 import { FileText, Loader2, RefreshCw } from 'lucide-react';
+import { countNoun } from '@/pages/Ansible/run-viewer/status';
 
 interface SyncRun {
   id: string;
@@ -144,7 +145,7 @@ export function InventorySyncsCard({ inventoryId }: InventorySyncsCardProps) {
                   </div>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground sm:shrink-0 sm:flex-nowrap">
                     {sync.commit && <span className="font-mono text-xs" title={sync.commit}>{shortSha(sync.commit)}</span>}
-                    <span>{sync.hostsDiscovered} hosts</span>
+                    <span>{sync.hostsDiscovered} {countNoun(sync.hostsDiscovered, 'host')}</span>
                     <span>{formatDuration(sync.startedAt, sync.finishedAt)}</span>
                     <span>{sync.createdAt ? new Date(sync.createdAt).toLocaleString() : ''}</span>
                     <FileText className="h-4 w-4" />

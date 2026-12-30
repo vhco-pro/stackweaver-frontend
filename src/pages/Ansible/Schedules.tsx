@@ -46,6 +46,7 @@ import { scheduleRunHref, useScheduleTargets } from '@/lib/schedules/targets';
 import { clockChangeDay, clockChangeSentence, distance, longDay, showClock, zonedParts } from '@/lib/schedules/time';
 import { textScale } from '@/lib/controlStyles';
 import { cn } from '@/lib/utils';
+import { countNoun } from '@/pages/Ansible/run-viewer/status';
 
 type TypeChip = 'all' | 'job_template' | 'inventory' | 'playbook_sync' | 'workflow';
 
@@ -361,7 +362,7 @@ export default function Schedules() {
                   ) : null}
                 </span>
                 <span className={tileSub}>
-                  {totals.ok} of {totals.all} runs successful
+                  {totals.ok} of {totals.all} {countNoun(totals.all, 'run')} successful
                   {withheldCount > 0 ? ` · Partial: ${withheldCount} schedule${withheldCount === 1 ? '' : 's'} not included` : ''}
                 </span>
               </Card>

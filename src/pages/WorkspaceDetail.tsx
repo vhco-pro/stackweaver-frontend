@@ -403,6 +403,14 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
     enabled: !!workspace?.id && activeTab === 'states' && statesPage > 1,
   });
   const pageRuns = runsPage === 1 ? runs : olderRuns.data ?? [];
+  // The orchestrator skips a run trigger whose target has no configuration yet, and a repository
+  // workspace gets its first one from a run, so the empty run list says so.
+  const { data: runTriggerSources = [] } = useQuery({
+    queryKey: ['workspace-run-trigger-sources', workspace?.id],
+    queryFn: () => workspacesApi.runTriggerSources(workspace!.id),
+    enabled: !!workspace?.vcs_connection_id && !!workspace.vcs_repository && activeTab === 'runs'
+      && (runsPage === 1 ? runHistory.isSuccess : olderRuns.isSuccess) && pageRuns.length === 0,
+  });
   const pageStates = statesPage === 1 ? stateVersions : olderStates.data ?? [];
   const variables = workspaceData?.variables ?? [];
   const variableSets = workspaceData?.variableSets ?? [];
@@ -1675,7 +1683,11 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
           ) : filteredRuns.length === 0 ? !(runsPage === 1 && runHistory.isError) && (
             <div className="text-center py-12 text-muted-foreground border rounded-lg">
               <p>No runs found.</p>
-              <p className="text-sm mt-2">Create a run to get started.</p>
+              <p className="text-sm mt-2">
+                {runTriggerSources.length > 0
+                  ? `An apply of ${new Intl.ListFormat('en', { type: 'disjunction' }).format(runTriggerSources)} queues no run here until this workspace has a configuration. Create the first run to fetch it from the repository.`
+                  : 'Create a run to get started.'}
+              </p>
             </div>
           ) : (
             <div className="space-y-3">

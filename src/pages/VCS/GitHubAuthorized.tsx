@@ -5,12 +5,14 @@ import { useMountEffect } from '@/hooks/useMountEffect';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from '@/lib/toast';
 import { vcsConnectionsApi } from '@/api/client';
-import { readGitHubAuthorizeState } from '@/lib/vcs';
+import { readGitHubAuthorizeState, readGitHubChooseState, type GitHubInstallationChoices } from '@/lib/vcs';
 
 /**
  * The GitHub App's callback URL: GitHub returns here after a person authorizes the App, with a
- * code and the state the server issued. The page hands both to the server unchanged, which
- * connects the installation the state names only if that person can access it at GitHub.
+ * code and the state the server issued. The page hands both to the server unchanged. A state that
+ * names an installation connects it, only if that person administers its account at GitHub. The
+ * state of a start names none: the server lists the accounts the person administers, and the page
+ * they started from offers them (GitHubInstallationsDialog).
  */
 export default function GitHubAuthorized() {
   const [searchParams] = useSearchParams();
@@ -24,14 +26,16 @@ export default function GitHubAuthorized() {
     processedRef.current = true;
     const code = searchParams.get('code') || '';
     const state = searchParams.get('state') || '';
-    const authorized = readGitHubAuthorizeState(state);
+    const choosing = readGitHubChooseState(state);
+    const completing = readGitHubAuthorizeState(state);
+    const authorized = choosing ?? completing;
 
     if (!authorized) {
       toast.error('This GitHub authorization was not started from Stackweaver. Connect GitHub from your organization\'s VCS settings.');
       void navigate('/', { replace: true });
       return;
     }
-    const { orgName, installationId } = authorized;
+    const { orgName } = authorized;
     const returnPath = authorized.returnPath ?? `/app/${orgName}/workspaces`;
 
     // GitHub returns an error instead of a code when the person declines the authorization.
@@ -42,7 +46,29 @@ export default function GitHubAuthorized() {
       return;
     }
 
-    void vcsConnectionsApi.createConnectionFromInstallation(orgName, installationId, code, state)
+    const failed = (err: unknown) => {
+      console.error('Finalize GitHub connection failed:', err);
+      toast.error(err instanceof Error && err.message ? err.message : 'Failed to finalize GitHub connection');
+      void navigate(returnPath, { replace: true });
+    };
+
+    if (!completing) {
+      void vcsConnectionsApi.listAvailableGitHubInstallations(orgName, code, state)
+        .then((available) => {
+          // Nothing to choose from and nothing left unsaid: install the App, as for anyone new.
+          if (available.installations.length === 0 && available.unchecked === 0) {
+            // Replaced, so Back from GitHub does not replay this page's spent code and state.
+            window.location.replace(available.installUrl);
+            return;
+          }
+          const githubInstallations: GitHubInstallationChoices = { organization: orgName, ...available };
+          void navigate(returnPath, { replace: true, state: { githubInstallations } });
+        })
+        .catch(failed);
+      return;
+    }
+
+    void vcsConnectionsApi.createConnectionFromInstallation(orgName, completing.installationId, code, state)
       .then((connection) => {
         const navigation = { replace: true, state: { vcsCompletion: { organization: orgName, connection } } };
         toast.success('GitHub connected successfully');
@@ -61,11 +87,7 @@ export default function GitHubAuthorized() {
         }
         void navigate(returnPath, navigation);
       })
-      .catch((err: unknown) => {
-        console.error('Finalize GitHub connection failed:', err);
-        toast.error(err instanceof Error && err.message ? err.message : 'Failed to finalize GitHub connection');
-        void navigate(returnPath, { replace: true });
-      });
+      .catch(failed);
   }); // navigate and searchParams are stable from react-router
 
   return (

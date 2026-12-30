@@ -8,6 +8,7 @@ import { AnalyticsCard, ErrorState } from '@/components/ui/analytics-card';
 import { CollapsibleSection } from '@/components/ui/collapsible-section';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Surface } from '@/components/ui/surface';
+import { countNoun } from '@/pages/Ansible/run-viewer/status';
 
 /**
  * Every organization the reader belongs to, with what it holds and what it is doing.
@@ -35,7 +36,7 @@ export function Organizations({
       title="Your organizations"
       hint={
         stats
-          ? `${stats.projects} projects · ${stats.terraform_workspaces} workspaces · ${stats.ansible_playbooks} playbooks`
+          ? `${stats.projects} ${countNoun(stats.projects, 'project')} · ${stats.terraform_workspaces} ${countNoun(stats.terraform_workspaces, 'workspace')} · ${stats.ansible_playbooks} ${countNoun(stats.ansible_playbooks, 'playbook')}`
           : undefined
       }
       action={

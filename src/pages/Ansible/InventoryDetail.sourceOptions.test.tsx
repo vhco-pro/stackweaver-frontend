@@ -595,4 +595,10 @@ describe('InventoryDetail Azure source authentication on edit', () => {
     await renameAndSave(user, dialog);
     expect(sent()).toEqual({ name: 'renamed' });
   });
+
+  it('counts one discovered host in the singular', async () => {
+    mockSources(source('aws', { 'hosts-count': 1 }));
+    await openSources(userEvent.setup());
+    expect(await screen.findByText('1 host discovered')).toBeInTheDocument();
+  });
 });

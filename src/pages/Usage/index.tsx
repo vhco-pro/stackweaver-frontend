@@ -31,6 +31,7 @@ import { ActivityBreakdown, ActivityTrend } from './components/ActivityTrend';
 import { TopTemplates, TopWorkspaces } from './components/TopList';
 import { RecentFailures } from './components/RecentFailures';
 import { DayExecutionsSheet, type DaySelection } from './components/DayExecutionsSheet';
+import { countNoun } from '@/pages/Ansible/run-viewer/status';
 
 export default function Usage() {
   const { orgName } = useParams<{ orgName: string }>();
@@ -227,7 +228,7 @@ export default function Usage() {
                 </AnalyticsCard>
                 <AnalyticsCard
                   title="Run status"
-                  hint={data ? `${data.runs.total} runs this period` : undefined}
+                  hint={data ? `${data.runs.total} ${countNoun(data.runs.total, 'run')} this period` : undefined}
                   icon={<PlayCircle className="h-4 w-4 text-purple-400" />}
                 >
                   {isLoading || !data ? <ChartSkeleton height={168} /> : <StatusDonut outcome={data.runs} totalLabel="runs" />}
@@ -266,7 +267,7 @@ export default function Usage() {
                 </AnalyticsCard>
                 <AnalyticsCard
                   title="Job status"
-                  hint={data ? `${data.ansible_jobs.total} jobs this period` : undefined}
+                  hint={data ? `${data.ansible_jobs.total} ${countNoun(data.ansible_jobs.total, 'job')} this period` : undefined}
                   icon={<PlayCircle className="h-4 w-4 text-cyan-400" />}
                 >
                   {isLoading || !data ? <ChartSkeleton height={168} /> : <StatusDonut outcome={data.ansible_jobs} totalLabel="jobs" />}

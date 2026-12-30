@@ -55,7 +55,7 @@ import { RunView } from './run-viewer/RunView';
 import { formatForks } from '@/lib/ansibleForks';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
-import { dangerOutline } from '@/lib/surfaces';
+import { dangerOutline, inlineLink } from '@/lib/surfaces';
 import { CommitCell } from '@/components/ansible/CommitCell';
 import { jobCommitUrl } from '@/components/ansible/commitUrl';
 import { HostStatusRow } from '@/components/ansible/HostStatus';
@@ -1036,7 +1036,7 @@ export default function JobDetail() {
                     <dd className="mt-0.5">
                       <Link
                         to={`/app/${orgName}/ansible/inventories/${job.inventory_id}?tab=syncs`}
-                        className="text-primary hover:underline"
+                        className={inlineLink}
                       >
                         Change to {inventory?.name ?? 'its inventory'}
                         {triggerCommit && <> at <span className="font-mono">{shortSha(triggerCommit)}</span></>}
@@ -1078,7 +1078,7 @@ export default function JobDetail() {
                     {inventory ? (
                       <button 
                         onClick={() => { void navigate(`/app/${orgName}/ansible/inventories/${inventory.id}`); }}
-                        className="text-primary hover:underline max-sm:flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:text-left"
+                        className={cn(inlineLink, 'max-sm:flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center max-sm:text-left')}
                       >
                         {inventory.name}
                       </button>

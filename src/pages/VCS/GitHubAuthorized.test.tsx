@@ -15,6 +15,7 @@ import GitHubAuthorized from './GitHubAuthorized';
 vi.mock('@/api/client', () => ({
   vcsConnectionsApi: {
     createConnectionFromInstallation: vi.fn(),
+    listAvailableGitHubInstallations: vi.fn(),
   },
 }));
 
@@ -138,5 +139,47 @@ describe('readGitHubAuthorizeState', () => {
     const install = btoa('acme|%2F|u|n').replace(/=+$/, '') + '.1.sig';
     expect(readGitHubAuthorizeState(install)).toBeNull();
     expect(readGitHubAuthorizeState('')).toBeNull();
+  });
+
+  const available = {
+    installations: [{ id: '4242', name: 'acme', type: 'organization' }],
+    state: 'install-state', installUrl: 'https://github.example/apps/x/installations/new?state=install-state', unchecked: 0,
+  };
+
+  function chooseState(orgName: string, returnPath: string): string {
+    return authorizeState(orgName, returnPath, 'choose');
+  }
+
+  it('takes the accounts the person administers back to the page they started from, connecting nothing', async () => {
+    vi.mocked(vcsConnectionsApi.listAvailableGitHubInstallations).mockResolvedValue(available);
+    const state = chooseState('acme', '/dashboard');
+
+    renderAt(`?code=gh-code&state=${encodeURIComponent(state)}`);
+
+    expect(await screen.findByTestId('where')).toHaveTextContent('/dashboard');
+    expect(vcsConnectionsApi.listAvailableGitHubInstallations).toHaveBeenCalledWith('acme', 'gh-code', state);
+    expect(screen.getByLabelText('Connection result')).toHaveTextContent(JSON.stringify({
+      githubInstallations: { organization: 'acme', ...available },
+    }));
+    expect(vcsConnectionsApi.createConnectionFromInstallation).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['goes straight to installing when there is nothing to offer', 0, true],
+    ['says so on the starting page when some could not be checked', 2, false],
+  ])('%s', async (_name, unchecked, leaves) => {
+    const replace = vi.fn();
+    vi.stubGlobal('location', { ...window.location, replace });
+    vi.mocked(vcsConnectionsApi.listAvailableGitHubInstallations).mockResolvedValue({ ...available, installations: [], unchecked });
+
+    renderAt(`?code=gh-code&state=${encodeURIComponent(chooseState('acme', '/dashboard'))}`);
+
+    if (leaves) {
+      await waitFor(() => { expect(replace).toHaveBeenCalledWith(available.installUrl); });
+    } else {
+      expect(await screen.findByTestId('where')).toHaveTextContent('/dashboard');
+      expect(replace).not.toHaveBeenCalled();
+    }
+    vi.unstubAllGlobals();
   });
 });

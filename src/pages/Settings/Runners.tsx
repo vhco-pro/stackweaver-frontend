@@ -52,6 +52,7 @@ import { engineLabel } from '@/lib/launcherEngines';
 import { dangerGhostIcon, dangerOutline } from '@/lib/surfaces';
 import { Surface } from '@/components/ui/surface';
 import { FieldHint } from '@/components/ui/field';
+import { countNoun } from '@/pages/Ansible/run-viewer/status';
 
 /** The commands the Add a launcher dialog offers: the container driver, or in-process per engine. */
 type LauncherCommandKind = 'container' | 'tofu' | 'ansible';
@@ -483,7 +484,7 @@ export default function Runners() {
                         Last heartbeat: {formatTimeAgo(runner.last_heartbeat_at)}
                         {runner.status !== 'offline' && (
                           <span className="ml-3">
-                            {runner.current_jobs}/{runner.max_concurrent_jobs} jobs
+                            {runner.current_jobs}/{runner.max_concurrent_jobs} {countNoun(runner.max_concurrent_jobs, 'job')}
                           </span>
                         )}
                       </p>

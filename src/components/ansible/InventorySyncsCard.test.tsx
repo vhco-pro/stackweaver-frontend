@@ -58,6 +58,19 @@ describe('InventorySyncsCard', () => {
     expect(screen.getByText('Inventory file')).toBeInTheDocument();
   });
 
+  it('counts one host in the singular', async () => {
+    vi.mocked(ansibleInventorySyncsApi.list).mockResolvedValueOnce({
+      data: [{ id: 'run-3', type: 'inventory-syncs', attributes: { status: 'successful', 'hosts-discovered': 1, 'created-at': '2026-12-05T10:00:00Z' } }],
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <InventorySyncsCard inventoryId="inv-1" />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('1 host')).toBeInTheDocument();
+  });
+
   it('shows the commit an applied file sync brought, and none on a row without one', async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(

@@ -27,6 +27,7 @@ import { ToggleChips } from '@/components/ui/toggle-chips';
 import { dangerGhostIcon } from '@/lib/surfaces';
 import { cn } from '@/lib/utils';
 import { effectiveVariablesKey } from './queries';
+import { countNoun } from '@/pages/Ansible/run-viewer/status';
 
 export interface SavedTemplateVariable {
   id: string;
@@ -86,7 +87,7 @@ function JobVariables({ variables }: { variables: EffectiveJobVariable[] }) {
       <summary className={cn("flex min-h-11 cursor-pointer flex-wrap items-center gap-2 px-[18px] font-semibold", textScale.bodySm)}>
         <ChevronDown aria-hidden="true" className="h-4 w-4" />
         <span>Set by the job when it runs</span>
-        <span className="font-normal text-muted-foreground">{variables.length} variables</span>
+        <span className="font-normal text-muted-foreground">{variables.length} {countNoun(variables.length, 'variable')}</span>
       </summary>
       <Table className={table}>
         <TableHeader className={head}>

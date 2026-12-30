@@ -14,6 +14,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ansibleInventoriesApi, ansibleInventorySyncsApi, ansibleJobsApi, ansiblePlaybooksApi, ansibleWorkflowsApi } from '@/api/ansible';
 import { toast } from '@/lib/toast';
 import { parseJobDocument } from '@/utils/ansible-jsonapi';
+import { inlineLink } from '@/lib/surfaces';
 import JobDetail from './JobDetail';
 
 vi.mock('@/api/ansible', () => ({
@@ -380,6 +381,7 @@ describe('JobDetail started by an inventory change (#1398, AC-11)', () => {
     await openDetails();
     const link = await screen.findByRole('link', { name: 'Change to production at 4f2c9e1' });
     expect(link).toHaveAttribute('href', '/app/acme/ansible/inventories/inv-1?tab=syncs');
+    expect(link).toHaveClass(...inlineLink.split(' '));
     expect(ansibleInventorySyncsApi.get).toHaveBeenCalledWith('sync-1');
   });
 

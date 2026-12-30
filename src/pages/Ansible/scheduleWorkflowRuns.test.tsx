@@ -287,7 +287,7 @@ describe('the schedules list', () => {
     serve(undefined, withheld, [jobSchedule]);
     renderAt('/app/acme/ansible/schedules');
     const card = (await screen.findByText('Last 24 hours')).parentElement!;
-    expect(card).toHaveTextContent('1 of 1 runs successful');
+    expect(card).toHaveTextContent('1 of 1 run successful');
     expect(card).toHaveTextContent('Partial: 1 schedule not included');
   });
 
