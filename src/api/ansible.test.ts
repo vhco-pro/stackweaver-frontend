@@ -55,6 +55,30 @@ function captureRequest(
   };
 }
 
+describe('ansibleJobTemplatesApi.create', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('sends the inventory change setting when supplied on create', async () => {
+    const sent = captureRequest();
+
+    await ansibleJobTemplatesApi.create('acme', {
+      name: 'Configure new hosts',
+      playbook_id: 'playbook-1',
+      inventory_id: 'inventory-1',
+      launch_on_inventory_change: true,
+    });
+
+    const request = sent();
+    expect(request.method).toBe('POST');
+    expect(request.url).toMatch(/\/organizations\/acme\/ansible\/job-templates$/);
+    expect(JSON.parse(request.rawBody ?? 'null')).toMatchObject({
+      data: { attributes: { 'launch-on-inventory-change': true } },
+    });
+  });
+});
+
 describe('ansibleJobTemplatesApi.launch', () => {
   afterEach(() => {
     vi.unstubAllGlobals();

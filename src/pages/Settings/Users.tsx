@@ -1,7 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { useState, type ReactNode } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { Plus, Trash2, Edit, Users as UsersIcon, Bell } from 'lucide-react';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -68,7 +68,7 @@ export default function UsersSettings() {
   const [selectedMembership, setSelectedMembership] = useState<OrganizationMembership | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const { data: membershipData, isLoading: loading, refetch: refetchMemberships } = useQuery({
+  const { data: membershipData, isLoading: loading, isFetching: fetchingMemberships, refetch: refetchMemberships } = useQuery({
     queryKey: ['memberships', orgName],
     queryFn: async () => {
       try {
@@ -217,9 +217,7 @@ export default function UsersSettings() {
         <TabsContent value="users" className="space-y-6">
           {/* Error Message */}
           {error && (
-            <div className="bg-destructive/10 border border-destructive/20 text-destructive px-4 py-3 rounded-lg">
-              {error}
-            </div>
+            <ReadError message={error} retry={() => { void refetchMemberships(); }} fetching={fetchingMemberships} />
           )}
 
           {/* Loading State */}
@@ -227,12 +225,12 @@ export default function UsersSettings() {
             <div className="flex items-center justify-center py-12">
               <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
             </div>
-          ) : memberships.length === 0 ? (
+          ) : error ? null : memberships.length === 0 ? (
             <PageEmptyState
               icon={UsersIcon}
               title="No users found"
               description="Add users to get started"
-              action={error ? undefined : primaryAction}
+              action={primaryAction}
             />
           ) : (
             /* Members Table */
@@ -394,7 +392,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
   const queryClient = useQueryClient();
   const { data: teams = [], isLoading: loading, isError: loadFailed, refetch: refetchTeams } = useQuery(teamsQueryOptions(orgName));
 
-  const { data: allMemberships = [] } = useQuery({
+  const membershipList = useQuery({
     queryKey: ['allMemberships', orgName],
     queryFn: async () => {
       const response = await organizationMembershipsApi.list(orgName);
@@ -1602,7 +1600,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
           <TeamMembersManager
             key={selectedTeam?.id}
             team={selectedTeam}
-            allMemberships={allMemberships}
+            membershipList={membershipList}
             teamMembers={membersQuery.data}
             loadingMembers={membersQuery.isPending}
             fetchingMembers={membersQuery.isFetching}
@@ -1621,7 +1619,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
 // Team Members Manager Component
 interface TeamMembersManagerProps {
   team: Team | null;
-  allMemberships: OrganizationMembership[];
+  membershipList: UseQueryResult<OrganizationMembership[]>;
   teamMembers?: OrganizationMembership[];
   loadingMembers: boolean;
   fetchingMembers: boolean;
@@ -1633,7 +1631,7 @@ interface TeamMembersManagerProps {
 
 function TeamMembersManager({
   team,
-  allMemberships,
+  membershipList,
   teamMembers,
   loadingMembers,
   fetchingMembers,
@@ -1642,6 +1640,7 @@ function TeamMembersManager({
   onUpdateMembers,
   onRetry,
 }: TeamMembersManagerProps) {
+  const { data: allMemberships = [], isPending: membershipsPending, isError: membershipsFailed, isFetching, refetch } = membershipList;
   const [previousMembers, setPreviousMembers] = useState(teamMembers);
   const [selectedMembershipIds, setSelectedMembershipIds] = useState(() => teamMembers?.map((member) => member.id) ?? []);
   if (previousMembers !== teamMembers) {
@@ -1651,7 +1650,7 @@ function TeamMembersManager({
   const currentMemberIds = new Set(teamMembers?.map((member) => member.id));
 
   const handleSave = async () => {
-    if (!team || !teamMembers || membersFailed || fetchingMembers) return;
+    if (!team || !teamMembers || membersFailed || fetchingMembers || !membershipList.isSuccess) return;
 
     const toAdd = selectedMembershipIds.filter(id => !currentMemberIds.has(id));
     const toRemove = Array.from(currentMemberIds).filter(id => !selectedMembershipIds.includes(id));
@@ -1679,7 +1678,9 @@ function TeamMembersManager({
     <div className="space-y-4">
       {membersFailed ? (
         <ReadError message="Could not load the team members" fetching={fetchingMembers} retry={onRetry} />
-      ) : loadingMembers ? (
+      ) : membershipsFailed ? (
+        <ReadError message="Could not load organization members." retry={() => { void refetch(); }} fetching={isFetching} />
+      ) : loadingMembers || membershipsPending ? (
         <div className="flex items-center justify-center py-8">
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
@@ -1724,7 +1725,7 @@ function TeamMembersManager({
           ramp="app"
           className="w-auto px-4 py-2"
           onClick={() => { void handleSave(); }}
-          disabled={updatingMembers || fetchingMembers || membersFailed || !teamMembers}
+          disabled={updatingMembers || fetchingMembers || membersFailed || !teamMembers || !membershipList.isSuccess}
         >
           {updatingMembers ? (
             <>

@@ -272,3 +272,76 @@ it('invites by email and lets an administrator withdraw the pending invitation',
   await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Withdraw invitation' }));
   expect(organizationMembershipsApi.delete).toHaveBeenCalledWith(invitation.id);
 });
+
+it('blocks saving team members until the organization membership list loads', async () => {
+  const member = {
+    id: 'membership-1', organization_id: 'acme', user_id: 'user-1', role: 'member',
+    status: 'active' as const, teams: [],
+    created_at: '', updated_at: '', user: { id: 'user-1', email: 'member@example.com', name: 'Member' },
+  };
+  let rejectMemberships: (error: Error) => void = () => {};
+  let resolveRetry: () => void = () => {};
+  vi.mocked(organizationMembershipsApi.list)
+    .mockResolvedValueOnce({ data: [], meta: undefined })
+    .mockImplementationOnce(() => new Promise((_, reject) => { rejectMemberships = reject; }))
+    .mockImplementation(() => new Promise((resolve) => {
+      resolveRetry = () => { resolve({ data: [member], meta: undefined }); };
+    }));
+  vi.mocked(teamsApi.list).mockResolvedValue({ data: [owners] } as never);
+  vi.mocked(teamsApi.listOrganizationMemberships).mockResolvedValue({ data: [member] });
+  vi.mocked(permissionsApi.getEffective).mockResolvedValue({} as EffectivePermissions);
+
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/app/acme/settings/users']}>
+        <Routes>
+          <Route path="/app/:orgName/settings/users" element={<UsersPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  await user.click(await screen.findByRole('tab', { name: /Teams/ }));
+  await user.click(await screen.findByRole('button', { name: 'Manage members of owners' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Manage Team Members' }));
+
+  rejectMemberships(Object.assign(new Error("Could not read the membership's teams"), { status: 500 }));
+  expect(await dialog.findByRole('alert')).toHaveTextContent('Could not load organization members.');
+  const save = dialog.getByRole('button', { name: 'Save Changes' });
+  expect(save).toBeDisabled();
+
+  await user.click(dialog.getByRole('button', { name: 'Try again' }));
+  expect(save).toBeDisabled();
+  resolveRetry();
+  const candidate = await dialog.findByRole('checkbox', { name: 'Select member@example.com' });
+  await waitFor(() => { expect(candidate).toBeChecked(); });
+  expect(dialog.queryByRole('alert')).not.toBeInTheDocument();
+  expect(save).toBeEnabled();
+});
+
+it('shows a retry, not an empty organization, when the members cannot be read', async () => {
+  const member = {
+    id: 'membership-1', organization_id: 'acme', user_id: 'user-1', role: 'member',
+    status: 'active' as const, teams: [],
+    created_at: '', updated_at: '', user: { id: 'user-1', email: 'member@example.com', name: 'Member' },
+  };
+  vi.mocked(organizationMembershipsApi.list)
+    .mockRejectedValueOnce(Object.assign(new Error("Could not read the membership's teams"), { status: 500 }))
+    .mockResolvedValue({ data: [member], meta: undefined });
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={['/app/acme/settings/users']}>
+        <Routes>
+          <Route path="/app/:orgName/settings/users" element={<UsersPage />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  expect(await screen.findByRole('alert')).toHaveTextContent("Could not read the membership's teams");
+  expect(screen.queryByText('No users found')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('member@example.com')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});

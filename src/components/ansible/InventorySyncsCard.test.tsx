@@ -4,7 +4,7 @@
 // row recorded (#1166, AC-12).
 
 import { describe, it, expect, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ansibleInventorySyncsApi } from '@/api/ansible';
@@ -25,7 +25,7 @@ vi.mock('@/api/ansible', () => ({
           },
           {
             id: 'run-2',
-            attributes: { status: 'successful', 'triggered-by': 'schedule', 'hosts-discovered': 3, 'groups-discovered': 1, 'created-at': '2026-12-05T09:00:00Z' },
+            attributes: { status: 'successful', commit: '4f2c9e1a7b3d5e8f0a1b2c3d4e5f6a7b8c9d0e1f', 'triggered-by': 'schedule', 'hosts-discovered': 3, 'groups-discovered': 1, 'created-at': '2026-12-05T09:00:00Z' },
           },
         ],
       }),
@@ -58,6 +58,18 @@ describe('InventorySyncsCard', () => {
     expect(screen.getByText('Inventory file')).toBeInTheDocument();
   });
 
+  it('shows the commit an applied file sync brought, and none on a row without one', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <InventorySyncsCard inventoryId="inv-1" />
+      </QueryClientProvider>,
+    );
+    const row = await screen.findByTestId('inventory-sync-run-2');
+    expect(within(row).getByText('4f2c9e1')).toHaveAttribute('title', '4f2c9e1a7b3d5e8f0a1b2c3d4e5f6a7b8c9d0e1f');
+    expect(screen.getByText('deleted-cloud').closest('button')?.querySelector('[title]')).toBeNull();
+  });
+
   it("shows the submodules and Git LFS pointers of the sync's own clone (#1628, AC-09)", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
@@ -69,7 +81,7 @@ describe('InventorySyncsCard', () => {
     expect(await screen.findByText('Submodules: 1')).toBeInTheDocument();
     expect(screen.getByText('group_vars')).toBeInTheDocument();
     expect(screen.getByText('github.com/acme/vars')).toBeInTheDocument();
-    expect(screen.getByText('4f2c9e1')).toHaveAttribute('title', '4f2c9e1a7b3d5e8f0a1b2c3d4e5f6a7b8c9d0e1f');
+    expect(within(screen.getByRole('dialog')).getByText('4f2c9e1')).toHaveAttribute('title', '4f2c9e1a7b3d5e8f0a1b2c3d4e5f6a7b8c9d0e1f');
     expect(screen.getByText(/^1 file is a Git LFS pointer\./)).toBeInTheDocument();
   });
 });

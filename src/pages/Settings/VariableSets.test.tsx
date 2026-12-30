@@ -1,8 +1,7 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
-// Saving a variable set applies it to its new targets before it leaves the old ones, so a refused target
-// does not cost the set the ones it had. An answer for one set that arrives after another was opened does
-// not change which set the page writes to.
+// The settings and assignments save together. A late answer from a closed dialog must
+// never change which set the current dialog edits.
 
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -18,18 +17,17 @@ vi.mock('@/api/client', () => ({
     list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn(), createVariable: vi.fn(),
     assignProject: vi.fn(), unassignProject: vi.fn(), assignWorkspace: vi.fn(), unassignWorkspace: vi.fn(),
   },
-  projectsApi: { list: vi.fn() },
+  projectsApi: { listAll: vi.fn(), listVariableSetOwners: vi.fn() },
   workspacesApi: { list: vi.fn(), search: vi.fn(), getById: vi.fn() },
 }));
-vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 
 const set = {
   id: 'varset-1', name: 'Shared', scope: 'workspace', priority: false, variables: [],
   projects: [{ id: 'prj-a', name: 'Alpha' }], workspaces: [],
 } as unknown as VariableSet;
 
-function show() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function show(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/app/acme/settings/variable-sets']}>
@@ -43,8 +41,8 @@ function show() {
   return userEvent.setup();
 }
 
-async function swapAlphaForBeta(rename = false) {
-  const user = show();
+async function swapAlphaForBeta(client?: QueryClient, rename = false) {
+  const user = show(client);
   await user.click(await screen.findByRole('button', { name: /manage/i }));
   if (rename) await user.type(await screen.findByLabelText(/^Name/), ' renamed');
   await user.click(await screen.findByRole('tab', { name: /assignment/i }));
@@ -63,20 +61,18 @@ beforeAll(() => {
 });
 
 describe('Variable Sets', () => {
-  const calls: string[] = [];
   beforeEach(() => {
     vi.clearAllMocks();
-    calls.length = 0;
     vi.mocked(variableSetsApi.list).mockResolvedValue([set]);
     vi.mocked(variableSetsApi.get).mockResolvedValue(set);
-    vi.mocked(projectsApi.list).mockResolvedValue({ data: [{ id: 'prj-a', name: 'Alpha' }, { id: 'prj-b', name: 'Beta' }] } as never);
+    vi.mocked(projectsApi.listAll).mockResolvedValue([{ id: 'prj-a', name: 'Alpha' }, { id: 'prj-b', name: 'Beta' }] as never);
+    vi.mocked(projectsApi.listVariableSetOwners).mockResolvedValue([{ id: 'prj-a', name: 'Alpha' }, { id: 'prj-b', name: 'Beta' }]);
     vi.mocked(workspacesApi.search).mockResolvedValue({
       data: [], projects: [],
       meta: { pagination: { 'current-page': 1, 'page-size': 100, 'prev-page': null, 'next-page': null, 'total-pages': 0, 'total-count': 0 } },
     });
     vi.mocked(workspacesApi.list).mockResolvedValue({ data: [], meta: { pagination: {} } } as never);
-    vi.mocked(variableSetsApi.update).mockReset().mockImplementation(() => { calls.push('update'); return Promise.resolve(set); });
-    vi.mocked(variableSetsApi.unassignProject).mockImplementation((_org, _set, id) => { calls.push(`leave ${id}`); return Promise.resolve({} as never); });
+    vi.mocked(variableSetsApi.update).mockResolvedValue(set);
   });
 
   it.each(['retry', 'add'])('clears the failed import refresh after %s reads the set', async (recovery) => {
@@ -148,22 +144,14 @@ describe('Variable Sets', () => {
     expect(screen.getByRole('menuitemcheckbox', { name: 'Alpha' })).toBeVisible();
   });
 
-  it('applies the set to its new project before it leaves the old one', async () => {
-    vi.mocked(variableSetsApi.assignProject).mockImplementation(async (_org, _set, id) => {
-      await new Promise(resolve => setTimeout(resolve, 20));
-      calls.push(`apply ${id}`);
-      return {};
-    });
+  it('replaces its projects and leaves its workspace list out of the save', async () => {
     await swapAlphaForBeta();
     await waitFor(() => { expect(toast.success).toHaveBeenCalled(); });
-    expect(calls).toEqual(['apply prj-b', 'leave prj-a']);
-  });
-
-  it('keeps the set on its old project when the new one is refused', async () => {
-    vi.mocked(variableSetsApi.assignProject).mockRejectedValue(new Error('not the owner'));
-    await swapAlphaForBeta();
-    await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('not the owner'); });
-    expect(calls).toEqual([]);
+    expect(variableSetsApi.update).toHaveBeenCalledExactlyOnceWith('acme', set.id, {
+      scope: 'workspace', projectIds: ['prj-b'], expectedProjectIds: ['prj-a'],
+    });
+    expect(variableSetsApi.assignProject).not.toHaveBeenCalled();
+    expect(variableSetsApi.unassignProject).not.toHaveBeenCalled();
   });
 
   const save = async (user: ReturnType<typeof userEvent.setup>) => {
@@ -171,7 +159,6 @@ describe('Variable Sets', () => {
   };
   const saveAgain = async () => {
     await waitFor(() => { expect(screen.getByRole('button', { name: 'Save Changes' })).toBeEnabled(); });
-    calls.length = 0;
     await save(userEvent.setup());
     await waitFor(() => { expect(toast.success).toHaveBeenCalled(); });
   };
@@ -182,73 +169,48 @@ describe('Variable Sets', () => {
     return user;
   };
 
-  describe('after a partly failed save', () => {
-    beforeEach(() => {
-      vi.mocked(variableSetsApi.assignProject).mockImplementation((_org, _set, id) => { calls.push(`apply ${id}`); return Promise.resolve({}); });
-    });
+  it('retries the same settings and targets after the save is refused', async () => {
+    vi.mocked(variableSetsApi.update).mockRejectedValueOnce(new Error('Cannot attach this set'));
+    await swapAlphaForBeta(undefined, true);
+    await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('Cannot attach this set'); });
+    expect(variableSetsApi.assignProject).not.toHaveBeenCalled();
+    expect(variableSetsApi.unassignProject).not.toHaveBeenCalled();
+    await saveAgain();
+    expect(vi.mocked(variableSetsApi.update).mock.calls).toEqual([
+      ['acme', set.id, expect.objectContaining({ name: `${set.name} renamed`, projectIds: ['prj-b'] })],
+      ['acme', set.id, expect.objectContaining({ name: `${set.name} renamed`, projectIds: ['prj-b'] })],
+    ]);
+  });
 
-    it('does not repeat the addition when the settings were refused', async () => {
-      vi.mocked(variableSetsApi.update).mockRejectedValueOnce(new Error('name taken'));
-      await swapAlphaForBeta(true);
-      await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('name taken'); });
-      expect(calls).toEqual(['apply prj-b']);
-      await saveAgain();
-      expect(calls).toEqual(['update', 'leave prj-a']);
-    });
+  it('requires a fresh read before retrying a conflicting assignment', async () => {
+    vi.mocked(variableSetsApi.get)
+      .mockResolvedValueOnce(set)
+      .mockRejectedValueOnce(new Error('Unavailable'))
+      .mockResolvedValue({ ...set, projects: [] });
+    vi.mocked(variableSetsApi.update).mockRejectedValueOnce(Object.assign(new Error('Assignments changed'), { status: 409 }));
 
-    it('takes the set off a new project that was unchecked again', async () => {
-      vi.mocked(variableSetsApi.update).mockRejectedValueOnce(new Error('name taken'));
-      await swapAlphaForBeta(true);
-      await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('name taken'); });
-      const user = userEvent.setup();
-      await user.click(await screen.findByRole('button', { name: /Beta/ }));
-      await user.click(await screen.findByRole('menuitemcheckbox', { name: 'Alpha' }));
-      await user.click(await screen.findByRole('menuitemcheckbox', { name: 'Beta' }));
-      await user.keyboard('{Escape}');
-      await saveAgain();
-      expect(calls).toEqual(['update', 'leave prj-b']);
-    });
+    await swapAlphaForBeta();
+    const reload = await screen.findByRole('button', { name: 'Reload assignments' });
+    expect(variableSetsApi.update).toHaveBeenCalledTimes(1);
+    await userEvent.click(reload);
+    expect(await screen.findByRole('button', { name: /Select projects/ })).toBeVisible();
+    await saveAgain();
+    // The reread shows the set as it is, so nothing is left to write.
+    expect(variableSetsApi.update).toHaveBeenCalledTimes(1);
+  });
 
-    it('waits for every addition before it can be saved again, and sends only the refused one', async () => {
-      vi.mocked(projectsApi.list).mockResolvedValue({ data: ['a', 'b', 'c'].map((n) => ({ id: `prj-${n}`, name: `Project ${n}` })) } as never);
-      let answer = () => {};
-      let refuse = true;
-      vi.mocked(variableSetsApi.assignProject).mockImplementation((_org, _set, id) => {
-        calls.push(`apply ${id}`);
-        if (id === 'prj-b' && refuse) return Promise.reject(new Error('refused'));
-        return id === 'prj-c' ? new Promise((resolve) => { answer = () => { resolve({}); }; }) : Promise.resolve({});
-      });
-      const user = await openManage();
-      await user.click(await screen.findByRole('tab', { name: /assignment/i }));
-      await user.click(await screen.findByRole('button', { name: /Project a/ }));
-      await user.click(await screen.findByRole('menuitemcheckbox', { name: 'Project b' }));
-      await user.click(await screen.findByRole('menuitemcheckbox', { name: 'Project c' }));
-      await user.keyboard('{Escape}');
-      await save(user);
-      await waitFor(() => { expect(calls).toEqual(['apply prj-b', 'apply prj-c']); });
-      await act(async () => { await new Promise((resolve) => { setTimeout(resolve, 0); }); });
-      expect(screen.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
-      await act(async () => { answer(); await Promise.resolve(); });
-      await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('refused'); });
-      refuse = false;
-      await saveAgain();
-      expect(calls).toEqual(['apply prj-b']);
-    });
-
-    it('does not repeat a removal that succeeded', async () => {
-      vi.mocked(variableSetsApi.get).mockResolvedValue({ ...set, workspaces: [{ id: 'ws-1', name: 'one' }] } as never);
-      vi.mocked(variableSetsApi.unassignWorkspace)
-        .mockRejectedValueOnce(new Error('refused'))
-        .mockImplementation((_org, _set, id) => { calls.push(`leave ${id}`); return Promise.resolve({} as never); });
-      const user = await openManage();
-      await user.click(await screen.findByRole('tab', { name: /assignment/i }));
-      await user.click(await screen.findByRole('radio', { name: /Apply to all/ }));
-      await save(user);
-      await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('refused'); });
-      expect(calls).toEqual(['update', 'leave prj-a']);
-      await saveAgain();
-      expect(calls).toEqual(['leave ws-1']);
-    });
+  it('states a setting again after a save with no answer, so taking it back is written', async () => {
+    vi.mocked(variableSetsApi.update).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const user = await openManage();
+    const name = screen.getByLabelText(/^Name/);
+    await user.type(name, ' renamed');
+    await save(user);
+    await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('Failed to fetch'); });
+    await waitFor(() => { expect(screen.getByRole('button', { name: 'Save Changes' })).toBeEnabled(); });
+    await user.clear(name);
+    await user.type(name, set.name);
+    await saveAgain();
+    expect(variableSetsApi.update).toHaveBeenLastCalledWith('acme', set.id, { name: set.name });
   });
 
   it('clears only the description when it is emptied', async () => {
@@ -268,7 +230,8 @@ describe('Variable Sets', () => {
     await user.click(screen.getByRole('button', { name: /Add Variable/ }));
     await waitFor(() => { expect(variableSetsApi.get).toHaveBeenCalledTimes(2); });
     await saveAgain();
-    expect(calls).toEqual([]);
+    expect(variableSetsApi.update).not.toHaveBeenCalled();
+    expect(variableSetsApi.unassignProject).not.toHaveBeenCalled();
   });
 
   it('keeps a global set global when it still has an assignment', async () => {
@@ -278,6 +241,7 @@ describe('Variable Sets', () => {
     await save(user);
     await waitFor(() => { expect(toast.success).toHaveBeenCalled(); });
     expect(variableSetsApi.update).toHaveBeenCalledWith('acme', 'varset-1', { description: 'new text' });
+    expect(variableSetsApi.unassignProject).not.toHaveBeenCalled();
   });
 
   it('lists a global set as applied to all, whatever is still assigned', async () => {
@@ -287,9 +251,26 @@ describe('Variable Sets', () => {
     expect(screen.queryByText('1 project')).not.toBeInTheDocument();
   });
 
-  it('is applied to its projects before it stops being global', async () => {
+  it('says there are no visible attachments when none are returned', async () => {
+    vi.mocked(variableSetsApi.list).mockResolvedValue([{ ...set, project_id: 'prj-a', projects: [], workspaces: [] }]);
+    show();
+    expect(await screen.findByRole('cell', { name: 'No visible attachments' })).toBeVisible();
+  });
+
+  it('invalidates cached workspace detail only in the changed organization', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+    const here = ['workspace-detail', 'acme', 'sample'];
+    const elsewhere = ['workspace-detail', 'other', 'sample'];
+    client.setQueryData(here, { variableSets: [set] });
+    client.setQueryData(elsewhere, { variableSets: [] });
+    await swapAlphaForBeta(client);
+    await waitFor(() => { expect(toast.success).toHaveBeenCalled(); });
+    expect(client.getQueryState(here)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(elsewhere)?.isInvalidated).toBe(false);
+  });
+
+  it('saves the project assignment with the change from global scope', async () => {
     vi.mocked(variableSetsApi.get).mockResolvedValue({ ...set, scope: 'organization', projects: [] } as never);
-    vi.mocked(variableSetsApi.assignProject).mockImplementation((_org, _set, id) => { calls.push(`apply ${id}`); return Promise.resolve({}); });
     const user = await openManage();
     await user.click(await screen.findByRole('tab', { name: /assignment/i }));
     await user.click(await screen.findByRole('radio', { name: /Apply to specific/ }));
@@ -298,18 +279,275 @@ describe('Variable Sets', () => {
     await user.keyboard('{Escape}');
     await save(user);
     await waitFor(() => { expect(toast.success).toHaveBeenCalled(); });
-    expect(calls).toEqual(['apply prj-b', 'update']);
-    expect(variableSetsApi.update).toHaveBeenCalledWith('acme', 'varset-1', expect.objectContaining({ scope: 'workspace' }));
+    expect(variableSetsApi.update).toHaveBeenCalledExactlyOnceWith('acme', set.id, expect.objectContaining({ scope: 'workspace', projectIds: ['prj-b'] }));
   });
 
-  it('becomes global before it leaves its projects', async () => {
+  it('clears project attachments with the change to global scope', async () => {
     const user = await openManage();
     await user.click(await screen.findByRole('tab', { name: /assignment/i }));
     await user.click(await screen.findByRole('radio', { name: /Apply to all/ }));
     await save(user);
     await waitFor(() => { expect(toast.success).toHaveBeenCalled(); });
-    expect(calls).toEqual(['update', 'leave prj-a']);
-    expect(variableSetsApi.update).toHaveBeenCalledWith('acme', 'varset-1', expect.objectContaining({ scope: 'organization' }));
+    expect(variableSetsApi.update).toHaveBeenCalledExactlyOnceWith('acme', set.id, expect.objectContaining({ scope: 'organization', projectIds: [] }));
+  });
+
+  describe('project-owned sets', () => {
+    const owned = { ...set, project_id: 'prj-a' };
+
+    beforeEach(() => {
+      vi.mocked(workspacesApi.list).mockResolvedValue({ data: [
+        { id: 'ws-1', name: 'network', project_id: 'prj-a' },
+        { id: 'ws-2', name: 'elsewhere', project_id: 'prj-b' },
+      ], meta: { pagination: {} } } as never);
+    });
+
+    it('labels ownership separately from the targets', async () => {
+      vi.mocked(variableSetsApi.list).mockResolvedValue([set, { ...owned, id: 'varset-owned', name: 'Owned' }]);
+      show();
+      expect(within(await screen.findByRole('row', { name: /Shared/ })).getByText('Organization')).toBeVisible();
+      expect(within(screen.getByRole('row', { name: /Owned/ })).getByText('Project: Alpha')).toBeVisible();
+    });
+
+    it.each([
+      ['Organization', set],
+      ['Project: Alpha', { ...owned, projects: [], workspaces: [{ id: 'ws-1', name: 'network' }] as VariableSet['workspaces'] }],
+    ])('shows one owner and its immutability hint in General for %s', async (owner, stored) => {
+      vi.mocked(variableSetsApi.get).mockResolvedValue(stored);
+      await openManage();
+      const general = within(screen.getByRole('tabpanel', { name: 'General' }));
+      const label = general.getByText(owner, { exact: true });
+      expect(label.parentElement).toHaveTextContent('Ownership cannot be changed after creation.');
+      expect(general.queryByText(/This variable set is/)).not.toBeInTheDocument();
+    });
+
+    async function openCreate() {
+      vi.mocked(variableSetsApi.create).mockResolvedValue(owned);
+      const user = show();
+      await user.click(await screen.findByRole('button', { name: 'New Variable Set' }));
+      await user.type(await screen.findByLabelText(/^Name/), 'fresh');
+      return user;
+    }
+
+    async function chooseOwner(user: ReturnType<typeof userEvent.setup>, name: string) {
+      await user.click(screen.getByRole('combobox', { name: 'Owner' }));
+      await user.click(await screen.findByRole('option', { name: `Project: ${name}` }));
+    }
+
+    it('creates a project-owned set attached to its project by default', async () => {
+      const user = await openCreate();
+      await chooseOwner(user, 'Alpha');
+      await user.click(screen.getByRole('button', { name: 'Create Variable Set' }));
+      await waitFor(() => { expect(toast.success).toHaveBeenCalled(); });
+      expect(variableSetsApi.create).toHaveBeenCalledWith('acme', expect.objectContaining({
+        parentType: 'projects', parentId: 'prj-a', scope: 'workspace', projectIds: ['prj-a'], workspaceIds: [],
+      }));
+    });
+
+    it('offers writable project owners even without general project read access', async () => {
+      vi.mocked(projectsApi.listAll).mockResolvedValue([]);
+      const user = await openCreate();
+      await chooseOwner(user, 'Alpha');
+      await user.click(screen.getByRole('button', { name: 'Create Variable Set' }));
+      expect(variableSetsApi.create).toHaveBeenCalledWith('acme', expect.objectContaining({ parentId: 'prj-a' }));
+    });
+
+    it('clears selected workspaces and offers the new owner’s workspaces on the fleet picker', async () => {
+      vi.mocked(workspacesApi.search).mockImplementation((_org, options) => {
+        const choices = [
+          { id: 'ws-1', name: 'network', project_id: 'prj-a' },
+          { id: 'ws-2', name: 'elsewhere', project_id: 'prj-b' },
+          { id: 'ws-3', name: 'storage', project_id: 'prj-b' },
+        ];
+        return Promise.resolve({
+          data: options?.projectId ? choices.filter(w => w.project_id === options.projectId) : choices,
+          projects: [],
+          meta: { 'fleet-search': true, pagination: { 'next-page': null } },
+        } as never);
+      });
+      const user = await openCreate();
+      await chooseOwner(user, 'Alpha');
+      await user.click(screen.getByRole('radio', { name: 'Apply to specific workspaces' }));
+      await user.click(await screen.findByRole('button', { name: /Apply to workspaces|Select workspaces/ }));
+      expect(screen.queryByRole('menuitemcheckbox', { name: 'elsewhere' })).not.toBeInTheDocument();
+      await user.click(await screen.findByRole('menuitemcheckbox', { name: 'network' }));
+      await user.click(screen.getByRole('menuitemcheckbox', { name: 'Show selected' }));
+      await user.keyboard('{Escape}');
+
+      await chooseOwner(user, 'Beta');
+      await user.click(screen.getByRole('radio', { name: 'Apply to specific workspaces' }));
+      expect(screen.queryByRole('button', { name: 'Remove network' })).not.toBeInTheDocument();
+      await user.click(await screen.findByRole('button', { name: /Apply to workspaces|Select workspaces/ }));
+      expect(screen.queryByRole('menuitemcheckbox', { name: 'network' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Clear selected' })).not.toBeInTheDocument();
+      await user.click(await screen.findByRole('menuitemcheckbox', { name: 'elsewhere' }));
+      await user.click(screen.getByRole('menuitemcheckbox', { name: 'Show selected' }));
+      await user.click(screen.getByRole('menuitem', { name: 'Clear selected' }));
+      await user.click(await screen.findByRole('button', { name: /Apply to workspaces|Select workspaces/ }));
+      await user.click(await screen.findByRole('menuitemcheckbox', { name: 'storage' }));
+      await user.keyboard('{Escape}');
+      await user.click(screen.getByRole('button', { name: 'Create Variable Set' }));
+      await waitFor(() => { expect(toast.success).toHaveBeenCalled(); });
+      expect(variableSetsApi.create).toHaveBeenCalledWith('acme', expect.objectContaining({
+        parentType: 'projects', parentId: 'prj-b', scope: 'workspace', projectIds: [], workspaceIds: ['ws-3'],
+      }));
+    });
+
+    async function openAssignment(stored: VariableSet) {
+      vi.mocked(variableSetsApi.get).mockResolvedValue(stored);
+      const user = await openManage();
+      await user.click(await screen.findByRole('tab', { name: 'Assignment' }));
+      return user;
+    }
+
+    it('switches from its owning project to a workspace in the same save', async () => {
+      const user = await openAssignment(owned);
+      expect(screen.getAllByRole('radio')[0]).toBeChecked();
+      await user.click(screen.getByRole('radio', { name: 'Apply to specific workspaces' }));
+      expect(screen.queryByText('Apply to projects')).not.toBeInTheDocument();
+      await user.click(await screen.findByRole('button', { name: /Select workspaces/ }));
+      expect(screen.queryByRole('menuitemcheckbox', { name: 'elsewhere' })).not.toBeInTheDocument();
+      await user.click(await screen.findByRole('menuitemcheckbox', { name: 'network' }));
+      await user.keyboard('{Escape}');
+      await save(user);
+      await waitFor(() => { expect(toast.success).toHaveBeenCalled(); });
+      expect(variableSetsApi.update).toHaveBeenCalledExactlyOnceWith('acme', set.id, expect.objectContaining({
+        scope: 'workspace', projectIds: [], workspaceIds: ['ws-1'],
+      }));
+    });
+
+    it('switches from individual workspaces to the owning project in the same save', async () => {
+      const user = await openAssignment({ ...owned, projects: [], workspaces: [{ id: 'ws-1', name: 'network' }] as VariableSet['workspaces'] });
+      expect(screen.getAllByRole('radio')[1]).toBeChecked();
+      await user.click(screen.getAllByRole('radio')[0]);
+      await save(user);
+      await waitFor(() => { expect(toast.success).toHaveBeenCalled(); });
+      expect(variableSetsApi.update).toHaveBeenCalledExactlyOnceWith('acme', set.id, expect.objectContaining({
+        scope: 'workspace', projectIds: ['prj-a'], workspaceIds: [],
+      }));
+    });
+
+    it('rereads assignments after a lost response and saves a correction', async () => {
+      const workspace = { id: 'ws-1', name: 'network' } as NonNullable<VariableSet['workspaces']>[number];
+      let stored = { ...owned, projects: [], workspaces: [workspace] } as VariableSet;
+      const user = await openAssignment(stored);
+      vi.mocked(variableSetsApi.get).mockImplementation(() => Promise.resolve(stored));
+      vi.mocked(variableSetsApi.update).mockImplementation((_org, _id, update) => {
+        stored = {
+          ...stored,
+          projects: update.projectIds?.map(id => ({ ...owned.projects![0], id })) ?? stored.projects,
+          workspaces: update.workspaceIds?.map(() => workspace) ?? stored.workspaces,
+        };
+        if (update.projectIds?.includes('prj-a')) return Promise.reject(new TypeError('Failed to fetch'));
+        return Promise.resolve(stored);
+      });
+
+      await user.click(screen.getByRole('radio', { name: 'Apply to the entire project' }));
+      await save(user);
+      await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('Failed to fetch'); });
+      expect(stored.projects?.map(project => project.id)).toEqual(['prj-a']);
+
+      await waitFor(() => { expect(screen.getByRole('button', { name: 'Save Changes' })).toBeEnabled(); });
+      await user.click(screen.getByRole('radio', { name: 'Apply to specific workspaces' }));
+      const picker = screen.queryByRole('button', { name: /Select workspaces/ });
+      if (picker) {
+        await user.click(picker);
+        await user.click(await screen.findByRole('menuitemcheckbox', { name: 'network' }));
+        await user.keyboard('{Escape}');
+      }
+      await saveAgain();
+      expect(stored.projects).toEqual([]);
+      expect(stored.workspaces).toEqual([workspace]);
+      expect(variableSetsApi.get).toHaveBeenCalledTimes(2);
+      expect(variableSetsApi.update).toHaveBeenLastCalledWith('acme', set.id, expect.objectContaining({
+        projectIds: [], expectedProjectIds: ['prj-a'], workspaceIds: ['ws-1'], expectedWorkspaceIds: [],
+      }));
+    });
+
+    it('states the original project list with a workspace edit, without writing it', async () => {
+      const user = await openAssignment({ ...owned, projects: [], workspaces: [] });
+      await user.click(screen.getByRole('radio', { name: 'Apply to specific workspaces' }));
+      await user.click(await screen.findByRole('button', { name: /Select workspaces/ }));
+      await user.click(await screen.findByRole('menuitemcheckbox', { name: 'network' }));
+      await user.keyboard('{Escape}');
+      await save(user);
+      await waitFor(() => { expect(toast.success).toHaveBeenCalled(); });
+      expect(variableSetsApi.update).toHaveBeenCalledExactlyOnceWith('acme', set.id, {
+        scope: 'workspace', workspaceIds: ['ws-1'], expectedWorkspaceIds: [], expectedProjectIds: [],
+      });
+    });
+
+    it('states both lists after a lost save the reread did not see, so a late commit conflicts', async () => {
+      const workspace = { id: 'ws-1', name: 'network' } as NonNullable<VariableSet['workspaces']>[number];
+      const before = { ...owned, projects: [], workspaces: [workspace] } as VariableSet;
+      const committed = { ...owned, workspaces: [] } as VariableSet;
+      const user = await openAssignment(before);
+      vi.mocked(variableSetsApi.update).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      await user.click(screen.getByRole('radio', { name: 'Apply to the entire project' }));
+      await save(user);
+      await waitFor(() => { expect(screen.getByRole('button', { name: 'Save Changes' })).toBeEnabled(); });
+
+      // The first write commits after the reread, so the correction is refused.
+      vi.mocked(variableSetsApi.get).mockResolvedValue(committed);
+      vi.mocked(variableSetsApi.update).mockRejectedValueOnce(Object.assign(new Error('assignments changed'), { status: 409 }));
+      await user.click(screen.getByRole('radio', { name: 'Apply to specific workspaces' }));
+      const picker = screen.queryByRole('button', { name: /Select workspaces/ });
+      if (picker) {
+        await user.click(picker);
+        await user.click(await screen.findByRole('menuitemcheckbox', { name: 'network' }));
+        await user.keyboard('{Escape}');
+      }
+      await waitFor(() => { expect(screen.getByRole('button', { name: 'Save Changes' })).toBeEnabled(); });
+      await save(user);
+      await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('assignments changed'); });
+      expect(variableSetsApi.update).toHaveBeenLastCalledWith('acme', set.id, expect.objectContaining({
+        projectIds: [], expectedProjectIds: [], workspaceIds: ['ws-1'], expectedWorkspaceIds: ['ws-1'],
+      }));
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(screen.getByRole('dialog')).toBeVisible();
+    });
+
+    it('uses one write for the new whole-project scope and settings even when the rename is refused', async () => {
+      const user = await openAssignment({ ...owned, projects: [], workspaces: [{ id: 'ws-1', name: 'network' }] as VariableSet['workspaces'] });
+      await user.click(screen.getByRole('radio', { name: 'Apply to the entire project' }));
+      await user.click(screen.getByRole('tab', { name: 'General' }));
+      const name = 'x'.repeat(256);
+      await user.clear(screen.getByLabelText('Name *'));
+      fireEvent.change(screen.getByLabelText('Name *'), { target: { value: name } });
+      vi.mocked(variableSetsApi.update).mockRejectedValueOnce(new Error('Name too long'));
+      await save(user);
+      await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('Name too long'); });
+      expect(variableSetsApi.assignProject).not.toHaveBeenCalled();
+      expect(variableSetsApi.unassignWorkspace).not.toHaveBeenCalled();
+      expect(variableSetsApi.update).toHaveBeenCalledExactlyOnceWith('acme', set.id, expect.objectContaining({
+        name, scope: 'workspace', projectIds: ['prj-a'], workspaceIds: [],
+      }));
+      expect(screen.getByRole('dialog')).toBeVisible();
+    });
+
+    it('preserves the additional workspace attachment on a whole-project settings edit', async () => {
+      const user = await openAssignment({ ...owned, workspaces: [{ id: 'ws-1', name: 'network' }] as VariableSet['workspaces'] });
+      expect(screen.getByRole('radio', { name: 'Apply to the entire project' })).toBeChecked();
+      await user.click(screen.getByRole('tab', { name: 'General' }));
+      await user.type(screen.getByLabelText('Description'), 'New text');
+      await save(user);
+      await waitFor(() => { expect(toast.success).toHaveBeenCalled(); });
+      expect(variableSetsApi.update).toHaveBeenCalledExactlyOnceWith('acme', set.id, { description: 'New text' });
+      expect(variableSetsApi.unassignWorkspace).not.toHaveBeenCalled();
+    });
+
+    it('omits attachments when a refused scope change is taken back', async () => {
+      const user = await openAssignment(owned);
+      await user.click(screen.getByRole('radio', { name: 'Apply to specific workspaces' }));
+      await user.click(await screen.findByRole('button', { name: /Select workspaces/ }));
+      await user.click(await screen.findByRole('menuitemcheckbox', { name: 'network' }));
+      await user.keyboard('{Escape}');
+      vi.mocked(variableSetsApi.update).mockRejectedValueOnce(Object.assign(new Error('name taken'), { status: 422 }));
+      await save(user);
+      await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('name taken'); });
+      await user.click(screen.getByRole('radio', { name: 'Apply to the entire project' }));
+      await saveAgain();
+      expect(variableSetsApi.update).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('changes nothing else and stays open while it saves', async () => {
@@ -410,10 +648,10 @@ describe('Variable Sets', () => {
     const match = { id: 'ws-120', name: 'network-120', project_id: 'prj-a', created_at: '', updated_at: '' };
     vi.mocked(variableSetsApi.list).mockResolvedValue([set]);
     vi.mocked(variableSetsApi.get).mockResolvedValue(set);
-    vi.mocked(variableSetsApi.update).mockResolvedValue(set);
-    vi.mocked(variableSetsApi.assignWorkspace).mockImplementation(() => {
-      vi.mocked(variableSetsApi.get).mockResolvedValue({ ...set, workspaces: [match] });
-      return Promise.resolve({});
+    vi.mocked(variableSetsApi.update).mockImplementation((_org, _id, data) => {
+      const updated = data.workspaceIds?.includes(match.id) ? { ...set, workspaces: [match] } : set;
+      vi.mocked(variableSetsApi.get).mockResolvedValue(updated);
+      return Promise.resolve(updated);
     });
     vi.mocked(workspacesApi.search).mockImplementation((_org, options) => Promise.resolve({
       data: options?.q === 'network' ? [match] : [], projects: [],
@@ -432,7 +670,9 @@ describe('Variable Sets', () => {
     await user.click(await screen.findByRole('menuitemcheckbox', { name: 'network-120' }));
     await user.keyboard('{Escape}');
     await user.click(screen.getByRole('button', { name: 'Save Changes' }));
-    await waitFor(() => { expect(variableSetsApi.assignWorkspace).toHaveBeenCalledWith('acme', set.id, match.id); });
+    await waitFor(() => {
+      expect(variableSetsApi.update).toHaveBeenCalledWith('acme', set.id, expect.objectContaining({ workspaceIds: [match.id] }));
+    });
     await screen.findByRole('button', { name: /manage/i });
 
     await user.click(screen.getByRole('button', { name: /manage/i }));

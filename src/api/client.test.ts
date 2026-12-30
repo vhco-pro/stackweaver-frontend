@@ -25,6 +25,7 @@ import {
   projectsApi,
   twoFactorApi,
   variablesApi,
+  variableSetsApi,
   vcsConnectionsApi,
   workspacesApi,
   type RunIntent,
@@ -274,6 +275,13 @@ describe('workspacesApi.get', () => {
     expect(ws.allow_destroy_plan).toBeUndefined();
     expect(ws.auto_apply_policy).toBeUndefined();
     expect(ws.plan_expiry_hours).toBeUndefined();
+  });
+
+  it('reads and writes run-trigger auto-apply', async () => {
+    const sent = captureRequest(workspaceResponse({ 'auto-apply-run-trigger': true }));
+    const workspace = await workspacesApi.update('acme', 'network', { auto_apply_run_trigger: false });
+    expect(sent().body).toEqual({ data: { type: 'workspaces', attributes: { 'auto-apply-run-trigger': false } } });
+    expect(workspace.auto_apply_run_trigger).toBe(true);
   });
 
   it('round-trips an auto-apply policy and a zero confirmation window', async () => {
@@ -708,6 +716,31 @@ describe('platform documents (Phase 3)', () => {
       usedBytes: 100, removingBytes: 30, limitBytes: 200, limitLevel: 'organization',
     });
     expect(sent()[0].url).toMatch(/\/organizations\/acme\/registry\/storage$/);
+  });
+
+  it.each([
+    ['modules', registryApi.modules, 'registry/modules'],
+    ['providers', registryApi.providers, 'registry-providers'],
+  ] as const)('lists %s beyond the first registry page', async (kind, api, path) => {
+    const resource = (index: number) => ({
+      id: `${kind}-${index}`,
+      type: `registry-${kind}`,
+      attributes: { name: `entry-${index}`, namespace: 'acme', provider: 'local', 'registry-name': 'private' },
+    });
+    const firstPage = Array.from({ length: 100 }, (_, index) => resource(index + 1));
+    const last = resource(101);
+    const sent = stubResponses(
+      { body: { data: firstPage, meta: { pagination: { 'next-page': 2 } } } },
+      { body: { data: [last], meta: { pagination: { 'next-page': null } } } },
+    );
+
+    const entries = await api.list('acme');
+
+    expect(entries).toHaveLength(101);
+    expect(entries[100]).toMatchObject({ id: last.id, name: last.attributes.name });
+    const pages = sent().map(({ url }) => new URL(url, 'https://stackweaver.test'));
+    expect(pages.map((url) => url.pathname)).toEqual(Array(2).fill(`/api/v2/organizations/acme/${path}`));
+    expect(pages.map((url) => url.searchParams.get('page[number]'))).toEqual(['1', '2']);
   });
 
   it('lists every provider version with its size and deletes by version on the composite path', async () => {
@@ -1579,6 +1612,61 @@ describe('workspace fleet search', () => {
     expect(result).toEqual({
       data: [{ id: 'team%3Dname=blue%3Dgreen', key: 'team=name', value: 'blue=green', workspaceCount: 41 }],
       meta: { pagination },
+    });
+  });
+});
+
+describe('variable set ownership and attachments', () => {
+  const resource = (id: string, type: string, parentId: string) => ({
+    id, type: 'varsets', attributes: { name: id, global: false },
+    relationships: { parent: { data: { type, id: parentId } } },
+  });
+
+  it('uses the parent relationship to identify project owners in the list', async () => {
+    captureRequest({ data: [resource('varset-1', 'projects', 'prj-1'), resource('varset-2', 'organizations', 'acme')] });
+    expect(await variableSetsApi.list('acme')).toEqual([
+      expect.objectContaining({ project_id: 'prj-1' }),
+      expect.objectContaining({ project_id: undefined }),
+    ]);
+  });
+
+  it('uses the parent relationship to identify the owner when opening a set', async () => {
+    captureRequest({ data: resource('varset-1', 'projects', 'prj-1') });
+    expect(await variableSetsApi.get('acme', 'varset-1')).toEqual(expect.objectContaining({ project_id: 'prj-1' }));
+  });
+
+  it('sends the project owner, attachments, and initial variables in one create request', async () => {
+    const captured = captureRequest({ data: resource('varset-1', 'projects', 'prj-1') });
+    const data = {
+      name: 'Regional', scope: 'workspace' as const, parentType: 'projects' as const, parentId: 'prj-1',
+      projectIds: ['prj-1'], workspaceIds: ['ws-1'],
+      variables: [{ key: 'REGION', value: 'eu', category: 'env' as const, sensitive: false, description: '' }],
+    };
+    await variableSetsApi.create('acme', data);
+    expect(captured().body).toMatchObject({
+      data: {
+        attributes: { global: false },
+        relationships: {
+          parent: { data: { type: 'projects', id: 'prj-1' } },
+          projects: { data: [{ type: 'projects', id: 'prj-1' }] },
+          workspaces: { data: [{ type: 'workspaces', id: 'ws-1' }] },
+          vars: { data: [{ type: 'vars', attributes: data.variables[0] }] },
+        },
+      },
+    });
+  });
+
+  it('replaces only the attachment lists supplied to PATCH, including an empty list', async () => {
+    const captured = captureRequest({ data: resource('varset-1', 'projects', 'prj-1') });
+    const update = { name: 'Regional', workspaceIds: [], expectedWorkspaceIds: ['ws-1'] };
+    await variableSetsApi.update('acme', 'varset-1', update);
+    expect(captured().body).toEqual({
+      data: {
+        type: 'varsets',
+        attributes: { name: 'Regional' },
+        meta: { 'expected-workspace-ids': ['ws-1'] },
+        relationships: { workspaces: { data: [] } },
+      },
     });
   });
 });

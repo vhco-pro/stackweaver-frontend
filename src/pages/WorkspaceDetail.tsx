@@ -17,10 +17,10 @@ import {
   type Run,
   type RunIntent,
   type Variable,
-  type VariableSet
 } from '@/api/client';
 import { getRunFromJsonApi } from '@/utils/jsonapi';
 import { calculateRunDuration, isRunActive, listedRuns, runMatchesStatusFilter, workspaceRunsPollInterval, type RunStatusFilter } from './WorkspaceDetail.helpers';
+import { variableSetAttachmentSummary } from '@/lib/variableSets';
 import { useNow } from '@/hooks/useNow';
 import { useAuth } from '@/contexts/AuthContext';
 import { workspaceDiagramApi } from '@/api/workspaceDiagram';
@@ -307,62 +307,16 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
       const [statesRes, varsRes, varSetsRes, platformKeysRes] = await Promise.all([
         stateVersionsApi.list(workspaceRes.id).catch(() => null),
         variablesApi.list(workspaceRes.id).catch(() => []),
-        orgName ? variableSetsApi.list(orgName).catch(() => []) : Promise.resolve([]),
+        variableSetsApi.listForWorkspace(workspaceRes.id).catch(() => null),
         variablesApi.getPlatformVariableKeys(workspaceRes.id).catch(() => []),
       ]);
-      
-      // Filter variable sets to only show those applicable to this workspace
-      // Organization-scoped sets apply to all workspaces (unless filtered by project)
-      // Workspace-scoped sets only apply if assigned to this workspace
-      let applicableSets = Array.isArray(varSetsRes) ? varSetsRes : [];
-      
-      // Filter to the sets that apply to this workspace. AUD-150: the client-side `scope` is derived
-      // from the API `global` flag (scope==='organization' ⇔ global). A global set applies to every
-      // workspace; a non-global org-owned set applies only where its project or the workspace itself is
-      // attached. (Attachments may be absent from the list response - the per-set detail fetch below
-      // re-checks precisely, so keep unloaded candidates here rather than dropping them.)
-      applicableSets = applicableSets.filter(vs => {
-        if (vs.scope === 'organization') {
-          return true; // global - applies to all workspaces
-        }
-        const projectMatch = vs.projects?.some((p: { id?: string }) => p.id === workspaceRes.project_id);
-        const workspaceMatch = vs.workspaces?.some((w: { id?: string }) => w.id === workspaceRes.id);
-        const attachmentsNotLoaded =
-          (!vs.projects || vs.projects.length === 0) && (!vs.workspaces || vs.workspaces.length === 0);
-        return Boolean(projectMatch || workspaceMatch || attachmentsNotLoaded);
-      });
-      
-      // Load full details for each variable set to ensure we have variables and correct filtering
-      const setsWithDetails = await Promise.all(
-        applicableSets.map(async (vs) => {
-          try {
-            const fullSet = await variableSetsApi.get(orgName!, vs.id);
-            // Precise re-check with the fully-loaded attachments. A non-global set (scope!=='organization')
-            // applies only if this workspace's project is attached or the workspace itself is attached.
-            if (fullSet.scope !== 'organization') {
-              const projectMatch = fullSet.projects?.some((p: { id?: string }) => p.id === workspaceRes.project_id);
-              const workspaceMatch = fullSet.workspaces?.some((w: { id?: string }) => w.id === workspaceRes.id);
-              if (!projectMatch && !workspaceMatch) {
-                return null; // does not apply to this workspace
-              }
-            }
-            return fullSet;
-          } catch (err) {
-            console.error(`Failed to load details for variable set ${vs.id}:`, err);
-            return vs; // Return original if fetch fails
-          }
-        })
-      );
-      
-      // Filter out null values (sets that were filtered out)
-      const filteredSets = setsWithDetails.filter((vs): vs is VariableSet => vs !== null);
       
       return {
         workspace: workspaceRes,
         stateVersions: statesRes?.data ?? null,
         statesPagination: statesRes?.pagination,
         variables: Array.isArray(varsRes) ? varsRes as Variable[] : [],
-        variableSets: filteredSets,
+        variableSets: varSetsRes,
         platformVariableKeys: Array.isArray(platformKeysRes) ? platformKeysRes as string[] : [],
       };
     },
@@ -1573,7 +1527,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
                   {workspace.auto_apply_policy !== undefined && workspace.plan_expiry_hours !== undefined && (
                     <div>Plan confirmation window: {workspace.plan_expiry_hours === 0 ? 'Never expires' : `${workspace.plan_expiry_hours} h`}</div>
                   )}
-                  <div>Auto-apply run triggers: Off</div>
+                  <div>Auto-apply run triggers: {workspace.auto_apply_run_trigger ? 'On' : 'Off'}</div>
                   <div>Auto-destroy: Off</div>
                 </div>
               </div>
@@ -1873,7 +1827,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
             <div className="min-w-0 flex-1 basis-64">
               <h2 className="text-xl font-semibold">Variables</h2>
               <p className="text-sm text-muted-foreground mt-1">
-                Terraform uses all Terraform and Environment variables for all plans and applies in this workspace. Workspace variables always override variables from variable sets that have the same type and the same key.
+                Terraform uses all Terraform and Environment variables for all plans and applies in this workspace. A workspace variable overrides a variable with the same type and key from a variable set, unless that set has priority.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
@@ -1892,6 +1846,9 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
             </div>
           </div>
 
+          {workspaceData?.variableSets === null && (
+            <ReadError message="Could not load variable sets" retry={() => { void refetchData(); }} fetching={isFetching} />
+          )}
           {/* Variable Sets Section */}
           {variableSets.length > 0 && (
             <div className="space-y-4">
@@ -1912,16 +1869,12 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
                       <div className="flex items-center gap-3 mt-3 text-sm text-muted-foreground">
                         <div className="flex items-center gap-1.5">
                           <Users className="h-4 w-4" />
-                          <span>Owned by organization</span>
+                          <span>{variableSet.project_id ? 'Owned by project' : 'Owned by organization'}</span>
                         </div>
                         <div className="flex items-center gap-1.5">
                           <FolderOpen className="h-4 w-4" />
                           <span>
-                            {variableSet.projects && variableSet.projects.length > 0
-                              ? `${variableSet.projects.length} project${variableSet.projects.length !== 1 ? 's' : ''}`
-                              : variableSet.workspaces && variableSet.workspaces.length > 0
-                              ? `${variableSet.workspaces.length} workspace${variableSet.workspaces.length !== 1 ? 's' : ''}`
-                              : 'All projects and workspaces'}
+                            {variableSetAttachmentSummary(variableSet) || 'Applies to this workspace'}
                           </span>
                         </div>
                         <div className="flex items-center gap-1.5">
@@ -1981,7 +1934,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
           <div>
             <h3 className="text-lg font-semibold mb-4">Workspace variables ({variables.length})</h3>
             <p className="text-sm text-muted-foreground mb-4">
-              Variables defined within a workspace always overwrite variables from variable sets that have the same type and the same key.
+              These variables override variables with the same type and key from ordinary variable sets.
             </p>
             {variables.length === 0 ? (
               <div className="text-center py-12 text-muted-foreground border rounded-lg">

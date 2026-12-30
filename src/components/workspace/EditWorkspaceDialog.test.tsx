@@ -545,6 +545,26 @@ describe('EditWorkspaceDialog: the connection of a connected workspace', () => {
     expect(data).toMatchObject({ auto_queue_runs: false, auto_apply: false });
   });
 
+  it.each([true, false])('shows a stored run-trigger auto-apply of %s and sends its change', async (stored) => {
+    const { user } = setup({ ...baseWorkspace, auto_apply_run_trigger: stored });
+
+    const box = dialog().getByRole('checkbox', { name: 'Auto-apply run triggers' });
+    expect(box).toHaveAttribute('aria-checked', String(stored));
+    await user.click(box);
+    const [, , data] = await save(user);
+
+    expect(data).toMatchObject({ auto_apply_run_trigger: !stored });
+    expect(data.auto_apply).toBeUndefined();
+  });
+
+  it('leaves run-trigger auto-apply out of a save that did not change it', async () => {
+    const { user } = setup({ ...baseWorkspace, auto_apply_run_trigger: true });
+
+    const [, , data] = await save(user);
+
+    expect(data.auto_apply_run_trigger).toBeUndefined();
+  });
+
   it('returns to the saved repository and branch when the saved connection is chosen again', async () => {
     const { user } = setupConnected(connected);
 

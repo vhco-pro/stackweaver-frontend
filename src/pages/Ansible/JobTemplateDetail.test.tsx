@@ -610,6 +610,81 @@ describe('variables management (AC-03)', () => {
   });
 });
 
+describe('launch when the inventory changes', () => {
+  const ON = { 'launch-on-inventory-change': true, 'inventory-change-launch-error': null };
+  const inventory = (id: string, name: string, type: string): JsonApiResource => ({
+    id, type: 'ansible-inventories', attributes: { name, 'inventory-type': type },
+  });
+
+  async function openEdit() {
+    const user = userEvent.setup();
+    renderPage();
+    await loaded();
+    await user.click(screen.getByRole('button', { name: /^Edit/ }));
+    return { user, dialog: within(await screen.findByRole('dialog')) };
+  }
+  const save = async (user: ReturnType<typeof userEvent.setup>, dialog: ReturnType<typeof within>) => {
+    await user.click(dialog.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => { expect(ansibleJobTemplatesApi.update).toHaveBeenCalled(); });
+    return vi.mocked(ansibleJobTemplatesApi.update).mock.calls[0][1];
+  };
+
+  it('shows the setting, and the switch turns it on for a VCS inventory', async () => {
+    template = templateResource({ ...ON, 'launch-on-inventory-change': false });
+    vi.mocked(ansibleInventoriesApi.list).mockResolvedValue({ data: [inventory('inv-1', 'production-inventory', 'vcs')] });
+    const { user, dialog } = await openEdit();
+    const toggle = dialog.getByRole('switch', { name: 'Launch when the inventory changes' });
+    expect(toggle).not.toBeChecked();
+    expect(toggle).toHaveAccessibleDescription("Runs this template after a commit changes its repository inventory's hosts or variables.");
+    await user.click(toggle);
+    expect(await save(user, dialog)).toMatchObject({ launch_on_inventory_change: true });
+  });
+
+  it('disables the switch with its reason when the inventory is not synced from a repository', async () => {
+    template = templateResource(ON);
+    vi.mocked(ansibleInventoriesApi.list).mockResolvedValue({ data: [inventory('inv-1', 'production-inventory', 'static')] });
+    const { user, dialog } = await openEdit();
+    const toggle = dialog.getByRole('switch', { name: 'Launch when the inventory changes' });
+    expect(toggle).toBeDisabled();
+    expect(toggle).not.toBeChecked();
+    expect(toggle).toHaveAccessibleDescription('Needs an inventory synced from a repository.');
+    expect(await save(user, dialog)).toMatchObject({ launch_on_inventory_change: false });
+  });
+
+  it.each([[true, 'on'], [false, 'off']])('summarizes the setting %s as %s', async (value, text) => {
+    template = templateResource({ ...ON, 'launch-on-inventory-change': value });
+    renderPage();
+    await loaded();
+    await userEvent.setup().click(screen.getByRole('tab', { name: /Settings/ }));
+    expect(screen.getByRole('row', { name: `Launch on inventory change ${text}` })).toBeInTheDocument();
+  });
+
+  it('shows why the last launch was refused, and nothing without a refusal', async () => {
+    template = templateResource({ ...ON, 'inventory-change-launch-error': { message: 'playbook does not belong to this project', at: '2026-12-22T09:30:00Z' } });
+    const { unmount } = renderPage();
+    const block = await screen.findByTestId('inventory-launch-error');
+    expect(block).toHaveTextContent('playbook does not belong to this project');
+    expect(block.querySelector('time')).toHaveAttribute('datetime', '2026-12-22T09:30:00Z');
+    unmount();
+    template = templateResource(ON);
+    renderPage();
+    await loaded();
+    expect(screen.queryByTestId('inventory-launch-error')).not.toBeInTheDocument();
+  });
+
+  it('shows and sends nothing about it to an API that does not know the setting', async () => {
+    vi.mocked(ansibleInventoriesApi.list).mockResolvedValue({ data: [inventory('inv-1', 'production-inventory', 'vcs')] });
+    const { user, dialog } = await openEdit();
+    expect(dialog.getByRole('switch', { name: 'Launch on push (webhook)' })).toBeInTheDocument();
+    expect(dialog.queryByRole('switch', { name: 'Launch when the inventory changes' })).not.toBeInTheDocument();
+    expect(await save(user, dialog)).not.toHaveProperty('launch_on_inventory_change');
+    await user.click(await screen.findByRole('tab', { name: /Settings/ }));
+    expect(screen.getByRole('row', { name: /^Launch on push/ })).toBeInTheDocument();
+    expect(screen.queryByRole('row', { name: /^Launch on inventory change/ })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('inventory-launch-error')).not.toBeInTheDocument();
+  });
+});
+
 describe('the timeout field (#1618, AC-11)', () => {
   it('saves a timeout above 24 hours, shows the API\'s refusal at the field and refuses text itself', async () => {
     const user = userEvent.setup();

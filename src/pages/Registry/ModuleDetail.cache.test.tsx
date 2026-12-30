@@ -158,6 +158,18 @@ describe('ModuleDetail cached selection', () => {
     expect(screen.getByText('input_1')).toBeInTheDocument();
   });
 
+  it('switches to a remaining release when a refresh drops the selected version', async () => {
+    const client = mount([version(2), version(1)]);
+    await screen.findByText('input_2');
+    tab('Readme');
+
+    await refetch(client, [version(1)]);
+
+    expect(await screen.findByText('Readme for version 1')).toBeInTheDocument();
+    expect(screen.queryByText('Readme for version 2')).not.toBeInTheDocument();
+    expect(screen.getByText(/version = "1.0.0"/)).toBeInTheDocument();
+  });
+
   it('resets on each empty success, permits manual tabs, and retains the tab when versions return', async () => {
     const client = mount([version(1)]);
     await screen.findByText('input_1');

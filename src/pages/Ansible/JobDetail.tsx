@@ -3,11 +3,12 @@
 import { ReadError } from '@/components/layout/ReadError';
 import { useState, useMemo, type ReactNode } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import {
   ansibleJobsApi,
   ansiblePlaybooksApi,
   ansibleInventoriesApi,
+  ansibleInventorySyncsApi,
   type AnsibleAgentPoolSource,
   type AnsibleJobWait,
   type AnsibleJob,
@@ -64,6 +65,7 @@ import { JobLaunch } from '@/components/ansible/JobLaunch';
 import { InventorySyncWarningsAlert } from '@/components/ansible/InventorySyncWarningsAlert';
 import { MetaChip } from '@/components/runs/MetaChip';
 import { metaIconTone } from '@/lib/metaChip';
+import { shortSha } from '@/components/ansible/playbook-detail/model';
 import { JobPlaybookLabel } from '@/components/ansible/JobPlaybookLabel';
 import { JobTypeBadge } from '@/components/ansible/JobTypeBadge';
 import { SOURCE_MODE_NAMES } from '@/components/ansible/launch-prompts';
@@ -401,6 +403,20 @@ export default function JobDetail() {
     enabled: !!sliceGroupId && !!sliceProjectId,
     staleTime: 30_000,
     refetchInterval: (query) => query.state.data?.some((slice) => !slice.settled) ? 5000 : false,
+  });
+
+  // The sync whose applied change started the job names the commit. A sync goes with its inventory,
+  // so a refused read only leaves the commit out.
+  const triggerSyncId = jobDetailQuery.data?.job.inventory_sync_id;
+  const { data: triggerCommit } = useQuery({
+    queryKey: ['jobTriggerCommit', triggerSyncId],
+    queryFn: async () => {
+      const response = await ansibleInventorySyncsApi.get(triggerSyncId!);
+      return (response.data.attributes?.commit as string | undefined) ?? '';
+    },
+    enabled: !!triggerSyncId,
+    retry: false,
+    staleTime: Infinity,
   });
 
   // Derive server data from query results
@@ -798,6 +814,8 @@ export default function JobDetail() {
     ? `${job.runner_name} (${job.agent_pool_name})`
     : job.runner_name || job.agent_pool_name;
 
+  const hasExtraVars = Object.keys(job.extra_vars ?? {}).length > 0;
+
   return (
     <Page className="space-y-4">
       <PageHeader
@@ -1012,6 +1030,20 @@ export default function JobDetail() {
                   <dt className="text-muted-foreground">Created</dt>
                   <dd className="mt-0.5">{formatDateTime(job.created_at)}</dd>
                 </div>
+                {job.inventory_sync_id && (
+                  <div>
+                    <dt className="text-muted-foreground">Started by</dt>
+                    <dd className="mt-0.5">
+                      <Link
+                        to={`/app/${orgName}/ansible/inventories/${job.inventory_id}?tab=syncs`}
+                        className="text-primary hover:underline"
+                      >
+                        Change to {inventory?.name ?? 'its inventory'}
+                        {triggerCommit && <> at <span className="font-mono">{shortSha(triggerCommit)}</span></>}
+                      </Link>
+                    </dd>
+                  </div>
+                )}
                 <div>
                   <dt className="text-muted-foreground">Started</dt>
                   <dd className="mt-0.5">{job.started_at ? formatDateTime(job.started_at) : '-'}</dd>
@@ -1114,15 +1146,22 @@ export default function JobDetail() {
                 )}
               </dl>
               
-              {job.extra_vars && Object.keys(job.extra_vars).length > 0 && (
+              {(hasExtraVars || job.extra_vars_withheld) && (
                 <div className="mt-4 pt-4 border-t">
                   <p className="text-sm text-muted-foreground mb-2">Extra Variables</p>
-                  <CodeBlock
-                    code={JSON.stringify(job.extra_vars, null, 2)}
-                    language="json"
-                    maxHeight="20rem"
-                    label="Extra variables"
-                  />
+                  {hasExtraVars && (
+                    <CodeBlock
+                      code={JSON.stringify(job.extra_vars, null, 2)}
+                      language="json"
+                      maxHeight="20rem"
+                      label="Extra variables"
+                    />
+                  )}
+                  {job.extra_vars_withheld && (
+                    <p className="text-sm text-muted-foreground mt-2">
+                      Some variables are hidden based on your access to variable sets. The job still uses them.
+                    </p>
+                  )}
                 </div>
               )}
             </CardContent>

@@ -320,12 +320,11 @@ function ModulePage({ orgName, moduleName, provider }: { orgName?: string; modul
   const versions = versionsQuery.data ?? [];
   const [selectionData, setSelectionData] = useState<typeof versionsQuery.data>();
 
-  // Observe cached and fetched results equally. Existing selections stay pinned
-  // until an empty response or the upload/delete handlers explicitly reset them.
+  // Keep the selection while the same publication is still in the registry.
   if (versionsQuery.data && versionsQuery.data !== selectionData) {
     setSelectionData(versionsQuery.data);
     if (versions.length > 0) {
-      setSelectedVersion(prev => prev ?? versions[0]);
+      setSelectedVersion(prev => prev && versions.some((item) => item.id === prev.id) ? prev : versions[0]);
     } else {
       setSelectedVersion(null);
       setActiveTab('versions');
