@@ -22,7 +22,7 @@ export function stripAnsi(logs: string): string {
  * reachable.
  */
 export function extractResourceId(line: string): string | undefined {
-  const match = line.match(/\[id=([^\]]+)\]/);
+  const match = line.trimEnd().match(/\s\[id=(.+)\]$/);
   return match ? match[1] : undefined;
 }
 

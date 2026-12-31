@@ -128,14 +128,23 @@ function EditWorkspaceFormBody({
     branch: workspace.vcs_branch ?? '',
     ingressSubmodules: workspace.ingress_submodules ?? false,
   }));
-  const [name, setName] = useState(workspace.name || '');
-  const [description, setDescription] = useState(workspace.description || '');
+  const [originalSettings] = useState(() => ({
+    name: workspace.name || '',
+    description: workspace.description ?? '',
+    workingDirectory: workspace.working_directory ?? '',
+    executionMode: workspace.execution_overwritten === false ? 'inherit' : workspace.execution_mode || 'remote',
+    agentPoolId: workspace.agent_pool_id ?? '',
+    runImageId: workspace.run_image_id ?? '',
+    identityBindingId: workspace.identity_binding_id ?? '',
+  }));
+  const [name, setName] = useState(originalSettings.name);
+  const [description, setDescription] = useState(originalSettings.description);
   const [vcsConnectionId, setVcsConnectionId] = useState(originalVcs.vcsConnectionId);
   const [selectedVcsProject, setSelectedVcsProject] = useState<string>('');
   const [selectedRepository, setSelectedRepository] = useState(reselectRepository ? '' : originalVcs.selectedRepository);
   const [pickedRepositoryId, setPickedRepositoryId] = useState<string>();
   const [selectedBranch, setSelectedBranch] = useState(originalVcs.branch);
-  const [workingDirectory, setWorkingDirectory] = useState(workspace.working_directory || '');
+  const [workingDirectory, setWorkingDirectory] = useState(originalSettings.workingDirectory);
   // Null until the user edits the version. An unrelated save leaves the stored setting alone.
   const [versionChoice, setVersionChoice] = useState<WorkspaceVersionChoice | null>(null);
   const [autoQueueChoice, setAutoQueueChoice] = useState<boolean>();
@@ -153,17 +162,21 @@ function EditWorkspaceFormBody({
   const expirySupported = policySupported && workspace.plan_expiry_hours !== undefined;
   const autoApply = autoApplyChoice ?? storedAutoApply;
   // On unless the workspace says otherwise, the same reading the new-run dialog uses.
-  const [allowDestroyPlan, setAllowDestroyPlan] = useState(workspace.allow_destroy_plan !== false);
+  const [allowDestroyPlanChoice, setAllowDestroyPlanChoice] = useState<boolean>();
+  const storedAllowDestroyPlan = workspace.allow_destroy_plan !== false;
+  const allowDestroyPlan = allowDestroyPlanChoice ?? storedAllowDestroyPlan;
   // 'inherit' takes the project's and organization's execution settings (TFE setting-overwrites false).
   // An API that predates the stored flag sends no execution_overwritten; the dialog then offers no
-  // Inherit choice and saves the mode as it always did.
+  // Inherit choice.
   const inheritSupported = workspace.execution_overwritten !== undefined;
-  const [executionMode, setExecutionMode] = useState(workspace.execution_overwritten === false ? 'inherit' : workspace.execution_mode || 'remote');
-  const [agentPoolId, setAgentPoolId] = useState(workspace.agent_pool_id || '');
-  const [forceDelete, setForceDelete] = useState(workspace.force_delete || false);
+  const [executionMode, setExecutionMode] = useState(originalSettings.executionMode);
+  const [agentPoolId, setAgentPoolId] = useState(originalSettings.agentPoolId);
+  const [forceDeleteChoice, setForceDeleteChoice] = useState<boolean>();
+  const storedForceDelete = workspace.force_delete ?? false;
+  const forceDelete = forceDeleteChoice ?? storedForceDelete;
   // '' inherits from the project, the organization or the platform (#933, D0).
-  const [runImageId, setRunImageId] = useState(workspace.run_image_id ?? '');
-  const [identityBindingId, setIdentityBindingId] = useState(workspace.identity_binding_id ?? '');
+  const [runImageId, setRunImageId] = useState(originalSettings.runImageId);
+  const [identityBindingId, setIdentityBindingId] = useState(originalSettings.identityBindingId);
   const effectiveSettingsKey = ['effectiveSettings', 'workspace', workspace.id];
   const effectiveQuery = useQuery({
     queryKey: effectiveSettingsKey,
@@ -319,12 +332,15 @@ function EditWorkspaceFormBody({
     try {
       // On the first link, send the checkbox value to override the API's default of true.
       const linksFirstRepository = !originalRepository && !!selectedRepository;
+      const executionChanged = executionMode !== originalSettings.executionMode ||
+        (executionMode === 'agent' && agentPoolId !== originalSettings.agentPoolId);
+      const updatedName = name !== originalSettings.name ? name.trim() : undefined;
       const saved = await workspacesApi.update(orgName, workspace.name, {
-        name: name.trim(),
-        // An update keeps an attribute it leaves out, so a cleared field sends "" to clear it.
-        description: description.trim(),
+        name: updatedName,
+        // Clearing a field sends an empty string.
+        description: description !== originalSettings.description ? description.trim() : undefined,
         ...workspaceRepositoryUpdate(currentVcs, originalVcs),
-        working_directory: workingDirectory.trim(),
+        working_directory: workingDirectory !== originalSettings.workingDirectory ? workingDirectory.trim() : undefined,
         // Untouched, the version is not sent, so an unrelated save never stamps a pin; Inherit sends
         // null, which clears the workspace's own version (#1069, Q4).
         terraform_version: versionChoice === null ? undefined : versionChoice.value || null,
@@ -333,22 +349,24 @@ function EditWorkspaceFormBody({
         auto_apply_run_trigger: autoApplyRunTrigger !== storedRunTrigger ? autoApplyRunTrigger : undefined,
         auto_apply_policy: policySupported && policyChoice !== workspace.auto_apply_policy ? policyChoice : undefined,
         plan_expiry_hours: expiry !== workspace.plan_expiry_hours ? expiry : undefined,
-        allow_destroy_plan: allowDestroyPlan,
-        execution_mode: executionMode === 'inherit' ? undefined : executionMode,
+        allow_destroy_plan: allowDestroyPlan !== storedAllowDestroyPlan ? allowDestroyPlan : undefined,
         // Null clears the pool, which also takes the workspace out of agent mode, so Agent without a
         // chosen pool leaves it out.
-        agent_pool_id: executionMode === 'inherit' ? undefined : executionMode === 'agent' ? agentPoolId || undefined : null,
-        execution_overwritten: inheritSupported ? executionMode !== 'inherit' : undefined,
-        force_delete: forceDelete,
-        run_image_id: runImageId,
-        identity_binding_id: identityBindingId,
+        ...(executionChanged && {
+          execution_mode: executionMode === 'inherit' ? undefined : executionMode,
+          agent_pool_id: executionMode === 'inherit' ? undefined : executionMode === 'agent' ? agentPoolId || undefined : null,
+          execution_overwritten: inheritSupported ? executionMode !== 'inherit' : undefined,
+        }),
+        force_delete: forceDelete !== storedForceDelete ? forceDelete : undefined,
+        run_image_id: runImageId !== originalSettings.runImageId ? runImageId : undefined,
+        identity_binding_id: identityBindingId !== originalSettings.identityBindingId ? identityBindingId : undefined,
       });
 
       await queryClient.invalidateQueries({ queryKey: effectiveSettingsKey });
       toast.success('Workspace updated successfully');
       onOpenChange(false);
       void queryClient.invalidateQueries({ queryKey: ['workspaces', orgName] });
-      onUpdated?.(saved?.name || name.trim());
+      onUpdated?.(saved?.name || updatedName || workspace.name);
     } catch (error: unknown) {
       console.error('Failed to update workspace:', error);
       toast.error(apiErrorDetail(error, 'Failed to update workspace'));
@@ -830,7 +848,7 @@ function EditWorkspaceFormBody({
             <Checkbox
               id="edit-allow-destroy-plan"
               checked={allowDestroyPlan}
-              onCheckedChange={(checked) => setAllowDestroyPlan(checked === true)}
+              onCheckedChange={(checked) => setAllowDestroyPlanChoice(checked === true)}
               aria-describedby="edit-allow-destroy-plan-help"
             />
             <p className="text-sm">
@@ -842,7 +860,7 @@ function EditWorkspaceFormBody({
             <Checkbox
               id="edit-force-delete"
               checked={forceDelete}
-              onCheckedChange={(checked) => setForceDelete(checked === true)}
+              onCheckedChange={(checked) => setForceDeleteChoice(checked === true)}
             />
             <Label variant="choice" htmlFor="edit-force-delete">
               Allow force delete - use force deletion when an API request deletes by workspace name

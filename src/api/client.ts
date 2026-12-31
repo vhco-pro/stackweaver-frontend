@@ -1212,6 +1212,13 @@ function workspacePageParams({ q = '', page = 1, pageSize = 20 }: WorkspacePageO
   return new URLSearchParams({ q, 'page[number]': String(page), 'page[size]': String(pageSize) });
 }
 
+function workspaceTagBindings({ data }: { data: JsonApiResource[] }) {
+  return (data || []).map(tag => ({
+    key: String(tag.attributes?.['key'] || ''),
+    value: String(tag.attributes?.['value'] || ''),
+  }));
+}
+
 export const workspacesApi = {
   /** The names of the workspaces whose applies a run trigger passes on to this one. */
   runTriggerSources: (id: string): Promise<string[]> => {
@@ -1413,13 +1420,10 @@ export const workspacesApi = {
     apiClient.post<{ data: JsonApiResource }>(`/workspaces/${workspaceId}/actions/unlock`).then(res => workspaceFromJsonApi(res.data)),
   forceUnlock: (workspaceId: string) =>
     apiClient.post<{ data: JsonApiResource }>(`/workspaces/${workspaceId}/actions/force-unlock`).then(res => workspaceFromJsonApi(res.data)),
-  // TFE tag bindings: a workspace's OWN key/value tags (editable).
+  // TFE tag bindings: a workspace's own key/value tags.
   getTags: (workspaceId: string) =>
-    apiClient.get<{ data: JsonApiResource[] }>(`/workspaces/${encodeURIComponent(workspaceId)}/tag-bindings`).then(res =>
-      (res.data || []).map((t: JsonApiResource) => ({
-        key: String(t.attributes?.['key'] || ''),
-        value: String(t.attributes?.['value'] || ''),
-      }))),
+    apiClient.get<{ data: JsonApiResource[] }>(`/workspaces/${encodeURIComponent(workspaceId)}/tag-bindings`).then(workspaceTagBindings),
+  // The workspace update replaces the full relationship and returns the workspace resource.
   setTags: (workspaceId: string, tags: { key: string; value: string }[]) =>
     apiClient.patch(`/workspaces/${encodeURIComponent(workspaceId)}`, {
       data: {
@@ -1429,14 +1433,10 @@ export const workspacesApi = {
           'tag-bindings': { data: tags.map(t => ({ type: 'tag-bindings', attributes: { key: t.key, value: t.value } })) },
         },
       },
-    }),
+    }).then(() => tags),
   // Effective tags: own bindings merged with the project's (workspace wins on key conflict).
   getEffectiveTags: (workspaceId: string) =>
-    apiClient.get<{ data: JsonApiResource[] }>(`/workspaces/${encodeURIComponent(workspaceId)}/effective-tag-bindings`).then(res =>
-      (res.data || []).map((t: JsonApiResource) => ({
-        key: String(t.attributes?.['key'] || ''),
-        value: String(t.attributes?.['value'] || ''),
-      }))),
+    apiClient.get<{ data: JsonApiResource[] }>(`/workspaces/${encodeURIComponent(workspaceId)}/effective-tag-bindings`).then(workspaceTagBindings),
 };
 
 export interface NotificationConfig {
@@ -3161,11 +3161,12 @@ export const stateVersionsApi = {
     }).then(res => stateVersionFromResource(res.data)),
   delete: (id: string) =>
     apiClient.delete<void>(`/state-versions/${id}`),
-  // Raw Terraform state JSON for a version, via the TFE hosted-state-download-url target
-  // (object storage). Used by the state viewer/diff/download; the state-versions resource
-  // carries no inline copy of the state.
-  getRawState: (id: string) =>
-    apiClient.get<Record<string, unknown>>(`/state-versions/${id}/download`),
+  // Keep the original file for download alongside the parsed state for the viewer and diff.
+  getRawState: async (id: string) => {
+    const file = await apiClient.getBlob(`/state-versions/${id}/download`);
+    const data: unknown = JSON.parse(await file.text());
+    return { file, data };
+  },
   // Current (latest) state version outputs, from the materialized table.
   currentOutputs: (workspaceId: string) =>
     apiClient.get<{ data: Array<{ id: string; attributes: { name: string; value: unknown; type?: string; sensitive?: boolean } }> }>(`/workspaces/${workspaceId}/current-state-version-outputs`).then(res =>

@@ -348,7 +348,9 @@ it('shows the failed apply counts and opens raw output from the collapsed error'
   expect(screen.getByRole('heading', { name: 'Apply Error' })).toBeVisible();
   await user.click(screen.getByRole('button', { name: 'View raw output' }));
   expect(header).toHaveAttribute('aria-expanded', 'true');
-  expect(screen.getByText('terraform_data.first: Creation complete after 0s [id=first]')).toBeVisible();
+  const rawOutput = screen.getByRole('log', { name: 'Run output log' });
+  expect(rawOutput).toBeVisible();
+  expect(rawOutput.textContent?.split('\n')).toContain('terraform_data.first: Creation complete after 0s [id=first]');
   await user.click(header);
   await user.click(header);
   expect.soft(screen.queryByRole('button', { name: 'Terminal' })).not.toBeInTheDocument();

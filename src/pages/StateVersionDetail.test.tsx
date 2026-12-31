@@ -11,7 +11,7 @@ import StateVersionDetail from './StateVersionDetail';
 
 vi.mock('@/lib/toast', () => ({ toast: { error: vi.fn(), success: vi.fn() } }));
 
-afterEach(() => { vi.unstubAllGlobals(); });
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 const stateVersion = (id: string, version: number) => ({
   id, type: 'state-versions',
@@ -135,4 +135,26 @@ it('invalidates cached history after deleting a state version', async () => {
   expect(client.getQueryState(workspaceKey)?.isInvalidated).toBe(true);
   expect(client.getQueryState(versionsKey)?.isInvalidated).toBe(true);
   expect(await screen.findByRole('heading', { name: 'Workspace' })).toBeVisible();
+});
+
+it('downloads the stored state without rounding integer values', async () => {
+  serveState();
+  const raw = '{"serial":1,"outputs":{"id":{"type":"number","value":9007199254740993}}}\n';
+  const fixtureFetch = globalThis.fetch;
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+    typeof input === 'string' && input.endsWith('/state-versions/sv-1/download')
+      ? Promise.resolve(new Response(raw, { headers: { 'Content-Type': 'application/json' } }))
+      : fixtureFetch(input, init),
+  );
+  const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:state');
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+  renderStateVersion();
+  const download = await screen.findByRole('button', { name: 'Download' });
+  await waitFor(() => { expect(download).toBeEnabled(); });
+  await userEvent.click(download);
+  const contents = createObjectURL.mock.calls[0]?.[0];
+  if (!(contents instanceof Blob)) throw new Error('Expected the download to save a Blob');
+  const saved = await contents.text();
+  expect(saved).toContain('9007199254740993');
+  expect(saved).toBe(raw);
 });

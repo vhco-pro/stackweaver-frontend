@@ -112,7 +112,7 @@ export function WorkspaceNotifications({ scope = 'workspaces', id }: { scope?: N
   const toggleMutation = useMutation({
     mutationFn: (c: NotificationConfig) => notificationsApi.update(c.id, { enabled: !c.enabled }),
     onError: (e: unknown) => { toast.error(e instanceof Error ? e.message : 'Could not change notification delivery'); },
-    onSettled: () => void invalidate(),
+    onSettled: invalidate,
   });
 
   const deleteMutation = useMutation({

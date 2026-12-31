@@ -18,7 +18,7 @@ import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { TIME_RANGES, useAnalytics, type TimeRange } from './useAnalytics';
+import { TIME_RANGES, useAnalytics, type ResolvedWindow, type TimeRange } from './useAnalytics';
 import { SegmentedControl } from '@/components/ui/segmented-control';
 import { formatDuration, formatRate, useChartPalette } from './chartTheme';
 import { AnalyticsCard, ChartSkeleton, ErrorState } from '@/components/ui/analytics-card';
@@ -38,7 +38,11 @@ export default function Usage() {
   const { organizations, loading: orgsLoading } = useOrganization();
   const [range, setRange] = useState<TimeRange>('30d');
   // Which chart bar the reader drilled into, if any. Null closes the panel.
-  const [daySelection, setDaySelection] = useState<DaySelection | null>(null);
+  const [drillDown, setDrillDown] = useState<{
+    selection: DaySelection;
+    orgName: string;
+    window: ResolvedWindow;
+  } | null>(null);
   const palette = useChartPalette();
 
   const { data, isLoading, isPending, isPaused, isError, error, refetch, window } = useAnalytics(orgName, range);
@@ -60,6 +64,10 @@ export default function Usage() {
   const runs = data?.runs;
   const jobs = data?.ansible_jobs;
   const activeNow = data?.running_now.total ?? 0;
+  const selectedDay = drillDown?.orgName === orgName ? drillDown : null;
+  const selectDay = (selection: DaySelection) => {
+    if (window) setDrillDown({ selection, orgName, window });
+  };
 
   const runSpark = data?.daily.map(point => point.runs_succeeded + point.runs_failed + point.runs_other) ?? [];
   const jobSpark = data?.daily.map(point => point.jobs_succeeded + point.jobs_failed + point.jobs_other) ?? [];
@@ -73,7 +81,7 @@ export default function Usage() {
         subtitle={
           <>
             Delivery health for <span className="font-medium text-foreground">{orgName}</span>
-            {data ? ` · ${window.comparisonLabel.replace('vs ', 'compared with ')}` : ''}
+            {window ? ` · ${window.comparisonLabel.replace('vs ', 'compared with ')}` : ''}
           </>
         }
         actions={
@@ -194,7 +202,7 @@ export default function Usage() {
                 {isLoading || !data ? (
                   <ChartSkeleton height={260} />
                 ) : (
-                  <OutcomeOverTimeChart data={data.daily} source="combined" onSelectDay={setDaySelection} />
+                  <OutcomeOverTimeChart data={data.daily} source="combined" onSelectDay={selectDay} />
                 )}
               </AnalyticsCard>
 
@@ -227,7 +235,7 @@ export default function Usage() {
                   {isLoading || !data ? (
                     <ChartSkeleton />
                   ) : (
-                    <OutcomeOverTimeChart data={data.daily} source="terraform" onSelectDay={setDaySelection} />
+                    <OutcomeOverTimeChart data={data.daily} source="terraform" onSelectDay={selectDay} />
                   )}
                 </AnalyticsCard>
                 <AnalyticsCard
@@ -266,7 +274,7 @@ export default function Usage() {
                   {isLoading || !data ? (
                     <ChartSkeleton />
                   ) : (
-                    <OutcomeOverTimeChart data={data.daily} source="ansible" onSelectDay={setDaySelection} />
+                    <OutcomeOverTimeChart data={data.daily} source="ansible" onSelectDay={selectDay} />
                   )}
                 </AnalyticsCard>
                 <AnalyticsCard
@@ -337,14 +345,16 @@ export default function Usage() {
         </>
       )}
 
-      <DayExecutionsSheet
-        selection={daySelection}
-        orgName={orgName}
-        window={window}
-        onOpenChange={open => {
-          if (!open) setDaySelection(null);
-        }}
-      />
+      {window && (
+        <DayExecutionsSheet
+          selection={selectedDay?.selection ?? null}
+          orgName={orgName}
+          window={selectedDay?.window ?? window}
+          onOpenChange={open => {
+            if (!open) setDrillDown(null);
+          }}
+        />
+      )}
     </Page>
   );
 }

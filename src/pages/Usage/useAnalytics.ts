@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { analyticsApi, type Analytics } from '@/api/client';
+import { analyticsApi } from '@/api/client';
 
 /**
  * Bounded presets only. The page previously offered "All time", which resolved to `new Date(0)` and
@@ -50,25 +50,29 @@ function addDays(date: Date, days: number): Date {
   return copy;
 }
 
+function currentMinute(): Date {
+  const now = new Date();
+  now.setUTCSeconds(0, 0);
+  return now;
+}
+
 /**
- * Loads the whole page in one request.
- *
- * The window is snapped to the current minute before it reaches the query key: using a raw
- * `new Date()` would mint a new key on every render and refetch forever.
+ * Loads the whole page in one request. The initial bounds identify the query so returning in
+ * a later minute loads that window. Each fetch resolves fresh bounds and returns them with its data.
  */
 export function useAnalytics(orgName: string | undefined, range: TimeRange) {
-  const window = useMemo(() => {
-    const now = new Date();
-    now.setUTCSeconds(0, 0);
-    return resolveWindow(range, now);
-  }, [range]);
+  const initialWindow = useMemo(() => resolveWindow(range, currentMinute()), [range]);
 
-  const query = useQuery<Analytics>({
-    queryKey: ['analytics', orgName, range, window.since.toISOString(), window.until.toISOString()],
-    queryFn: () => analyticsApi.getForOrganization(orgName!, window.since, window.until),
+  const query = useQuery({
+    queryKey: ['analytics', orgName, range, initialWindow.since.toISOString(), initialWindow.until.toISOString()],
+    queryFn: async () => {
+      const window = resolveWindow(range, currentMinute());
+      const data = await analyticsApi.getForOrganization(orgName!, window.since, window.until);
+      return { data, window };
+    },
     enabled: Boolean(orgName),
     staleTime: 60_000,
   });
 
-  return { ...query, window };
+  return { ...query, data: query.data?.data, window: query.data?.window };
 }

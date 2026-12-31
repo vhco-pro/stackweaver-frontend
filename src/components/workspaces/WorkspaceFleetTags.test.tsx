@@ -17,7 +17,7 @@ it.each(['project', 'workspace'])('invalidates fleet pages and tag values after 
   vi.mocked(workspacesApi.getTags).mockResolvedValue([]);
   vi.mocked(workspacesApi.getEffectiveTags).mockResolvedValue([]);
   vi.mocked(projectsApi.setTags).mockResolvedValue(undefined);
-  vi.mocked(workspacesApi.setTags).mockResolvedValue(undefined);
+  vi.mocked(workspacesApi.setTags).mockResolvedValue([{ key: 'env', value: '' }]);
 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const filtered = ['workspaces', 'acme', 'fleet', 'errored', 2];

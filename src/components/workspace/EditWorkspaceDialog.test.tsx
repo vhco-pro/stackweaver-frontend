@@ -4,8 +4,7 @@
 //
 // It opens showing what the workspace has stored: off only when the workspace says false, on for
 // true and for a workspace that does not report the setting (the same reading the new-run dialog
-// uses to enable its Destroy choice). Saving always sends the box's state, so turning the setting
-// off and turning it back on are both one save.
+// uses to enable its Destroy choice). Saving sends the box's state when it changes.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
@@ -99,6 +98,7 @@ function setup(
   const { rerender } = render(editor(true, workspace));
   return {
     user: userEvent.setup(), onUpdated,
+    refreshWorkspace: (currentWorkspace: Workspace) => { rerender(editor(true, currentWorkspace)); },
     reopen: (currentWorkspace: Workspace) => {
       expect(onOpenChange).toHaveBeenCalledWith(false);
       rerender(editor(false, currentWorkspace));
@@ -190,7 +190,7 @@ describe('EditWorkspaceDialog: Allow destroy plans (AC10)', () => {
 
     expect(orgName).toBe('acme');
     expect(workspaceName).toBe('network-prod');
-    expect(data).toMatchObject({ allow_destroy_plan: true, force_delete: false });
+    expect(data.allow_destroy_plan).toBe(true);
     await waitFor(() => {
       expect(onUpdated).toHaveBeenCalledTimes(1);
     });
@@ -207,25 +207,36 @@ describe('EditWorkspaceDialog: Allow destroy plans (AC10)', () => {
   });
 
   it.each([
-    { stored: false, sent: false },
-    { stored: true, sent: true },
-    { stored: undefined, sent: true },
-  ])('saves allow_destroy_plan $sent untouched when the workspace has $stored', async ({ stored, sent }) => {
+    { stored: false },
+    { stored: true },
+    { stored: undefined },
+  ])('leaves allow_destroy_plan out of the save when its $stored setting was untouched', async ({ stored }) => {
     const { user } = setup({ ...baseWorkspace, allow_destroy_plan: stored });
 
     const [, , data] = await save(user);
 
-    expect(data).toMatchObject({ allow_destroy_plan: sent });
+    expect(data.allow_destroy_plan).toBeUndefined();
   });
 
-  it('sends force delete without deciding auto-apply', async () => {
+  it('sends force delete without deciding auto-apply or destroy plans', async () => {
     const { user } = setup({ ...baseWorkspace, allow_destroy_plan: false, auto_apply: true });
 
     await user.click(dialog().getByRole('checkbox', { name: /Allow force delete.*API.*workspace name/ }));
     const [, , data] = await save(user);
 
-    expect(data).toMatchObject({ allow_destroy_plan: false, force_delete: true });
+    expect(data.force_delete).toBe(true);
+    expect(data.allow_destroy_plan).toBeUndefined();
     expect(data.auto_apply).toBeUndefined();
+  });
+
+  it('leaves force delete out when turning off destroy plans', async () => {
+    const { user } = setup({ ...baseWorkspace, allow_destroy_plan: true, force_delete: true });
+
+    await user.click(allowDestroyPlans());
+    const [, , data] = await save(user);
+
+    expect(data.allow_destroy_plan).toBe(false);
+    expect(data.force_delete).toBeUndefined();
   });
 });
 
@@ -372,13 +383,43 @@ describe('EditWorkspaceDialog: clearing description and working directory (#1089
     expect(data).toMatchObject({ description: '', working_directory: '' });
   });
 
-  it('sends the stored values unchanged when neither field is touched', async () => {
+  it('omits the description and working directory when neither field is touched', async () => {
     const { user } = setup(described);
 
     const [, , data] = await save(user);
 
-    expect(data).toMatchObject({ description: 'Production network', working_directory: 'envs/prod' });
+    expect(data.description).toBeUndefined();
+    expect(data.working_directory).toBeUndefined();
   });
+});
+
+it('sends only the description when other workspace settings change during editing', async () => {
+  const workspace = {
+    ...baseWorkspace,
+    description: 'Original',
+    working_directory: 'envs/prod',
+    execution_mode: 'agent',
+    execution_overwritten: true,
+    agent_pool_id: 'pool-old',
+    run_image_id: 'image-old',
+    identity_binding_id: 'binding-old',
+  };
+  const { user, refreshWorkspace } = setup(workspace);
+  const description = dialog().getByLabelText('Description');
+  await user.clear(description);
+  await user.type(description, 'Edited');
+  refreshWorkspace({
+    ...workspace,
+    name: 'renamed',
+    working_directory: 'envs/new',
+    agent_pool_id: 'pool-new',
+    run_image_id: 'image-new',
+    identity_binding_id: 'binding-new',
+  });
+
+  const [, workspaceName, data] = await save(user);
+  expect(workspaceName).toBe('renamed');
+  expect(JSON.stringify(data)).toBe(JSON.stringify({ description: 'Edited' }));
 });
 
 // TFE setting-overwrites: the dialog shows an inheriting workspace as Inherit and keeps it inheriting
@@ -386,12 +427,12 @@ describe('EditWorkspaceDialog: clearing description and working directory (#1089
 describe('EditWorkspaceDialog: execution setting-overwrites', () => {
   const mode = () => dialog().getByRole('combobox', { name: 'Execution Mode' });
 
-  it('opens an inheriting workspace on Inherit and saves it inheriting', async () => {
+  it('opens an inheriting workspace on Inherit and leaves execution alone on save', async () => {
     const { user } = setup({ ...baseWorkspace, execution_mode: 'remote', execution_overwritten: false });
     expect(mode()).toHaveTextContent('Inherit defaults (project, then organization)');
 
     const [, , data] = await save(user);
-    expect(data).toMatchObject({ execution_overwritten: false });
+    expect(data.execution_overwritten).toBeUndefined();
     expect(data.execution_mode).toBeUndefined();
     expect(data.agent_pool_id).toBeUndefined();
   });
@@ -406,7 +447,9 @@ describe('EditWorkspaceDialog: execution setting-overwrites', () => {
   });
 
   it('leaves the pool out when Agent is chosen without one, since null would leave agent mode', async () => {
-    const { user } = setup({ ...baseWorkspace, execution_mode: 'agent', execution_overwritten: true });
+    const { user } = setup({ ...baseWorkspace, execution_mode: 'remote', execution_overwritten: true });
+    await user.click(mode());
+    await user.click(await screen.findByRole('option', { name: 'Agent' }));
     const [, , data] = await save(user);
     expect(data).toMatchObject({ execution_mode: 'agent' });
     expect(data.agent_pool_id).toBeUndefined();
@@ -420,8 +463,7 @@ describe('EditWorkspaceDialog: execution setting-overwrites', () => {
 });
 
 // Against an API that predates the stored flag the workspace carries no execution_overwritten. The
-// dialog then offers no Inherit choice and saves exactly what it saved before: the mode, without
-// setting-overwrites (the image-first rule's runtime detection).
+// dialog offers no Inherit choice and sends a mode change without setting-overwrites.
 describe('EditWorkspaceDialog: execution against an earlier API', () => {
   const mode = () => dialog().getByRole('combobox', { name: 'Execution Mode' });
 
@@ -432,10 +474,10 @@ describe('EditWorkspaceDialog: execution against an earlier API', () => {
     await user.click(mode());
     expect(await screen.findByRole('option', { name: 'Remote' })).toBeInTheDocument();
     expect(screen.queryByRole('option', { name: /Inherit/ })).toBeNull();
-    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('option', { name: 'Local' }));
 
     const [, , data] = await save(user);
-    expect(data).toMatchObject({ execution_mode: 'remote', agent_pool_id: null });
+    expect(data).toMatchObject({ execution_mode: 'local', agent_pool_id: null });
     expect(data.execution_overwritten).toBeUndefined();
   });
 });
