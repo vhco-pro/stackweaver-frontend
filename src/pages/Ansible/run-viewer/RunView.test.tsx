@@ -23,6 +23,31 @@ function events(jobId: string, hosts: string[], taskCount: number): AnsibleJobEv
 
 const job = { jobId: 'job-1', jobStatus: 'successful', isLoading: false, isError: false, onRetry: vi.fn() };
 
+it('expands only the selected stream event when slices share a counter', async () => {
+  // The DOM emulator does not lay out the virtualized scroll container.
+  const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(320);
+  try {
+    render(
+      <RunView
+        {...job}
+        events={events(job.jobId, ['web01'], 1)}
+        thisSliceNumber={1}
+        siblingSlices={[{ sliceNumber: 2, jobId: 'job-2', events: events('job-2', ['web02'], 1) }]}
+      />,
+    );
+    await userEvent.click(screen.getByRole('tab', { name: 'Stream' }));
+    const first = screen.getByRole('button', { name: /web01.*Toggle raw event/ });
+    const second = screen.getByRole('button', { name: /web02.*Toggle raw event/ });
+
+    await userEvent.click(first);
+
+    expect(first).toHaveAttribute('aria-expanded', 'true');
+    expect(second).toHaveAttribute('aria-expanded', 'false');
+  } finally {
+    height.mockRestore();
+  }
+});
+
 describe('run viewer count labels', () => {
   it.each([
     { hosts: ['web01'], taskCount: 1, taskLabel: '1 task', hostLabel: '1 host' },

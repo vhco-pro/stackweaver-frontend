@@ -216,3 +216,51 @@ it('preserves a saved mailbox with a comma when adding another recipient', async
   const patch = fetchMock.mock.calls.find(([, init]) => init?.method === 'PATCH');
   expect(patch?.[1]?.body).toContain(JSON.stringify([mailbox, 'backup@example.test']));
 });
+
+it('waits for the saved delivery state before letting the user toggle it again', async () => {
+  let finishRefresh = () => {};
+  const refresh = new Promise<void>(resolve => { finishRefresh = resolve; });
+  let refreshing = false;
+  const writes: boolean[] = [];
+  let enabled = true;
+  const config = () => ({
+    id: 'nc-1', type: 'notification-configurations',
+    attributes: { name: 'Webhook', url: 'https://example.test/hook', enabled, 'destination-type': 'generic', triggers: ['run:completed'] },
+  });
+  vi.stubGlobal('fetch', vi.fn(async (_input: string, init?: RequestInit) => {
+    if (init?.method === 'PATCH') {
+      if (typeof init.body !== 'string') throw new Error('Expected a JSON body');
+      const request = JSON.parse(init.body) as { data: { attributes: { enabled: boolean } } };
+      enabled = request.data.attributes.enabled;
+      writes.push(enabled);
+      return Response.json({ data: config() });
+    }
+    if (writes.length === 1) {
+      refreshing = true;
+      await refresh;
+    }
+    return Response.json({ data: [config()] });
+  }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={client}>
+      <WorkspaceNotifications id="ws-1" />
+    </QueryClientProvider>,
+  );
+
+  const disable = await screen.findByRole('button', { name: 'Disable' });
+  await user.click(disable);
+  try {
+    await waitFor(() => { expect(refreshing).toBe(true); });
+    await user.click(disable);
+    expect(writes).toEqual([false]);
+  } finally {
+    finishRefresh();
+  }
+  const enable = await screen.findByRole('button', { name: 'Enable' });
+  await waitFor(() => { expect(enable).toBeEnabled(); });
+  await user.click(enable);
+  await screen.findByRole('button', { name: 'Disable' });
+  expect(writes).toEqual([false, true]);
+});

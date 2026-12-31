@@ -9,7 +9,7 @@
  * is never worse than a plain output view no matter what the runner emits.
  */
 
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { FileCode2 } from 'lucide-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { JsonSyntaxHighlighter } from '@/components/code/JsonSyntaxHighlighter';
@@ -83,24 +83,26 @@ function highlight(text: string, query: string): React.ReactNode {
 
 export function StreamView({ lines, startMs, query, emptyNote, rawAvailable = true }: StreamViewProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [expanded, setExpanded] = useState<ReadonlySet<number>>(new Set<number>());
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set<string>());
   // Raw is a mode of this lane, not a tab of its own: the stream already IS the
   // chronological view, and the old Output tab's failing was rendering the same
   // events unvirtualized and unsearchable, not showing them raw.
   const [raw, setRaw] = useState(false);
   const showRaw = raw && rawAvailable;
+  const getItemKey = useCallback((index: number) => lines[index].event.id, [lines]);
 
   const virtualizer = useVirtualizer({
     count: lines.length,
+    getItemKey,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => (showRaw ? RAW_ROW_HEIGHT : 26),
     overscan: 16,
   });
 
-  const toggle = (counter: number) => {
+  const toggle = (eventId: string) => {
     setExpanded((previous) => {
       const next = new Set(previous);
-      if (!next.delete(counter)) next.add(counter);
+      if (!next.delete(eventId)) next.add(eventId);
       return next;
     });
   };
@@ -142,7 +144,8 @@ export function StreamView({ lines, startMs, query, emptyNote, rawAvailable = tr
         {virtualizer.getVirtualItems().map((item) => {
           const line = lines[item.index];
           const meta = line.status ? STATUS_META[line.status] : undefined;
-          const isOpen = expanded.has(line.eventCounter);
+          const eventId = line.event.id;
+          const isOpen = expanded.has(eventId);
 
           if (showRaw) {
             // The runner's own line, verbatim - the same text the old Output
@@ -150,7 +153,7 @@ export function StreamView({ lines, startMs, query, emptyNote, rawAvailable = tr
             const rawText = line.event.stdout?.trimEnd() || JSON.stringify(line.event.event_data ?? {});
             return (
               <div
-                key={line.eventCounter}
+                key={eventId}
                 data-index={item.index}
                 className="absolute left-0 top-0 flex w-max items-baseline gap-3 pr-4"
                 style={{ transform: `translateY(${item.start}px)`, height: RAW_ROW_HEIGHT, lineHeight: `${RAW_ROW_HEIGHT}px` }}
@@ -165,7 +168,7 @@ export function StreamView({ lines, startMs, query, emptyNote, rawAvailable = tr
 
           return (
             <div
-              key={line.eventCounter}
+              key={eventId}
               data-index={item.index}
               ref={virtualizer.measureElement}
               className="absolute left-0 top-0 w-full"
@@ -173,7 +176,7 @@ export function StreamView({ lines, startMs, query, emptyNote, rawAvailable = tr
             >
               <button
                 type="button"
-                onClick={() => { toggle(line.eventCounter); }}
+                onClick={() => { toggle(eventId); }}
                 aria-expanded={isOpen}
                 aria-label={`${line.label} ${line.host} ${line.message.slice(0, 120)}. Toggle raw event.`}
                 className={cn(

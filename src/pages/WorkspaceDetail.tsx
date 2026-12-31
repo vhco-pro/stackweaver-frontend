@@ -215,6 +215,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
     sensitive: false,
     encrypted: false, // Legacy field, kept for compatibility
   });
+  const variableUsesHcl = variableForm.category === 'terraform' && variableForm.hcl;
   const [importEnvDialogOpen, setImportEnvDialogOpen] = useState(false);
   const [platformVariableOverrideWarningOpen, setPlatformVariableOverrideWarningOpen] = useState(false);
   const [pendingVariableCreate, setPendingVariableCreate] = useState<(() => void) | null>(null);
@@ -547,7 +548,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
     // The API rejects this too (422), but an HCL variable with no value is a mistake the form can
     // name immediately: it would be written as a bare `key =` into the generated tfvars and fail
     // the run while OpenTofu parses a file the user never wrote.
-    if (variableForm.hcl && !keepsHiddenValue && !variableForm.value.trim()) {
+    if (variableUsesHcl && !keepsHiddenValue && !variableForm.value.trim()) {
       toast.error('An HCL variable needs a value - an empty one is not valid HCL');
       return;
     }
@@ -557,7 +558,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
       // Show warning dialog
       setPendingVariableCreate(() => () => {
         // This function will be called if user confirms
-        const apiCall = variablesApi.create(workspace.id, variableForm);
+        const apiCall = variablesApi.create(workspace.id, { ...variableForm, hcl: variableUsesHcl });
         void apiCall
           .then(() => {
             toast.success('Variable created');
@@ -578,10 +579,14 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
     // Normal create/update flow
     const apiCall = editingVariable
       ? variablesApi.update(workspace.id, editingVariable.id, {
-          ...variableForm,
-          value: keepsHiddenValue ? undefined : variableForm.value,
+          key: variableForm.key !== editingVariable.key ? variableForm.key : undefined,
+          value: variableForm.value !== (editingVariable.sensitive ? '' : editingVariable.value) ? variableForm.value : undefined,
+          description: variableForm.description !== (editingVariable.description ?? '') ? variableForm.description : undefined,
+          category: variableForm.category !== (editingVariable.category || 'terraform') ? variableForm.category : undefined,
+          hcl: variableUsesHcl !== (editingVariable.hcl ?? false) ? variableUsesHcl : undefined,
+          sensitive: variableForm.sensitive !== editingVariable.sensitive ? variableForm.sensitive : undefined,
         })
-      : variablesApi.create(workspace.id, variableForm);
+      : variablesApi.create(workspace.id, { ...variableForm, hcl: variableUsesHcl });
 
     void apiCall
       .then(() => {
@@ -2235,7 +2240,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
             <div className="flex items-center space-x-2">
               <Checkbox
                 id="var-hcl"
-                checked={variableForm.hcl}
+                checked={variableUsesHcl}
                 onCheckedChange={(checked) => setVariableForm({ ...variableForm, hcl: checked as boolean })}
                 disabled={variableForm.category === 'env'} // HCL only applies to terraform variables
               />

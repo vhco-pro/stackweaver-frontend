@@ -73,6 +73,11 @@ describe('apply completion-line parsing', () => {
     expect(extractResourceId(line)).toBe('local:iso/x.iso');
   });
 
+  it('keeps closing brackets inside a resource ID', () => {
+    const line = 'example_resource.item: Creation complete after 2s [id=a[0]/b]  ';
+    expect(extractResourceId(line)).toBe('a[0]/b');
+  });
+
   it('returns undefined when the line carries no ID', () => {
     const line = 'aws_s3_bucket.logs: Creation complete after 2s';
     expect(matchCompletion(line)).toBe('aws_s3_bucket.logs');

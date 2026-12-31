@@ -21,7 +21,7 @@ export function WorkspaceTags({ workspaceId, orgName }: { workspaceId: string; o
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState({ key: '', value: '' });
 
-  const { data: tags = [], isLoading, isError, isFetching, refetch } = useQuery({
+  const { data: ownTags, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ['workspaceTags', workspaceId],
     queryFn: () => workspacesApi.getTags(workspaceId),
     enabled: !!workspaceId,
@@ -33,15 +33,21 @@ export function WorkspaceTags({ workspaceId, orgName }: { workspaceId: string; o
     enabled: !!workspaceId,
   });
 
+  const tags = ownTags ?? [];
+
   const mutation = useMutation({
     mutationFn: (next: TagBinding[]) => workspacesApi.setTags(workspaceId, next),
     onError: (error) => { toast.error(error instanceof Error ? error.message : 'Could not save tags'); },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['workspaceTags', workspaceId] });
-      void queryClient.invalidateQueries({ queryKey: ['workspaceEffectiveTags', workspaceId] });
+    onSuccess: savedTags => {
+      queryClient.setQueryData(['workspaceTags', workspaceId], savedTags);
       void queryClient.invalidateQueries({ queryKey: ['workspaces', orgName] });
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['workspaceTags', workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: ['workspaceEffectiveTags', workspaceId] }),
+      ]);
     },
   });
+  const editsDisabled = mutation.isPending || isError;
 
   // Inherited = keys present in the effective set but not in the workspace's own bindings.
   const ownKeys = new Set(tags.map(t => t.key));
@@ -49,7 +55,7 @@ export function WorkspaceTags({ workspaceId, orgName }: { workspaceId: string; o
 
   const addTag = () => {
     const key = draft.key.trim();
-    if (!key || mutation.isPending) return;
+    if (!key || editsDisabled) return;
     const next = [...tags.filter(t => t.key !== key), { key, value: draft.value.trim() }];
     mutation.mutate(next, { onSuccess: () => {
       setDraft(current => current.key === draft.key && current.value === draft.value ? { key: '', value: '' } : current);
@@ -70,11 +76,12 @@ export function WorkspaceTags({ workspaceId, orgName }: { workspaceId: string; o
           <span className="text-sm text-muted-foreground">- this workspace's own key/value tags</span>
         </div>
 
+        {isError && (
+          <ReadError message="Could not load tags" retry={() => { void refetch(); }} fetching={isFetching} />
+        )}
         {isLoading ? (
           <div className="flex items-center gap-2 text-muted-foreground text-sm"><Loader2 className="h-4 w-4 animate-spin" /> Loading tags…</div>
-        ) : isError ? (
-          <ReadError message="Could not load tags" retry={() => { void refetch(); }} fetching={isFetching} />
-        ) : (
+        ) : ownTags !== undefined && (
           <>
             {tags.length > 0 ? (
               <div className="flex flex-wrap gap-2 mb-4">
@@ -88,7 +95,7 @@ export function WorkspaceTags({ workspaceId, orgName }: { workspaceId: string; o
                     <button
                       type="button"
                       aria-label={`Remove tag ${t.key}`}
-                      disabled={mutation.isPending || isError}
+                      disabled={editsDisabled}
                       onClick={() => { removeTag(t.key); }}
                       className="ml-1 rounded-full p-0.5 hover:bg-red-500/20 transition-colors"
                     >
@@ -122,7 +129,7 @@ export function WorkspaceTags({ workspaceId, orgName }: { workspaceId: string; o
                 ramp="app" emphasis="secondary"
                 type="button"
                 onClick={() => { addTag(); }}
-                disabled={!draft.key.trim() || mutation.isPending}
+                disabled={!draft.key.trim() || editsDisabled}
                 className="w-auto gap-1.5"
               >
                 {mutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}

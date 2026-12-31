@@ -419,6 +419,98 @@ it('shows only the sets returned for this workspace, with their owner, attachmen
   expect(screen.getByText(/unless that set has priority/)).toBeVisible();
 });
 
+it('preserves a variable value changed after the description editor opens', async () => {
+  let attributes = { key: 'REGION', value: 'old-region', description: 'Old description', category: 'env', hcl: false, sensitive: false };
+  vi.spyOn(apiClient, 'get').mockImplementation(path => {
+    if (path === '/organizations/acme/workspaces/sample') {
+      return Promise.resolve({ data: { id: 'ws-one', type: 'workspaces', attributes: { name: 'sample' } } });
+    }
+    if (path === '/workspaces/ws-one/vars') {
+      return Promise.resolve({ data: [{ id: 'var-one', type: 'vars', attributes }] });
+    }
+    return Promise.resolve({ data: [] });
+  });
+  const patch = vi.spyOn(apiClient, 'patch').mockImplementation((_path, body) => {
+    const request = body as { data: { attributes: Partial<typeof attributes> } };
+    attributes = { ...attributes, ...request.data.attributes };
+    return Promise.resolve({ data: { id: 'var-one', type: 'vars', attributes } });
+  });
+  renderWorkspace({ seedWorkspace: false, search: '?tab=variables' });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Edit variable REGION' }));
+  const description = screen.getByRole('textbox', { name: 'Description (optional)' });
+  await user.clear(description);
+  await user.type(description, 'New description');
+  attributes = { ...attributes, value: 'new-region' };
+  await user.click(screen.getByRole('button', { name: 'Update' }));
+
+  await waitFor(() => { expect(patch).toHaveBeenCalledTimes(1); });
+  expect(attributes).toMatchObject({ description: 'New description', value: 'new-region' });
+  expect(await screen.findByText('new-region')).toBeVisible();
+});
+
+it('can turn an HCL variable into an empty environment variable in one edit', async () => {
+  vi.spyOn(apiClient, 'get').mockImplementation(path => {
+    if (path === '/organizations/acme/workspaces/sample') {
+      return Promise.resolve({ data: { id: 'ws-one', type: 'workspaces', attributes: { name: 'sample' } } });
+    }
+    if (path === '/workspaces/ws-one/vars') {
+      return Promise.resolve({ data: [{
+        id: 'var-one', type: 'vars',
+        attributes: { key: 'REGION', value: '"prod"', category: 'terraform', hcl: true, sensitive: false },
+      }] });
+    }
+    return Promise.resolve({ data: [] });
+  });
+  const patch = vi.spyOn(apiClient, 'patch').mockResolvedValue({
+    data: { id: 'var-one', type: 'vars', attributes: { key: 'REGION', value: '', category: 'env', hcl: false, sensitive: false } },
+  });
+  renderWorkspace({ seedWorkspace: false, search: '?tab=variables' });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Edit variable REGION' }));
+  await user.click(screen.getByRole('combobox', { name: 'Category' }));
+  await user.click(screen.getByRole('option', { name: 'Environment' }));
+  await user.clear(screen.getByRole('textbox', { name: 'Value' }));
+  await user.click(screen.getByRole('button', { name: 'Update' }));
+
+  expect(patch).toHaveBeenCalledExactlyOnceWith('/workspaces/ws-one/vars/var-one', {
+    data: { id: 'var-one', type: 'vars', attributes: { category: 'env', value: '', hcl: false } },
+  });
+});
+
+it('preserves HCL when switching from OpenTofu to Environment and back', async () => {
+  let attributes = { key: 'REGIONS', value: '["a"]', category: 'terraform', hcl: true, sensitive: false };
+  vi.spyOn(apiClient, 'get').mockImplementation(path => {
+    if (path === '/organizations/acme/workspaces/sample') {
+      return Promise.resolve({ data: { id: 'ws-one', type: 'workspaces', attributes: { name: 'sample' } } });
+    }
+    if (path === '/workspaces/ws-one/vars') {
+      return Promise.resolve({ data: [{ id: 'var-one', type: 'vars', attributes }] });
+    }
+    return Promise.resolve({ data: [] });
+  });
+  const patch = vi.spyOn(apiClient, 'patch').mockImplementation((_path, body) => {
+    const request = body as { data: { attributes: Partial<typeof attributes> } };
+    attributes = { ...attributes, ...request.data.attributes };
+    return Promise.resolve({ data: { id: 'var-one', type: 'vars', attributes } });
+  });
+  renderWorkspace({ seedWorkspace: false, search: '?tab=variables' });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Edit variable REGIONS' }));
+  const category = screen.getByRole('combobox', { name: 'Category' });
+  const hcl = screen.getByRole('checkbox', { name: /Evaluate value as HCL/ });
+  await user.click(category);
+  await user.click(screen.getByRole('option', { name: 'Environment' }));
+  expect(hcl).toBeDisabled();
+  expect(hcl).not.toBeChecked();
+  await user.click(category);
+  await user.click(screen.getByRole('option', { name: 'OpenTofu' }));
+  await user.click(screen.getByRole('button', { name: 'Update' }));
+
+  await waitFor(() => { expect(patch).toHaveBeenCalledTimes(1); });
+  expect(attributes).toMatchObject({ category: 'terraform', value: '["a"]', hcl: true });
+});
+
 it.each([[true, 'On'], [false, 'Off']])('shows a stored run-trigger auto-apply of %s', async (stored, label) => {
   vi.spyOn(apiClient, 'get').mockImplementation(path => {
     if (path === '/organizations/acme/workspaces/sample') {

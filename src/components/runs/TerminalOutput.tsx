@@ -11,6 +11,32 @@ interface TerminalOutputProps {
   className?: string;
 }
 
+const LINES_PER_BLOCK = 200;
+const COMPLETE_BLOCK_SIZE = { containIntrinsicSize: `auto 0px auto ${LINES_PER_BLOCK}lh` };
+
+function TerminalBlock({ text, complete }: { text: string; complete: boolean }) {
+  const attachText = useCallback((element: HTMLSpanElement | null) => {
+    if (!element) return;
+    const previous = element.textContent ?? '';
+    if (text.startsWith(previous)) {
+      // Append a node so selections and live-region announcements can stay on individual updates.
+      if (text.length > previous.length) element.append(text.slice(previous.length));
+    } else {
+      element.textContent = text;
+    }
+  }, [text]);
+
+  return (
+    <span
+      className={cn("block w-max min-w-full", complete && "[content-visibility:auto]")}
+      style={complete ? COMPLETE_BLOCK_SIZE : undefined}
+    >
+      <span ref={attachText} />
+      {'\n'}
+    </span>
+  );
+}
+
 /**
  * TerminalOutput component displays plain text terminal output with auto-scroll
  * 
@@ -54,7 +80,12 @@ export function TerminalOutput({ content, isStreaming, className }: TerminalOutp
         continue;
       }
       
-      // Try to parse as JSON (JSONL format)
+      // Only JSON values need parsing. Ordinary log lines dominate long outputs.
+      if (!/^(?:[[{"\d-]|true$|false$|null$)/.test(trimmed)) {
+        plainLines.push(line);
+        continue;
+      }
+
       try {
         JSON.parse(trimmed);
         // This line is JSON, skip it (we only want plain text for terminal view)
@@ -76,12 +107,22 @@ export function TerminalOutput({ content, isStreaming, className }: TerminalOutp
     return lines;
   }, [cleanedContent]);
 
+  const plainText = useMemo(() => plainTextLines.join('\n'), [plainTextLines]);
+  const blocks = useMemo(() => {
+    const blocks: string[] = [];
+    for (let start = 0; start < plainTextLines.length; start += LINES_PER_BLOCK) {
+      blocks.push(plainTextLines.slice(start, start + LINES_PER_BLOCK).join('\n'));
+    }
+    return blocks;
+  }, [plainTextLines]);
   const attachLog = useCallback((element: HTMLDivElement | null) => {
     containerRef.current = element;
-    if (element && shouldAutoScroll && plainTextLines.length > 0) {
+    if (element && shouldAutoScroll && plainText) {
+      const selection = element.ownerDocument.getSelection();
+      if (selection && !selection.isCollapsed && element.contains(selection.anchorNode)) return;
       element.scrollTop = element.scrollHeight;
     }
-  }, [plainTextLines, shouldAutoScroll]);
+  }, [plainText, shouldAutoScroll]);
 
   // Detect user scroll to disable auto-scroll
   const handleScroll = () => {
@@ -104,21 +145,13 @@ export function TerminalOutput({ content, isStreaming, className }: TerminalOutp
     setCopyFailed(false);
     setCopied(false);
     try {
-      const textToCopy = plainTextLines.join('\n');
-      await navigator.clipboard.writeText(textToCopy);
+      await navigator.clipboard.writeText(plainText);
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
       setCopyFailed(true);
     }
   };
-
-  // Lazy rendering: only render first 1000 lines initially to prevent UI hanging
-  const MAX_INITIAL_LINES = 1000;
-  const linesToRender = plainTextLines.length > MAX_INITIAL_LINES 
-    ? plainTextLines.slice(0, MAX_INITIAL_LINES)
-    : plainTextLines;
-  const remainingCount = plainTextLines.length - linesToRender.length;
 
   return (
     <div className={cn("relative border rounded-lg overflow-hidden", className)}>
@@ -130,26 +163,16 @@ export function TerminalOutput({ content, isStreaming, className }: TerminalOutp
         onScroll={handleScroll}
         role="log"
         aria-live={isStreaming ? 'polite' : 'off'}
-        aria-busy={isStreaming}
         aria-label="Run output log"
         className="bg-muted/10 font-mono text-sm overflow-auto"
         style={{ maxHeight: '600px', minHeight: '200px' }}
       >
         <pre className="whitespace-pre p-4">
-          {linesToRender.map((line, idx) => (
-            <span key={idx}>
-              {line || '\u00A0'}{'\n'}
-            </span>
+          {blocks.map((text, index) => (
+            <TerminalBlock key={index} text={text} complete={index < blocks.length - 1} />
           ))}
-          {remainingCount > 0 && (
-            <>
-              <span className="text-muted-foreground italic">
-              {'\n'}... {remainingCount} more lines (scroll to view) ...{'\n'}
-              </span>
-            </>
-          )}
           {isStreaming && (
-            <span className="inline-flex items-center gap-1">
+            <span aria-hidden="true" className="inline-flex items-center gap-1">
               <span className="animate-pulse">▋</span>
             </span>
           )}

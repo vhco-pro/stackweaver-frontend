@@ -185,11 +185,13 @@ function StateVersionPage(
   });
 
   // Fetch the raw state JSON (object storage) for the viewer/diff/download.
-  const { data: rawState = null, error: rawStateError } = useQuery({
+  const { data: stateFile, error: rawStateError } = useQuery({
     queryKey: ['stateVersionRaw', stateVersionId],
     queryFn: () => stateVersionsApi.getRawState(stateVersionId!),
     enabled: !!stateVersionId,
   });
+
+  const rawState = stateFile?.data;
 
   // Find the previous state version (for the diff).
   const previousVersion = useQuery({
@@ -212,11 +214,13 @@ function StateVersionPage(
   const previousStateVersion = previousVersion.data;
 
   // Fetch the previous version's raw state for the diff.
-  const { data: previousRawState = null, error: previousRawStateError } = useQuery({
+  const { data: previousStateFile, error: previousRawStateError } = useQuery({
     queryKey: ['stateVersionRaw', previousStateVersion?.id],
     queryFn: () => stateVersionsApi.getRawState(previousStateVersion!.id),
     enabled: !!previousStateVersion?.id,
   });
+
+  const previousRawState = previousStateFile?.data;
 
   // Generate diff between this version's raw state and the previous version's.
   const { diffSummary, diffLines } = useMemo(() => {
@@ -238,10 +242,9 @@ function StateVersionPage(
   }, [rawState, rawStateError, previousRawState, previousRawStateError]);
 
   const handleDownload = () => {
-    if (!rawState || !stateVersion) return;
+    if (!stateFile || !stateVersion) return;
 
-    const blob = new Blob([JSON.stringify(rawState, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
+    const url = URL.createObjectURL(stateFile.file);
     const a = document.createElement('a');
     a.href = url;
     a.download = `terraform-state-v${stateVersion.version}.json`;
@@ -427,7 +430,7 @@ function StateVersionPage(
       <div className="border rounded-lg overflow-hidden">
         <div className="flex items-center justify-between p-3 border-b bg-muted/30 max-sm:flex-wrap max-sm:gap-2">
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" onClick={handleDownload} disabled={!rawState || !!rawStateError}>
+            <Button variant="outline" size="sm" onClick={handleDownload} disabled={!stateFile || !!rawStateError}>
               <Download className="mr-2 h-4 w-4" />
               Download
             </Button>
@@ -455,7 +458,7 @@ function StateVersionPage(
         {rawStateError && (
           <p role="alert" className="p-3 text-destructive">{rawStateError.message || 'Could not download state'}</p>
         )}
-        {!rawStateError && isExpanded && rawState && (
+        {!rawStateError && isExpanded && !!rawState && (
           <JsonSyntaxHighlighter
             json={JSON.stringify(rawState, null, 2)}
             maxHeight={isFullscreen ? 'calc(100vh - 400px)' : '500px'}
