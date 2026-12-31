@@ -23,7 +23,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { runnersApi } from '@/api/client';
+import { runnersApi, type Runner } from '@/api/client';
 import { deleteTreatingNotFoundAsDone } from './runnerSelection';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
@@ -37,7 +37,7 @@ export default function RunnerDetail() {
 
 function RunnerPage({ orgName, runnerId }: { orgName?: string; runnerId?: string }) {
   const navigate = useNavigate();
-  const [editingRunnerId, setEditingRunnerId] = useState<string | null>(null);
+  const [editingRunner, setEditingRunner] = useState<Runner | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [drainDialogOpen, setDrainDialogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -66,26 +66,30 @@ function RunnerPage({ orgName, runnerId }: { orgName?: string; runnerId?: string
       description: runner.description || '',
       labels: (runner.labels || []).join(', '),
     });
-    setEditingRunnerId(runner.id);
+    setEditingRunner(runner);
   };
 
-  const closeEditDialog = () => setEditingRunnerId(null);
+  const closeEditDialog = () => setEditingRunner(null);
 
   const handleSave = async () => {
-    if (!runner || editingRunnerId !== runner.id) return;
-    
+    if (!runner || editingRunner?.id !== runner.id) return;
+    const changes: Parameters<typeof runnersApi.update>[1] = {};
+    if (editForm.description !== (editingRunner.description || '')) changes.description = editForm.description;
+    const originalLabels = editingRunner.labels ?? [];
+    if (editForm.labels !== originalLabels.join(', ')) {
+      const labels = editForm.labels.split(',').map(label => label.trim()).filter(label => label.length > 0);
+      if (labels.length !== originalLabels.length || labels.some((label, index) => label !== originalLabels[index])) {
+        changes.labels = labels;
+      }
+    }
+    if (Object.keys(changes).length === 0) {
+      closeEditDialog();
+      return;
+    }
     try {
       setSaving(true);
-      const labels = editForm.labels
-        .split(',')
-        .map(l => l.trim())
-        .filter(l => l.length > 0);
-      
-      await runnersApi.update(runner.id, {
-        description: editForm.description,
-        labels,
-      });
-      
+      await runnersApi.update(runner.id, changes);
+
       toast.success('Launcher updated');
       closeEditDialog();
       void refetchRunner();
@@ -512,7 +516,7 @@ function RunnerPage({ orgName, runnerId }: { orgName?: string; runnerId?: string
       </Card>
 
       {/* Edit Dialog */}
-      <Dialog open={editingRunnerId === runner.id} onOpenChange={closeEditDialog}>
+      <Dialog open={editingRunner?.id === runner.id} onOpenChange={closeEditDialog}>
         <PageDialogContent>
           <DialogHeader>
             <DialogTitle>Edit launcher</DialogTitle>

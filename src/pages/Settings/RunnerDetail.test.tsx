@@ -112,6 +112,44 @@ describe('RunnerDetail edit form', () => {
     expect(reopened.getByLabelText('Labels')).toHaveValue('refreshed');
     expect(runnersApi.update).not.toHaveBeenCalled();
   });
+
+  it('leaves stored labels alone when the operator edits only the description', async () => {
+    const labels = ['region, edge', ' tofu '];
+    vi.mocked(runnersApi.get).mockResolvedValue(runner({ labels }));
+    vi.mocked(runnersApi.update).mockResolvedValue(runner({ description: 'Edge workloads', labels }));
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Edit launcher' }));
+    await user.type(dialog.getByLabelText('Description'), 'Edge workloads');
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+
+    expect(runnersApi.update).toHaveBeenCalledWith('runner-1', { description: 'Edge workloads' });
+  });
+
+  it('preserves labels added after the dialog opens when the draft only changes spacing', async () => {
+    const updatedLabels = ['edge', 'tofu', 'new-label'];
+    vi.mocked(runnersApi.get)
+      .mockResolvedValueOnce(runner({ labels: ['edge', 'tofu'] }))
+      .mockResolvedValue(runner({ labels: updatedLabels }));
+    vi.mocked(runnersApi.update).mockResolvedValue(runner({ description: 'Edge workloads', labels: updatedLabels }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const user = userEvent.setup();
+    renderPage(client);
+
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Edit launcher' }));
+    const labels = dialog.getByLabelText('Labels');
+    await user.clear(labels);
+    await user.type(labels, 'edge,tofu');
+    await user.type(dialog.getByLabelText('Description'), 'Edge workloads');
+    await act(async () => { await client.refetchQueries({ queryKey: ['runner', 'runner-1'] }); });
+    expect(await screen.findByText('new-label')).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+
+    expect(runnersApi.update).toHaveBeenCalledWith('runner-1', { description: 'Edge workloads' });
+  });
 });
 
 describe('RunnerDetail drain', () => {

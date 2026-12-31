@@ -95,6 +95,28 @@ describe('Agent pools edit dialog (#1261, D3)', () => {
     expect(await screen.findByRole('dialog')).toHaveAccessibleDescription(/Remove all launchers from this pool before deleting it\./);
   });
 
+  it('summarizes the assignment rules active for each pool scope', async () => {
+    vi.mocked(agentPoolsApi.list).mockResolvedValue({
+      data: [
+        { ...pool, allowed_project_ids: ['prj-1', 'prj-2'], allowed_workspace_ids: ['ws-1', 'ws-2'], excluded_workspace_ids: ['ws-old'] },
+        { ...pool, id: 'apool-2', name: 'shared-pool', organization_scoped: true, allowed_workspace_ids: ['ws-old'], excluded_workspace_ids: ['ws-excluded'] },
+      ],
+      meta: undefined,
+    });
+    renderPage();
+
+    const sharedHeading = await screen.findByRole('heading', { name: 'shared-pool' });
+    const restrictedHeading = screen.getByRole('heading', { name: 'build-pool' });
+    const sharedCard = within(sharedHeading.closest<HTMLElement>('.overflow-hidden')!);
+    const restrictedCard = within(restrictedHeading.closest<HTMLElement>('.overflow-hidden')!);
+
+    expect(restrictedCard.getByText('2 allowed projects')).toBeInTheDocument();
+    expect(restrictedCard.getByText('2 allowed workspaces')).toBeInTheDocument();
+    expect(restrictedCard.queryByText(/excluded workspace/)).not.toBeInTheDocument();
+    expect(sharedCard.getByText('1 excluded workspace')).toBeInTheDocument();
+    expect(sharedCard.queryByText(/allowed (project|workspace)/)).not.toBeInTheDocument();
+  });
+
   it('reports a refused launcher read and retries it in the expanded pool', async () => {
     vi.mocked(runnersApi.list).mockRejectedValueOnce(new Error('Unavailable'));
     const user = userEvent.setup();

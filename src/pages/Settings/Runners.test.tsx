@@ -135,6 +135,19 @@ describe('Runners bulk operations', () => {
     expect(runnersApi.update).toHaveBeenCalledWith('r2', { labels: ['gpu'] });
   });
 
+  it('leaves stored labels alone when the operator edits only the description', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('alpha');
+
+    await user.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    const dialog = within(screen.getByRole('dialog', { name: 'Edit launcher' }));
+    await user.type(dialog.getByLabelText('Description'), 'Edge workloads');
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+
+    expect(runnersApi.update).toHaveBeenCalledWith('r1', { description: 'Edge workloads' });
+  });
+
   it('names the page, its launchers and their engines with the standard names', async () => {
     vi.mocked(runnersApi.list).mockResolvedValue({
       data: [runner('r1', 'alpha', [], 'tofu'), runner('r2', 'beta', [], 'ansible'), runner('r3', 'gamma', [], 'combined')],

@@ -50,6 +50,7 @@ import { poolEditChanges, type PoolEditForm } from './poolEditChanges';
 import { dangerGhostIcon } from '@/lib/surfaces';
 import { Surface } from '@/components/ui/surface';
 import { Field } from '@/components/ui/field';
+import { countNoun } from '@/pages/Ansible/run-viewer/status';
 
 function focusAfterRemovingChip(button: HTMLButtonElement, picker: HTMLButtonElement | null) {
   const next = button.nextElementSibling;
@@ -400,14 +401,19 @@ export default function AgentPools() {
                           <Badge variant="outline" className="bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20">
                             {pool.agent_count} launcher{pool.agent_count !== 1 ? 's' : ''}
                           </Badge>
-                          {pool.allowed_workspace_ids.length > 0 && (
+                          {!pool.organization_scoped && pool.allowed_workspace_ids.length > 0 && (
                             <Badge variant="outline" className="bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/20">
-                              {pool.allowed_workspace_ids.length} allowed
+                              {pool.allowed_workspace_ids.length} allowed {countNoun(pool.allowed_workspace_ids.length, 'workspace')}
                             </Badge>
                           )}
-                          {pool.excluded_workspace_ids.length > 0 && (
+                          {!pool.organization_scoped && pool.allowed_project_ids.length > 0 && (
+                            <Badge variant="outline" className="bg-green-500/10 text-green-600 dark:text-green-400 border-green-500/20">
+                              {pool.allowed_project_ids.length} allowed {countNoun(pool.allowed_project_ids.length, 'project')}
+                            </Badge>
+                          )}
+                          {pool.organization_scoped && pool.excluded_workspace_ids.length > 0 && (
                             <Badge variant="outline" className="bg-red-500/10 text-red-600 dark:text-red-400 border-red-500/20">
-                              {pool.excluded_workspace_ids.length} excluded
+                              {pool.excluded_workspace_ids.length} excluded {countNoun(pool.excluded_workspace_ids.length, 'workspace')}
                             </Badge>
                           )}
                         </div>
