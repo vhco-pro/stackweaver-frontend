@@ -191,12 +191,19 @@ export default function Runners() {
   const handleUpdate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editRunner) return;
+    const changes: Parameters<typeof runnersApi.update>[1] = {};
+    if (editForm.description !== editRunner.description) changes.description = editForm.description;
+    const originalLabels = editRunner.labels ?? [];
+    if (editForm.labels.length !== originalLabels.length || editForm.labels.some((label, index) => label !== originalLabels[index])) {
+      changes.labels = editForm.labels;
+    }
+    if (Object.keys(changes).length === 0) {
+      setEditRunner(null);
+      return;
+    }
     setSaving(true);
     try {
-      await runnersApi.update(editRunner.id, {
-        description: editForm.description,
-        labels: editForm.labels,
-      });
+      await runnersApi.update(editRunner.id, changes);
       toast.success('Launcher updated');
       setEditRunner(null);
       void refetchRunners();
