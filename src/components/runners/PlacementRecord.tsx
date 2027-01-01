@@ -1,18 +1,24 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
+import { Link } from 'react-router-dom';
 import { ChevronDown, Clock, MapPin, Server } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { hasPlacement, placementImageRef, queueReasonText, type Placement } from '@/lib/placement';
 import { metaChipActionClass, metaChipClass, metaIconTone } from '@/lib/metaChip';
 
-/**
- * "Waiting for hosted capacity (3 of 5 slots in use)" for work that waits on its organization's
- * hosted pool (#933, D9, AC56), or that a run waits for its workspace's unlock (#1450). Renders
- * nothing for work that waits for neither.
- */
-export function QueueReasonNotice({ placement, className }: { placement: Placement | undefined; className?: string }) {
-  const text = placement?.image_pull || queueReasonText(placement);
+/** Shows why work is waiting, with a link when another workspace run has the turn. */
+export function QueueReasonNotice({
+  placement, className, blockerHref, runsAhead,
+}: {
+  placement: Placement | undefined;
+  className?: string;
+  blockerHref?: string;
+  runsAhead?: number;
+}) {
+  const blocker = placement?.queue_reason === 'workspace_queue' ? placement.blocked_by_run : undefined;
+  const reason = queueReasonText(placement);
+  const text = blocker || placement?.queue_reason === 'workspace_locked' ? reason : placement?.image_pull || reason;
   if (!text) return null;
   return (
     <div
@@ -25,7 +31,12 @@ export function QueueReasonNotice({ placement, className }: { placement: Placeme
       )}
     >
       <Clock className="h-4 w-4 shrink-0" />
-      <span className="min-w-0 wrap-anywhere">{text}</span>
+      <span className="min-w-0 wrap-anywhere">
+        {blocker && blockerHref ? (
+          <>Waiting for run <Link className="font-medium underline" to={blockerHref}>{blocker}</Link> to finish</>
+        ) : text}
+        {blocker && !!runsAhead && <> ({runsAhead} {runsAhead === 1 ? 'run' : 'runs'} ahead)</>}
+      </span>
     </div>
   );
 }

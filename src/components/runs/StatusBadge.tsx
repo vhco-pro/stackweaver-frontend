@@ -19,6 +19,7 @@ import type { DisplayStatus } from '@/utils/runStatus';
 
 interface StatusBadgeProps {
   status: DisplayStatus;
+  label?: string;
   className?: string;
   variant?: 'default' | 'outline';
 }
@@ -115,7 +116,7 @@ const statusConfig: Record<DisplayStatus, {
  * Displays run status badges with consistent styling and icons.
  * All status badges across the application use this component.
  */
-export function StatusBadge({ status, className, variant = 'default' }: StatusBadgeProps) {
+export function StatusBadge({ status, label, className, variant = 'default' }: StatusBadgeProps) {
   const config = statusConfig[status] || statusConfig.pending;
   const Icon = config.icon;
   
@@ -130,7 +131,7 @@ export function StatusBadge({ status, className, variant = 'default' }: StatusBa
     >
       {config.spinning && <Icon className="h-3 w-3 animate-spin" />}
       {!config.spinning && <Icon className="h-3 w-3" />}
-      {config.label}
+      {label ?? config.label}
     </Badge>
   );
 }

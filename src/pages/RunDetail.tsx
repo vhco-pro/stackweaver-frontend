@@ -177,6 +177,8 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
 
   const runOutputs = outputsQuery.data;
   const placement = placementQuery.data;
+  const blocker = placement?.blocked_by_run;
+  const queueNotice = placement?.queue_reason === 'workspace_queue' && run?.status !== 'pending' ? undefined : placement;
   const imagePullFailure = run?.status === 'errored' ? placement?.image_pull : undefined;
   const errorPlacement = run ? runErrorPhase(run) : null;
   const applySucceeded = run?.status === 'applied';
@@ -657,7 +659,13 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
         {/* Run-task stage gates (renders nothing for runs without task stages) */}
         {id && <RunTaskStages runId={id} runStatus={run.status} />}
 
-        {!runSettled && <QueueReasonNotice placement={placement} />}
+        {!runSettled && (
+          <QueueReasonNotice
+            placement={queueNotice}
+            blockerHref={blocker ? `/app/${orgName}/workspaces/${workspaceName}/runs/${blocker}` : undefined}
+            runsAhead={run['position-in-queue']}
+          />
+        )}
 
         {/* A plan never writes state, so only a run that applies can have one kept. */}
         {!run.plan_only && run.operation !== 'plan-only' && run.workspace_id && (

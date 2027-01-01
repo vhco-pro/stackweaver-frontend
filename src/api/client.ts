@@ -638,6 +638,7 @@ export interface Run {
   plan_output?: Record<string, unknown>;
   error_message?: string;
   status_detail?: string;
+  'position-in-queue'?: number;
   plan_expires_at?: string;
   started_at?: string;
   completed_at?: string;
