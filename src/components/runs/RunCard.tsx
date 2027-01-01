@@ -13,6 +13,7 @@ import { ErrorDisplay } from './ErrorDisplay';
 import { OutputViewer } from './OutputViewer';
 import { ProtectedPlanViewer } from './ProtectedPlanViewer';
 import { RunSourceDisplay } from './RunSourceDisplay';
+import { StatusBadge } from './StatusBadge';
 
 interface RunCardProps {
   run: Run;
@@ -35,6 +36,7 @@ export function RunCard({ run, formatTimeAgo, getRunStatusBadge, orgName, worksp
     gcTime: 0,
   });
 
+  const position = run.status === 'pending' ? run['position-in-queue'] ?? 0 : 0;
   const operationLabel = run.operation === 'plan-and-apply' ? 'Plan and Apply' :
     run.operation === 'plan-only' ? 'Plan Only' :
     run.operation === 'destroy' ? 'Destroy' :
@@ -94,7 +96,9 @@ export function RunCard({ run, formatTimeAgo, getRunStatusBadge, orgName, worksp
           </div>
         </div>
         <div className="col-start-2 flex flex-wrap items-center gap-2 @min-[411px]/run-card:col-start-3 @min-[411px]/run-card:flex-col @min-[411px]/run-card:items-end">
-          {getRunStatusBadge(run)}
+          {position > 0
+            ? <StatusBadge status="pending" variant="outline" label={`Queued (${position})`} />
+            : getRunStatusBadge(run)}
           <span className="text-xs text-muted-foreground whitespace-nowrap">{formatTimeAgo(new Date(run.created_at))}</span>
         </div>
       </div>

@@ -15,9 +15,10 @@ export interface Placement {
   node: string;
   /**
    * hosted_capacity_cap or no_hosted_capacity_in_group while waiting on a hosted pool,
-   * workspace_locked while a run waits for its workspace's unlock, else empty.
+   * workspace_locked while a run waits for an unlock, or workspace_queue while it waits for another run.
    */
   queue_reason: string;
+  blocked_by_run?: string;
   image_pull: string;
   queue_cap: number | null;
   queue_in_flight: number | null;
@@ -48,6 +49,7 @@ export function placementFromAttributes(raw: unknown): Placement | undefined {
     identity_binding_id: typeof binding === 'string' ? binding : null,
     node: str(a['node']),
     queue_reason: str(a['queue-reason']),
+    blocked_by_run: str(a['blocked-by-run']) || undefined,
     image_pull: str(a['image-pull']),
     queue_cap: numOrNull(a['queue-cap']),
     queue_in_flight: numOrNull(a['queue-in-flight']),
@@ -74,6 +76,8 @@ export function queueReasonText(p: Placement | undefined): string {
   if (!p) return '';
   const position = p.queue_position ? `, position ${p.queue_position} in the queue` : '';
   switch (p.queue_reason) {
+    case 'workspace_queue':
+      return p.blocked_by_run ? `Waiting for run ${p.blocked_by_run} to finish` : '';
     case 'workspace_locked':
       return 'Waiting for the workspace to be unlocked';
     case 'hosted_capacity_cap':

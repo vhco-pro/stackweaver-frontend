@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 import { PlacementRecord, QueueReasonNotice } from './PlacementRecord';
 import { placementFromAttributes } from '@/lib/placement';
 
@@ -55,6 +56,24 @@ describe('QueueReasonNotice', () => {
   it('names the slots in use while waiting on the cap', () => {
     render(<QueueReasonNotice placement={placementFromAttributes({ 'queue-reason': 'hosted_capacity_cap', 'queue-cap': 5, 'queue-in-flight': 3 })} />);
     expect(screen.getByRole('status').textContent).toBe('Waiting for hosted capacity (3 of 5 slots in use)');
+  });
+
+  it('links to the current workspace run and shows the number ahead', () => {
+    const placement = placementFromAttributes({
+      'queue-reason': 'workspace_queue',
+      'blocked-by-run': 'run-first',
+      'image-pull': 'Pulling a configuration image',
+    });
+    const path = '/app/test/workspaces/infra/runs/run-first';
+    const { rerender } = render(
+      <MemoryRouter><QueueReasonNotice placement={placement} blockerHref={path} runsAhead={2} /></MemoryRouter>,
+    );
+    expect(screen.getByRole('status')).toHaveTextContent('Waiting for run run-first to finish');
+    expect(screen.getByRole('link', { name: 'run-first' })).toHaveAttribute('href', path);
+    expect(screen.getByRole('status')).toHaveTextContent('2 runs ahead');
+
+    rerender(<MemoryRouter><QueueReasonNotice placement={placed} /></MemoryRouter>);
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('renders nothing when the work is not waiting', () => {

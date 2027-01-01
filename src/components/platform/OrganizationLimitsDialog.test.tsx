@@ -103,7 +103,7 @@ describe('Organization limits dialog', () => {
     const { writes } = setup({ ...settings, 'storage-quota': 1024 });
     const { user, dialog } = await openDialog();
     expect(dialog.getByLabelText('Storage quota (GiB)')).toHaveValue('');
-    expect(dialog.getByText('Current quota is 1,024 bytes.')).toBeVisible();
+    expect(dialog.getByText(`Current quota is ${(1024).toLocaleString()} bytes.`)).toBeVisible();
     const save = dialog.getByRole('button', { name: 'Save limits' });
     expect(save).toBeDisabled();
     await user.click(dialog.getByRole('button', { name: 'Use default storage quota' }));

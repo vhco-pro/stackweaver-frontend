@@ -140,6 +140,7 @@ export function getRunFromJsonApi(resource: JsonApiResource): Run {
     error_message: getAttribute<string>(resource, 'error-message'),
     status_detail: getAttribute<string>(resource, 'status-detail'),
     plan_expires_at: getAttribute<string>(resource, 'plan-expires-at'),
+    'position-in-queue': getAttribute<number>(resource, 'position-in-queue'),
     started_at: getAttribute<string>(resource, 'started-at') ?? undefined,
     completed_at: getAttribute<string>(resource, 'completed-at') ?? undefined,
     created_at: getAttribute<string>(resource, 'created-at', '') ?? '',
