@@ -14,7 +14,7 @@ const capacity = {
 };
 const settings = { 'hosted-max-concurrent-jobs': 5, 'hosted-placement-group': 'blue', 'cache-size-limit': 2 * gib };
 
-function setup(attributes: Record<string, unknown>, counts = () => Response.json({ data: { attributes: capacity } }), refusal?: string) {
+function setup(attributes: Record<string, unknown>, counts = () => Response.json({ data: { attributes: capacity } }), refusal?: string, deploymentQuota = 12 * gib) {
   const org = { data: { id: 'target', type: 'organizations', attributes: { 'registry-storage-limit': gib, ...attributes } } };
   const writes: unknown[] = [];
   const readCounts = vi.fn(counts);
@@ -29,7 +29,7 @@ function setup(attributes: Record<string, unknown>, counts = () => Response.json
       return Response.json(org);
     }
     if (path.endsWith('/platform/settings')) {
-      return Response.json({ data: { attributes: { deployment: { 'hosted-default-max-concurrent-jobs': 4, 'cache-size-limit': 3 * gib } } } });
+      return Response.json({ data: { attributes: { deployment: { 'hosted-default-max-concurrent-jobs': 4, 'cache-size-limit': 3 * gib, 'storage-quota': deploymentQuota } } } });
     }
     return Response.json({ data: [] });
   };
@@ -66,6 +66,24 @@ describe('Organization limits dialog', () => {
     });
   });
 
+  it.each([
+    [null, '4', 4 * gib],
+    [gib, '0', 0],
+    [gib, '', null],
+  ])('updates storage quota from %s with input %j', async (stored, input, quota) => {
+    const { writes } = setup({ ...settings, 'storage-quota': stored });
+    const { user, dialog } = await openDialog();
+    const field = dialog.getByLabelText('Storage quota (GiB)');
+    expect(field).toHaveValue(stored === null ? '' : '1');
+    expect(await dialog.findByPlaceholderText('12')).toBe(field);
+    await user.clear(field);
+    if (input) await user.type(field, input);
+    await user.click(dialog.getByRole('button', { name: 'Save limits' }));
+    await waitFor(() => {
+      expect(writes).toEqual([{ data: { type: 'organizations', attributes: { 'storage-quota': quota } } }]);
+    });
+  });
+
   it('shows the reason the API refused an edit', async () => {
     const refusal = 'The placement group is reserved.';
     setup(settings, undefined, refusal);
@@ -73,6 +91,26 @@ describe('Organization limits dialog', () => {
     await user.type(dialog.getByLabelText('Placement group'), '-east');
     await user.click(dialog.getByRole('button', { name: 'Save limits' }));
     expect(await dialog.findByText(refusal)).toBeVisible();
+  });
+
+  it('labels an unlimited deployment default', async () => {
+    setup({ ...settings, 'storage-quota': null }, undefined, undefined, 0);
+    const { dialog } = await openDialog();
+    expect(await dialog.findByPlaceholderText('No default quota')).toBe(dialog.getByLabelText('Storage quota (GiB)'));
+  });
+
+  it('preserves a small quota until the administrator clears it', async () => {
+    const { writes } = setup({ ...settings, 'storage-quota': 1024 });
+    const { user, dialog } = await openDialog();
+    expect(dialog.getByLabelText('Storage quota (GiB)')).toHaveValue('');
+    expect(dialog.getByText('Current quota is 1,024 bytes.')).toBeVisible();
+    const save = dialog.getByRole('button', { name: 'Save limits' });
+    expect(save).toBeDisabled();
+    await user.click(dialog.getByRole('button', { name: 'Use default storage quota' }));
+    await user.click(save);
+    await waitFor(() => {
+      expect(writes).toEqual([{ data: { type: 'organizations', attributes: { 'storage-quota': null } } }]);
+    });
   });
 
   it('retries the live counts', async () => {
@@ -121,6 +159,7 @@ describe('Organization limits dialog', () => {
     const { dialog } = await openDialog();
     expect(dialog.getByRole('heading', { name: 'Registry storage limit for target' })).toBeVisible();
     expect(dialog.getByLabelText('Storage limit (GiB)')).toBeVisible();
+    expect(dialog.queryByLabelText('Storage quota (GiB)')).not.toBeInTheDocument();
     expect(dialog.queryByText('Hosted capacity')).not.toBeInTheDocument();
     expect(dialog.queryByLabelText('Cache size limit (GiB)')).not.toBeInTheDocument();
     expect(readCounts).not.toHaveBeenCalled();

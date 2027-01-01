@@ -59,6 +59,7 @@ describe('PlatformOrganizations', () => {
   it('links the rows the viewer is a member of and says "Not a member" on the others', async () => {
     renderPage();
 
+    expect(screen.queryByRole('columnheader', { name: 'Storage' })).not.toBeInTheDocument();
     const demoRow = (await screen.findByText('ops@demo.test')).closest('tr') as HTMLElement;
     await waitFor(() => {
       expect(within(demoRow).getByRole('link', { name: 'demo' })).toHaveAttribute('href', '/app/demo/workspaces');
@@ -69,6 +70,38 @@ describe('PlatformOrganizations', () => {
     const otherRow = screen.getByText('other').closest('tr') as HTMLElement;
     expect(within(otherRow).getByText('Not a member')).toBeInTheDocument();
     expect(within(otherRow).queryByRole('link')).not.toBeInTheDocument();
+  });
+
+  it('shows the measured storage total and quota mark when the API reports them', async () => {
+    const measured = { ...demo, storage_total_bytes: 3 * 1024 ** 3, storage_over_quota: true };
+    vi.mocked(adminOrganizationsApi.list).mockResolvedValue({ data: [measured, other] });
+    renderPage();
+
+    expect(await screen.findByRole('columnheader', { name: 'Storage' })).toBeVisible();
+    const row = screen.getByRole('row', { name: /ops@demo.test/ });
+    expect(within(row).getByRole('cell', { name: '3 GiB Over quota' })).toBeVisible();
+    expect(within(screen.getByRole('row', { name: /other.*Not a member/ })).queryByText('Over quota')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { otherBytes: null, otherLabel: 'Not measured' },
+    { otherBytes: 0, otherLabel: '0' },
+  ])('shows the Storage column with an unmeasured row and $otherLabel', async ({ otherBytes, otherLabel }) => {
+    const api = await vi.importActual<typeof import('@/api/client')>('@/api/client');
+    vi.mocked(adminOrganizationsApi.list).mockImplementation(api.adminOrganizationsApi.list);
+    vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json({
+      data: [
+        { id: 'demo', type: 'organizations', attributes: { name: 'demo', 'storage-total-bytes': null } },
+        { id: 'other', type: 'organizations', attributes: {
+          name: 'other', 'member-count': 1, 'workspace-count': 2, 'storage-total-bytes': otherBytes,
+        } },
+      ],
+    }));
+    renderPage();
+
+    expect(await screen.findByRole('columnheader', { name: 'Storage' })).toBeVisible();
+    expect(within(screen.getByRole('row', { name: /demo/ })).getByRole('cell', { name: 'Not measured' })).toBeVisible();
+    expect(within(screen.getByRole('row', { name: /other.*Not a member/ })).getByRole('cell', { name: otherLabel })).toBeVisible();
   });
 
   it('sets the registry storage limit for an organization the administrator has not joined', async () => {

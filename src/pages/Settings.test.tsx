@@ -6,9 +6,9 @@
 // versions are install-wide and live under the platform section.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { notifyManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import Settings from './Settings';
 
 const platform = vi.hoisted(() => ({ isSiteAdmin: false }));
@@ -32,12 +32,13 @@ vi.mock('@/hooks/usePermissions', () => ({
 const auth = vi.hoisted(() => ({ session: null as { user: { email: string } } | null }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ session: auth.session }) }));
 
-const probes = vi.hoisted(() => ({ agentPools: vi.fn(), memberships: vi.fn(), get: vi.fn(), usage: vi.fn() }));
+const probes = vi.hoisted(() => ({ agentPools: vi.fn(), memberships: vi.fn(), get: vi.fn(), usage: vi.fn(), storage: vi.fn() }));
 vi.mock('@/api/client', () => ({
   agentPoolsApi: { list: probes.agentPools },
   organizationMembershipsApi: { list: probes.memberships },
   apiClient: { get: probes.get },
   usageApi: { get: probes.usage },
+  storageApi: { get: probes.storage },
   organizationsApi: { get: vi.fn().mockResolvedValue({ id: 'acme', name: 'acme', created_at: '', updated_at: '', permissions: {} }) },
 }));
 
@@ -46,6 +47,7 @@ let client: QueryClient;
 beforeEach(() => {
   grants.workspaces = true;
   grants.runTasks = false;
+  probes.storage.mockRejectedValue(Object.assign(new Error('not found'), { status: 404 }));
   probes.usage.mockRejectedValue(Object.assign(new Error('not found'), { status: 404 }));
 });
 
@@ -213,4 +215,46 @@ it.each([
   const link = screen.queryByRole('link', { name: /Run Tasks/ });
   if (visible) expect(link).toHaveAttribute('href', '/app/acme/settings/run-tasks');
   else expect(link).not.toBeInTheDocument();
+});
+
+describe('Settings hub: the storage card', () => {
+  it('links to Storage only after the storage route answers', async () => {
+    let answer = () => {};
+    const response = new Promise((resolve) => {
+      answer = () => { resolve({}); };
+    });
+    probes.storage.mockReturnValue(response);
+    renderAt('/app/acme/settings');
+    expect(probes.storage).toHaveBeenCalledWith('acme');
+    expect(screen.queryByRole('link', { name: /^Storage/ })).not.toBeInTheDocument();
+
+    await act(async () => {
+      answer();
+      await response;
+    });
+    expect(await screen.findByRole('link', { name: /^Storage/ })).toHaveAttribute('href', '/app/acme/settings/storage');
+  });
+
+  it('keeps the Storage link after a failed refresh of a working route', async () => {
+    probes.storage.mockResolvedValue({});
+    renderAt('/app/acme/settings');
+    expect(await screen.findByRole('link', { name: /^Storage/ })).toBeVisible();
+
+    probes.storage.mockRejectedValue(new Error('network error'));
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ['organization-storage', 'acme'] });
+      await new Promise<void>((resolve) => { notifyManager.schedule(resolve); });
+    });
+    expect(client.getQueryState(['organization-storage', 'acme'])?.status).toBe('error');
+    expect(screen.getByRole('link', { name: /^Storage/ })).toBeVisible();
+  });
+
+  it('omits the Storage link after a 404', async () => {
+    renderAt('/app/acme/settings');
+    await waitFor(() => {
+      expect(probes.storage).toHaveBeenCalledWith('acme');
+      expect(client.isFetching({ queryKey: ['organization-storage', 'acme'] })).toBe(0);
+    });
+    expect(screen.queryByRole('link', { name: /^Storage/ })).not.toBeInTheDocument();
+  });
 });

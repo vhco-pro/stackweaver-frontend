@@ -11,11 +11,10 @@ import { GradientButton } from '@/components/ui/gradient-button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { attributeRefusal } from '@/lib/attributeRefusal';
-import { formatBytes, formatSeconds, parseGiB } from '@/lib/runPlacement';
+import { cacheLimitText, formatSeconds, parseGiB } from '@/lib/runPlacement';
 import { TIMEOUT_HINT, minutesText, parseTimeoutMinutes } from '@/lib/runTimeout';
 import { FieldHint, FieldError } from '@/components/ui/field';
-
-const GIB = 1024 ** 3;
+import { CacheSizeLimitField } from './OrgCacheStorage';
 
 interface Form {
   providerLock: ProviderLockMode;
@@ -33,7 +32,7 @@ function formFrom(org: Organization): Form {
     tofuImage: org.tofu_run_image_id ?? '',
     ansibleImage: org.ansible_run_image_id ?? '',
     bindingId: org.identity_binding_id ?? '',
-    cacheGiB: org.cache_size_limit ? String(Math.round((org.cache_size_limit / GIB) * 10) / 10) : '',
+    cacheGiB: cacheLimitText(org.cache_size_limit),
   };
 }
 
@@ -43,7 +42,11 @@ function formFrom(org: Organization): Form {
  * source inherits when it sets none, and the bound on the organization's cache. An empty field
  * defers to the platform default, which is shown beside it.
  */
-export function OrgRunDefaults({ orgName, org }: { orgName: string; org: Organization }) {
+export function OrgRunDefaults({ orgName, org, showCacheLimit = true }: {
+  orgName: string;
+  org: Organization;
+  showCacheLimit?: boolean;
+}) {
   const queryClient = useQueryClient();
   // Keyed by the saved values, so a save or another tab's edit resets the form.
   const saved = formFrom(org);
@@ -60,6 +63,7 @@ export function OrgRunDefaults({ orgName, org }: { orgName: string; org: Organiz
   const timeout = parseTimeoutMinutes(form.timeoutMinutes);
   const timeoutChanged = timeout.seconds !== parseTimeoutMinutes(minutesText(org.run_timeout)).seconds;
   const cache = parseGiB(form.cacheGiB);
+  const showCacheField = showCacheLimit || form.cacheGiB !== saved.cacheGiB;
   const deploymentCache = platform?.deployment?.cache_size_limit;
 
   const save = useMutation({
@@ -129,25 +133,10 @@ export function OrgRunDefaults({ orgName, org }: { orgName: string; org: Organiz
             <FieldHint size="sm">{TIMEOUT_HINT}</FieldHint>
             {timeoutError && <FieldError size="sm" data-testid="org-run-timeout-error">{timeoutError}</FieldError>}
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="org-cache-size-limit">Cache size limit (GiB)</Label>
-            <Input
-              id="org-cache-size-limit"
-              type="number"
-              min={0}
-              aria-invalid={!!cache.error}
-              step="0.5"
-              inputMode="decimal"
-              value={form.cacheGiB}
-              onChange={e => { set({ cacheGiB: e.target.value }); }}
-              placeholder={deployment ? `Platform default: ${formatBytes(deployment.cache_size_limit)}` : 'Platform default'}
-            />
-            <FieldHint size="sm">
-              The most the organization's cache of providers, OpenTofu releases and collections may hold. The oldest entries go first.
-              {deploymentCache ? ` Above ${formatBytes(deploymentCache)}, only a platform administrator can set it.` : ''}
-            </FieldHint>
-            {cache.error && <FieldError size="sm" data-testid="org-cache-size-limit-error">{cache.error}</FieldError>}
-          </div>
+          {showCacheField && (
+            <CacheSizeLimitField value={form.cacheGiB} onChange={(cacheGiB) => { set({ cacheGiB }); }}
+              deploymentLimit={deploymentCache} error={cache.error} />
+          )}
           {deployment?.provider_lock_mode_default && (
             <ProviderLockSelect
               level="organization"
@@ -188,7 +177,7 @@ export function OrgRunDefaults({ orgName, org }: { orgName: string; org: Organiz
             ramp="app"
             className="w-auto px-4 py-2"
             onClick={() => { save.mutate(); }}
-            disabled={!dirty || !!timeout.error || !!cache.error || save.isPending}
+            disabled={!dirty || !!timeout.error || (showCacheField && !!cache.error) || save.isPending}
           >
             {save.isPending ? <Loader2 className="h-4 w-4 mr-2 animate-spin" /> : <Save className="h-4 w-4 mr-2" />}
             Save run defaults

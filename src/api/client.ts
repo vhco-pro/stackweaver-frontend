@@ -3968,6 +3968,36 @@ export const adminUsersApi = {
   },
 };
 
+export interface OrganizationStorageUsage {
+  'state-bytes': number;
+  'configuration-bytes': number;
+  'logs-bytes': number;
+  'artifacts-bytes': number;
+  'cache-bytes': number;
+  'registry-bytes': number;
+  'total-bytes': number;
+  'measured-at': string | null;
+  complete: boolean;
+  'unsized-count': number;
+  'storage-quota': number | null;
+  'storage-quota-level': 'organization' | 'deployment' | 'none';
+  'over-quota': boolean;
+  'cache-size-limit': number | null;
+  'registry-storage-limit': number;
+}
+
+type StorageUsageDocument = { data: { attributes: OrganizationStorageUsage } };
+
+function organizationStoragePath(name: string) {
+  return `/organizations/${encodeURIComponent(name)}/storage`;
+}
+
+export const storageApi = {
+  get: async (name: string) => (await apiClient.get<StorageUsageDocument>(organizationStoragePath(name))).data.attributes,
+  measure: async (name: string) =>
+    (await apiClient.post<StorageUsageDocument>(`${organizationStoragePath(name)}/actions/measure`)).data.attributes,
+};
+
 /** One organization of the install-wide organizations listing. */
 export interface AdminOrganization {
   /** TFE semantics: the id is the name. */
@@ -3979,6 +4009,10 @@ export interface AdminOrganization {
   workspace_count: number;
   registry_storage_limit?: number;
   cache_size_limit?: number;
+  storage_quota?: number | null;
+  effective_storage_quota?: number | null;
+  storage_total_bytes?: number | null;
+  storage_over_quota?: boolean;
   hosted_max_concurrent_jobs?: number | null;
   hosted_placement_group?: string;
 }
@@ -3997,12 +4031,19 @@ function adminOrganizationFromResource(item: JsonApiResource): AdminOrganization
       ? a['hosted-max-concurrent-jobs'] : undefined,
     hosted_placement_group: typeof a['hosted-placement-group'] === 'string' ? a['hosted-placement-group'] : undefined,
     ...registryStorageLimitFrom(a['registry-storage-limit']),
+    storage_quota: typeof a['storage-quota'] === 'number' || a['storage-quota'] === null ? a['storage-quota'] : undefined,
+    effective_storage_quota: typeof a['effective-storage-quota'] === 'number' || a['effective-storage-quota'] === null
+      ? a['effective-storage-quota'] : undefined,
+    storage_total_bytes: typeof a['storage-total-bytes'] === 'number' || a['storage-total-bytes'] === null
+      ? a['storage-total-bytes'] : undefined,
+    storage_over_quota: typeof a['storage-over-quota'] === 'boolean' ? a['storage-over-quota'] : undefined,
   };
 }
 
 export interface AdminOrganizationLimits {
   registryStorageLimit?: number;
   cacheSizeLimit?: number;
+  storageQuota?: number | null;
   hostedMaxConcurrentJobs?: number | null;
   hostedPlacementGroup?: string;
 }
@@ -4030,6 +4071,7 @@ export const adminOrganizationsApi = {
           attributes: {
             'registry-storage-limit': limits.registryStorageLimit,
             'cache-size-limit': limits.cacheSizeLimit,
+            'storage-quota': limits.storageQuota,
             'hosted-max-concurrent-jobs': limits.hostedMaxConcurrentJobs,
             'hosted-placement-group': limits.hostedPlacementGroup,
           },
@@ -4127,6 +4169,7 @@ export interface DeploymentSettings {
   sync_timeout: number;
   job_log_max_bytes: number;
   cache_size_limit: number;
+  storage_quota?: number;
   registry_storage_limit?: number;
   registry_max_concurrent_publishes?: number;
   registry_max_concurrent_publishes_per_organization?: number;
@@ -4183,6 +4226,7 @@ export function deploymentSettingsFrom(v: unknown): DeploymentSettings {
     sync_timeout: Number(d['sync-timeout']) || 0,
     job_log_max_bytes: Number(d['job-log-max-bytes']) || 0,
     cache_size_limit: Number(d['cache-size-limit']) || 0,
+    storage_quota: typeof d['storage-quota'] === 'number' ? d['storage-quota'] : undefined,
     ...registryStorageLimitFrom(d['registry-storage-limit']),
     registry_max_concurrent_publishes: typeof d['registry-max-concurrent-publishes'] === 'number'
       ? d['registry-max-concurrent-publishes'] : undefined,

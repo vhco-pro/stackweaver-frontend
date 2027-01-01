@@ -31,6 +31,7 @@ import { organizationsApi, terraformVersionsApi, type Organization } from '@/api
 import { compareVersionsDesc } from '@/lib/semver';
 import { RecentlyDeleted } from '@/components/settings/RecentlyDeleted';
 import { OrgRegistryStorage } from '@/components/settings/OrgRegistryStorage';
+import { storageQuery } from '@/lib/storageQueries';
 import { OrgRunDefaults } from '@/components/settings/OrgRunDefaults';
 import { toast } from '@/lib/toast';
 
@@ -91,6 +92,9 @@ export default function OrganizationSettings() {
     queryFn: async (): Promise<Organization> => organizationsApi.get(orgName!),
     enabled: !!orgName,
   });
+
+  const storage = useQuery(storageQuery(orgName ?? ''));
+  const showLegacyStorage = !storage.data || storage.isError;
 
   // The API lets only an owner change these settings.
   const { isOrganizationOwner: isOwner, loading: permissionsLoading, canManageProjects, canManageWorkspaces } = usePermissions(orgName);
@@ -370,9 +374,10 @@ export default function OrganizationSettings() {
       </Card>
 
       {/* The organization's level of the level rule (#933, D0, D15). */}
-      {orgName && <OrgRunDefaults orgName={orgName} org={org} />}
+      {orgName && <OrgRunDefaults key={orgName} orgName={orgName} org={org} showCacheLimit={showLegacyStorage} />}
       {orgName && org.registry_storage_limit !== undefined && (
-        <OrgRegistryStorage key={orgName} orgName={orgName} limit={org.registry_storage_limit} canEdit={isOwner && !permissionsLoading} />
+        <OrgRegistryStorage key={orgName} orgName={orgName} limit={org.registry_storage_limit}
+          canEdit={isOwner && !permissionsLoading} visible={showLegacyStorage} />
       )}
 
       {/* Pull request statuses */}

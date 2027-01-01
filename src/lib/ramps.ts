@@ -143,6 +143,7 @@ export const SETTINGS_PAGE_RAMPS: Record<string, RampName> = {
   'Settings/GitCredentials.tsx': 'integrations',
   'Settings/Notifications.tsx': 'notifications',
   'Settings/OIDCConfigurations.tsx': 'oidc',
+  'Settings/Storage.tsx': 'app',
   'Settings/Organization.tsx': 'app',
   'Settings/OrganizationTokenSettings.tsx': 'apiKeys',
   'Settings/PersonalAccessTokens.tsx': 'personalTokens',

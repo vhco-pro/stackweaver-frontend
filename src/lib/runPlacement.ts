@@ -86,6 +86,10 @@ export function formatAnnotations(annotations: Record<string, string>): string {
   return Object.entries(annotations).map(([k, v]) => `${k}=${v}`).join('\n');
 }
 
+export function cacheLimitText(bytes: number | undefined): string {
+  return bytes ? String(Math.round((bytes / 1024 ** 3) * 10) / 10) : '';
+}
+
 /** A size entered in GiB as bytes (empty is 0, the platform default), or why it cannot be saved. */
 export function parseGiB(text: string): { bytes: number; error?: undefined } | { bytes?: undefined; error: string } {
   const t = text.trim();
