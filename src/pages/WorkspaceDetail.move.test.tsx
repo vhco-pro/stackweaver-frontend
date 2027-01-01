@@ -14,6 +14,37 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it('opens a slash-named project from the workspace header', async () => {
+  const project = {
+    id: 'prj-1', type: 'projects',
+    attributes: { name: 'Platform/QA', description: 'Shared QA infrastructure' },
+    relationships: { organization: { data: { id: 'org', type: 'organizations' } } },
+  };
+  vi.spyOn(apiClient, 'get').mockImplementation(path => {
+    if (path === '/projects/prj-1') return Promise.resolve({ data: project });
+    if (path === '/organizations/org/projects/Platform%2FQA') {
+      return Promise.reject(Object.assign(new Error('Project not found'), { status: 404 }));
+    }
+    return Promise.resolve({ data: [] });
+  });
+  vi.spyOn(workspacesApi, 'get').mockResolvedValue({
+    id: 'ws-1', name: 'network', project_id: project.id, created_at: '', updated_at: '', permissions: {},
+  });
+
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createMemoryRouter([
+    { path: '/app/:orgName/projects/:projectName', element: <ProjectDetail /> },
+    { path: '/app/:orgName/projects/by-id/:projectId', element: <ProjectDetail /> },
+    { path: '/app/:orgName/workspaces/:workspaceName', element: <WorkspaceDetail /> },
+  ], { initialEntries: ['/app/org/workspaces/network'] });
+  render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
+
+  await userEvent.click(await screen.findByRole('link', { name: 'Platform/QA' }));
+  expect(router.state.location.pathname).toBe('/app/org/projects/by-id/prj-1');
+  expect(await screen.findByRole('heading', { name: 'Platform/QA', level: 1 })).toBeVisible();
+  expect(screen.getByText('Shared QA infrastructure')).toBeVisible();
+});
+
 it('refreshes both project pages when returning after a workspace move', async () => {
   const source: Project = { id: 'source', name: 'Source', organization_id: 'org', created_at: '', updated_at: '' };
   const target: Project = { ...source, id: 'target', name: 'Target' };

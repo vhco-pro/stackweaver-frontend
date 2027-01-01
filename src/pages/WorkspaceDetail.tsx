@@ -920,7 +920,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
               >
                 <Copy className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
-              {project && <Link className="hover:text-foreground max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center" to={`/app/${orgName}/projects/${encodeURIComponent(project.name)}`}>{project.name}</Link>}
+              {project && <Link className="hover:text-foreground max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center" to={`/app/${orgName}/projects/by-id/${encodeURIComponent(project.id)}`}>{project.name}</Link>}
             </div>
             {isEditingDescription ? (
               <div className="flex items-center gap-2">

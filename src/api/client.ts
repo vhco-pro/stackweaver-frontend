@@ -973,10 +973,11 @@ export const projectsApi = {
       };
       return project;
     }),
-  update: (organizationName: string, projectName: string, data: ProjectSettingsInput) =>
-    apiClient.patch<{ data: JsonApiResource }>(`/organizations/${encodeURIComponent(organizationName)}/projects/${encodeURIComponent(projectName)}`, {
+  update: (projectId: string, data: ProjectSettingsInput) =>
+    apiClient.patch<{ data: JsonApiResource }>(`/projects/${encodeURIComponent(projectId)}`, {
       data: {
         type: 'projects',
+        id: projectId,
         attributes: {
           ...(data.name !== undefined && { name: data.name }),
           ...(data.description !== undefined && { description: data.description }),
@@ -995,8 +996,8 @@ export const projectsApi = {
         },
       },
     }).then(res => projectFromJsonApi(res.data)),
-  delete: (organizationName: string, projectName: string) =>
-    apiClient.delete(`/organizations/${encodeURIComponent(organizationName)}/projects/${encodeURIComponent(projectName)}`),
+  delete: (projectId: string) =>
+    apiClient.delete(`/projects/${encodeURIComponent(projectId)}`),
   // TFE tag bindings: a project's key/value tags (workspaces inherit these).
   getTags: (projectId: string) =>
     apiClient.get<{ data: JsonApiResource[] }>(`/projects/${encodeURIComponent(projectId)}/tag-bindings`).then(res =>

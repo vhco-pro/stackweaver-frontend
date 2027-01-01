@@ -210,8 +210,22 @@ function ProjectPage({ orgName, projectName, projectId }: { orgName?: string; pr
           project={project}
           onUpdated={(updated) => {
             if (updated.name !== project.name) {
-              void navigate(`/app/${orgName}/projects/${encodeURIComponent(updated.name)}`, { replace: true });
-              return;
+              queryClient.removeQueries({ queryKey: ['projectDetail', orgName, project.name], exact: true });
+              if (!projectId) {
+                queryClient.removeQueries({ queryKey: ['projectDetail', orgName, 'by-id', updated.id], exact: true });
+                void navigate(`/app/${orgName}/projects/by-id/${encodeURIComponent(updated.id)}`, { replace: true });
+                return;
+              }
+            } else {
+              const alternateKey = projectId
+                ? ['projectDetail', orgName, updated.name]
+                : ['projectDetail', orgName, 'by-id', updated.id];
+              const alternate = queryClient.getQueryData<typeof projectData>(alternateKey);
+              if (alternate?.project.id === updated.id) {
+                // Discard any read that started before the save, then refresh the other URL's draft source.
+                void queryClient.cancelQueries({ queryKey: alternateKey, exact: true });
+                queryClient.setQueryData(alternateKey, { ...alternate, project: updated });
+              }
             }
             // The dialog starts from this project, so it has the saved one before it can reopen.
             queryClient.setQueryData<typeof projectData>(detailKey, data => data && { ...data, project: updated });

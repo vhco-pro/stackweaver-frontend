@@ -76,13 +76,50 @@ describe('EditProjectDialog', () => {
     await user.clear(screen.getByLabelText('Run timeout (minutes)'));
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => {
-      expect(projectsApi.update).toHaveBeenCalledWith('acme', 'platform', {
+      expect(projectsApi.update).toHaveBeenCalledWith(project.id, {
         name: 'platform', description: 'Shared infra', settings_overwritten: false, run_timeout: 0,
         tofu_run_image_id: '', ansible_run_image_id: '', identity_binding_id: '',
       });
     });
     expect(onUpdated).toHaveBeenCalled();
     expect([templateSettings, launchPools].map(key => client.getQueryState(key)?.isInvalidated)).toEqual([true, true]);
+  });
+
+  it('refreshes the cached project list and workspace project label after a rename', async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+    const renamed = { ...project, name: 'payments' };
+    const listKey = ['projects', 'acme'];
+    const otherListKey = ['projects', 'other'];
+    const workspacesKey = ['workspaces', 'acme', 'fleet'];
+    const otherWorkspacesKey = ['workspaces', 'other', 'fleet'];
+    const workspaceProjectKey = ['workspace-project', project.id];
+    const list = vi.fn().mockResolvedValue([renamed]);
+    client.setQueryData(listKey, [project]);
+    client.setQueryData(otherListKey, []);
+    client.setQueryData(workspacesKey, [{ project_name: project.name }]);
+    client.setQueryData(otherWorkspacesKey, []);
+    client.setQueryData(workspaceProjectKey, project);
+    vi.mocked(projectsApi.update).mockResolvedValue(renamed);
+    const onUpdated = vi.fn();
+    render(
+      <QueryClientProvider client={client}>
+        <EditProjectDialog open onOpenChange={vi.fn()} orgName="acme" project={project} onUpdated={onUpdated} />
+      </QueryClientProvider>,
+    );
+
+    await user.clear(screen.getByRole('textbox', { name: 'Name' }));
+    await user.type(screen.getByRole('textbox', { name: 'Name' }), renamed.name);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => { expect(onUpdated).toHaveBeenCalledWith(renamed); });
+
+    expect.soft(await client.fetchQuery({ queryKey: listKey, queryFn: list })).toEqual([renamed]);
+    expect.soft(await client.fetchQuery({ queryKey: workspaceProjectKey, queryFn: () => renamed })).toEqual(renamed);
+    expect(await client.fetchQuery({
+      queryKey: workspacesKey, queryFn: () => [{ project_name: renamed.name }],
+    })).toEqual([{ project_name: renamed.name }]);
+    expect(client.getQueryState(otherListKey)?.isInvalidated).toBe(false);
+    expect(client.getQueryState(otherWorkspacesKey)?.isInvalidated).toBe(false);
   });
 
   it('refuses a negative timeout or text instead of saving it as inherit', async () => {
@@ -120,7 +157,7 @@ describe('EditProjectDialog', () => {
     await user.clear(field);
     await user.type(field, '2880');
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => { expect(projectsApi.update).toHaveBeenCalledWith('acme', 'platform', expect.objectContaining({ run_timeout: 172800 })); });
+    await waitFor(() => { expect(projectsApi.update).toHaveBeenCalledWith(project.id, expect.objectContaining({ run_timeout: 172800 })); });
     expect(await screen.findByTestId('project-run-timeout-error')).toHaveTextContent(refusal);
     expect(toast.error).not.toHaveBeenCalled();
     expect(onUpdated).not.toHaveBeenCalled();
@@ -130,7 +167,7 @@ describe('EditProjectDialog', () => {
     await user.type(field, '0');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => { expect(onUpdated).toHaveBeenCalledTimes(1); });
-    expect(projectsApi.update).toHaveBeenLastCalledWith('acme', 'platform', expect.objectContaining({ run_timeout: 172800 }));
+    expect(projectsApi.update).toHaveBeenLastCalledWith(project.id, expect.objectContaining({ run_timeout: 172800 }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
@@ -145,7 +182,7 @@ describe('EditProjectDialog', () => {
     await user.type(screen.getByLabelText('Description'), ' two');
     await user.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => { expect(projectsApi.update).toHaveBeenCalledTimes(1); });
-    const sent = vi.mocked(projectsApi.update).mock.calls[0][2];
+    const sent = vi.mocked(projectsApi.update).mock.calls[0][1];
     expect(sent).toMatchObject({ description: 'Shared infra two' });
     expect(sent).not.toHaveProperty('run_timeout');
   });
@@ -162,7 +199,7 @@ describe('EditProjectDialog', () => {
       );
       return { user: userEvent.setup(), onOpenChange };
     }
-    const saved = () => vi.mocked(projectsApi.update).mock.calls[0][2];
+    const saved = () => vi.mocked(projectsApi.update).mock.calls[0][1];
 
     it('shows the saved names one per line and sends what is edited', async () => {
       const { user } = open({ ...project, ansible_image_collections: ['azure.azcollection', 'community.general'] });

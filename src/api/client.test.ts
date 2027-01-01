@@ -674,15 +674,15 @@ describe('projectsApi.update: ansible-image-collections (#1600)', () => {
 
   it('sends the list, an empty one included, and reads it back', async () => {
     const sent = captureRequest(answer({ 'ansible-image-collections': ['azure.azcollection'] }));
-    const project = await projectsApi.update('acme', 'platform', { ansible_image_collections: [] });
-    expect(sent().body).toEqual({ data: { type: 'projects', attributes: { 'ansible-image-collections': [] } } });
+    const project = await projectsApi.update('prj-1', { ansible_image_collections: [] });
+    expect(sent().body).toEqual({ data: { type: 'projects', id: 'prj-1', attributes: { 'ansible-image-collections': [] } } });
     expect(project.ansible_image_collections).toEqual(['azure.azcollection']);
   });
 
   it('tells an API without the setting from an empty list', async () => {
     const sent = captureRequest(answer({}));
-    const project = await projectsApi.update('acme', 'platform', { name: 'platform' });
-    expect(sent().body).toEqual({ data: { type: 'projects', attributes: { name: 'platform' } } });
+    const project = await projectsApi.update('prj-1', { name: 'platform' });
+    expect(sent().body).toEqual({ data: { type: 'projects', id: 'prj-1', attributes: { name: 'platform' } } });
     expect(project.ansible_image_collections).toBeUndefined();
   });
 });

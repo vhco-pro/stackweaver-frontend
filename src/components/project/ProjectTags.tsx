@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { projectsApi } from '@/api/client';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Input } from '@/components/ui/input';
@@ -20,24 +20,29 @@ export function ProjectTags({ projectId, orgName }: { projectId: string; orgName
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState({ key: '', value: '' });
 
-  const { data: tags = [], isLoading, isError, isFetching, refetch } = useQuery({
-    queryKey: ['projectTags', projectId],
+  const tagKey = ['projectTags', projectId];
+  const { data: tags = [], isPending, isError, isFetching, refetch } = useQuery({
+    queryKey: tagKey,
     queryFn: () => projectsApi.getTags(projectId),
     enabled: !!projectId,
   });
 
   const mutation = useMutation({
+    mutationKey: tagKey,
     mutationFn: (next: TagBinding[]) => projectsApi.setTags(projectId, next),
     onError: (error) => { toast.error(error instanceof Error ? error.message : 'Could not save tags'); },
-    onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['projectTags', projectId] });
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['workspaceEffectiveTags'] });
       void queryClient.invalidateQueries({ queryKey: ['workspaces', orgName] });
+      return queryClient.invalidateQueries({ queryKey: tagKey });
     },
   });
+  const isSaving = useIsMutating({ mutationKey: tagKey }) > 0;
+  const editingDisabled = isSaving || isFetching;
 
   const addTag = () => {
     const key = draft.key.trim();
-    if (!key || mutation.isPending) return;
+    if (!key || editingDisabled) return;
     const next = [...tags.filter(t => t.key !== key), { key, value: draft.value.trim() }];
     mutation.mutate(next, { onSuccess: () => {
       setDraft(current => current.key === draft.key && current.value === draft.value ? { key: '', value: '' } : current);
@@ -45,6 +50,7 @@ export function ProjectTags({ projectId, orgName }: { projectId: string; orgName
   };
 
   const removeTag = (key: string) => {
+    if (editingDisabled) return;
     mutation.mutate(tags.filter(t => t.key !== key));
   };
 
@@ -56,7 +62,7 @@ export function ProjectTags({ projectId, orgName }: { projectId: string; orgName
         <span className="text-sm text-muted-foreground">- workspaces in this project inherit these</span>
       </div>
 
-      {isLoading ? (
+      {isPending ? (
         <div className="flex items-center gap-2 text-muted-foreground text-sm"><Loader2 className="h-4 w-4 animate-spin" /> Loading tags…</div>
       ) : isError ? (
         <ReadError message="Could not load tags" retry={() => { void refetch(); }} fetching={isFetching} />
@@ -74,7 +80,7 @@ export function ProjectTags({ projectId, orgName }: { projectId: string; orgName
                   <button
                     type="button"
                     aria-label={`Remove tag ${t.key}`}
-                    disabled={mutation.isPending || isError}
+                    disabled={editingDisabled}
                     onClick={() => { removeTag(t.key); }}
                     className="ml-1 rounded-full p-0.5 hover:bg-red-500/20 transition-colors"
                   >
@@ -108,10 +114,10 @@ export function ProjectTags({ projectId, orgName }: { projectId: string; orgName
               ramp="app" emphasis="secondary"
               type="button"
               onClick={() => { addTag(); }}
-              disabled={!draft.key.trim() || mutation.isPending}
+              disabled={!draft.key.trim() || editingDisabled}
               className="w-auto gap-1.5"
             >
-              {mutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+              {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
               Add tag
             </GradientButton>
           </div>
