@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { workspacesApi } from '@/api/client';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Input } from '@/components/ui/input';
@@ -21,8 +21,9 @@ export function WorkspaceTags({ workspaceId, orgName }: { workspaceId: string; o
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState({ key: '', value: '' });
 
-  const { data: ownTags, isLoading, isError, isFetching, refetch } = useQuery({
-    queryKey: ['workspaceTags', workspaceId],
+  const tagKey = ['workspaceTags', workspaceId];
+  const { data: ownTags, isPending, isError, isFetching, refetch } = useQuery({
+    queryKey: tagKey,
     queryFn: () => workspacesApi.getTags(workspaceId),
     enabled: !!workspaceId,
   });
@@ -36,18 +37,20 @@ export function WorkspaceTags({ workspaceId, orgName }: { workspaceId: string; o
   const tags = ownTags ?? [];
 
   const mutation = useMutation({
+    mutationKey: tagKey,
     mutationFn: (next: TagBinding[]) => workspacesApi.setTags(workspaceId, next),
     onError: (error) => { toast.error(error instanceof Error ? error.message : 'Could not save tags'); },
-    onSuccess: savedTags => {
-      queryClient.setQueryData(['workspaceTags', workspaceId], savedTags);
+    onSuccess: savedTags => { queryClient.setQueryData(tagKey, savedTags); },
+    onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: ['workspaces', orgName] });
       return Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['workspaceTags', workspaceId] }),
+        queryClient.invalidateQueries({ queryKey: tagKey }),
         queryClient.invalidateQueries({ queryKey: ['workspaceEffectiveTags', workspaceId] }),
       ]);
     },
   });
-  const editsDisabled = mutation.isPending || isError;
+  const isSaving = useIsMutating({ mutationKey: tagKey }) > 0;
+  const editingDisabled = isSaving || isFetching || isError;
 
   // Inherited = keys present in the effective set but not in the workspace's own bindings.
   const ownKeys = new Set(tags.map(t => t.key));
@@ -55,7 +58,7 @@ export function WorkspaceTags({ workspaceId, orgName }: { workspaceId: string; o
 
   const addTag = () => {
     const key = draft.key.trim();
-    if (!key || editsDisabled) return;
+    if (!key || editingDisabled) return;
     const next = [...tags.filter(t => t.key !== key), { key, value: draft.value.trim() }];
     mutation.mutate(next, { onSuccess: () => {
       setDraft(current => current.key === draft.key && current.value === draft.value ? { key: '', value: '' } : current);
@@ -63,6 +66,7 @@ export function WorkspaceTags({ workspaceId, orgName }: { workspaceId: string; o
   };
 
   const removeTag = (key: string) => {
+    if (editingDisabled) return;
     mutation.mutate(tags.filter(t => t.key !== key));
   };
 
@@ -79,7 +83,7 @@ export function WorkspaceTags({ workspaceId, orgName }: { workspaceId: string; o
         {isError && (
           <ReadError message="Could not load tags" retry={() => { void refetch(); }} fetching={isFetching} />
         )}
-        {isLoading ? (
+        {isPending ? (
           <div className="flex items-center gap-2 text-muted-foreground text-sm"><Loader2 className="h-4 w-4 animate-spin" /> Loading tags…</div>
         ) : ownTags !== undefined && (
           <>
@@ -95,7 +99,7 @@ export function WorkspaceTags({ workspaceId, orgName }: { workspaceId: string; o
                     <button
                       type="button"
                       aria-label={`Remove tag ${t.key}`}
-                      disabled={editsDisabled}
+                      disabled={editingDisabled}
                       onClick={() => { removeTag(t.key); }}
                       className="ml-1 rounded-full p-0.5 hover:bg-red-500/20 transition-colors"
                     >
@@ -129,10 +133,10 @@ export function WorkspaceTags({ workspaceId, orgName }: { workspaceId: string; o
                 ramp="app" emphasis="secondary"
                 type="button"
                 onClick={() => { addTag(); }}
-                disabled={!draft.key.trim() || editsDisabled}
+                disabled={!draft.key.trim() || editingDisabled}
                 className="w-auto gap-1.5"
               >
-                {mutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
                 Add tag
               </GradientButton>
             </div>
@@ -141,7 +145,7 @@ export function WorkspaceTags({ workspaceId, orgName }: { workspaceId: string; o
       </div>
 
       {/* Inherited tags - read-only, only shown when the project contributes tags */}
-      {!isLoading && inherited.length > 0 && (
+      {!isPending && !isError && inherited.length > 0 && (
         <div className="rounded-2xl border border-white/10 bg-white/5 dark:bg-black/10 backdrop-blur-sm p-6">
           <div className="flex items-center gap-2 mb-1">
             <Layers className="h-5 w-5 text-muted-foreground" />

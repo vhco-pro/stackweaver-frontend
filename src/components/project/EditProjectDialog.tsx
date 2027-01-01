@@ -93,7 +93,7 @@ function EditProjectForm({ orgName, project, onOpenChange, onUpdated }: Omit<Edi
 
   const save = useMutation({
     mutationFn: () => {
-      return projectsApi.update(orgName, project.name, {
+      return projectsApi.update(project.id, {
         name: name.trim(),
         description: description.trim(),
         ...(mode === INHERIT_MODE
@@ -112,6 +112,9 @@ function EditProjectForm({ orgName, project, onOpenChange, onUpdated }: Omit<Edi
       });
     },
     onSuccess: (updated: Project) => {
+      void queryClient.invalidateQueries({ queryKey: ['projects', orgName] });
+      void queryClient.invalidateQueries({ queryKey: ['workspace-project', project.id] });
+      void queryClient.invalidateQueries({ queryKey: ['workspaces', orgName] });
       void queryClient.invalidateQueries({ queryKey: ['effectiveSettings'] });
       void queryClient.invalidateQueries({ queryKey: ['ansibleLaunchPools'] });
       toast.success('Project updated');

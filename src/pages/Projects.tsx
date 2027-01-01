@@ -68,14 +68,12 @@ export default function Projects() {
         name: formData.name.trim(),
         description: formData.description.trim() || undefined,
       });
+      queryClient.removeQueries({ queryKey: ['projectDetail', orgName, newProject.name], exact: true });
       toast.success('Project created successfully');
       setCreateDialogOpen(false);
       setFormData({ name: '', description: '' });
       void refetchProjects();
-      // Navigate to the new project
-      if (orgName) {
-        void Promise.resolve(navigate(`/app/${orgName}/projects/${newProject.name}`));
-      }
+      void navigate(`/app/${orgName}/projects/by-id/${encodeURIComponent(newProject.id)}`);
     } catch (err: unknown) {
       let errorMessage = 'Failed to create project';
       if (err && typeof err === 'object') {
@@ -98,7 +96,7 @@ export default function Projects() {
 
     setDeleting(true);
     try {
-      await projectsApi.delete(orgName, projectToDelete.name);
+      await projectsApi.delete(projectToDelete.id);
       void queryClient.invalidateQueries({ queryKey: ['deleted-resources', orgName] });
       void queryClient.invalidateQueries({ queryKey: ['workspaces', orgName] });
       toast.success('Project deleted successfully');
@@ -274,7 +272,7 @@ export default function Projects() {
             <Surface key={project.id} variant="glass" glow="purple" interactive="lift-border" className="group relative flex flex-col overflow-hidden p-6">
               <Link
                 className="flex flex-1 flex-col rounded-xl after:absolute after:inset-0 focus-visible:outline-hidden focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
-                to={`/app/${orgName}/projects/${project.name}`}
+                to={`/app/${orgName}/projects/by-id/${encodeURIComponent(project.id)}`}
               >
                 <div className="flex items-start justify-between mb-4 pr-12">
                   <div className="flex items-center space-x-3 flex-1 min-w-0">
