@@ -43,6 +43,7 @@ export const SWEPT_PAGES: string[] = [
   'pages/Settings/GitCredentials.tsx',
   'pages/Settings/Notifications.tsx',
   'pages/Settings/OIDCConfigurations.tsx',
+  'pages/Settings/Storage.tsx',
   'pages/Settings/Organization.tsx',
   'pages/Settings/OrganizationTokenSettings.tsx',
   'pages/Settings/PersonalAccessTokens.tsx',

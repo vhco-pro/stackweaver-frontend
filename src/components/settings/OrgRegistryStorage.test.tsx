@@ -9,6 +9,7 @@ import { deletedResourcesApi, organizationsApi, platformSettingsApi, registrySto
 import OrganizationSettings from '@/pages/Settings/Organization';
 
 vi.mock('@/api/client', () => ({
+  storageApi: { get: vi.fn().mockRejectedValue(Object.assign(new Error('not found'), { status: 404 })) },
   organizationsApi: { get: vi.fn(), updateRegistryStorageLimit: vi.fn() },
   platformSettingsApi: { get: vi.fn() },
   registryStorageApi: { get: vi.fn() },

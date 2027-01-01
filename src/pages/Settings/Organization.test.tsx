@@ -10,10 +10,13 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { deletedResourcesApi, organizationsApi, permissionsApi, terraformVersionsApi, type EffectivePermissions, type Organization, type TerraformVersionResource } from '@/api/client';
+import { deletedResourcesApi, organizationsApi, permissionsApi, registryStorageApi, storageApi, terraformVersionsApi, type EffectivePermissions, type Organization, type OrganizationStorageUsage, type TerraformVersionResource } from '@/api/client';
 import OrganizationSettings from './Organization';
 
 vi.mock('@/api/client', () => ({
+  storageApi: { get: vi.fn().mockRejectedValue(Object.assign(new Error('not found'), { status: 404 })) },
+  registryStorageApi: { get: vi.fn().mockImplementation(() => new Promise(() => {})) },
+  platformSettingsApi: { get: vi.fn().mockImplementation(() => new Promise(() => {})) },
   organizationsApi: { get: vi.fn(), update: vi.fn() },
   deletedResourcesApi: { list: vi.fn(), restore: vi.fn(), purge: vi.fn() },
   terraformVersionsApi: { listEnabled: vi.fn() },
@@ -55,8 +58,8 @@ const baseOrg: Organization = {
 let storedDefault = '';
 
 function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } });
+  render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/app/acme/settings/organization']}>
         <Routes>
@@ -65,6 +68,7 @@ function renderPage() {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 function ownerIs(owner: boolean) {
@@ -82,6 +86,77 @@ beforeAll(() => {
   Element.prototype.setPointerCapture = () => undefined;
   Element.prototype.releasePointerCapture = () => undefined;
   Element.prototype.scrollIntoView = () => undefined;
+});
+
+describe('Organization settings: legacy storage controls', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    ownerIs(true);
+    vi.mocked(organizationsApi.get).mockResolvedValue({ ...baseOrg, registry_storage_limit: 0 });
+    vi.mocked(terraformVersionsApi.listEnabled).mockResolvedValue({ data: [] });
+  });
+
+  it('keeps the legacy controls available while the storage request is pending', async () => {
+    vi.mocked(storageApi.get).mockImplementationOnce(() => new Promise(() => {}));
+    renderPage();
+
+    await screen.findByText('Run Defaults');
+    expect(screen.getByLabelText('Cache size limit (GiB)')).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Registry Storage' })).toBeVisible();
+    expect(registryStorageApi.get).toHaveBeenCalledWith('acme');
+  });
+
+  it('shows the legacy controls when the storage endpoint returns 404', async () => {
+    renderPage();
+
+    expect(await screen.findByLabelText('Cache size limit (GiB)')).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Registry Storage' })).toBeVisible();
+    expect(registryStorageApi.get).toHaveBeenCalledWith('acme');
+  });
+
+  it('keeps the legacy controls available when the storage request fails', async () => {
+    const unavailable = Object.assign(new Error('unavailable'), { status: 503 });
+    vi.mocked(storageApi.get)
+      .mockRejectedValueOnce(unavailable)
+      .mockRejectedValueOnce(unavailable)
+      .mockRejectedValueOnce(unavailable);
+    const client = renderPage();
+
+    await screen.findByText('Run Defaults');
+    await waitFor(() => {
+      expect(client.getQueryState(['organization-storage', 'acme'])?.status).toBe('error');
+    });
+    expect(screen.getByLabelText('Cache size limit (GiB)')).toBeVisible();
+    expect(screen.getByRole('region', { name: 'Registry Storage' })).toBeVisible();
+    expect(registryStorageApi.get).toHaveBeenCalledWith('acme');
+  });
+
+  it.each(['Cache size limit (GiB)', 'Storage limit (GiB)'])(
+    'keeps the %s draft when the storage read succeeds',
+    async (label) => {
+      let resolveStorage!: (usage: OrganizationStorageUsage) => void;
+      const read = new Promise<OrganizationStorageUsage>((resolve) => { resolveStorage = resolve; });
+      vi.mocked(storageApi.get).mockReturnValueOnce(read);
+      renderPage();
+      const user = userEvent.setup();
+      const field = await screen.findByLabelText(label, { exact: true });
+      await user.type(field, '2');
+
+      resolveStorage({
+        'state-bytes': 0, 'configuration-bytes': 0, 'logs-bytes': 0, 'artifacts-bytes': 0,
+        'cache-bytes': 0, 'registry-bytes': 0, 'total-bytes': 0, 'measured-at': null,
+        complete: false, 'unsized-count': 0, 'storage-quota': null, 'storage-quota-level': 'none',
+        'over-quota': false, 'cache-size-limit': null, 'registry-storage-limit': 0,
+      });
+
+      const other = label === 'Cache size limit (GiB)' ? 'Storage limit (GiB)' : 'Cache size limit (GiB)';
+      await waitFor(() => { expect(screen.queryByLabelText(other, { exact: true })).not.toBeInTheDocument(); });
+      expect(field).toBeVisible();
+      expect(field).toHaveValue(label === 'Cache size limit (GiB)' ? 2 : '2');
+      await user.clear(field);
+      expect(field).not.toBeInTheDocument();
+    },
+  );
 });
 
 describe('Organization settings: default OpenTofu version', () => {

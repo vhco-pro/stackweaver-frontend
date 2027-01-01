@@ -75,6 +75,7 @@
   {"path": "/app/:orgName/settings/runners/:runnerId","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout"},{"name": "RunnerDetail"}]},
   {"path": "/app/:orgName/settings/ansible-config","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout"},{"name": "AnsibleConfiguration"}]},
   {"path": "/app/:orgName/settings/organization","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout"},{"name": "OrganizationSettings"}]},
+  {"path": "/app/:orgName/settings/storage","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout"},{"name": "OrganizationStorage"}]},
   {"path": "/app/:orgName/settings/usage","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout"},{"name": "OrganizationUsage"}]},
   {"path": "/app/:orgName/ansible/inventories","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout","width": "wide"},{"name": "AnsibleInventories"}]},
   {"path": "/app/:orgName/ansible/inventories/:inventoryId","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout"},{"name": "AnsibleInventoryDetail"}]},

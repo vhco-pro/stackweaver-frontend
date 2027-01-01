@@ -12,6 +12,7 @@ import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { RecentlyDeletedOrganizations } from '@/components/settings/RecentlyDeleted';
+import { formatBytes } from '@/lib/runPlacement';
 import { OrganizationLimitsDialog } from '@/components/platform/OrganizationLimitsDialog';
 import { PlatformNotFound } from '@/components/platform/PlatformNotFound';
 import { isNotFound, retryUnlessNotFound } from '@/components/platform/notFound';
@@ -53,6 +54,7 @@ export default function PlatformOrganizations() {
     retry: retryUnlessNotFound,
   });
   const organizations = data?.data ?? [];
+  const showStorage = organizations.some((org) => org.storage_total_bytes !== undefined);
   const totalPages = data?.pagination?.['total-pages'] ?? 1;
   const totalCount = data?.pagination?.['total-count'] ?? 0;
 
@@ -183,6 +185,7 @@ export default function PlatformOrganizations() {
                     <th scope="col" className="px-4 py-3 font-medium">Admin email</th>
                     <th scope="col" className="px-4 py-3 font-medium text-right">Members</th>
                     <th scope="col" className="px-4 py-3 font-medium text-right">Workspaces</th>
+                    {showStorage && <th scope="col" className="px-4 py-3 font-medium text-right">Storage</th>}
                     <th scope="col" className="px-4 py-3 font-medium">Created</th>
                     <th scope="col" className="px-4 py-3 font-medium"><span className="sr-only">Access</span></th>
                   </tr>
@@ -207,6 +210,12 @@ export default function PlatformOrganizations() {
                           <td className="px-4 py-3 text-muted-foreground">{org.notification_email || 'Not set'}</td>
                           <td className="px-4 py-3 text-right tabular-nums">{org.member_count}</td>
                           <td className="px-4 py-3 text-right tabular-nums">{org.workspace_count}</td>
+                          {showStorage && (
+                            <td className="px-4 py-3 text-right tabular-nums whitespace-nowrap">
+                              {org.storage_total_bytes == null ? 'Not measured' : formatBytes(org.storage_total_bytes)}
+                              {org.storage_over_quota && <span className="block text-xs font-medium text-destructive">Over quota</span>}
+                            </td>
+                          )}
                           <td className="px-4 py-3 text-muted-foreground">{formatDate(org.created_at)}</td>
                           <td className="px-4 py-3">
                             <div className="flex items-center justify-end gap-2 whitespace-nowrap">
@@ -227,7 +236,7 @@ export default function PlatformOrganizations() {
                                   </DropdownMenuTrigger>
                                   <DropdownMenuContent align="end">
                                     <DropdownMenuItem onSelect={() => { setEditing(org); }}>
-                                      {org.hosted_placement_group !== undefined ? 'Edit limits' : 'Set registry storage limit'}
+                                      {org.hosted_placement_group !== undefined || org.storage_quota !== undefined ? 'Edit limits' : 'Set registry storage limit'}
                                     </DropdownMenuItem>
                                   </DropdownMenuContent>
                                 </DropdownMenu>
@@ -237,7 +246,7 @@ export default function PlatformOrganizations() {
                         </tr>
                         {usageId && expandedUsage === usageKey && (
                           <tr className={cn('border-b last:border-0', glassDivider)}>
-                            <td colSpan={6} className="p-2 sm:p-4">
+                            <td colSpan={showStorage ? 7 : 6} className="p-2 sm:p-4">
                               {/* The table scrolls sideways on a phone; the summary keeps to the part in view. */}
                               <div className="sticky left-2 w-[calc(100cqw-1rem)] sm:left-4 sm:w-[calc(100cqw-2rem)]"><OrganizationUsage id={usageId} /></div>
                             </td>

@@ -2,22 +2,24 @@
 
 import { Link, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Box, User, Bell, Shield, Key, Globe, ArrowRight, GitBranch, Layers, Monitor, KeyRound, KeySquare, Webhook, Users, Cpu, Server, ChartColumn, FileKey, FileText, Tag, Cloud, ClipboardList, Zap, Building2, ShieldCheck, FolderKey, Settings as SettingsIcon, type LucideIcon } from 'lucide-react';
+import { Box, User, Bell, Shield, Key, Globe, ArrowRight, GitBranch, Layers, Monitor, KeyRound, KeySquare, Webhook, Users, Cpu, Server, ChartColumn, FileKey, FileText, Tag, Cloud, ClipboardList, Zap, Building2, Database, ShieldCheck, FolderKey, Settings as SettingsIcon, type LucideIcon } from 'lucide-react';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Surface } from '@/components/ui/surface';
+import { isNotFound } from '@/components/platform/notFound';
 import { usePermissions } from '@/hooks/usePermissions';
 import { useCredentialTypes } from '@/hooks/useCredentialTypes';
 import { useCanManageGitCredentials } from '@/hooks/useGitCredentials';
 import { usePlatformAdmin } from '@/hooks/usePlatformAdmin';
 import { cn } from '@/lib/utils';
 import { usageSummaryQuery } from '@/lib/usageQueries';
+import { storageQuery } from '@/lib/storageQueries';
 import { useAuth } from '@/contexts/AuthContext';
 import { agentPoolsApi, organizationMembershipsApi } from '@/api/client';
 
 interface SettingsSection {
   /** A stable identifier for the cards whose access is checked: never the display title. */
-  key?: 'users-teams' | 'agent-pools' | 'launchers' | 'change-requests' | 'run-tasks' | 'git-credentials' | 'credential-types' | 'usage';
+  key?: 'users-teams' | 'agent-pools' | 'launchers' | 'change-requests' | 'run-tasks' | 'git-credentials' | 'credential-types' | 'usage' | 'storage';
   title: string;
   description: string;
   icon: LucideIcon;
@@ -106,6 +108,14 @@ const orgSettingsSections: SettingsSection[] = [
     icon: Building2,
     gradient: 'from-indigo-500 to-purple-500',
     path: '/app/:orgName/settings/organization',
+  },
+  {
+    key: 'storage',
+    title: 'Storage',
+    description: 'View organization storage, quota and limits',
+    icon: Database,
+    gradient: 'from-indigo-500 to-purple-500',
+    path: '/app/:orgName/settings/storage',
   },
   {
     key: 'usage',
@@ -280,6 +290,8 @@ export default function Settings() {
   const isOrgSettings = !!orgName;
   const { data: usage, isError: usageUnavailable } = useQuery(usageSummaryQuery('organization', orgName ?? ''));
 
+  const storage = useQuery(storageQuery(orgName ?? ''));
+
   // Change requests gate on org:manage-workspaces, matching the backend. Read from the effective
   // permissions hook rather than adding another 403 probe like the queries below: the hook already
   // fetches the whole permission map in one call, and the probes predate it.
@@ -340,6 +352,7 @@ export default function Settings() {
             case 'run-tasks': return canManageWorkspaces || permissions?.['org:manage-run-tasks'] === true;
             case 'git-credentials': return canManageGitCredentials;
             case 'credential-types': return !!credentialTypes;
+            case 'storage': return !!storage.data && !isNotFound(storage.error);
             case 'usage': return !!usage && !usageUnavailable;
             default: return true;
           }

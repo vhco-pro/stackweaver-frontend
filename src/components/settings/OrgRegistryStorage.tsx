@@ -14,18 +14,26 @@ import { formatBytes, parseRegistryStorageLimit } from '@/lib/runPlacement';
 import { Surface } from '@/components/ui/surface';
 import { toast } from '@/lib/toast';
 
-export function OrgRegistryStorage({ orgName, limit, canEdit }: { orgName: string; limit: number; canEdit: boolean }) {
+export function OrgRegistryStorage({ orgName, limit, canEdit, visible = true }: {
+  orgName: string;
+  limit: number;
+  canEdit: boolean;
+  visible?: boolean;
+}) {
   const client = useQueryClient();
   const [draft, setDraft] = useState<string>();
-  const value = draft ?? (limit > 0 ? String(limit / 1024 ** 3) : '');
+  const savedValue = limit > 0 ? String(limit / 1024 ** 3) : '';
+  const value = draft ?? savedValue;
   const { bytes, error: validation } = parseRegistryStorageLimit(value);
+  const show = visible || (canEdit && draft !== undefined);
   const storageKey = ['registry-storage', orgName];
   const usage = useQuery({
     queryKey: storageKey,
     queryFn: () => registryStorageApi.get(orgName),
+    enabled: show,
     refetchInterval: (query) => query.state.data?.removingBytes ? 30_000 : false,
   });
-  const platform = useQuery({ queryKey: ['platformSettings'], queryFn: () => platformSettingsApi.get() });
+  const platform = useQuery({ queryKey: ['platformSettings'], queryFn: () => platformSettingsApi.get(), enabled: show });
   const deploymentLimit = platform.data?.deployment.registry_storage_limit;
 
   const save = useMutation({
@@ -35,12 +43,15 @@ export function OrgRegistryStorage({ orgName, limit, canEdit }: { orgName: strin
       setDraft(undefined);
       await Promise.all([
         client.invalidateQueries({ queryKey: storageKey }),
+        client.invalidateQueries({ queryKey: ['organization-storage', orgName] }),
         client.invalidateQueries({ queryKey: ['organization', orgName] }),
       ]);
       toast.success('Registry storage limit saved');
     },
   });
   const error = validation ?? (save.error ? save.error.message : undefined);
+
+  if (!show) return null;
 
   return (
     <Surface variant="glass" role="region" aria-labelledby="registry-storage-heading">
@@ -91,7 +102,11 @@ export function OrgRegistryStorage({ orgName, limit, canEdit }: { orgName: strin
               <Input
                 inputMode="decimal"
                 value={value}
-                onChange={(event) => { setDraft(event.target.value); save.reset(); }}
+                onChange={(event) => {
+                  const next = event.target.value;
+                  setDraft(next === savedValue ? undefined : next);
+                  save.reset();
+                }}
                 placeholder={deploymentLimit === undefined ? 'Deployment default' : formatBytes(deploymentLimit)}
                 disabled={save.isPending}
               />

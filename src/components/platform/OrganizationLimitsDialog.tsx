@@ -10,7 +10,7 @@ import { Field, FieldError } from '@/components/ui/field';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { parseRegistryStorageLimit } from '@/lib/runPlacement';
+import { formatBytes, parseGiB, parseRegistryStorageLimit } from '@/lib/runPlacement';
 import { toast } from '@/lib/toast';
 import { isNotFound } from './notFound';
 
@@ -58,6 +58,12 @@ export function OrganizationLimitsDialog({ organization, onClose }: { organizati
   const client = useQueryClient();
   const name = organization.name;
   const showHostedSettings = organization.hosted_placement_group !== undefined;
+  const showQuota = organization.storage_quota !== undefined;
+  const showLimits = showHostedSettings || showQuota;
+  const storedQuota = organization.storage_quota;
+  const smallQuota = storedQuota != null && storedQuota > 0 && storedQuota < 0.001 * GIB;
+  const initialQuota = storedQuota == null || smallQuota ? '' : formatGiB(storedQuota);
+  const [quotaEdit, setQuotaEdit] = useState<string>();
   const storedRegistry = organization.registry_storage_limit ?? 0;
   const storedCache = organization.cache_size_limit ?? 0;
   const smallCache = storedCache > 0 && storedCache < 0.001 * GIB;
@@ -73,9 +79,13 @@ export function OrganizationLimitsDialog({ organization, onClose }: { organizati
   const { data: platform } = useQuery({
     queryKey: ['platformSettings'],
     queryFn: () => platformSettingsApi.get(),
-    enabled: showHostedSettings,
+    enabled: showLimits,
   });
   const deployment = platform?.deployment;
+  const deploymentQuota = deployment?.storage_quota;
+  const quotaPlaceholder = deploymentQuota === undefined ? undefined
+    : deploymentQuota === 0 ? 'No default quota'
+    : deploymentQuota < 0.001 * GIB ? formatBytes(deploymentQuota) : formatGiB(deploymentQuota);
 
   const registry = registryText !== initialRegistry ? parseRegistryStorageLimit(registryText) : undefined;
   const cache = cacheEdit !== undefined && (smallCache || cacheEdit !== initialCache)
@@ -83,7 +93,16 @@ export function OrganizationLimitsDialog({ organization, onClose }: { organizati
   const jobsValue = jobs.trim() === '' ? null : Number(jobs);
   const jobsError = jobsValue !== null && (!Number.isSafeInteger(jobsValue) || jobsValue < 0)
     ? 'Enter a whole number of zero or more.' : undefined;
+  const quotaText = quotaEdit ?? initialQuota;
+  const quotaChanged = showQuota && quotaEdit !== undefined && (smallQuota || quotaEdit !== initialQuota);
+  const quota = quotaChanged && quotaText.trim() !== '' ? parseGiB(quotaText) : undefined;
+  const quotaError = quota?.error ?? (quota?.bytes !== undefined && !Number.isSafeInteger(quota.bytes)
+    ? 'Enter a smaller size.' : quota?.bytes === 0 && Number(quotaText) !== 0 ? 'Enter at least one byte or enter 0 for no quota.' : undefined);
   const changes: AdminOrganizationLimits = {};
+  if (quotaChanged && !quotaError) {
+    const value = quota?.bytes ?? null;
+    if (value !== organization.storage_quota) changes.storageQuota = value;
+  }
   if (registry?.bytes !== undefined && registry.bytes !== storedRegistry) changes.registryStorageLimit = registry.bytes;
   if (showHostedSettings) {
     if (jobs !== initialJobs) changes.hostedMaxConcurrentJobs = jobsValue;
@@ -99,14 +118,15 @@ export function OrganizationLimitsDialog({ organization, onClose }: { organizati
         client.invalidateQueries({ queryKey: ['orgSettings', name] }),
         client.invalidateQueries({ queryKey: ['organization', name] }),
         client.invalidateQueries({ queryKey: ['registry-storage', name] }),
+        client.invalidateQueries({ queryKey: ['organization-storage', name] }),
         client.invalidateQueries({ queryKey: ['hostedCapacity', name] }),
         client.invalidateQueries({ queryKey: ['adminHostedCapacity', name] }),
       ]);
       onClose();
-      toast.success(showHostedSettings ? 'Organization limits saved' : 'Registry storage limit saved');
+      toast.success(showLimits ? 'Organization limits saved' : 'Registry storage limit saved');
     },
   });
-  const canSave = !registry?.error && !cache?.error && !jobsError && Object.keys(changes).length > 0 && !save.isPending;
+  const canSave = !registry?.error && !cache?.error && !quotaError && !jobsError && Object.keys(changes).length > 0 && !save.isPending;
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !save.isPending) onClose(); }}>
@@ -116,17 +136,19 @@ export function OrganizationLimitsDialog({ organization, onClose }: { organizati
           if (canSave) save.mutate(changes);
         }}>
           <DialogHeader>
-            <DialogTitle>{showHostedSettings ? 'Limits' : 'Registry storage limit'} for {name}</DialogTitle>
+            <DialogTitle>{showLimits ? 'Limits' : 'Registry storage limit'} for {name}</DialogTitle>
             <DialogDescription>
-              {showHostedSettings
+              {showQuota
+                ? 'Manage the storage quota and other limits for this organization.'
+                : showHostedSettings
                 ? 'Manage hosted capacity, cache and registry storage for this organization.'
                 : 'Set how much storage this organization can use for registry files.'}
             </DialogDescription>
           </DialogHeader>
           <Field
-            label={showHostedSettings ? 'Registry storage limit (GiB)' : 'Storage limit (GiB)'}
+            label={showLimits ? 'Registry storage limit (GiB)' : 'Storage limit (GiB)'}
             hint="Leave empty to use the deployment default."
-            error={registry?.error ?? (!showHostedSettings ? save.error?.message : undefined)}
+            error={registry?.error ?? (!showLimits ? save.error?.message : undefined)}
           >
             <Input
               inputMode="decimal"
@@ -135,6 +157,30 @@ export function OrganizationLimitsDialog({ organization, onClose }: { organizati
               disabled={save.isPending}
             />
           </Field>
+          {showQuota && (
+            <>
+              <Field
+                label="Storage quota (GiB)"
+                hint={smallQuota && quotaEdit === undefined
+                  ? `Current quota is ${storedQuota.toLocaleString()} ${storedQuota === 1 ? 'byte' : 'bytes'}.`
+                  : 'Leave empty for the deployment default. Enter 0 for no quota.'}
+                error={quotaError}
+              >
+                <Input
+                  inputMode="decimal"
+                  value={quotaText}
+                  placeholder={quotaPlaceholder}
+                  onChange={(event) => { setQuotaEdit(event.target.value); save.reset(); }}
+                  disabled={save.isPending}
+                />
+              </Field>
+              {smallQuota && quotaEdit === undefined && (
+                <Button type="button" variant="outline" size="sm" disabled={save.isPending} onClick={() => { setQuotaEdit(''); save.reset(); }}>
+                  Use default storage quota
+                </Button>
+              )}
+            </>
+          )}
           {showHostedSettings && (
             <>
               <section className="space-y-3">
@@ -174,13 +220,13 @@ export function OrganizationLimitsDialog({ organization, onClose }: { organizati
                   Use deployment default
                 </Button>
               )}
-              {save.error && <FieldError>{save.error.message}</FieldError>}
             </>
           )}
+          {showLimits && save.error && <FieldError>{save.error.message}</FieldError>}
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={save.isPending}>Cancel</Button>
             <GradientButton ramp="app" type="submit" className="w-auto" disabled={!canSave}>
-              {showHostedSettings ? 'Save limits' : 'Save storage limit'}
+              {showLimits ? 'Save limits' : 'Save storage limit'}
             </GradientButton>
           </DialogFooter>
         </form>
