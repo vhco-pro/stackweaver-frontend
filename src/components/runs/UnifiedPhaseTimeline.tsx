@@ -140,7 +140,7 @@ export function UnifiedPhaseTimeline({
     if ((canceled || discarded) && !plannedAt) return true;
     // An error before any apply shows in the plan phase, so it opens there.
     if (errored) return !applyStarted;
-    return ['pending', 'planning', 'planned', 'post_plan_completed', 'planned_and_finished'].includes(run.status);
+    return ['pending', 'planning', 'planned', 'planned_and_saved', 'post_plan_completed', 'planned_and_finished'].includes(run.status);
   };
 
   // Determine default expansion for Apply Phase
@@ -156,15 +156,13 @@ export function UnifiedPhaseTimeline({
 
   // Render action buttons for plan-and-apply and destroy runs
   const renderActionButtons = () => {
-    // canApply follows the run's actions.is-confirmable: `planned`, or `post_plan_completed` when a
-    // post-plan task stage exists.
-    if ((run.operation !== 'plan-and-apply' && run.operation !== 'destroy') || !canApply) {
+    if ((run.operation !== 'plan-and-apply' && run.operation !== 'destroy') || (!canApply && !canDiscard)) {
       return null;
     }
 
     return (
       <div ref={actionButtonsRef} className="flex flex-wrap items-center gap-2 sm:gap-3 py-4">
-        {onApplyClick && (
+        {canApply && onApplyClick && (
           <button
             onClick={onApplyClick}
             disabled={applying}
@@ -184,7 +182,7 @@ export function UnifiedPhaseTimeline({
                 <svg className="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5 13l4 4L19 7" />
                 </svg>
-                {run.operation === 'destroy' ? 'Confirm Destroy' : 'Apply Plan'}
+                {run.operation === 'destroy' ? 'Confirm Destroy' : run.status === 'planned_and_saved' ? 'Confirm & apply' : 'Apply Plan'}
               </>
             )}
           </button>

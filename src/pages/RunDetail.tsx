@@ -47,7 +47,7 @@ import {
 } from 'lucide-react';
 import { StatusBadge } from '@/components/runs/StatusBadge';
 import { computeDisplayStatus } from '@/utils/runStatus';
-import { apiErrorDetail } from '@/lib/apiError';
+import { apiErrorDetail, hasStatus } from '@/lib/apiError';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { dangerOutline } from '@/lib/surfaces';
@@ -86,6 +86,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
   const [applying, setApplying] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [applyDialogOpen, setApplyDialogOpen] = useState(false);
+  const [blockingRunID, setBlockingRunID] = useState<string>();
   const [discardDialogOpen, setDiscardDialogOpen] = useState(false);
   const [openRawApply, setOpenRawApply] = useState(false);
   const runStatusRef = useRef<string | null>(null);
@@ -413,12 +414,12 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
   // predicate the plan's completion used, so the button does not second-guess it.
   const canApply = run.actions?.['is-confirmable'] === true && run.permissions?.['can-apply'] === true;
   const confirmable = run.actions?.['is-confirmable'] === true;
+  const savedPlan = run.status === 'planned_and_saved';
   const showStatusDetail = run.status_detail && (confirmable || run.status === 'discarded');
-  const planDeadline = run.status_detail !== undefined && (confirmable || run.status === 'post_plan_running')
-    ? run.plan_expires_at : undefined;
+  const planDeadline = savedPlan || confirmable || run.status === 'post_plan_running' ? run.plan_expires_at : undefined;
 
-  // Discarding is offered beside the confirmation, for a plan the caller decides not to apply.
-  const canDiscard = run.actions?.['is-confirmable'] === true
+  // Saved plans can be discarded even before the API supports confirming them.
+  const canDiscard = (savedPlan || confirmable)
     && run.actions?.['is-discardable'] === true
     && run.permissions?.['can-discard'] === true;
 
@@ -431,6 +432,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
     if (!run || !id || applying) return;
 
     setApplyDialogOpen(false);
+    setBlockingRunID(undefined);
     setApplying(true);
     setIsApplyStarting(true); // Mark that apply is starting
 
@@ -456,6 +458,10 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
         setApplying(false);
       })
       .catch((err: unknown) => {
+        if (savedPlan && hasStatus(err, 409) && 'errorMeta' in err && err.errorMeta && typeof err.errorMeta === 'object'
+          && 'blocking-run-id' in err.errorMeta && typeof err.errorMeta['blocking-run-id'] === 'string') {
+          setBlockingRunID(err.errorMeta['blocking-run-id']);
+        }
         console.error('Applying run:', err);
         toast.error(apiErrorDetail(err, 'Could not apply run'));
         refetchRun();
@@ -671,11 +677,24 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
         {!run.plan_only && run.operation !== 'plan-only' && run.workspace_id && (
           <KeptStateNotice runId={run.id} workspaceId={run.workspace_id} settled={runSettled} />
         )}
-        {(showStatusDetail || planDeadline) && (
+        {(savedPlan || showStatusDetail || planDeadline) && (
           <Surface className="space-y-1 px-4 py-3 text-sm" role="status">
+            {savedPlan && <p>This saved plan leaves the workspace free until you confirm it.</p>}
             {showStatusDetail && <p>{run.status_detail}</p>}
             {planDeadline && (
               <p>Plan expires <time dateTime={planDeadline}>{new Date(planDeadline).toLocaleString()}</time>.</p>
+            )}
+            {savedPlan && blockingRunID && orgName && workspaceName && (
+              <p>
+                Waiting for{' '}
+                <Link
+                  className="underline"
+                  to={`/app/${encodeURIComponent(orgName)}/workspaces/${encodeURIComponent(workspaceName)}/runs/${encodeURIComponent(blockingRunID)}`}
+                >
+                  {blockingRunID}
+                </Link>{' '}
+                to finish before you can confirm.
+              </p>
             )}
           </Surface>
         )}
@@ -881,7 +900,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
                     Applying...
                   </>
                 ) : (
-                  'Apply Plan'
+                  savedPlan ? 'Confirm & apply' : 'Apply Plan'
                 )}
               </GradientButton>
             )}

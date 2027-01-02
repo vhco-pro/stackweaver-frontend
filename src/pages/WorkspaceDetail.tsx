@@ -501,8 +501,8 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
 
     // Let the API use the workspace's auto-apply settings for runs queued from this page.
     const intent: RunIntent =
-      operation === 'plan-only'
-        ? { kind: 'plan-only' }
+      operation === 'plan-only' || operation === 'save-plan'
+        ? { kind: operation }
         : { kind: operation, allowEmptyApply: options?.allowEmptyApply === true };
 
     void runsApi.create({ workspaceId: workspace.id, intent, options: options?.planOptions })

@@ -48,6 +48,12 @@ const statusConfig: Record<DisplayStatus, {
     icon: CheckCircle2,
     spinning: false,
   },
+  'saved-plan': {
+    label: 'Saved plan',
+    className: 'bg-orange-500/10 text-orange-600 dark:text-orange-400',
+    icon: CheckCircle2,
+    spinning: false,
+  },
   'tasks-running': {
     label: 'Tasks running',
     className: 'bg-purple-500/10 text-purple-600 dark:text-purple-400',
