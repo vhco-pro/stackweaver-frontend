@@ -61,7 +61,7 @@ afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.clearAllMocks();
 
 const workspace = (name: string, extra: object = {}) => ({ id: `ws-${name}`, type: 'workspaces', attributes: { name, 'created-at': '2026-06-01T10:00:00Z', 'updated-at': '2026-06-01T10:00:00Z', permissions: {}, ...extra } });
 
-describe('page refresh', { timeout: 12_000 }, () => {
+describe('page refresh', () => {
   it('follows a running job to its end, then stops', async () => {
     let status = 'running';
     const { sent } = show(Jobs, '/app/:orgName/ansible/jobs', '/app/acme/ansible/jobs', {

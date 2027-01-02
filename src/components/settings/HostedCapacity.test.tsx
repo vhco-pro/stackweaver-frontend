@@ -51,7 +51,7 @@ describe('HostedCapacity', () => {
     await waitFor(() => { expect(container.innerHTML).toBe(''); });
   });
 
-  it('offers a retry when the read fails', { timeout: 10000 }, async () => {
+  it('offers a retry when the read fails', async () => {
     vi.mocked(hostedCapacityApi.get).mockRejectedValue(Object.assign(new Error('boom'), { status: 500 }));
     renderCapacity();
     expect(await screen.findByRole('button', { name: /retry/i }, { timeout: 8000 })).toBeInTheDocument();

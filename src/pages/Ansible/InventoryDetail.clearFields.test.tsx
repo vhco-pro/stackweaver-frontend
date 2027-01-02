@@ -65,7 +65,7 @@ beforeEach(() => {
   vi.mocked(permissionsApi.getEffective).mockResolvedValue({} as EffectivePermissions);
 });
 
-describe('InventoryDetail: cleared fields', { timeout: 15_000 }, () => {
+describe('InventoryDetail: cleared fields', () => {
   it('detaches the credential of an AWS source set to None', async () => {
     vi.mocked(ansibleInventorySourcesApi.list).mockResolvedValue(page([source('aws')]));
     vi.mocked(ansibleInventorySourcesApi.update).mockResolvedValue({ data: source('aws') });

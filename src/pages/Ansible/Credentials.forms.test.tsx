@@ -55,7 +55,7 @@ async function openEdit(user: ReturnType<typeof userEvent.setup>) {
 beforeEach(() => { serve('machine-ssh'); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
-describe('Credentials', { timeout: 15_000 }, () => {
+describe('Credentials', () => {
   it('sends a VMware login as the username and password the API stores', async () => {
     const user = renderPage();
     await screen.findByText('lab');
