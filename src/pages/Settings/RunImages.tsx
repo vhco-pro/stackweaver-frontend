@@ -22,6 +22,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { ansibleCredentialsApi } from '@/api/ansible';
 import { runImagesApi, type RunImage, type RunImageKind } from '@/api/runPlacement';
 import { getAnsibleCredentialFromJsonApi } from '@/utils/ansible-jsonapi';
+import { usePermissions } from '@/hooks/usePermissions';
 import { useRunImages } from '@/hooks/useRunPlacement';
 import { changedFields } from '@/lib/changedFields';
 import { ReadError } from '@/components/layout/ReadError';
@@ -76,6 +77,8 @@ export default function RunImages() {
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [toDelete, setToDelete] = useState<RunImage | null>(null);
 
+  const { permissions } = usePermissions(orgName);
+  const canManageRunImages = permissions?.['org:manage-agent-pools'] === true;
   const { data: images = [], isLoading, isError, refetch } = useRunImages(orgName);
 
   const { data: credentials = [], isSuccess: credentialsLoaded, isError: credentialsFailed, isFetching: fetchingCredentials, refetch: refetchCredentials } = useQuery({
@@ -140,12 +143,12 @@ export default function RunImages() {
   const credentialName = (id: string | null) => credentials.find(c => c.id === id)?.name;
   const canSave = form.name.trim() !== '' && form.image.trim() !== '' && !save.isPending;
 
-  const addAction = (
+  const addAction = canManageRunImages ? (
     <GradientButton ramp="app" onClick={openCreate} className="w-auto px-4 py-2">
       <Plus className="h-4 w-4 mr-2" />
       Add run image
     </GradientButton>
-  );
+  ) : undefined;
   const listState = isLoading ? 'loading' : isError ? 'error' : images.length === 0 ? 'empty' : 'ready';
 
   return (
@@ -176,7 +179,7 @@ export default function RunImages() {
         <PageEmptyState
           icon={Box}
           title="No run images yet"
-          description="Add an image with the tools your runs need, or an Ansible execution environment."
+          description={canManageRunImages ? "Add an image with the tools your runs need, or an Ansible execution environment." : undefined}
           action={addAction}
         />
       ) : (
@@ -212,28 +215,30 @@ export default function RunImages() {
                       : 'Pulled without a credential'}
                   </p>
                 </div>
-                <div className="flex shrink-0 gap-2">
-                  <Button variant="outline" size="sm" onClick={() => { openEdit(img); }}>
-                    <Settings2 className="h-4 w-4 mr-1" />
-                    Edit
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="icon"
-                    className={cn(dangerGhostIcon, 'h-9 w-9')}
-                    onClick={() => { setToDelete(img); }}
-                    aria-label={`Delete run image ${img.name}`}
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </Button>
-                </div>
+                {canManageRunImages && (
+                  <div className="flex shrink-0 gap-2">
+                    <Button variant="outline" size="sm" onClick={() => { openEdit(img); }}>
+                      <Settings2 className="h-4 w-4 mr-1" />
+                      Edit
+                    </Button>
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className={cn(dangerGhostIcon, 'h-9 w-9')}
+                      onClick={() => { setToDelete(img); }}
+                      aria-label={`Delete run image ${img.name}`}
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                )}
               </div>
             </Surface>
           ))}
         </ul>
       )}
 
-      <Dialog open={dialog !== null} onOpenChange={open => { if (!open) setDialog(null); }}>
+      <Dialog open={canManageRunImages && dialog !== null} onOpenChange={open => { if (!open) setDialog(null); }}>
         <PageDialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{dialog?.mode === 'edit' ? 'Edit run image' : 'Add run image'}</DialogTitle>
@@ -330,7 +335,7 @@ export default function RunImages() {
         </PageDialogContent>
       </Dialog>
 
-      <Dialog open={toDelete !== null} onOpenChange={open => { if (!open) setToDelete(null); }}>
+      <Dialog open={canManageRunImages && toDelete !== null} onOpenChange={open => { if (!open) setToDelete(null); }}>
         <PageDialogContent>
           <DialogHeader>
             <DialogTitle>Delete run image</DialogTitle>

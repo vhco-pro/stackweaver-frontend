@@ -85,13 +85,13 @@ describe('Organization limits dialog', () => {
   });
 
   it.each([
-    ['storage-quota', 'Storage quota (GiB)'],
-    ['cache-size-limit', 'Cache size limit (GiB)'],
-  ])('shows a fractional %s exactly and accepts the round value beside it', async (attribute, label) => {
+    ['storage-quota', 'Storage quota (GiB)', '1.00048828125'],
+    ['cache-size-limit', 'Cache size limit (GiB)', '1.000488281'],
+  ])('shows a fractional %s exactly and accepts the round value beside it', async (attribute, label, shown) => {
     const { writes } = setup({ ...settings, [attribute]: gib + 512 * 1024 });
     const { user, dialog } = await openDialog();
     const field = dialog.getByLabelText(label);
-    expect(field).toHaveValue('1.00048828125');
+    expect(field).toHaveValue(shown);
     await user.clear(field);
     await user.type(field, '1');
     await user.click(dialog.getByRole('button', { name: 'Save limits' }));
@@ -149,6 +149,19 @@ describe('Organization limits dialog', () => {
     await user.click(dialog.getByRole('button', { name: 'Save limits' }));
     await waitFor(() => {
       expect(writes).toEqual([{ data: { type: 'organizations', attributes: { 'cache-size-limit': 0 } } }]);
+    });
+  });
+
+  it('shows a saved fractional cache limit and accepts a change to its rounded value', async () => {
+    const { writes } = setup({ ...settings, 'cache-size-limit': Math.round(0.2501 * gib) });
+    const { user, dialog } = await openDialog();
+    const cache = dialog.getByLabelText('Cache size limit (GiB)');
+    expect(cache).toHaveValue('0.2501');
+    await user.clear(cache);
+    await user.type(cache, '0.25');
+    await user.click(dialog.getByRole('button', { name: 'Save limits' }));
+    await waitFor(() => {
+      expect(writes).toEqual([{ data: { type: 'organizations', attributes: { 'cache-size-limit': 0.25 * gib } } }]);
     });
   });
 

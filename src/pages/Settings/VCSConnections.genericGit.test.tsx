@@ -19,6 +19,7 @@ const connection = {
 function serve(supportsGit: boolean, existing = false) {
   const calls: { path: string; method: string; body: string }[] = [];
   let saved = existing;
+  let verified = false;
   let staged = false;
   let activation = 0;
   vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
@@ -28,7 +29,10 @@ function serve(supportsGit: boolean, existing = false) {
     calls.push({ path, method, body: typeof init?.body === 'string' ? init.body : '' });
     let body: unknown = { data: { id: 'acme', type: 'organizations', attributes: {} } };
     if (path === prefix && method === 'GET') body = {
-      data: saved ? [{ ...connection, attributes: { ...connection.attributes, 'pending-public-key': staged ? 'ssh-ed25519 staged' : '' } }] : [], ...(supportsGit && { meta: { 'supported-providers': ['git'] } }),
+      data: saved ? [{ ...connection, attributes: {
+        ...connection.attributes, 'pending-public-key': staged ? 'ssh-ed25519 staged' : '',
+        'verified-at': verified ? '2026-12-22T10:00:00Z' : null, 'health-status': 'unknown',
+      } }] : [], ...(supportsGit && { meta: { 'supported-providers': ['git'] } }),
     };
     if (path === prefix && method === 'POST') {
       saved = true;
@@ -46,9 +50,16 @@ function serve(supportsGit: boolean, existing = false) {
       staged = activation === 1;
       body = { data: { attributes: { status: staged ? 'failed' : 'ok', 'error-class': staged ? 'auth' : '' } } };
     }
-    if (path.endsWith('/actions/test')) body = {
-      data: { attributes: { status: 'ok', 'branch-count': 2, 'default-branch': 'main' } },
-    };
+    if (path.endsWith('/actions/test')) {
+      verified = true;
+      body = { data: { attributes: { status: 'ok', 'branch-count': 2, 'default-branch': 'main' } } };
+    }
+    if (path.endsWith('/health')) body = { data: { attributes: {
+      status: 'unknown', 'rate-limit': null, 'rate-remaining': null, 'last-error-class': null,
+      'last-poll-at': null, 'last-success-at': null, 'last-webhook-at': null,
+      'polling-enabled': true, 'poll-target-count': 0,
+    } } };
+    if (path.endsWith('/poll-states')) body = { data: [], meta: { pagination: { 'total-pages': 1 } } };
     return Promise.resolve(new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } }));
   }));
   return calls;
@@ -117,6 +128,13 @@ describe('Generic Git connection settings', () => {
     expect(sent).not.toContain('test-repository');
     await user.click(dialog.getByRole('button', { name: 'Test connection' }));
     expect(await dialog.findByText('Connected. Found 2 branches.')).toBeVisible();
+
+    await user.keyboard('{Escape}');
+    expect(await screen.findByText('Connected', { exact: true })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Health of Internal' }));
+    const health = within(await screen.findByRole('dialog', { name: 'Connection health' }));
+    expect(await health.findByText('No health data yet')).toBeVisible();
+    expect(health.getByText('Stackweaver has not recorded provider health data for this connection.')).toBeVisible();
   });
   it('stages a generated replacement and keeps the current key active until its test passes', async () => {
     const calls = serve(true, true);

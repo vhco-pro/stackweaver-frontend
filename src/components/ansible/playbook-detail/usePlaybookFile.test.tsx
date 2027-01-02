@@ -63,6 +63,18 @@ describe('usePlaybookFile', () => {
     expect(vcsConnectionsApi.getFileContent).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [422, 'The snapshot is too large to show the playbook file'],
+    [500, 'Failed to read the playbook file from its snapshot'],
+  ])('names the reason when a published snapshot cannot be shown (%i), not the branch head', async (status, detail) => {
+    vi.mocked(ansiblePlaybooksApi.snapshotFile).mockRejectedValue(failure(status, detail));
+    vi.mocked(vcsConnectionsApi.getFileContent).mockResolvedValue({ content: 'the branch head', path: 'site.yml', ref: 'main' });
+    const { result } = render(playbook);
+    await waitFor(() => { expect(result.current.error?.message).toBe(detail); });
+    expect(result.current.data).toBeUndefined();
+    expect(vcsConnectionsApi.getFileContent).not.toHaveBeenCalled();
+  });
+
   it('shows sync guidance when the published snapshot object is missing', async () => {
     const detail = 'The playbook snapshot is missing. Sync the playbook.';
     vi.mocked(ansiblePlaybooksApi.snapshotFile).mockRejectedValue(

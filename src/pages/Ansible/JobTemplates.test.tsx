@@ -445,6 +445,7 @@ describe('JobTemplates: a return inside the stale window', () => {
     await user.click(await dialog.findByRole('button', { name: 'site.yml' }));
     await user.click(selectShowing(dialog, 'Select an inventory'));
     await user.click(await screen.findByRole('option', { name: 'production' }));
+    await user.click(dialog.getByRole('switch', { name: 'Privilege escalation (become)' }));
     await user.click(dialog.getByRole('button', { name: 'Create Template' }));
 
     await waitFor(() => {
@@ -452,7 +453,7 @@ describe('JobTemplates: a return inside the stale window', () => {
     });
     expect(vi.mocked(ansibleJobTemplatesApi.create).mock.calls[0]).toEqual([
       'acme',
-      expect.objectContaining({ name: 'rotate-certs', playbook_id: 'pb-1', inventory_id: 'inv-1' }),
+      expect.objectContaining({ name: 'rotate-certs', playbook_id: 'pb-1', inventory_id: 'inv-1', become: true }),
     ]);
     expect(await screen.findByText('rotate-certs')).toBeInTheDocument();
 

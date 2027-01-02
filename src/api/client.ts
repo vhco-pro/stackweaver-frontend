@@ -2267,7 +2267,7 @@ export const runnersApi = {
     return apiClient.patch<{ data: JsonApiResource }>(`/runners/${id}`, body).then(res => runnerFromJsonApi(res.data));
   },
   delete: (id: string) => apiClient.delete(`/runners/${id}`),
-  /** Asks the runner's launcher to finish its jobs, claim nothing more and deregister. */
+  /** Asks the launcher to stop claiming jobs and drain within its grace period. */
   drain: (id: string) =>
     apiClient.post<{ data: JsonApiResource }>(`/runners/${id}/actions/drain`, {}).then(res => runnerFromJsonApi(res.data)),
   getStats: (organizationName: string) =>
@@ -4508,6 +4508,11 @@ export interface Activity {
     resource_id?: string;
     details?: Record<string, unknown>;
     user_id?: string;
+    actor_type?: string;
+    /** Who acted, left out when the caller may not see it. */
+    actor_name?: string;
+    actor_email?: string;
+    actor_former_member?: boolean;
     organization_id?: string;
     project_id?: string;
     workspace_id?: string;
@@ -4977,9 +4982,11 @@ export const registryApi = {
       ).then(res => moduleFromResource(res.data));
     },
     update: (organizationName: string, moduleName: string, provider: string, data: {
-      vcs_connection_id: string;
-      vcs_repository: string;
+      vcs_connection_id?: string;
+      vcs_repository?: string;
       vcs_repository_id?: string;
+      description?: string;
+      auto_publish_tags?: boolean;
     }) =>
       apiClient.patch<{ data: { id: string; attributes: Omit<Module, 'id'> & RepositoryIdentityAttributes } }>(
         `/organizations/${encodeURIComponent(organizationName)}/registry/modules/${encodeURIComponent(moduleName)}/${encodeURIComponent(provider)}`,
@@ -4987,6 +4994,8 @@ export const registryApi = {
           vcs_connection_id: data.vcs_connection_id,
           vcs_repository: data.vcs_repository,
           'vcs-repository-id': data.vcs_repository_id,
+          description: data.description,
+          auto_publish_tags: data.auto_publish_tags,
         } } },
       ).then(res => moduleFromResource(res.data)),
     delete: (organizationName: string, moduleName: string, provider: string) =>

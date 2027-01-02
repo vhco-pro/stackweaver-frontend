@@ -37,6 +37,16 @@ export function isCanceledRunStatus(status: string | undefined | null): boolean 
   return status === 'canceled' || status === 'force_canceled' || status === 'discarded';
 }
 
+/**
+ * Whether a run was canceled after its apply had finished, during its post-apply tasks. Starting the
+ * apply clears the status detail, so a canceled run has one only then.
+ */
+export function wasCanceledAfterApply(run: {
+  status?: string; status_detail?: string; 'status-timestamps'?: { 'applying-at'?: string };
+}): boolean {
+  return run.status === 'canceled' && run['status-timestamps']?.['applying-at'] !== undefined && !!run.status_detail;
+}
+
 export interface RunStatusInput {
   status: string;
   operation?: string;

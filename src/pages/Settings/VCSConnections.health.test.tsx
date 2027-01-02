@@ -5,12 +5,14 @@
 // `health-status`, and then the page shows neither.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { queryClient } from '@/lib/queryClient';
 import VCSConnections from './VCSConnections';
 
+const CONNECTIONS = '/organizations/acme/vcs-connections';
 const HEALTH = '/vcs-connections/c1/health';
 const POLL_STATES = '/vcs-connections/c1/poll-states';
 
@@ -56,21 +58,22 @@ type Answers = Record<string, Answer | ((url: URL) => Answer)>;
 let requests: string[] = [];
 
 /** Answers by the end of a request's path; the connection list has one connection. */
-function serve(healthStatus: string | undefined, answers: Answers = {}) {
+function serve(healthStatus: string | (() => string) | undefined, answers: Answers = {}, connection: Record<string, unknown> = {}) {
   requests = [];
   const all: Answers = {
-    '/organizations/acme/vcs-connections': {
+    [CONNECTIONS]: () => ({
       body: {
         data: [{
           id: 'c1',
           type: 'vcs-connections',
           attributes: {
             provider: 'github', account_name: 'acme', account_type: 'organization', installation_id: '7',
-            ...(healthStatus === undefined ? {} : { 'health-status': healthStatus }),
+            'health-status': typeof healthStatus === 'function' ? healthStatus() : healthStatus,
+            ...connection,
           },
         }],
       },
-    },
+    }),
     [HEALTH]: { body: { data: { id: 'c1', type: 'vcs-connection-health', attributes: health } } },
     [POLL_STATES]: { body: { data: [pollState('p1')], meta: page(1) } },
     ...answers,
@@ -85,9 +88,9 @@ function serve(healthStatus: string | undefined, answers: Answers = {}) {
   }));
 }
 
-function renderPage() {
+function renderPage(retry = false) {
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={new QueryClient({ defaultOptions: retry ? queryClient.getDefaultOptions() : { queries: { retry: false } } })}>
       <MemoryRouter initialEntries={['/app/acme/settings/vcs-connections']}>
         <Routes>
           <Route path="/app/:orgName/settings/vcs-connections" element={<VCSConnections />} />
@@ -97,9 +100,9 @@ function renderPage() {
   );
 }
 
-async function openHealth() {
+async function openHealth(retry = false) {
   const user = userEvent.setup();
-  renderPage();
+  renderPage(retry);
   await user.click(await screen.findByRole('button', { name: 'Health of acme' }));
   return { user, dialog: await screen.findByRole('dialog', { name: 'Connection health' }) };
 }
@@ -107,6 +110,7 @@ async function openHealth() {
 describe('the health of a VCS connection', () => {
   beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => undefined); });
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -116,8 +120,8 @@ describe('the health of a VCS connection', () => {
     ['degraded', 'Degraded'],
     ['failing', 'Failing'],
     ['exhausted', 'Rate limited'],
-    ['unknown', 'Not checked yet'],
-    ['a-status-of-a-later-api', 'Not checked yet'],
+    ['unknown', 'No health data yet'],
+    ['a-status-of-a-later-api', 'No health data yet'],
   ])('shows a %s connection as %s', async (status, label) => {
     serve(status);
     renderPage();
@@ -186,20 +190,75 @@ describe('the health of a VCS connection', () => {
     expect(within(dialog).getByText('The push was recorded without a webhook event.')).toBeVisible();
   });
 
-  it('says when polling is off, no limit was reported and no branch is followed', async () => {
+  it.each([
+    {
+      label: 'webhooks only',
+      connection: { capabilities: ['repository-listing', 'file-browsing', 'branch-listing', 'pull-requests', 'commit-statuses', 'webhooks'] },
+      guidance: 'Changes arrive through webhooks only.',
+    },
+    {
+      label: 'polling required when capability information is missing',
+      connection: {},
+      guidance: 'Automatic change detection requires polling for this connection.',
+    },
+  ])('explains disabled polling for a GitHub App: $label', async ({ connection, guidance }) => {
     serve('unknown', {
       [HEALTH]: { body: { data: { id: 'c1', type: 'vcs-connection-health', attributes: {
         ...Object.fromEntries(Object.keys(health).map((name) => [name, null])),
         status: 'unknown', 'polling-enabled': false, 'poll-target-count': 0,
       } } } },
       [POLL_STATES]: { body: { data: [], meta: page(0) } },
-    });
+    }, connection);
     const { dialog } = await openHealth();
-    expect(await within(dialog).findByText(/Polling is turned off/)).toBeInTheDocument();
+    expect(await within(dialog).findByText(`Polling is turned off for this installation. ${guidance}`)).toBeVisible();
     expect(within(dialog).queryByRole('meter')).not.toBeInTheDocument();
     expect(within(dialog).getByText(/has not reported a request limit/)).toBeInTheDocument();
     expect(within(dialog).queryByText('Last error')).not.toBeInTheDocument();
     expect(await within(dialog).findByText(/No branch is followed/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['Generic Git', { provider: 'git', installation_id: '', capabilities: ['branch-listing'] }],
+    ['GitHub token', { provider: 'github', installation_id: '', capabilities: ['repository-listing', 'file-browsing', 'branch-listing', 'pull-requests'] }],
+  ])('explains that polling is required for a %s connection without webhooks', async (_label, connection) => {
+    serve('unknown', {
+      [HEALTH]: { body: { data: { id: 'c1', type: 'vcs-connection-health', attributes: {
+        ...health, status: 'unknown', 'polling-enabled': false, 'poll-target-count': 0,
+      } } } },
+      [POLL_STATES]: { body: { data: [], meta: page(0) } },
+    }, connection);
+    const { dialog } = await openHealth();
+    expect(await within(dialog).findByText(/automatic change detection requires polling for this connection/i)).toBeVisible();
+    expect(within(dialog).queryByText(/webhooks only/)).not.toBeInTheDocument();
+  });
+
+  it('updates the commit and health after the first poll while the dialog is open', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let polled = false;
+    serve(() => polled ? 'healthy' : 'unknown', {
+      [HEALTH]: () => ({ body: { data: { id: 'c1', type: 'vcs-connection-health', attributes: {
+        ...health, status: polled ? 'healthy' : 'unknown', 'last-poll-at': polled ? health['last-poll-at'] : null,
+      } } } }),
+      [POLL_STATES]: () => ({ body: { data: polled ? [pollState('p1')] : [], meta: page(polled ? 1 : 0) } }),
+    }, { provider: 'git', installation_id: '', capabilities: ['branch-listing'] });
+    const { user, dialog } = await openHealth();
+    expect(await within(dialog).findByText('No health data yet')).toBeVisible();
+    expect(await within(dialog).findByText(/No branch is followed/)).toBeVisible();
+    expect((await within(dialog).findByText('Last poll')).nextSibling).toHaveTextContent('None yet');
+
+    polled = true;
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    const row = (await within(dialog).findByText('main')).closest('tr')!;
+    expect(within(row).getByText('1234567')).toBeVisible();
+    expect(within(dialog).getByText('Healthy')).toBeVisible();
+    expect(within(dialog).getByText('Last poll').nextSibling).toHaveTextContent(new Date(health['last-poll-at']).toLocaleString());
+
+    await user.keyboard('{Escape}');
+    expect(dialog).not.toBeInTheDocument();
+    await waitFor(() => { expect(screen.getByTestId('connection-health')).toHaveTextContent('Healthy'); });
+    const count = requests.length;
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    expect(requests).toHaveLength(count);
   });
 
   it('shows why a repository cannot be polled, and that a branch was not seen yet', async () => {
@@ -232,6 +291,68 @@ describe('the health of a VCS connection', () => {
     expect(await within(dialog).findByText('branch-1')).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Next' }));
     expect(await within(dialog).findByText('branch-2')).toBeInTheDocument();
+  });
+
+  it('returns to the last available page when the last branch on the current page is unlinked', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let linked = true;
+    const firstPage = Array.from({ length: 10 }, (_, index) =>
+      pollState(`p${index + 1}`, { branch: `branch-${index + 1}` }));
+    serve('healthy', {
+      [POLL_STATES]: (url) => {
+        const current = Number(url.searchParams.get('page[number]'));
+        const states = current === 1 ? firstPage : linked ? [pollState('p11', { branch: 'branch-11' })] : [];
+        return { body: { data: states, meta: page(linked ? 11 : 10, current) } };
+      },
+    });
+    const { user, dialog } = await openHealth();
+    expect(await within(dialog).findByText('branch-1')).toBeVisible();
+    await user.click(within(dialog).getByRole('button', { name: 'Next' }));
+    expect(await within(dialog).findByText('branch-11')).toBeVisible();
+
+    linked = false;
+    await act(async () => { await vi.advanceTimersByTimeAsync(15_000); });
+    await waitFor(() => { expect(within(dialog).queryByText('branch-11')).not.toBeInTheDocument(); });
+    expect(await within(dialog).findByText('branch-10')).toBeVisible();
+    expect(within(dialog).queryByText(/No branch is followed/)).not.toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      endpoint: HEALTH,
+      section: "the connection's health",
+      first: { data: { id: 'c1', type: 'vcs-connection-health', attributes: health } },
+      recovered: { data: { id: 'c1', type: 'vcs-connection-health', attributes: { ...health, status: 'healthy' } } },
+      loadedLabel: 'Degraded',
+      recoveredLabel: 'Healthy',
+    },
+    {
+      endpoint: POLL_STATES,
+      section: 'the followed branches',
+      first: { data: [pollState('p1')], meta: page(11) },
+      recovered: { data: [pollState('p1', { commit: 'abcdef0123456789' })], meta: page(11) },
+      loadedLabel: '1234567',
+      recoveredLabel: 'abcdef0',
+    },
+  ])('keeps $section visible during a refresh error and retries', async ({ endpoint, section, first, recovered, loadedLabel, recoveredLabel }) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let answer: Answer = { body: first };
+    serve('degraded', { [endpoint]: () => answer });
+    const { user, dialog } = await openHealth(true);
+    expect(await within(dialog).findByText(loadedLabel)).toBeVisible();
+
+    answer = { status: 503, body: { errors: [{ status: '503', title: 'Service Unavailable' }] } };
+    await act(async () => { await vi.advanceTimersByTimeAsync(16_001); });
+    const retry = await within(dialog).findByRole('button', { name: 'Retry' });
+    expect(requests.filter(path => path.endsWith(endpoint))).toHaveLength(3);
+    expect(within(dialog).getByText(loadedLabel)).toBeVisible();
+    if (endpoint === POLL_STATES) expect(within(dialog).getByRole('button', { name: 'Next' })).toBeEnabled();
+    expect(within(dialog).getByText(`Could not refresh ${section}.`)).toBeVisible();
+
+    answer = { body: recovered };
+    await user.click(retry);
+    expect(await within(dialog).findByText(recoveredLabel)).toBeVisible();
+    expect(retry).not.toBeInTheDocument();
   });
 
   it('offers a retry when the health cannot be read', async () => {

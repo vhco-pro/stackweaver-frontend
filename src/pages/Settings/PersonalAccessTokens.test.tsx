@@ -5,7 +5,7 @@
 // and the list badges the tokens that carry it.
 
 import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -36,7 +36,7 @@ const plainToken: UserToken = { id: 't-2', description: 'Laptop CLI', created_at
 const CHECKBOX = 'Platform admin: this token may call the install-wide admin API';
 
 function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000, refetchOnWindowFocus: false } } });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
@@ -158,4 +158,58 @@ describe('PersonalAccessTokens: the expiry date', () => {
     await user.keyboard('{Enter}');
     await waitFor(() => { expect(tokensApi.create).toHaveBeenCalledWith({ description: 'CI' }); });
   });
+});
+
+it('reports a failed personal token read and retries it', async () => {
+  vi.mocked(tokensApi.list).mockRejectedValueOnce(Object.assign(new Error('unavailable'), { status: 500 }));
+  const user = userEvent.setup();
+  renderPage();
+
+  const alert = await screen.findByRole('alert');
+  expect(alert).toHaveTextContent('Could not load API tokens');
+  expect(screen.queryByText('No API Tokens')).not.toBeInTheDocument();
+
+  vi.mocked(tokensApi.list).mockResolvedValue([plainToken]);
+  await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText(plainToken.description)).toBeVisible();
+});
+
+it('refreshes last used when the personal token window regains focus', async () => {
+  vi.mocked(tokensApi.list).mockResolvedValue([plainToken]);
+  renderPage();
+  expect(await screen.findByText('Last used: Never')).toBeVisible();
+
+  vi.mocked(tokensApi.list).mockResolvedValue([{ ...plainToken, last_used_at: new Date().toISOString() }]);
+  act(() => { window.dispatchEvent(new Event('focus')); });
+  expect(await screen.findByText('Last used: just now')).toBeVisible();
+});
+
+it('clears the revealed personal token only when that token is revoked', async () => {
+  vi.mocked(tokensApi.list).mockResolvedValue([adminToken]);
+  vi.mocked(tokensApi.create).mockImplementation(() => {
+    vi.mocked(tokensApi.list).mockResolvedValue([adminToken, plainToken]);
+    return Promise.resolve({ ...plainToken, token: 'tfe-new-personal-token' });
+  });
+  vi.mocked(tokensApi.delete).mockImplementation((id) => {
+    vi.mocked(tokensApi.list).mockResolvedValue(id === adminToken.id ? [plainToken] : []);
+    return Promise.resolve();
+  });
+  const user = userEvent.setup();
+  renderPage();
+  await user.click(await screen.findByRole('button', { name: 'Create Token' }));
+  const description = screen.getByLabelText('Description');
+  await user.type(description, plainToken.description);
+  await user.click(within(description.closest('form')!).getByRole('button', { name: 'Create Token' }));
+  expect(await screen.findByText('tfe-new-personal-token')).toBeVisible();
+
+  await user.click(await screen.findByRole('button', { name: 'Revoke token Provider admin' }));
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke' }));
+  await waitFor(() => { expect(screen.queryByText(adminToken.description)).not.toBeInTheDocument(); });
+  expect(screen.getByRole('button', { name: 'Copy' })).toBeVisible();
+
+  await user.click(screen.getByRole('button', { name: 'Revoke token Laptop CLI' }));
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Revoke' }));
+  expect(await screen.findByText('No API Tokens')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument();
+  expect(screen.queryByText('tfe-new-personal-token')).not.toBeInTheDocument();
 });

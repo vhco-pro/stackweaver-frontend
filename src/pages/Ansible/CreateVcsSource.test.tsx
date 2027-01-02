@@ -16,7 +16,7 @@ vi.mock('@/api/client', () => ({
   vcsConnectionsApi: { list: vi.fn(), listAllRepositories: vi.fn(), listBranches: vi.fn(), listInventoryFiles: vi.fn() },
 }));
 vi.mock('@/api/ansible', () => ({
-  ansibleInventoriesApi: { list: vi.fn(), delete: vi.fn() },
+  ansibleInventoriesApi: { list: vi.fn(), create: vi.fn(), delete: vi.fn() },
   ansiblePlaybooksApi: { listByOrganization: vi.fn(), listVcsFiles: vi.fn(), delete: vi.fn() },
 }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ currentOrg: { name: 'acme' } }) }));
@@ -305,4 +305,27 @@ it('names the playbook file selector and lists the files of the connection', asy
   await user.click(await screen.findByRole('option', { name: /acme\/infra/ }));
   await user.click(await dialog.findByRole('combobox', { name: 'Playbook Path' }));
   expect(await screen.findByRole('option', { name: 'deploy.yml' })).toBeInTheDocument();
+});
+
+it('creates a constructed inventory with its cache timeout', async () => {
+  const input = { id: 'inv-1', type: 'ansible-inventories', attributes: { name: 'cloud', 'inventory-type': 'static' } };
+  vi.mocked(ansibleInventoriesApi.list).mockResolvedValue({ data: [input] });
+  vi.mocked(ansibleInventoriesApi.create).mockResolvedValue({ data: { ...input, id: 'inv-2' } });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const user = userEvent.setup();
+  render(<QueryClientProvider client={client}><MemoryRouter><Inventories /></MemoryRouter></QueryClientProvider>);
+  await user.click(await screen.findByRole('button', { name: 'New Inventory' }));
+  const dialog = within(await screen.findByRole('dialog'));
+  await user.type(dialog.getByLabelText(/^Name/), 'web');
+  await user.click(dialog.getByRole('combobox'));
+  await user.click(await screen.findByRole('option', { name: /Constructed/ }));
+  await user.click(dialog.getByRole('checkbox', { name: /cloud/ }));
+  const timeout = dialog.getByLabelText('Cache timeout (seconds)');
+  expect(timeout).toHaveValue(0);
+  await user.type(timeout, '300');
+  await user.click(dialog.getByRole('button', { name: /^Create/ }));
+  await waitFor(() => { expect(ansibleInventoriesApi.create).toHaveBeenCalledTimes(1); });
+  expect(vi.mocked(ansibleInventoriesApi.create).mock.calls[0][1]).toMatchObject({
+    type: 'constructed', input_inventory_ids: ['inv-1'], constructed_cache_timeout: 300,
+  });
 });

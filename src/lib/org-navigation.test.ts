@@ -8,6 +8,7 @@ describe('sectionPathForOrg', () => {
     // The whole point: switching organization used to drop everyone on Workspaces regardless of
     // where they were.
     expect(sectionPathForOrg('/app/acme/usage', 'globex')).toBe('/app/globex/usage');
+    expect(sectionPathForOrg('/app/acme/activities', 'globex')).toBe('/app/globex/activities');
     expect(sectionPathForOrg('/app/acme/projects', 'globex')).toBe('/app/globex/projects');
     expect(sectionPathForOrg('/app/acme/ansible/jobs', 'globex')).toBe('/app/globex/ansible/jobs');
     expect(sectionPathForOrg('/app/acme/settings/runners', 'globex')).toBe('/app/globex/settings/runners');
@@ -43,6 +44,7 @@ describe('sectionPathForOrg', () => {
   it('maps the org-less variants of a section onto the chosen organization', () => {
     expect(sectionPathForOrg('/usage', 'globex')).toBe('/app/globex/usage');
     expect(sectionPathForOrg('/registry', 'globex')).toBe('/app/globex/registry');
+    expect(sectionPathForOrg('/activities', 'globex')).toBe('/app/globex/activities');
   });
 
   it('does not match a section that is merely a name prefix', () => {

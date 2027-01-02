@@ -1,6 +1,6 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { AnsibleJobEvent } from '@/api/ansible';
@@ -43,6 +43,50 @@ it('expands only the selected stream event when slices share a counter', async (
 
     expect(first).toHaveAttribute('aria-expanded', 'true');
     expect(second).toHaveAttribute('aria-expanded', 'false');
+  } finally {
+    height.mockRestore();
+  }
+});
+
+it('shows a Galaxy error as text when switching from Stream to Raw', async () => {
+  const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(320);
+  try {
+    const [event] = events(job.jobId, ['web01'], 1);
+    const stderr = 'ERROR! could not resolve';
+    render(<RunView {...job} events={[{ ...event, event_type: 'galaxy_install_failed', event_data: {}, stderr: stderr + '\n' }]} />);
+    await userEvent.click(screen.getByRole('tab', { name: 'Stream' }));
+    expect(screen.getByText(stderr)).toBeVisible();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Raw' }));
+
+    expect(screen.getByText(stderr)).toBeVisible();
+  } finally {
+    height.mockRestore();
+  }
+});
+
+it('reserves one Raw line box per line of a multiline Galaxy event', async () => {
+  const height = vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.hasAttribute('data-index') ? 26 : 320;
+  });
+  try {
+    const output = events(job.jobId, ['web01'], 80).map((event, index) => ({
+      ...event, event_type: 'galaxy_install_complete', event_data: {},
+      stdout: index === 60 ? 'one\ntwo\nthree\n' : `output ${index}\n`,
+    }));
+    render(<RunView {...job} events={output} />);
+    await userEvent.click(screen.getByRole('tab', { name: 'Stream' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Raw' }));
+    const first = screen.getByText('output 0').parentElement!;
+    expect(screen.queryByText('one two three')).not.toBeInTheDocument();
+    const scroll = first.parentElement!.parentElement!;
+    scroll.scrollTop = 60 * 22;
+    fireEvent.scroll(scroll);
+
+    const multi = screen.getByText('one two three').parentElement!;
+    const next = screen.getByText('output 61').parentElement!;
+    expect(multi).toHaveStyle({ height: '66px' });
+    expect(parseFloat(next.style.transform.slice(11)) - parseFloat(multi.style.transform.slice(11))).toBe(66);
   } finally {
     height.mockRestore();
   }

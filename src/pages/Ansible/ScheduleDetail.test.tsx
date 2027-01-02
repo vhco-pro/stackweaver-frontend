@@ -329,6 +329,21 @@ describe('Schedule detail', () => {
     expect(ansibleJobsApi.listByOrganization).toHaveBeenCalledTimes(2);
   });
 
+  it('reads the runs again when the schedule has run', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'], shouldAdvanceTime: true });
+    vi.setSystemTime(NOW);
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(scheduleDoc({ 'last-run-status': 'pending', 'last-run-at': undefined }));
+    vi.mocked(ansibleJobsApi.listByOrganization).mockResolvedValue({ data: [] });
+    renderPage();
+    await screen.findByTestId('schedule-tiles');
+    await vi.waitFor(() => { expect(ansibleJobsApi.listByOrganization).toHaveBeenCalledTimes(1); });
+
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(scheduleDoc({ 'last-run-status': 'successful', 'last-run-at': '2027-03-01T10:00:00Z' }));
+    vi.mocked(ansibleJobsApi.listByOrganization).mockResolvedValue({ data: [job('job-2', null)] });
+    await act(() => vi.advanceTimersByTimeAsync(6_000));
+    expect(ansibleJobsApi.listByOrganization).toHaveBeenCalledTimes(2);
+  });
+
   it('lists five upcoming runs with the clock-change row, the moved note and the footnote', async () => {
     renderPage();
     const up = within(await screen.findByTestId('schedule-upcoming'));

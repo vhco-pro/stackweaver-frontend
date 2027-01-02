@@ -98,6 +98,16 @@ describe('AnsibleConfig: a return inside the stale window', () => {
     expect(organizationsApi.get).toHaveBeenCalledTimes(1);
   });
 
+  it('refuses a negative retention, which the API would ignore', async () => {
+    const user = userEvent.setup();
+    renderPage(cachingClient());
+    await waitFor(async () => { expect(await retention()).toHaveValue(30); });
+    await user.clear(await retention());
+    await user.type(await retention(), '-1');
+    expect(await retention()).toHaveAccessibleDescription(/whole number of days/);
+    expect(screen.getAllByRole('button', { name: 'Save' })[1]).toBeDisabled();
+  });
+
   it('shows what was saved, and not what was fetched before the save', async () => {
     const user = userEvent.setup();
     const client = cachingClient();

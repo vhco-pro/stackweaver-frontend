@@ -9,6 +9,7 @@ import { GradientButton } from '@/components/ui/gradient-button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { useRefetchOnWindowFocus } from '@/hooks/useRefetchOnWindowFocus';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Input } from '@/components/ui/input';
 import { ReadError } from '@/components/layout/ReadError';
@@ -75,7 +76,10 @@ export default function ApiKeysSettings() {
   const { data: allKeys = [], isLoading: loading, isLoadingError, isRefetchError, error, isFetching, refetch: refetchApiKeys } = useQuery({
     queryKey: ['apiKeys'],
     queryFn: () => settingsApi.listApiKeys(),
+    refetchOnWindowFocus: 'always',
   });
+
+  useRefetchOnWindowFocus(refetchApiKeys);
 
   const { data: organizations = [], isPending: organizationsPending, error: organizationsError, refetch: refetchOrganizations } = useQuery({
     queryKey: ['organizations'],
@@ -209,6 +213,7 @@ export default function ApiKeysSettings() {
     try {
       setDeleting(keyId);
       await settingsApi.deleteApiKey(keyId);
+      setNewlyCreatedKey((key) => key?.id === keyId ? null : key);
       toast.success('API key deleted successfully');
       await refetchApiKeys();
     } catch (err) {

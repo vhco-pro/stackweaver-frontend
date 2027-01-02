@@ -334,7 +334,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
 
   // Workspace details and settings
   const workspaceDetailKey = ['workspace-detail', orgName, workspaceName] as const;
-  const { isLoading: loading, isFetching, isError: workspaceReadError, data: workspaceData, refetch: refetchData } = useQuery({
+  const { isLoading: loading, isFetching, isError: workspaceReadError, error: workspaceError, data: workspaceData, refetch: refetchData } = useQuery({
     queryKey: workspaceDetailKey,
     queryFn: async () => {
       console.log('WorkspaceDetail: Fetching workspace', { orgName, workspaceName });
@@ -908,10 +908,20 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
   }
 
   if (!workspace) {
+    const missing = workspaceError instanceof Error && 'status' in workspaceError && workspaceError.status === 404;
     return (
       <div className="flex min-h-[400px] items-center justify-center">
         <div className="text-center space-y-4">
-          <p className="text-muted-foreground">Workspace not found</p>
+          {missing ? (
+            <p className="text-muted-foreground">Workspace not found</p>
+          ) : (
+            <div className="space-y-4" role="alert">
+              <p>Could not load workspace.</p>
+              <Button variant="outline" disabled={isFetching} onClick={() => { void refetchData(); }}>
+                Retry workspace
+              </Button>
+            </div>
+          )}
           <Button variant="outline" onClick={() => { void navigate(`/app/${orgName}/workspaces`); }}>
             <ArrowLeft className="mr-2 h-4 w-4" />
             Back to Workspaces

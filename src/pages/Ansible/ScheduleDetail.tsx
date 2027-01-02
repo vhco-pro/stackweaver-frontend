@@ -8,7 +8,7 @@
  */
 
 import { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowRight, CalendarClock, CalendarRange, CheckCircle2, ChevronDown, Clock, Globe, Info, Pause, Pencil, Play,
@@ -109,7 +109,9 @@ function SchedulePage({ orgName, scheduleId }: { orgName: string; scheduleId: st
   const upcoming = upcomingQuery.data;
   const isTemplate = schedule?.type === 'job_template';
   const jobsQuery = useQuery({
-    queryKey: ['schedule-jobs', orgName, scheduleId],
+    // A new run of the schedule reads the list again, and the old one stays in view meanwhile.
+    queryKey: ['schedule-jobs', orgName, scheduleId, schedule?.last_run_at ?? null],
+    placeholderData: keepPreviousData,
     enabled: !!schedule && isTemplate,
     queryFn: async () => {
       const res = await ansibleJobsApi.listByOrganization(orgName, { page: 1, pageSize: 10 }, { scheduleId });

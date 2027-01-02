@@ -48,7 +48,7 @@ it('creates an email channel that uses STARTTLS unless it is turned off', async 
   const user = await newChannel('Email (SMTP)', 'smtp.example.com');
   await user.type(screen.getByLabelText('From'), 'stackweaver@example.com');
   await user.type(screen.getByLabelText('To (comma-separated)'), 'ops@example.com');
-  expect(screen.getByRole('switch', { name: 'Use STARTTLS' })).toBeChecked();
+  expect(screen.getByRole('switch', { name: 'Require STARTTLS' })).toBeChecked();
   await user.click(screen.getByRole('button', { name: 'Create' }));
   expect((await created()).config).toMatchObject({ host: 'smtp.example.com', use_tls: true });
 });
@@ -57,7 +57,7 @@ it('creates an email channel without STARTTLS for a relay that does not offer it
   const user = await newChannel('Email (SMTP)', 'relay.example.com');
   await user.type(screen.getByLabelText('From'), 'stackweaver@example.com');
   await user.type(screen.getByLabelText('To (comma-separated)'), 'ops@example.com');
-  await user.click(screen.getByRole('switch', { name: 'Use STARTTLS' }));
+  await user.click(screen.getByRole('switch', { name: 'Require STARTTLS' }));
   await user.click(screen.getByRole('button', { name: 'Create' }));
   expect((await created()).config).toMatchObject({ host: 'relay.example.com', use_tls: false });
 });

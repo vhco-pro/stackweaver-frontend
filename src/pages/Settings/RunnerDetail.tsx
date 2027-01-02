@@ -103,11 +103,11 @@ function RunnerPage({ orgName, runnerId }: { orgName?: string; runnerId?: string
     }
   };
 
-  // Drain (#933, D11): the launcher finishes its jobs, claims nothing more and deregisters.
+  // Drain (#933, D11) lets existing jobs finish within the launcher's grace period.
   const drain = useMutation({
     mutationFn: () => runnersApi.drain(runnerId!),
     onSuccess: () => {
-      toast.success('The launcher will drain: it finishes its jobs and then deregisters');
+      toast.success('Drain requested');
       setDrainDialogOpen(false);
       void refetchRunner();
     },
@@ -562,8 +562,9 @@ function RunnerPage({ orgName, runnerId }: { orgName?: string; runnerId?: string
           <DialogHeader>
             <DialogTitle>Drain launcher</DialogTitle>
             <DialogDescription>
-              The launcher "{runner.name}" finishes the jobs it is running, takes no new ones and
-              then deregisters. Start it again to bring it back.
+              The launcher "{runner.name}" stops taking new jobs. It stops any jobs still running when
+              the drain grace period ends, then deregisters after its jobs exit. Start the launcher again
+              to bring it back.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

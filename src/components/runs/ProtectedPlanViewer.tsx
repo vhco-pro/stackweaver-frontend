@@ -7,11 +7,19 @@ import { Button } from '@/components/ui/button';
 import { CodeBlock } from '@/components/code/CodeBlock';
 import { planValueJson, presentPlanValues } from './planValues';
 
-type SummaryChange = { actions: string[] };
-type ResourceRow = { address: string; resource_index: number; change: SummaryChange };
+type SummaryChange = { actions: string[]; importing?: unknown };
+type ResourceRow = { address: string; previous_address?: string; resource_index: number; change: SummaryChange };
 type PlanRow =
-  | { kind: 'resource'; key: string; name: string; actions: string[]; resourceIndex: number }
-  | { kind: 'output'; key: string; name: string; actions: string[] };
+  | { kind: 'resource'; key: string; name: string; movedFrom?: string; actions: string; resourceIndex: number }
+  | { kind: 'output'; key: string; name: string; actions: string };
+
+// The summary hides string keys, so a move between two of them can show the same address twice.
+function resourceActions({ previous_address: movedFrom, change }: ResourceRow): string {
+  const actions = change.actions.join(' → ');
+  const changes = change.actions.some(action => action !== 'no-op');
+  if (change.importing) return changes ? `import, ${actions}` : 'import';
+  return changes || movedFrom === undefined ? actions : 'move';
+}
 
 function visiblePlanRows(summary: Record<string, unknown>): PlanRow[] {
   const resources = (summary.resource_changes ?? []) as ResourceRow[];
@@ -21,11 +29,12 @@ function visiblePlanRows(summary: Record<string, unknown>): PlanRow[] {
       kind: 'resource',
       key: `resource-${resource.resource_index}`,
       name: resource.address,
-      actions: resource.change.actions,
+      movedFrom: resource.previous_address,
+      actions: resourceActions(resource),
       resourceIndex: resource.resource_index,
     })),
     ...Object.entries(outputs).map(([name, output]): PlanRow => ({
-      kind: 'output', key: `output-${name}`, name, actions: output.actions,
+      kind: 'output', key: `output-${name}`, name, actions: output.actions.join(' → '),
     })),
   ];
 }
@@ -86,7 +95,10 @@ export function ProtectedPlanViewer({ runId, summary, canReadValues, refreshDrif
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <code className="break-all text-sm">{row.name}</code>
-                    <p className="text-sm text-muted-foreground">{row.actions.join(' → ')}</p>
+                    <p className="text-sm text-muted-foreground">{row.actions}</p>
+                    {row.kind === 'resource' && row.movedFrom !== undefined && (
+                      <p className="break-all text-xs text-muted-foreground">Moved from <span className="font-mono">{row.movedFrom}</span></p>
+                    )}
                   </div>
                   {canReadValues && (
                     <Button variant="ghost" size="sm" onClick={() => { void openDetails(row); }} aria-expanded={open}>

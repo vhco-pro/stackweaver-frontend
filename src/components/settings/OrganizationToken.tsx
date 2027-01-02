@@ -1,4 +1,5 @@
 import { ReadError } from '@/components/layout/ReadError';
+import { useRefetchOnWindowFocus } from '@/hooks/useRefetchOnWindowFocus';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -11,6 +12,7 @@ import { cn } from '@/lib/utils';
 import { dangerOutline } from '@/lib/surfaces';
 import { KeyRound, Copy, Trash2, Calendar, Loader2, CheckCircle2, RefreshCw, AlertTriangle } from 'lucide-react';
 import { toast } from '@/lib/toast';
+import { expiryStatus } from './agentTokenRotation';
 
 /**
  * OrganizationToken manages an organization's single API token: a powerful automation credential. It
@@ -44,7 +46,9 @@ function OrganizationTokenCard({ orgName, tokenType, label = 'organization' }: O
     queryKey,
     queryFn: () => organizationsApi.getToken(orgName, tokenType),
     enabled: !!orgName,
+    refetchOnWindowFocus: 'always',
   });
+  useRefetchOnWindowFocus(refetch, !!orgName);
 
   const createMutation = useMutation({
     mutationFn: () => organizationsApi.createToken(orgName, tokenType),
@@ -100,6 +104,7 @@ function OrganizationTokenCard({ orgName, tokenType, label = 'organization' }: O
   };
 
   const formatDate = (s?: string) => (s ? new Date(s).toLocaleDateString() : 'Never');
+  const expired = expiryStatus(token?.expired_at)?.expired;
 
   return (
     <div className="space-y-4">
@@ -144,11 +149,11 @@ function OrganizationTokenCard({ orgName, tokenType, label = 'organization' }: O
                 <KeyRound className="h-5 w-5 text-white" />
               </div>
               <div>
-                <div className="font-semibold">Active</div>
+                <div className="font-semibold">{expired ? 'Expired' : 'Active'}</div>
                 <div className="flex flex-wrap items-center gap-4 mt-1 text-sm text-muted-foreground">
                   <span className="flex items-center gap-1"><Calendar className="h-3 w-3" /> Created {formatDate(token.created_at)}</span>
                   <span>Last used: {token.last_used_at ? formatDate(token.last_used_at) : 'Never'}</span>
-                  {token.expired_at && <span className="text-orange-500">Expires {formatDate(token.expired_at)}</span>}
+                  {token.expired_at && <span className="text-orange-500">{expired ? 'Expired' : 'Expires'} {formatDate(token.expired_at)}</span>}
                 </div>
               </div>
             </div>

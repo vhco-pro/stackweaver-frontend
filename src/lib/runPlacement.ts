@@ -86,9 +86,18 @@ export function formatAnnotations(annotations: Record<string, string>): string {
   return Object.entries(annotations).map(([k, v]) => `${k}=${v}`).join('\n');
 }
 
-/** A stored cache size limit as its field shows it: exact, so that saving the shown value keeps it. */
+const bytesPerGiB = 1024 ** 3;
+
+/** A stored cache size limit as its field shows it: short, and exact when it is saved again. */
 export function cacheLimitText(bytes: number | undefined): string {
-  return bytes ? String(bytes / 1024 ** 3) : '';
+  if (!bytes) return '';
+  const gib = bytes / bytesPerGiB;
+  // Ten decimal places in GiB can distinguish individual bytes.
+  for (let places = 0; places <= 10; places++) {
+    const text = gib.toFixed(places);
+    if (parseGiB(text).bytes === bytes) return text;
+  }
+  return String(gib);
 }
 
 /** A size entered in GiB as bytes (empty is 0, the platform default), or why it cannot be saved. */
@@ -98,7 +107,7 @@ export function parseGiB(text: string): { bytes: number; error?: undefined } | {
   const n = Number(t);
   if (!Number.isFinite(n)) return { error: 'Enter a number of GiB.' };
   if (n < 0) return { error: 'A size cannot be negative. Leave the field empty for the platform default.' };
-  return { bytes: Math.round(n * 1024 ** 3) };
+  return { bytes: Math.round(n * bytesPerGiB) };
 }
 
 export function parseRegistryStorageLimit(text: string): ReturnType<typeof parseGiB> {

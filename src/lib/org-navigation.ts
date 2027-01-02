@@ -12,6 +12,7 @@ export const ORG_SECTIONS = [
   'workspaces',
   'projects',
   'usage',
+  'activities',
   'registry/providers',
   'registry',
   'ansible/inventories',

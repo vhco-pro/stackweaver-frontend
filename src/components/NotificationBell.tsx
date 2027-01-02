@@ -16,21 +16,35 @@ import { activitiesApi, type Activity } from '@/api/client';
 import { cn } from '@/lib/utils';
 import { Loader2 } from 'lucide-react';
 import { useAuth } from '@/contexts/AuthContext';
+import { useMountEffect } from '@/hooks/useMountEffect';
 
 export function NotificationBell() {
   const { session } = useAuth();
+  return session && <PersonalBell key={session.user.id} userId={session.user.id} />;
+}
+
+// What was seen and loaded belongs to one person: a browser may be used by several in turn.
+function PersonalBell({ userId }: { userId: string }) {
+  const seenKey = `lastSeenActivityId:${userId}`;
   const [lastSeenId, setLastSeenId] = useState<string | null>(() => {
-    return localStorage.getItem('lastSeenActivityId');
+    return localStorage.getItem(seenKey);
+  });
+  // Another tab that shows the activity marks it seen here too.
+  useMountEffect(() => {
+    const follow = (event: StorageEvent) => {
+      if (event.key === seenKey) setLastSeenId(event.newValue);
+    };
+    window.addEventListener('storage', follow);
+    return () => { window.removeEventListener('storage', follow); };
   });
 
   const { data: recentActivities = [], isLoading: loading, refetch: refetchActivities } = useQuery({
-    queryKey: ['recent-activities', lastSeenId],
+    queryKey: ['recent-activities', userId, lastSeenId],
     queryFn: async () => {
       const response = await activitiesApi.getRecent({ limit: 10 });
       return response.data || [];
     },
     refetchInterval: 30000,
-    enabled: !!session,
   });
 
   const unseenCount = useMemo(() => {
@@ -53,10 +67,9 @@ export function NotificationBell() {
     } else if (recentActivities.length > 0) {
       // Mark all as seen when dropdown closes
       const latestId = recentActivities[0].id;
-      const currentLastSeen = localStorage.getItem('lastSeenActivityId');
-      if (latestId !== currentLastSeen) {
+      if (latestId !== lastSeenId) {
         setLastSeenId(latestId);
-        localStorage.setItem('lastSeenActivityId', latestId);
+        localStorage.setItem(seenKey, latestId);
       }
     }
   };
@@ -146,12 +159,7 @@ export function NotificationBell() {
             </div>
           ) : (
             recentActivities.map((activity, index) => {
-              // Use localStorage directly to determine if activity is unseen
-              const currentLastSeenId = localStorage.getItem('lastSeenActivityId');
-              const lastSeenIndex = currentLastSeenId 
-                ? recentActivities.findIndex(a => a.id === currentLastSeenId)
-                : -1;
-              const isUnseen = !currentLastSeenId || lastSeenIndex === -1 || index < lastSeenIndex;
+              const isUnseen = index < unseenCount;
               return (
                 <DropdownMenuItem
                   key={activity.id}

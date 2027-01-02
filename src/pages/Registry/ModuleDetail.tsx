@@ -1,5 +1,6 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
+import { EditModuleDialog } from '@/components/registry/EditModuleDialog';
 import { EditRepositoryDialog } from '@/components/vcs/EditRepositoryDialog';
 import { RepositoryRename, RepositoryStatusNotice } from '@/components/vcs/RepositoryStatusNotice';
 import { ReadError } from '@/components/layout/ReadError';
@@ -296,6 +297,7 @@ function ModulePage({ orgName, moduleName, provider }: { orgName?: string; modul
   const [failedDefaultId, setFailedDefaultId] = useState<string | null>(null);
   const [copiedDefaultId, setCopiedDefaultId] = useState<string | null>(null);
   const [editRepositoryOpen, setEditRepositoryOpen] = useState(false);
+  const [editModuleOpen, setEditModuleOpen] = useState(false);
   const [manageDialogOpen, setManageDialogOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState<{ kind: ConfirmKind; version?: string } | null>(null);
@@ -560,6 +562,16 @@ function ModulePage({ orgName, moduleName, provider }: { orgName?: string; modul
               await registryApi.modules.update(orgName, moduleName, provider, source);
               await moduleQuery.refetch();
               toast.success('Repository updated');
+            }} />
+        )}
+
+        {editModuleOpen && orgName && moduleName && provider && (
+          <EditModuleDialog module={module}
+            onClose={() => { setEditModuleOpen(false); }}
+            onSave={async changes => {
+              await registryApi.modules.update(orgName, moduleName, provider, changes);
+              await Promise.all([moduleQuery.refetch(), queryClient.invalidateQueries({ queryKey: ['modules', orgName] })]);
+              toast.success('Module updated');
             }} />
         )}
 
@@ -1006,9 +1018,12 @@ function ModulePage({ orgName, moduleName, provider }: { orgName?: string; modul
           <DialogHeader>
             <DialogTitle>Manage Module for Organization</DialogTitle>
             <DialogDescription>
-              Manage versions and delete options for this module.
+              Edit this module, or delete its versions.
             </DialogDescription>
           </DialogHeader>
+          <Button variant="outline" onClick={() => { setManageDialogOpen(false); setEditModuleOpen(true); }}>
+            Edit module
+          </Button>
           {module.vcs_status && (
             <Button variant="outline" onClick={() => { setManageDialogOpen(false); setEditRepositoryOpen(true); }}>
               Change repository

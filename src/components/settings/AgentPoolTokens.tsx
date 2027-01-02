@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { ReadError } from '@/components/layout/ReadError';
+import { useRefetchOnWindowFocus } from '@/hooks/useRefetchOnWindowFocus';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { agentTokensApi, type AgentToken } from '@/api/client';
 import { Button } from '@/components/ui/button';
@@ -33,7 +34,7 @@ import { DEFAULT_GRACE_HOURS, GRACE_OPTIONS, expiryStatus } from './agentTokenRo
 // says when the token it replaced stops working).
 interface RevealedToken {
   token: AgentToken;
-  rotated: boolean;
+  rotatedFrom?: string;
   previousExpiresAt?: string;
 }
 
@@ -59,12 +60,14 @@ export function AgentPoolTokens({ poolId }: { poolId: string }) {
     queryKey: ['agentTokens', poolId],
     queryFn: () => agentTokensApi.list(poolId),
     enabled: !!poolId,
+    refetchOnWindowFocus: 'always',
   });
+  useRefetchOnWindowFocus(refetch, !!poolId);
 
   const createMutation = useMutation({
     mutationFn: (desc: string) => agentTokensApi.create(poolId, desc),
     onSuccess: (created) => {
-      setRevealed({ token: created, rotated: false });
+      setRevealed({ token: created });
       setDescription('');
       void queryClient.invalidateQueries({ queryKey: ['agentTokens', poolId] });
     },
@@ -75,8 +78,12 @@ export function AgentPoolTokens({ poolId }: { poolId: string }) {
 
   const rotateMutation = useMutation({
     mutationFn: ({ tokenId, hours }: { tokenId: string; hours: number }) => agentTokensApi.rotate(tokenId, hours),
-    onSuccess: (result) => {
-      setRevealed({ token: result.token, rotated: true, previousExpiresAt: result.previousExpiresAt });
+    onSuccess: (result, { hours }) => {
+      setRevealed({
+        token: result.token,
+        rotatedFrom: result.rotatedFrom,
+        previousExpiresAt: hours === 0 ? undefined : result.previousExpiresAt,
+      });
       setRotating(null);
       void queryClient.invalidateQueries({ queryKey: ['agentTokens', poolId] });
     },
@@ -87,7 +94,12 @@ export function AgentPoolTokens({ poolId }: { poolId: string }) {
 
   const deleteMutation = useMutation({
     mutationFn: (tokenId: string) => agentTokensApi.delete(tokenId),
-    onSuccess: () => {
+    onSuccess: (_, tokenId) => {
+      setRevealed((current) => {
+        if (current?.token.id === tokenId) return null;
+        if (current?.rotatedFrom === tokenId) return { ...current, previousExpiresAt: undefined };
+        return current;
+      });
       toast.success('Agent token revoked');
       void queryClient.invalidateQueries({ queryKey: ['agentTokens', poolId] });
     },
@@ -128,7 +140,7 @@ export function AgentPoolTokens({ poolId }: { poolId: string }) {
   };
 
   const formatDate = (s?: string) => (s ? new Date(s).toLocaleDateString() : 'Never');
-  const formatDateTime = (s?: string) => (s ? new Date(s).toLocaleString() : '');
+  const previousExpiry = expiryStatus(revealed?.previousExpiresAt);
 
   return (
     <div className="p-4 space-y-4">
@@ -148,14 +160,14 @@ export function AgentPoolTokens({ poolId }: { poolId: string }) {
           <div className="flex items-center gap-2 mb-2">
             <CheckCircle2 className="h-4 w-4 text-green-500" />
             <span className="text-sm font-semibold text-green-600 dark:text-green-400">
-              {revealed.rotated ? 'Agent token rotated' : 'Agent token created'}
+              {revealed.rotatedFrom ? 'Agent token rotated' : 'Agent token created'}
             </span>
           </div>
           <p className="text-xs text-muted-foreground mb-3">
             Copy it now - you won't be able to see it again after closing this message.
-            {revealed.rotated && (
-              revealed.previousExpiresAt
-                ? ` The previous token keeps working until ${formatDateTime(revealed.previousExpiresAt)}; update your agents before then.`
+            {revealed.rotatedFrom && (
+              previousExpiry && !previousExpiry.expired
+                ? ` The previous token keeps working until ${previousExpiry.at.toLocaleString()}. Update your agents before then.`
                 : ' The previous token has been retired.'
             )}
           </p>

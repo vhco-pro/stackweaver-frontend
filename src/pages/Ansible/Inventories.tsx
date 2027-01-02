@@ -43,6 +43,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
+import { CodeField } from '@/components/ui/code-field';
 import { Textarea } from '@/components/ui/textarea';
 import {
   Select,
@@ -76,6 +77,7 @@ import { detectDynamicInventoryPlugin } from '@/utils/dynamic-inventory';
 import { ListSortControl, ListFilterSelect, type ListControlOption } from '@/components/ansible/ListControls';
 import { SyncStatusIndicator } from '@/components/ansible/SyncStatusIndicator';
 import { normalizeSyncState, syncStateRank, type SyncState } from './syncStatus';
+import { ConstructedCacheTimeoutField } from '@/components/ansible/CacheTimeoutField';
 import { Field, FieldHint } from '@/components/ui/field';
 import { VcsConnectionOption } from '@/components/vcs/VcsConnectionOption';
 
@@ -160,6 +162,7 @@ export default function Inventories() {
     inventory_path: '',
     source_vars: '',
     constructed_limit: '',
+    constructed_cache_timeout: 0,
     input_inventory_ids: [] as string[],
   });
 
@@ -272,6 +275,7 @@ export default function Inventories() {
       inventory_path: '',
       source_vars: '',
       constructed_limit: '',
+      constructed_cache_timeout: 0,
       input_inventory_ids: [],
     });
     setSelectedVcsProject('');
@@ -432,6 +436,7 @@ export default function Inventories() {
         inventory_path: formData.inventory_path || undefined,
         source_vars: formData.source_vars || undefined,
         constructed_limit: formData.constructed_limit || undefined,
+        constructed_cache_timeout: formData.constructed_cache_timeout,
         input_inventory_ids: formData.type === 'constructed' ? formData.input_inventory_ids : undefined,
       });
       const newInventory = getAnsibleInventoryFromJsonApi(res.data);
@@ -689,7 +694,7 @@ export default function Inventories() {
                   {formData.type === 'constructed' && (
                     <>
                       <span className="font-medium text-foreground">Constructed inventory:</span>{' '}
-                      Combine other inventories and derive groups/variables with ansible.builtin.constructed rules. Rebuilds before every launch.
+                      Combine other inventories and derive groups/variables with ansible.builtin.constructed rules. Rebuilds before every launch unless you set a cache timeout.
                     </>
                   )}
                 </div>
@@ -728,11 +733,12 @@ export default function Inventories() {
                   </div>
                   <FieldHint size="sm">
                     Hosts and groups of the inputs are merged in order; the rules below derive extra groups and variables.
+                    Anyone who can edit one input can affect the hosts of all of them.
                   </FieldHint>
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="source-vars">Constructed rules (YAML, optional)</Label>
-                  <Textarea
+                  <CodeField
                     id="source-vars"
                     mono="sm"
                     className="min-h-32"
@@ -758,6 +764,11 @@ export default function Inventories() {
                     onChange={(e) => { setFormData({ ...formData, constructed_limit: e.target.value }); }}
                   />
                 </Field>
+                <ConstructedCacheTimeoutField
+                  id="constructed-cache-timeout"
+                  value={formData.constructed_cache_timeout}
+                  onChange={(seconds) => { setFormData({ ...formData, constructed_cache_timeout: seconds }); }}
+                />
               </>
             )}
 

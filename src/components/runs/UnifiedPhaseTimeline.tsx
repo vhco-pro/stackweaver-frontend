@@ -4,6 +4,7 @@ import { type MouseEvent, type ReactNode } from 'react';
 import { PhaseBox } from './PhaseBox';
 import { planCounts, type PhaseCounts } from './phaseSummary';
 import type { Run } from '@/api/client';
+import { wasCanceledAfterApply } from '@/utils/runStatus';
 
 interface UnifiedPhaseTimelineProps {
   run: Run;
@@ -111,7 +112,7 @@ export function UnifiedPhaseTimeline({
 
     if (run.status === 'applying' || isApplyStarting) {
       status = 'running';
-    } else if (run.status === 'applied' || run.status === 'post_apply_running' || run.status === 'post_apply_completed') {
+    } else if (run.status === 'applied' || run.status === 'post_apply_running' || run.status === 'post_apply_completed' || wasCanceledAfterApply(run)) {
       status = 'completed';
       title = isDestroy ? 'Destroyed' : 'Applied';
     } else if (errored && applyStarted) {

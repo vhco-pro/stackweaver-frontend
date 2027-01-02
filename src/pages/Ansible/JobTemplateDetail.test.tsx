@@ -871,6 +871,22 @@ describe('edit dialog', () => {
       .toEqual({ description: '', limit: '', tags: '', skip_tags: '' });
   });
 
+  it('turns privilege escalation on and off', async () => {
+    const user = userEvent.setup();
+    template = templateResource({ 'become-enabled': true });
+    vi.mocked(ansibleJobTemplatesApi.update).mockResolvedValue({ data: template });
+    renderPage();
+    await loaded();
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const become = dialog.getByRole('switch', { name: 'Privilege escalation (become)' });
+    expect(become).toBeChecked();
+    await user.click(become);
+    await user.click(dialog.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => { expect(ansibleJobTemplatesApi.update).toHaveBeenCalledTimes(1); });
+    expect(vi.mocked(ansibleJobTemplatesApi.update).mock.calls[0][1]).toEqual({ become: false });
+  });
+
   // Two people can have the dialog open: what one leaves alone must not undo what the other saved.
   it('sends only what was changed since the dialog opened', async () => {
     const user = userEvent.setup();

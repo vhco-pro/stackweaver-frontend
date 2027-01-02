@@ -221,6 +221,7 @@ describe('InventoryDetail add controls', () => {
       const dialog = within(await screen.findByRole('dialog', { name: 'Edit Inventory' }));
       const savedInput = await dialog.findByRole('checkbox', { name: /^input\b/ });
       expect(savedInput).toBeChecked();
+      expect(dialog.getByText(/Anyone who can edit one input can affect the hosts of all of them/)).toBeInTheDocument();
       await user.click(await dialog.findByRole('checkbox', { name: 'static-inventory' }));
       await user.click(savedInput);
       const rulesField = dialog.getByRole('textbox', { name: 'Constructed rules (YAML)' });

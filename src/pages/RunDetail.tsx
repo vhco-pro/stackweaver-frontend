@@ -48,7 +48,7 @@ import {
   CheckCircle2,
 } from 'lucide-react';
 import { StatusBadge } from '@/components/runs/StatusBadge';
-import { computeDisplayStatus } from '@/utils/runStatus';
+import { computeDisplayStatus, wasCanceledAfterApply } from '@/utils/runStatus';
 import { apiErrorDetail, hasStatus } from '@/lib/apiError';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
@@ -116,7 +116,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
     planLogs: polledPlanLogs,
     applyState: polledApplyState,
     applyLogComplete,
-    applyDrainExpired,
+    applyLogDrainExpired,
     loading: pollingLoading,
     runQuery,
     plan: planQuery,
@@ -218,9 +218,10 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
   const queueNotice = placement?.queue_reason === 'workspace_queue' && run?.status !== 'pending' ? undefined : placement;
   const imagePullFailure = run?.status === 'errored' ? placement?.image_pull : undefined;
   const errorPlacement = run ? runErrorPhase(run) : null;
-  const applySucceeded = run?.status === 'applied';
+  const canceledAfterApply = !!run && wasCanceledAfterApply(run);
+  const applySucceeded = run?.status === 'applied' || canceledAfterApply;
   const applyFailed = errorPlacement?.phase === 'apply';
-  const applyCanceled = (run?.status === 'canceled' || run?.status === 'force_canceled')
+  const applyCanceled = (run?.status === 'canceled' || run?.status === 'force_canceled') && !canceledAfterApply
     && run['status-timestamps']?.['applying-at'] !== undefined;
   const { rows: applyRows, allErrorsOnRows, hasDiagnostics: hasApplyDiagnostics } = useMemo(() => resolveApplyRows({
     plan: planOutput, stored: polledApplyState?.resources, logs: runLogs ?? '',
@@ -427,7 +428,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
   const confirmable = run.actions?.['is-confirmable'] === true;
   const savedPlan = run.status === 'planned_and_saved';
   const warnsOfMissedApply = confirmable && missesAnApply(run.status_detail);
-  const showStatusDetail = run.status_detail && !warnsOfMissedApply && (confirmable || run.status === 'discarded');
+  const showStatusDetail = run.status_detail && !warnsOfMissedApply && (confirmable || run.status === 'discarded' || canceledAfterApply);
   const planDeadline = savedPlan || confirmable || run.status === 'post_plan_running' ? run.plan_expires_at : undefined;
 
   // Saved plans can be discarded even before the API supports confirming them.
@@ -533,9 +534,12 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
   };
   const phaseSummary = applyFailed || finishedApply ? applyCounts(applyRows, applyFailed) ?? storedCounts : undefined;
   const applyOutputReady = !!polledApplyState || (!!planOutput && applyLogQuery.data?.done === true);
+  const applyOutputExpired = applyLogDrainExpired && !applyLogQuery.isFetching;
   // Protected apply logs can arrive before the plan, which has a separate access check.
   const publicApplyLog = !!runLogs && (runLogs.startsWith(protectedApplyLogHeader)
     || (!applyLogQuery.data?.done && protectedApplyLogHeader.startsWith(runLogs)));
+  const lostApply = isLostApply(run);
+  const applyTraceIncomplete = !!runLogs && applyLogQuery.data?.done !== true;
   const platformError = imagePullFailure || (mayRequeue ? run.error_message : withoutRequeueAdvice(run.error_message));
   const applyError = applyFailed
     ? imagePullFailure || (hasApplyDiagnostics ? runLogs : platformError || runLogs)
@@ -559,6 +563,13 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
           fetching={query.isFetching}
         />
       ))}
+      {lostApply && applyLogDrainExpired && !applyLogQuery.data?.done && !applyLogQuery.isError && (
+        <ReadError
+          message={runLogs ? 'The apply log may remain incomplete.' : 'No apply output was recorded.'}
+          retry={() => { void applyLogQuery.refetch(); }}
+          fetching={applyLogQuery.isFetching}
+        />
+      )}
       {/* Breadcrumb */}
       <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground wrap-anywhere">
         {org && wsName ? (
@@ -760,6 +771,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
               title={errorPlacement.title}
               collapsed
               trace={runLogs ?? ''}
+              traceIncomplete={applyTraceIncomplete}
               publicLog={publicApplyLog}
               onViewRawOutput={runLogs?.trim() ? () => { setOpenRawApply(true); expand(); } : undefined}
             />
@@ -837,7 +849,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
             applyPhaseContent: (
               <>
                 {/* Show cancelled indicator when apply/destroy was cancelled during execution */}
-                {(run.status === 'canceled' || run.status === 'force_canceled') && run['status-timestamps']?.['applying-at'] && (
+                {applyCanceled && (
                   <div className="border rounded-lg p-8 text-center text-muted-foreground">
                     <XCircle className="h-12 w-12 mx-auto mb-3 text-gray-400" />
                     <p className="text-lg font-medium mb-1">{run.operation === 'destroy' ? 'Destroy Cancelled' : 'Apply Cancelled'}</p>
@@ -848,7 +860,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
                 {id && isLostApply(run) && mayRequeue && <LostApplyRequeue runId={id} canApply={run.permissions?.['can-apply'] === true} onRequeued={() => { refetchRun(); }} />}
                 {/* The apply phase shows why a run errored once its apply started */}
                 {applyError && errorPlacement && (!allErrorsOnRows || imagePullFailure) && (
-                  <ErrorDisplay logs={applyError} title={errorPlacement.title} trace={runLogs ?? ''} publicLog={publicApplyLog} />
+                  <ErrorDisplay logs={applyError} title={errorPlacement.title} trace={runLogs ?? ''} traceIncomplete={applyTraceIncomplete} publicLog={publicApplyLog} />
                 )}
                 {/* Show ApplyOutputViewer if we have planOutput, runLogs, or applyState (for cancelled runs) */}
                 {/* Only pass apply logs (runLogs) - never pass plan logs to ApplyOutputViewer */}
@@ -858,12 +870,12 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
                     showJsonViewer={!applyLogQuery.isError || !!runLogs}
                     outputReady={applyOutputReady}
                     resourceReadFailed={planQuery.isError || applyStateQuery.isError || applyLogQuery.isError
-                      || (applyDrainExpired && !applyOutputReady)}
+                      || (applyOutputExpired && !applyOutputReady)}
                     planOutput={planOutput || undefined}
                     refreshedResourceCount={run.status === 'applied' ? refreshDriftCount : 0}
                     isApplied={applySucceeded}
                     isApplying={run.status === 'applying' || isApplyStarting}
-                    isCancelled={(run.status === 'canceled' || run.status === 'force_canceled') && run['status-timestamps']?.['applying-at'] !== undefined}
+                    isCancelled={applyCanceled}
                     isFailed={run.status === 'errored' && run['status-timestamps']?.['applying-at'] !== undefined}
                     applyState={polledApplyState || undefined}
                     runId={id || undefined}
@@ -874,8 +886,8 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
                   />
                 ) : !applyStateQuery.isError && !applyLogQuery.isError && (
                   <div className="border rounded-lg p-8 text-center text-muted-foreground">
-                    {!applyDrainExpired && <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2" />}
-                    <p>{applyDrainExpired ? 'Apply resource results are unavailable.' : 'Loading apply output...'}</p>
+                    {!applyOutputExpired && <Loader2 className="h-6 w-6 animate-spin mx-auto mb-2" />}
+                    <p>{applyOutputExpired ? 'Apply resource results are unavailable.' : 'Loading apply output...'}</p>
                   </div>
                 )}
               </>

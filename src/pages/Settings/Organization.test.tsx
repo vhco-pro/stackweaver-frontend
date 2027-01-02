@@ -6,7 +6,7 @@
 // update, and the empty choice clears it with a JSON null (#1069, Q4: null clears, "" keeps).
 
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -205,6 +205,16 @@ describe('Organization settings: default OpenTofu version', () => {
         data: { type: 'organizations', attributes: { 'collaborator-auth-policy': 'two_factor_mandatory' } },
       });
     });
+  });
+
+  it('says that the versions could not be read and reads them again', async () => {
+    vi.mocked(terraformVersionsApi.listEnabled).mockRejectedValueOnce(new Error('unavailable'));
+    const user = userEvent.setup();
+    renderPage();
+    const alert = (await screen.findByText('The OpenTofu versions could not be read.')).closest('[role="alert"]') as HTMLElement;
+    await user.click(within(alert).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => { expect(versionSelect()).toHaveTextContent('Installation default (1.13.1)'); });
+    expect(screen.queryByText('The OpenTofu versions could not be read.')).toBeNull();
   });
 
   it('offers the enabled, non-deprecated versions newest first, sets one and clears it', async () => {

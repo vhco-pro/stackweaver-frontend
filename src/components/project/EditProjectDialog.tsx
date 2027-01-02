@@ -6,6 +6,7 @@ import { Loader2 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { agentPoolsApi, projectsApi, organizationsApi, platformSettingsApi, type ProviderLockMode, type Project } from '@/api/client';
 import { PageDialogContent } from '@/components/layout/Page';
+import { ReadError } from '@/components/layout/ReadError';
 import { ProviderLockSelect, IdentityBindingSelect, RunImageSelect } from '@/components/settings/RunPlacementFields';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -14,6 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
+import { useTofuVersionCatalogue } from '@/hooks/useTofuVersionCatalogue';
 import { attributeRefusal } from '@/lib/attributeRefusal';
 import { TIMEOUT_HINT, minutesText, parseTimeoutMinutes } from '@/lib/runTimeout';
 import { cn } from '@/lib/utils';
@@ -21,6 +23,9 @@ import { FieldHint, FieldError } from '@/components/ui/field';
 
 /** The execution mode select value that means "inherit the organization's defaults". */
 const INHERIT_MODE = '__inherit__';
+
+/** The OpenTofu version select value that means "inherit the organization's". */
+const INHERIT_VERSION = '__inherit__';
 
 /** The project attribute of the collections its jobs take from the job image. */
 const IMAGE_COLLECTIONS = 'ansible-image-collections';
@@ -36,7 +41,7 @@ interface EditProjectDialogProps {
 /**
  * EditProjectDialog edits a project's own settings (#933, D0, D15): its name and description, the
  * default execution mode and pool its workspaces inherit (tfe_project_settings), and its level of
- * the level rule - the run images, identity binding and run timeout its workspaces, job templates
+ * the level rule - the OpenTofu version, run images, identity binding and run timeout its workspaces, job templates
  * and inventory sources inherit when they set none.
  */
 export function EditProjectDialog({ open, onOpenChange, orgName, project, onUpdated }: EditProjectDialogProps) {
@@ -75,6 +80,12 @@ function EditProjectForm({ orgName, project, onOpenChange, onUpdated }: Omit<Edi
     : project.provider_lock_mode === 'readonly' ? { value: 'readonly', level: 'project' as const }
     : orgMode === 'update' ? { value: orgMode, level: 'organization' as const }
     : defaultMode && organization ? { value: defaultMode, level: 'deployment' as const } : undefined;
+  const storedVersion = project.tofu_version ?? '';
+  const [tofuVersion, setTofuVersion] = useState(storedVersion);
+  const catalogue = useTofuVersionCatalogue();
+  const { versions } = catalogue;
+  // A stored version that was disabled or deprecated since stays selectable.
+  const versionOptions = storedVersion && !versions.includes(storedVersion) ? [storedVersion, ...versions] : versions;
   const [timeoutMinutes, setTimeoutMinutes] = useState(minutesText(project.run_timeout));
   const [tofuImage, setTofuImage] = useState(project.tofu_run_image_id ?? '');
   const [ansibleImage, setAnsibleImage] = useState(project.ansible_run_image_id ?? '');
@@ -103,6 +114,7 @@ function EditProjectForm({ orgName, project, onOpenChange, onUpdated }: Omit<Edi
         // refused, and with it whatever else is saved.
         ...(defaultMode && providerLock !== (project.provider_lock_mode ?? 'inherit') && { provider_lock_mode: providerLock }),
         ...(timeoutChanged && { run_timeout: timeout.seconds ?? 0 }),
+        ...(tofuVersion !== storedVersion && { tofu_version: tofuVersion }),
         tofu_run_image_id: tofuImage,
         ansible_run_image_id: ansibleImage,
         identity_binding_id: bindingId,
@@ -168,6 +180,18 @@ function EditProjectForm({ orgName, project, onOpenChange, onUpdated }: Omit<Edi
         </div>
       )}
 
+      <div className="space-y-2">
+        <Label htmlFor="project-tofu-version">OpenTofu version</Label>
+        <Select value={tofuVersion || INHERIT_VERSION} onValueChange={v => { setTofuVersion(v === INHERIT_VERSION ? '' : v); }}>
+          <SelectTrigger id="project-tofu-version"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value={INHERIT_VERSION}>Inherit from the organization</SelectItem>
+            {versionOptions.map(version => <SelectItem key={version} value={version}>{version}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        {catalogue.isPending && <FieldHint size="sm">Reading the OpenTofu versions.</FieldHint>}
+        {catalogue.failed && <ReadError message="The OpenTofu versions could not be read." retry={catalogue.retry} fetching={catalogue.isFetching} />}
+      </div>
       <div className="space-y-2">
         <Label htmlFor="project-run-timeout">Run timeout (minutes)</Label>
         <Input

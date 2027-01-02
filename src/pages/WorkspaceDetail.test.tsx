@@ -130,6 +130,31 @@ it.each([false, true])('offers run history retry with a prior successful read of
   expect(await screen.findByRole('link', runLink)).toBeVisible();
 });
 
+it('retries an unavailable initial workspace read', async () => {
+  let reads = 0;
+  vi.spyOn(apiClient, 'get').mockImplementation(path => {
+    if (path === '/organizations/acme/workspaces/sample') {
+      if (++reads === 1) return Promise.reject(Object.assign(new Error('Unavailable'), { status: 503 }));
+      return Promise.resolve({ data: { id: 'ws-one', type: 'workspaces', attributes: { name: 'sample' } } });
+    }
+    return Promise.resolve({ data: [] });
+  });
+  renderWorkspace({ seedWorkspace: false });
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load workspace.');
+  await userEvent.click(screen.getByRole('button', { name: 'Retry workspace' }));
+  expect(await screen.findByRole('button', { name: 'New run' })).toBeVisible();
+  expect(reads).toBe(2);
+});
+
+it('shows the missing workspace state for a 404', async () => {
+  vi.spyOn(apiClient, 'get').mockRejectedValue(Object.assign(new Error('Missing'), { status: 404 }));
+  renderWorkspace({ seedWorkspace: false });
+
+  expect(await screen.findByText('Workspace not found')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Retry workspace' })).not.toBeInTheDocument();
+});
+
 it('shows empty tabs for a workspace without state', async () => {
   vi.spyOn(apiClient, 'get').mockRejectedValue(Object.assign(new Error('No state'), { status: 404 }));
   renderWorkspace();

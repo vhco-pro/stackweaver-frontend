@@ -22,6 +22,8 @@ import { agentPoolsApi, type AgentPool } from '@/api/client';
 import { PlaybookSourcePicker } from '@/components/ansible/PlaybookSourcePicker';
 import { credentialsForProject, defaultProjectId, resolvePlaybookSelection, type PlaybookSelection } from '@/components/ansible/playbook-selection';
 import { AgentPoolSelect } from '@/components/ansible/AgentPoolSelect';
+import { Switch } from '@/components/ui/switch';
+import { FieldHint } from '@/components/ui/field';
 import { TemplateRunModeFields, type TemplateRunMode } from '@/components/ansible/TemplateRunModeFields';
 import { LaunchPromptGroup } from '@/components/ansible/LaunchPromptFields';
 import { LaunchTemplateDialog } from '@/components/ansible/LaunchTemplateDialog';
@@ -886,6 +888,17 @@ export default function JobTemplates() {
                 onChange={(agentPoolId) => { setCreateForm({ ...createForm, agent_pool_id: agentPoolId }); }}
               />
             )}
+            <div className="flex items-center justify-between rounded-md border p-3">
+              <div className="min-w-0">
+                <Label htmlFor="create_become">Privilege escalation (become)</Label>
+                <FieldHint size="sm">Runs tasks as root, or as the become user that the credential or the playbook names.</FieldHint>
+              </div>
+              <Switch
+                id="create_become"
+                checked={createForm.become}
+                onCheckedChange={(checked) => { setCreateForm({ ...createForm, become: checked }); }}
+              />
+            </div>
             {jobTypesSupported && (
               <TemplateRunModeFields idPrefix="create" value={createRunMode} onChange={setCreateRunMode} />
             )}

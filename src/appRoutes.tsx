@@ -555,6 +555,18 @@ export const appRoutes = createRoutesFromElements(<>
               }
             />
             <Route
+              path="/app/:orgName/activities"
+              element={
+                <ProtectedRoute>
+                  <OrganizationGuard>
+                    <Layout>
+                      <Activities />
+                    </Layout>
+                  </OrganizationGuard>
+                </ProtectedRoute>
+              }
+            />
+            <Route
               path="/app/:orgName/settings"
               element={
                 <ProtectedRoute>

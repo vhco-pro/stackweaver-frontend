@@ -68,6 +68,10 @@ export function TeamAccessDialog({ scope, id, org, grant, excludedIds, onClose, 
     'project-access': { ...projectAccessDefaults['project-access'], ...grant?.['project-access'] },
     'workspace-access': { ...projectAccessDefaults['workspace-access'], ...grant?.['workspace-access'] },
   };
+  if (grant?.access === 'custom') {
+    const group = scope === 'workspaces' ? 'permissions' : 'workspace-access';
+    stored[group].runs = grant[group]?.runs ?? '';
+  }
   const transitioning = access === 'custom' && grant?.access !== 'custom';
   const save = useMutation({
     mutationFn: async () => {
@@ -143,7 +147,7 @@ export function TeamAccessDialog({ scope, id, org, grant, excludedIds, onClose, 
                     <div className="space-y-1" key={field}>
                       <h5 className="text-sm font-medium">{fieldLabels[field]}</h5>
                       {!entries.some(entry => entry.value === value) && (
-                        <p className="text-sm text-muted-foreground">{storedPermissionLabel(field, value)}</p>
+                        <p className="text-sm text-muted-foreground">{field === 'runs' && value === '' ? 'No runs access' : storedPermissionLabel(field, value)}</p>
                       )}
                       <RadioGroup aria-label={fieldLabels[field]} value={String(value)} disabled={save.isPending} onValueChange={selected => {
                         const entry = entries.find(option => String(option.value) === selected);

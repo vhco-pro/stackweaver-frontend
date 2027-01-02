@@ -90,6 +90,13 @@ describe('formatActivityNotification', () => {
 });
 
 describe('formatActivityDescription', () => {
+  it.each([
+    ['team_sync.membership_removed', 'team', 'Team membership removed by SSO sync'],
+    ['team_sync.org_membership_removed', 'organization', 'Organization membership removed by SSO sync'],
+  ])('describes %s', (action, resource_type, description) => {
+    expect(formatActivityDescription({ action, resource_type })).toBe(description);
+  });
+
   it('formats the CRUD actions with the resource name', () => {
     expect(formatActivityDescription({
       action: 'create', resource_type: 'workspace', details: { resource_name: 'prod-vpc' },

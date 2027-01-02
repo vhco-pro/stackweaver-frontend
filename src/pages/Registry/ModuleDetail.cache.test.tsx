@@ -10,7 +10,7 @@ import ModuleDetail from './ModuleDetail';
 vi.mock('@/api/client', () => ({
   registryApi: { modules: {
     get: vi.fn(), getVersions: vi.fn(), publishVersion: vi.fn(),
-    deleteVersion: vi.fn(), delete: vi.fn(),
+    deleteVersion: vi.fn(), delete: vi.fn(), update: vi.fn(),
   } },
 }));
 
@@ -421,5 +421,55 @@ describe('ModuleDetail cached selection', () => {
     vi.mocked(registryApi.modules.get).mockRejectedValue(Object.assign(new Error('fixture missing'), { status: 404 }));
     mount([]);
     expect(await screen.findByText('Module not found')).toBeInTheDocument();
+  });
+});
+
+describe('ModuleDetail editing', () => {
+  const tagBased: Module = { ...module, description: 'Network', auto_publish_tags: true, vcs_connection_id: 'vc-1', vcs_repository: 'acme/network' };
+
+  beforeEach(() => { vi.resetAllMocks(); });
+  afterEach(() => { for (const client of clients.splice(0)) client.clear(); });
+
+  const openEditor = async () => {
+    fireEvent.click(await screen.findByRole('button', { name: 'Manage Module for Organization' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit module' }));
+    return screen.getByRole('dialog', { name: 'Edit module' });
+  };
+
+  it('stops publishing from tags and clears the description, sending false and an empty text', async () => {
+    vi.mocked(registryApi.modules.get).mockResolvedValue(tagBased);
+    vi.mocked(registryApi.modules.update).mockResolvedValue({ ...tagBased, description: '', auto_publish_tags: false });
+    mount([version(1)]);
+    const editor = await openEditor();
+    expect(within(editor).getByRole('button', { name: 'Save module' })).toBeDisabled();
+
+    fireEvent.change(within(editor).getByLabelText('Description'), { target: { value: '' } });
+    fireEvent.click(within(editor).getByRole('checkbox'));
+    vi.mocked(registryApi.modules.get).mockResolvedValue({ ...tagBased, description: '', auto_publish_tags: false });
+    fireEvent.click(within(editor).getByRole('button', { name: 'Save module' }));
+
+    await waitFor(() => { expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); });
+    expect(registryApi.modules.update).toHaveBeenCalledWith('fixture', 'network', 'aws', { description: '', auto_publish_tags: false });
+    expect(screen.queryByText('Tag-Based')).not.toBeInTheDocument();
+    expect(screen.queryByText('Network')).not.toBeInTheDocument();
+  });
+
+  it('sends only the changed field and keeps the text when saving fails', async () => {
+    vi.mocked(registryApi.modules.get).mockResolvedValue(tagBased);
+    vi.mocked(registryApi.modules.update).mockRejectedValue(new Error('Could not save the module'));
+    mount([version(1)]);
+    const editor = await openEditor();
+    fireEvent.change(within(editor).getByLabelText('Description'), { target: { value: 'Corrected' } });
+    fireEvent.click(within(editor).getByRole('button', { name: 'Save module' }));
+
+    expect(await within(editor).findByRole('alert')).toHaveTextContent('Could not save the module');
+    expect(within(editor).getByLabelText('Description')).toHaveValue('Corrected');
+    expect(registryApi.modules.update).toHaveBeenCalledWith('fixture', 'network', 'aws', { description: 'Corrected' });
+  });
+
+  it('offers no tag setting for a module without a connection', async () => {
+    vi.mocked(registryApi.modules.get).mockResolvedValue(module);
+    mount([version(1)]);
+    expect(within(await openEditor()).queryByRole('checkbox')).not.toBeInTheDocument();
   });
 });
