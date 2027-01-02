@@ -67,7 +67,7 @@ async function openDeleteDialog(conflictDetail?: string | Promise<string>, refre
   const user = userEvent.setup();
   const openFor = async (name: string) => {
     const row = await screen.findByRole('row', { name: new RegExp(name) });
-    await user.click(within(row).getByRole('button', { name: 'Workspace actions' }));
+    await user.click(within(row).getByRole('button', { name: `Workspace actions for ${name}` }));
     await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
   };
   await openFor('sample');

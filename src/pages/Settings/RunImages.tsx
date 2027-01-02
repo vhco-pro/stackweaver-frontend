@@ -335,7 +335,7 @@ export default function RunImages() {
           <DialogHeader>
             <DialogTitle>Delete run image</DialogTitle>
             <DialogDescription>
-              {toDelete && <>Delete &quot;{toDelete.name}&quot;? Workspaces, templates and projects that select it fall back to the image they inherit.</>}
+              {toDelete && <>Delete &quot;{toDelete.name}&quot;? Choose a replacement image for any custom workspace preparation that uses it before deleting it. If a workspace or its project is in Recently deleted, restore it first or ask an organization owner to purge it. Ordinary run and sync settings that select this image fall back to their inherited image.</>}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

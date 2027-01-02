@@ -33,6 +33,10 @@ export function useDashboardStats() {
     ...dashboardStatsQuery,
     // Counts change when work finishes, so a dashboard left open should notice - just not urgently.
     refetchInterval: 60_000,
+    // Any page can change a count: a deletion, a launch, a decision, a sync that ran elsewhere.
+    // Reading the counts again whenever the dashboard opens covers them all, so no action has to
+    // remember to invalidate them.
+    refetchOnMount: 'always',
   });
 }
 

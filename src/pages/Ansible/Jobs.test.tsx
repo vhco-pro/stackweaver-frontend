@@ -12,6 +12,8 @@ import { ansibleJobTemplatesApi, ansibleJobsApi, ansiblePlaybooksApi, ansibleSch
 import type { JsonApiResource } from '@/utils/jsonapi';
 import { toast } from '@/lib/toast';
 import Jobs from './Jobs';
+import { attentionItems } from '../Dashboard/attention';
+import { dashboardStats, orgStats } from '../Dashboard/dashboard.fixtures';
 
 vi.mock('@/api/ansible', () => ({
   ansibleJobsApi: { listByOrganization: vi.fn(), cancel: vi.fn(), relaunch: vi.fn(), delete: vi.fn() },
@@ -97,6 +99,46 @@ beforeEach(() => {
   vi.mocked(ansiblePlaybooksApi.get).mockResolvedValue({
     data: { id: 'pb-1', type: 'ansible-playbooks', attributes: { name: 'site.yml' } },
   });
+});
+
+it('keeps a cleared dashboard status filter after reopening the current URL', async () => {
+  const user = userEvent.setup();
+  const { unmount } = renderAt('/app/acme/ansible/jobs?status=failed&playbook=pb-1');
+  expect(await screen.findByText('Patch web')).toBeVisible();
+  expect(screen.queryByText('Deploy web')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('combobox'));
+  await user.click(await screen.findByRole('option', { name: 'All Statuses' }));
+  expect(await screen.findByText('Deploy web')).toBeVisible();
+
+  const currentUrl = screen.getByTestId('location').textContent ?? '';
+  unmount();
+  renderAt(currentUrl);
+  expect(await screen.findByText('Patch web')).toBeVisible();
+  expect(screen.getByText('Deploy web')).toBeVisible();
+  expect(currentUrl).toBe('/app/acme/ansible/jobs?playbook=pb-1');
+
+  await user.click(screen.getByRole('combobox'));
+  await user.click(await screen.findByRole('option', { name: 'Error' }));
+  expect(screen.getByTestId('location').textContent).toBe('/app/acme/ansible/jobs?playbook=pb-1&status=error');
+  await user.click(await screen.findByRole('button', { name: 'Clear filters' }));
+  expect(await screen.findByText('Patch db')).toBeVisible();
+  expect(screen.getByTestId('location').textContent).toBe('/app/acme/ansible/jobs');
+});
+
+it('shows the jobs counted by the dashboard failure link', async () => {
+  vi.mocked(ansibleJobsApi.listByOrganization).mockResolvedValue({
+    data: [...allJobs, job('job-4', 'Launcher lost', 'pb-1', 'error')],
+  });
+  const failure = attentionItems(dashboardStats({
+    organizations: [orgStats({ name: 'acme', recent_job_failures: 3 })],
+  })).find(item => item.kind === 'recent_job_failures');
+  if (!failure) throw new Error('Missing Ansible failure link');
+
+  renderAt(failure.href);
+
+  expect(await screen.findByText('Patch db')).toBeVisible();
+  expect(screen.getByText('Launcher lost')).toBeVisible();
+  expect(screen.queryByText('Deploy web')).not.toBeInTheDocument();
 });
 
 describe('Jobs playbook filter', () => {
@@ -188,6 +230,23 @@ describe('Jobs template filter and shared rows (#1312)', () => {
     await user.click(within(row).getByRole('button', { name: /actions/i }));
     await user.click(await screen.findByRole('menuitem', { name: /relaunch/i }));
     await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('Failed to relaunch job', { description: reason }); });
+  });
+
+  it('keeps the first job disabled while another job is also relaunching', async () => {
+    const relaunch = vi.mocked(ansibleJobsApi.relaunch);
+    relaunch.mockClear();
+    relaunch.mockImplementation(() => new Promise(() => {}));
+    const user = userEvent.setup();
+    renderAt('/app/acme/ansible/jobs');
+    const openRelaunch = async (id: string) => {
+      const row = await screen.findByTestId(`recent-job-${id}`);
+      await user.click(within(row).getByRole('button', { name: /actions/i }));
+      return screen.findByRole('menuitem', { name: /relaunch/i });
+    };
+    await user.click(await openRelaunch('job-1'));
+    await user.click(await openRelaunch('job-2'));
+    await user.click(await openRelaunch('job-1'));
+    expect(relaunch.mock.calls).toEqual([['job-1'], ['job-2']]);
   });
 
   it('offers Delete only for a finished job, since the API refuses to delete an unfinished one', async () => {

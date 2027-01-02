@@ -1,7 +1,7 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { createHash } from 'node:crypto';
-import { act, render, screen, within, waitFor } from '@testing-library/react';
+import { fireEvent, act, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
@@ -165,6 +165,20 @@ it.each([
 
   await user.clear(screen.getByLabelText('Version *'));
   expect(screen.queryByText(detail)).not.toBeInTheDocument();
+});
+
+it('marks a long architecture before uploading any archive', async () => {
+  vi.mocked(organizationsApi.get).mockResolvedValue(organization);
+  const user = userEvent.setup();
+  renderVersions();
+  await screen.findByRole('heading', { name: 'Publish Provider Binary' });
+  await fillPublish(user, [linuxPackage]);
+  const arch = screen.getByLabelText('Architecture *');
+  fireEvent.change(arch, { target: { value: 'a'.repeat(51) } });
+  await user.click(screen.getByRole('button', { name: 'Upload archives' }));
+
+  expect(arch).toHaveAccessibleDescription('Architecture must be at most 50 characters.');
+  expect(registryApi.providers.publishPlatform).not.toHaveBeenCalled();
 });
 
 it('checks every selected archive before uploading any platform', async () => {

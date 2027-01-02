@@ -123,3 +123,11 @@ describe('workspaceRunsPollInterval', () => {
     expect(workspaceRunsPollInterval(runs('post_plan_completed'))).toBe(false);
   });
 });
+
+it.each(['canceled', 'force_canceled'] as const)('lists a %s run under Canceled, like its badge', (status) => {
+  expect(runMatchesStatusFilter({ status }, 'canceled')).toBe(true);
+});
+
+it.each(['pending', 'pre_plan_completed'] as const)('lists a %s run under Pending, like its badge', (status) => {
+  expect(runMatchesStatusFilter({ status }, 'pending')).toBe(true);
+});

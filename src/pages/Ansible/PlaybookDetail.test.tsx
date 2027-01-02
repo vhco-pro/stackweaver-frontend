@@ -32,7 +32,7 @@ vi.mock('@/api/ansible', () => ({
     snapshotFile: vi.fn(),
     sourceStatus: vi.fn(),
   },
-  ansibleJobTemplatesApi: { listByOrganization: vi.fn(), launch: vi.fn() },
+  ansibleJobTemplatesApi: { listByOrganization: vi.fn(), get: vi.fn(), launch: vi.fn() },
   ansibleJobsApi: { listByOrganization: vi.fn(), get: vi.fn(), getEvents: vi.fn(), relaunch: vi.fn() },
   ansibleSchedulesApi: { list: vi.fn() },
 }));
@@ -198,6 +198,22 @@ beforeEach(() => {
 });
 
 describe('landing', () => {
+  it('keeps the first template disabled while another template is also launching', async () => {
+    templatePages = [[template('tpl-1', 'Nightly patch'), template('tpl-2', 'Quick patch')]];
+    const launch = vi.mocked(ansibleJobTemplatesApi.launch);
+    // Exactly two: clearAllMocks keeps unused once-implementations, and a third
+    // would leave a later test's launch pending. A third call still shows in mock.calls.
+    launch.mockImplementationOnce(() => new Promise(() => {}))
+      .mockImplementationOnce(() => new Promise(() => {}));
+    const user = userEvent.setup();
+    renderPage();
+    const first = await screen.findByRole('button', { name: 'Launch Nightly patch' });
+    await user.click(first);
+    await user.click(screen.getByRole('button', { name: 'Launch Quick patch' }));
+    await user.click(first);
+    expect(launch.mock.calls).toEqual([['tpl-1'], ['tpl-2']]);
+  });
+
   it('shows the header, source card, tiles, selector and created line in order', async () => {
     serve(playbookResource());
     renderPage();
@@ -304,30 +320,38 @@ describe('sync banner and commit line', () => {
     expect(screen.getByTestId('commit-run-text')).toHaveTextContent('jobs run this, synced 1 hour ago');
   });
 
-  it('a first failed sync says jobs capture the branch and omits the commit line', async () => {
+  it('a first failed sync says jobs update from Git and omits the commit line', async () => {
     serve(playbookResource({ 'last-sync-status': 'failed', 'cached-commit': undefined, 'snapshot-current': false }));
     renderPage();
     expect(await screen.findByTestId('sync-banner')).toHaveTextContent(
-      'The last sync failed. Jobs capture the branch when they launch until a sync succeeds.',
+      'The last sync failed. Jobs update from Git at start until a sync succeeds.',
     );
     expect(screen.queryByTestId('commit-line')).toBeNull();
   });
 
-  it('after a source edit the snapshot was captured before the source changed', async () => {
+  it('after a source edit the snapshot was synced before the source changed', async () => {
     serve(playbookResource({ 'last-sync-status': 'failed', 'snapshot-current': false }));
     renderPage();
     expect(await screen.findByTestId('sync-banner')).toHaveTextContent(
-      'Jobs capture the branch when they launch until a sync succeeds.',
+      'Jobs update from Git at start until a sync succeeds.',
     );
-    expect(screen.getByTestId('commit-run-text')).toHaveTextContent('captured before the source changed');
+    expect(screen.getByTestId('commit-run-text')).toHaveTextContent('synced before the source changed');
   });
 
-  it('a fresh-mode playbook says jobs capture the branch at launch', async () => {
+  it('a fresh-mode playbook says jobs update from Git at start', async () => {
     serve(playbookResource({ 'last-sync-status': 'failed', 'source-mode': 'fresh' }));
     renderPage();
     const banner = await screen.findByTestId('sync-banner');
     expect(banner.querySelector('p')).toHaveTextContent(/^The last sync failed\.$/);
-    expect(screen.getByTestId('commit-run-text')).toHaveTextContent('jobs capture the branch at launch; last captured 1 hour ago');
+    expect(screen.getByTestId('commit-run-text')).toHaveTextContent('jobs update from Git at start; last updated 1 hour ago');
+  });
+
+  it('a fresh playbook with a cache timeout says when jobs update from Git', async () => {
+    serve(playbookResource({ 'source-mode': 'fresh', 'update-cache-timeout': 300 }));
+    renderPage();
+    expect(await screen.findByTestId('commit-run-text')).toHaveTextContent(
+      'jobs update from Git at start when this is older than 300 seconds; last updated 1 hour ago',
+    );
   });
 
   it('shows the commit subject and author when the API reports them', async () => {
@@ -391,6 +415,35 @@ describe('sections', () => {
     expect(table.queryByText('inv-1')).toBeNull();
     expect(vi.mocked(ansibleJobTemplatesApi.listByOrganization).mock.calls[0][2]).toEqual({ playbookId: 'pb-1' });
     expect(screen.getByRole('tab', { name: /Used by/ })).toHaveTextContent('3Used by');
+  });
+
+  it('lets Used by launch a check job when the template prompts for job type', async () => {
+    const user = userEvent.setup();
+    const prompted = template('tpl-1', 'Nightly patch', {
+      'job-type': 'run',
+      'ask-variables-on-launch': false,
+      'ask-job-type-on-launch': true,
+    });
+    templatePages = [[prompted]];
+    vi.mocked(ansibleJobTemplatesApi.get).mockResolvedValue({ data: prompted });
+    const launched = job('check-1', 'tpl-1', 'pending', { 'job-type': 'check' });
+    vi.mocked(ansibleJobTemplatesApi.launch).mockResolvedValue({ data: launched });
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: launched });
+    vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue(page([]));
+    renderPage();
+
+    await user.click(await screen.findByRole('button', { name: 'Launch Nightly patch' }));
+    expect(ansibleJobTemplatesApi.launch).not.toHaveBeenCalled();
+    const dialog = within(await screen.findByRole('dialog', { name: 'Launch Job' }));
+    const jobType = await dialog.findByRole('combobox', { name: 'Job type' });
+    expect(jobType).toHaveTextContent('Run');
+    await user.click(jobType);
+    await user.click(await screen.findByRole('option', { name: 'Check' }));
+    await user.click(dialog.getByRole('button', { name: 'Launch Job' }));
+    await waitFor(() => { expect(ansibleJobsApi.get).toHaveBeenCalledWith('check-1'); });
+    expect(ansibleJobTemplatesApi.launch).toHaveBeenCalledExactlyOnceWith(
+      'tpl-1', expect.objectContaining({ job_type: 'check' }),
+    );
   });
 
   it('Used by shows the API run history and its newest run feeds the red icon', async () => {
@@ -570,6 +623,75 @@ describe('edit dialog', () => {
     await user.clear(edit.getByLabelText('Description'));
     await user.click(edit.getByRole('button', { name: 'Save Changes' }));
     expect(ansiblePlaybooksApi.update).toHaveBeenCalledWith('pb-1', { description: '' });
+  });
+
+  it.each([
+    ['the source changed', { 'snapshot-current': false }],
+    ['the last sync failed', { 'last-sync-status': 'failed' }],
+  ])('does not promise the cache timeout after %s', async (_, attributes) => {
+    serve(playbookResource({ 'source-mode': 'fresh', 'update-cache-timeout': 300, ...attributes }));
+    renderPage();
+    expect(await screen.findByTestId('commit-run-text')).toHaveTextContent('jobs update from Git at start; last updated 1 hour ago');
+  });
+
+  it('switches a cached playbook to fresh with a cache timeout, and sends only those two', async () => {
+    const user = userEvent.setup();
+    serve(playbookResource({ 'update-cache-timeout': 0 }));
+    renderPage();
+    await loaded();
+    await user.click(screen.getByRole('button', { name: /^Edit$/ }));
+    const edit = within(screen.getByRole('dialog', { name: 'Edit Playbook' }));
+    const source = edit.getByRole('combobox', { name: 'Source' });
+    expect(source).toHaveTextContent('Cached snapshot');
+    expect(edit.queryByLabelText('Cache timeout (seconds)')).not.toBeInTheDocument();
+
+    await user.click(source);
+    await user.click(await screen.findByRole('option', { name: 'Fresh from remote' }));
+    const timeout = edit.getByLabelText('Cache timeout (seconds)');
+    expect(timeout).toHaveValue(0);
+    await user.clear(timeout);
+    await user.type(timeout, '300');
+    await user.click(edit.getByRole('button', { name: 'Save Changes' }));
+    expect(ansiblePlaybooksApi.update).toHaveBeenCalledWith('pb-1', { source_mode: 'fresh', update_cache_timeout: 300 });
+  });
+
+  it('offers the source without a cache timeout to an API that does not report one', async () => {
+    const user = userEvent.setup();
+    serve(playbookResource({ 'source-mode': 'fresh' }));
+    renderPage();
+    await loaded();
+    await user.click(screen.getByRole('button', { name: /^Edit$/ }));
+    const edit = within(screen.getByRole('dialog', { name: 'Edit Playbook' }));
+    expect(edit.queryByLabelText('Cache timeout (seconds)')).not.toBeInTheDocument();
+    await user.click(edit.getByRole('combobox', { name: 'Source' }));
+    await user.click(await screen.findByRole('option', { name: /Cached snapshot/ }));
+    await user.click(edit.getByRole('button', { name: 'Save Changes' }));
+    expect(ansiblePlaybooksApi.update).toHaveBeenCalledWith('pb-1', { source_mode: 'cached' });
+  });
+
+  it('does not ask a connection without file browsing for its files', async () => {
+    vi.mocked(vcsConnectionsApi.list).mockResolvedValueOnce([
+      { id: 'vcs-1', provider: 'git', name: 'Internal Git', capabilities: ['branch-listing'] } as never,
+    ]);
+    const user = userEvent.setup();
+    serve(playbookResource());
+    renderPage();
+    await loaded();
+    vi.mocked(ansiblePlaybooksApi.listVcsFiles).mockClear();
+    await user.click(screen.getByRole('button', { name: /^Edit$/ }));
+    const edit = within(screen.getByRole('dialog', { name: 'Edit Playbook' }));
+    expect(await edit.findByLabelText('Repository *')).toHaveValue('acme/infra');
+    expect(ansiblePlaybooksApi.listVcsFiles).not.toHaveBeenCalled();
+  });
+
+  it('offers no source for a playbook without a repository', async () => {
+    const user = userEvent.setup();
+    serve(playbookResource({}, false));
+    renderPage();
+    await loaded();
+    await user.click(screen.getByRole('button', { name: /^Edit$/ }));
+    const edit = within(screen.getByRole('dialog', { name: 'Edit Playbook' }));
+    expect(edit.queryByRole('combobox', { name: 'Source' })).not.toBeInTheDocument();
   });
 
   it('opens with the saved playbook configuration', async () => {

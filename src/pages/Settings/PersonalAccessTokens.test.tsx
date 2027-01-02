@@ -5,7 +5,7 @@
 // and the list badges the tokens that carry it.
 
 import { describe, it, expect, vi, beforeEach, onTestFinished } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -60,6 +60,19 @@ describe('PersonalAccessTokens: platform admin tokens', () => {
     const plainCard = screen.getByText('Laptop CLI').closest('div.rounded-2xl') as HTMLElement;
     expect(within(adminCard).getByText('Platform admin')).toBeInTheDocument();
     expect(within(plainCard).queryByText('Platform admin')).not.toBeInTheDocument();
+  });
+
+  it('marks a long token description without submitting', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: /Create Token/ }));
+    const description = screen.getByLabelText('Description');
+    fireEvent.change(description, { target: { value: 'a'.repeat(256) } });
+    const form = description.closest('form') as HTMLFormElement;
+    await user.click(within(form).getByRole('button', { name: 'Create Token' }));
+
+    expect(description).toHaveAccessibleDescription('Description must be at most 255 characters.');
+    expect(tokensApi.create).not.toHaveBeenCalled();
   });
 
   it('offers no platform admin checkbox to anyone else', async () => {

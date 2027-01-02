@@ -1,9 +1,9 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 // eslint-disable-next-line no-restricted-imports -- legitimate dependency-based effect
-import { useEffect, useState, useRef, useMemo } from 'react';
+import { useEffect, useState, useRef, useMemo, type MouseEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useParams, Link } from 'react-router-dom';
+import { useLocation, useParams, Link } from 'react-router-dom';
 import { runsApi } from '@/api/client';
 import { getRunFromJsonApi } from '@/utils/jsonapi';
 import { OutputViewer } from '@/components/runs/OutputViewer';
@@ -23,9 +23,11 @@ import { ProviderLockPanel } from '@/components/runs/ProviderLockPanel';
 import { PlacementRecord, QueueReasonNotice } from '@/components/runners/PlacementRecord';
 import { hasPlacement } from '@/lib/placement';
 import { ErrorDisplay } from '@/components/runs/ErrorDisplay';
+import { EndingApplyNotice, UndeliveredApplyNotice } from '@/components/runs/EndingApplyNotice';
 import { KeptStateNotice } from '@/components/runs/KeptStates';
 import { LostApplyRequeue } from '@/components/runs/LostApplyRequeue';
-import { isLostApply } from '@/lib/lostApply';
+import { endingApplyFromPlacement } from '@/lib/endingApply';
+import { isLostApply, missesAnApply, withoutRequeueAdvice } from '@/lib/lostApply';
 import { WarningDisplay } from '@/components/runs/WarningDisplay';
 import { RunOptionsNotice } from '@/components/runs/RunOptionsNotice';
 import { useRunPolling } from '@/hooks/useRunPolling';
@@ -81,13 +83,18 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
   const id = runId;
   const org = orgName;
   const wsName = workspaceName;
+  // The run list this page was opened from, with its filter and search.
+  const openedFrom = (useLocation().state as { runList?: string } | null)?.runList ?? '';
+  const workspacePath = `/app/${org}/workspaces/${wsName}${openedFrom}`;
   const workspacesPath = org ? `/app/${org}/workspaces` : '/workspaces';
   const [cancelling, setCancelling] = useState(false);
   const [applying, setApplying] = useState(false);
   const [discarding, setDiscarding] = useState(false);
   const [applyDialogOpen, setApplyDialogOpen] = useState(false);
   const [blockingRunID, setBlockingRunID] = useState<string>();
+  const [sawActiveBlocker, setSawActiveBlocker] = useState(false);
   const [discardDialogOpen, setDiscardDialogOpen] = useState(false);
+  const confirmationOpener = useRef<HTMLButtonElement>(null);
   const [openRawApply, setOpenRawApply] = useState(false);
   const runStatusRef = useRef<string | null>(null);
   const applyPhaseRef = useRef<HTMLDivElement | null>(null);
@@ -125,6 +132,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
       runStatusRef.current = updatedRun.status;
       // The workspace page lists this run: going back must not show the status it had before.
       void queryClient.invalidateQueries({ queryKey: ['workspace-detail', orgName, workspaceName], refetchType: 'none' });
+      void queryClient.invalidateQueries({ queryKey: ['workspace-runs'], refetchType: 'none' });
       // Show toast notification on status change: a run succeeds when it is applied, or planned
       // and finished (a plan-only run, or a plan with nothing to apply).
       const succeeded = updatedRun.status === 'applied' || updatedRun.status === 'planned_and_finished';
@@ -169,8 +177,33 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
     queryKey: ['run-placement', id, runSettled],
     queryFn: () => runsApi.getPlacement(id!),
     enabled: !!id && !!run,
-    refetchInterval: runSettled ? false : 3000,
+    // A run that is over can still hold its workspace, until its apply has reported or its time is up. A read
+    // that failed says nothing of that, so it is tried again too.
+    refetchInterval: query => (!runSettled ? 3000 : query.state.status === 'error' || endingApplyFromPlacement(query.state.data) ? 10_000 : false),
   });
+
+  const blockingRunQuery = useQuery({
+    queryKey: ['saved-plan-blocker', id, blockingRunID],
+    queryFn: async ({ signal }) => {
+      try {
+        return getRunFromJsonApi((await runsApi.get(blockingRunID!, signal)).data);
+      } catch (err: unknown) {
+        if (hasStatus(err, 404)) return null;
+        throw err;
+      }
+    },
+    enabled: !!blockingRunID && run?.status === 'planned_and_saved',
+    refetchInterval: ({ state: { data } }) => data === null || isRunSettled(data) ? false : 2000,
+  });
+  const blockingRun = blockingRunQuery.data;
+  const blockerEnded = blockingRun === null || isRunSettled(blockingRun);
+  if (!sawActiveBlocker && blockingRunQuery.isFetchedAfterMount && blockingRunQuery.isSuccess && blockingRun && !blockerEnded) {
+    setSawActiveBlocker(true);
+  }
+  // An apply that started can leave a protected state mutation unsettled after the run ends.
+  const blockerMayNeedRecovery = blockingRun?.['status-timestamps']?.['applying-at'] !== undefined
+    && (blockingRun.status === 'canceled' || blockingRun.status === 'force_canceled' || blockingRun.status === 'errored');
+  const hideBlocker = sawActiveBlocker && blockerEnded && !blockerMayNeedRecovery;
 
   const preparation = usePreparation(run?.preparation_id, runSettled).data;
   // Only a preparation that succeeded lets a plan start.
@@ -179,6 +212,9 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
   const runOutputs = outputsQuery.data;
   const placement = placementQuery.data;
   const blocker = placement?.blocked_by_run;
+  const endingApply = endingApplyFromPlacement(placement);
+  // The API refuses a re-queue while the run's lost apply may still be at work.
+  const mayRequeue = placement !== undefined && endingApply?.run_id !== run?.id;
   const queueNotice = placement?.queue_reason === 'workspace_queue' && run?.status !== 'pending' ? undefined : placement;
   const imagePullFailure = run?.status === 'errored' ? placement?.image_pull : undefined;
   const errorPlacement = run ? runErrorPhase(run) : null;
@@ -257,9 +293,8 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
 
   // Note: For plan-and-apply runs, the polling hook handles fetching both plan output and apply logs for the same run
 
-  // Once the run status reaches 'applying', the real status has caught up with the
-  // optimistic apply click - clear the flag during render (converges once false).
-  if (run?.status === 'applying' && isApplyStarting) {
+  // Once the server stops offering confirmation, its status takes over from the optimistic apply.
+  if (run && run.actions?.['is-confirmable'] !== true && isApplyStarting) {
     setIsApplyStarting(false);
   }
 
@@ -415,7 +450,8 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
   const canApply = run.actions?.['is-confirmable'] === true && run.permissions?.['can-apply'] === true;
   const confirmable = run.actions?.['is-confirmable'] === true;
   const savedPlan = run.status === 'planned_and_saved';
-  const showStatusDetail = run.status_detail && (confirmable || run.status === 'discarded');
+  const warnsOfMissedApply = confirmable && missesAnApply(run.status_detail);
+  const showStatusDetail = run.status_detail && !warnsOfMissedApply && (confirmable || run.status === 'discarded');
   const planDeadline = savedPlan || confirmable || run.status === 'post_plan_running' ? run.plan_expires_at : undefined;
 
   // Saved plans can be discarded even before the API supports confirming them.
@@ -423,9 +459,18 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
     && run.actions?.['is-discardable'] === true
     && run.permissions?.['can-discard'] === true;
 
-  const handleApplyClick = () => {
+  const handleApplyClick = (event: MouseEvent<HTMLButtonElement>) => {
     if (!run || !id || applying) return;
+    confirmationOpener.current = event.currentTarget;
     setApplyDialogOpen(true);
+  };
+
+  const restoreConfirmationFocus = (event: Event) => {
+    const opener = confirmationOpener.current;
+    if (opener?.isConnected && !opener.disabled) {
+      event.preventDefault();
+      opener.focus();
+    }
   };
 
   const handleApply = () => {
@@ -433,6 +478,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
 
     setApplyDialogOpen(false);
     setBlockingRunID(undefined);
+    setSawActiveBlocker(false);
     setApplying(true);
     setIsApplyStarting(true); // Mark that apply is starting
 
@@ -441,13 +487,9 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
         const updatedRun = getRunFromJsonApi(applyRunRes.data);
         toast.success(run.operation === 'destroy' ? 'Destroy phase started' : 'Apply phase started');
 
-        // Plan-and-apply/destroy run: Same run transitions to applying phase
-        // Check if the response already has 'applying' status
-        if (updatedRun.status === 'applying') {
-          // Backend already updated status, clear the flag
+        if (updatedRun.status === 'applying' || updatedRun.status === 'pre_apply_running') {
           setIsApplyStarting(false);
         }
-        // Otherwise, keep isApplyStarting true until polling updates the status
 
         // Refetch to get updated status (polling hook will pick it up on next poll)
         refetchRun();
@@ -455,7 +497,6 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
         setTimeout(() => {
           applyPhaseRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }, 100);
-        setApplying(false);
       })
       .catch((err: unknown) => {
         if (savedPlan && hasStatus(err, 409) && 'errorMeta' in err && err.errorMeta && typeof err.errorMeta === 'object'
@@ -466,12 +507,15 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
         toast.error(apiErrorDetail(err, 'Could not apply run'));
         refetchRun();
         setIsApplyStarting(false); // Clear flag on error
+      })
+      .finally(() => {
         setApplying(false);
       });
   };
 
-  const handleDiscardClick = () => {
+  const handleDiscardClick = (event: MouseEvent<HTMLButtonElement>) => {
     if (!run || !id || discarding) return;
+    confirmationOpener.current = event.currentTarget;
     setDiscardDialogOpen(true);
   };
 
@@ -516,7 +560,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
   // Protected apply logs can arrive before the plan, which has a separate access check.
   const publicApplyLog = !!runLogs && (runLogs.startsWith(protectedApplyLogHeader)
     || (!applyLogQuery.data?.done && protectedApplyLogHeader.startsWith(runLogs)));
-  const platformError = imagePullFailure || run.error_message;
+  const platformError = imagePullFailure || (mayRequeue ? run.error_message : withoutRequeueAdvice(run.error_message));
   const applyError = applyFailed
     ? imagePullFailure || (hasApplyDiagnostics ? runLogs : platformError || runLogs)
     : undefined;
@@ -545,7 +589,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
           <>
             <span>{org}</span>
             <span>/</span>
-            <Link to={`/app/${org}/workspaces/${wsName}`} className="touch-target hover:text-foreground transition-colors">
+            <Link to={workspacePath} className="touch-target hover:text-foreground transition-colors">
               {wsName}
             </Link>
             <span>/</span>
@@ -563,7 +607,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
       </div>
 
       <PageHeader
-        backTo={org && wsName ? { to: `/app/${org}/workspaces/${wsName}`, label: 'Back to workspace' } : undefined}
+        backTo={org && wsName ? { to: workspacePath, label: 'Back to workspace' } : undefined}
         title={
           run.operation === 'plan-and-apply' ? 'Plan and Apply' :
             run.operation === 'plan-only' ? 'Plan Only' :
@@ -572,7 +616,9 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
         }
         subtitle={
           <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
-            <StatusBadge status={displayStatus} />
+            {run.status === 'pending' && (run['position-in-queue'] ?? 0) > 0
+              ? <StatusBadge status="pending" label={`Queued (${run['position-in-queue']})`} />
+              : <StatusBadge status={displayStatus} />}
             <span className="text-xs sm:text-sm text-muted-foreground">
               {formatTimeAgo(run.created_at)}
             </span>
@@ -665,7 +711,16 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
         {/* Run-task stage gates (renders nothing for runs without task stages) */}
         {id && <RunTaskStages runId={id} runStatus={run.status} />}
 
-        {!runSettled && (
+        {endingApply && (
+          <EndingApplyNotice
+            apply={endingApply}
+            runPath={endingApply.run_id === run.id ? undefined : `/app/${orgName}/workspaces/${workspaceName}/runs/${endingApply.run_id}`}
+            onForced={endingApply.run_id === run.id && run.actions?.['is-force-cancelable'] && run.permissions?.['can-force-cancel']
+              ? () => { refetchRun(); void placementQuery.refetch(); }
+              : undefined}
+          />
+        )}
+        {!runSettled && !endingApply && (
           <QueueReasonNotice
             placement={queueNotice}
             blockerHref={blocker ? `/app/${orgName}/workspaces/${workspaceName}/runs/${blocker}` : undefined}
@@ -677,27 +732,30 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
         {!run.plan_only && run.operation !== 'plan-only' && run.workspace_id && (
           <KeptStateNotice runId={run.id} workspaceId={run.workspace_id} settled={runSettled} />
         )}
-        {(savedPlan || showStatusDetail || planDeadline) && (
-          <Surface className="space-y-1 px-4 py-3 text-sm" role="status">
-            {savedPlan && <p>This saved plan leaves the workspace free until you confirm it.</p>}
-            {showStatusDetail && <p>{run.status_detail}</p>}
-            {planDeadline && (
-              <p>Plan expires <time dateTime={planDeadline}>{new Date(planDeadline).toLocaleString()}</time>.</p>
-            )}
-            {savedPlan && blockingRunID && orgName && workspaceName && (
-              <p>
-                Waiting for{' '}
-                <Link
-                  className="underline"
-                  to={`/app/${encodeURIComponent(orgName)}/workspaces/${encodeURIComponent(workspaceName)}/runs/${encodeURIComponent(blockingRunID)}`}
-                >
-                  {blockingRunID}
-                </Link>{' '}
-                to finish before you can confirm.
-              </p>
-            )}
-          </Surface>
-        )}
+        {warnsOfMissedApply && run.status_detail && <UndeliveredApplyNotice detail={run.status_detail} />}
+        <div role="status" className={savedPlan || showStatusDetail || planDeadline ? undefined : 'sr-only'}>
+          {confirmable && !showStatusDetail && <p className="sr-only">Plan is ready and waiting for approval.</p>}
+          {(savedPlan || showStatusDetail || planDeadline) && (
+            <Surface className="space-y-1 px-4 py-3 text-sm">
+              {savedPlan && <p>This saved plan leaves the workspace free until you confirm it.</p>}
+              {showStatusDetail && <p>{run.status_detail}</p>}
+              {planDeadline && (
+                <p>Plan expires <time dateTime={planDeadline}>{new Date(planDeadline).toLocaleString()}</time>.</p>
+              )}
+              {savedPlan && blockingRunID && !hideBlocker && orgName && workspaceName && (
+                <p>
+                  Confirmation was blocked by run{' '}
+                  <Link
+                    className="underline"
+                    to={`/app/${encodeURIComponent(orgName)}/workspaces/${encodeURIComponent(workspaceName)}/runs/${encodeURIComponent(blockingRunID)}`}
+                  >
+                    {blockingRunID}
+                  </Link>.
+                </p>
+              )}
+            </Surface>
+          )}
+        </div>
         <RunOptionsNotice run={run} planOutput={planOutput ?? undefined} />
 
         <UnifiedPhaseTimeline
@@ -811,7 +869,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
                   </div>
                 )}
                 {/* A lost apply is re-queued by a person, never on its own (decision 16) */}
-                {id && isLostApply(run) && <LostApplyRequeue runId={id} onRequeued={() => { refetchRun(); }} />}
+                {id && isLostApply(run) && mayRequeue && <LostApplyRequeue runId={id} canApply={run.permissions?.['can-apply'] === true} onRequeued={() => { refetchRun(); }} />}
                 {/* The apply phase shows why a run errored once its apply started */}
                 {applyError && errorPlacement && (!allErrorsOnRows || imagePullFailure) && (
                   <ErrorDisplay logs={applyError} title={errorPlacement.title} trace={runLogs ?? ''} publicLog={publicApplyLog} />
@@ -852,7 +910,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
 
       {/* Apply/Destroy Confirmation Dialog */}
       <Dialog open={applyDialogOpen} onOpenChange={setApplyDialogOpen}>
-        <DialogContent>
+        <DialogContent onCloseAutoFocus={restoreConfirmationFocus}>
           <DialogHeader>
             <DialogTitle>{run?.operation === 'destroy' ? 'Confirm Destroy' : 'Apply Plan'}</DialogTitle>
             <DialogDescription>
@@ -910,7 +968,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
 
       {/* Discard Plan Confirmation Dialog */}
       <Dialog open={discardDialogOpen} onOpenChange={setDiscardDialogOpen}>
-        <DialogContent>
+        <DialogContent onCloseAutoFocus={restoreConfirmationFocus}>
           <DialogHeader>
             <DialogTitle>Discard Plan</DialogTitle>
             <DialogDescription>

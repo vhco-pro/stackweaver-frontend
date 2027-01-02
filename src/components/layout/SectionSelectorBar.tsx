@@ -53,7 +53,8 @@ export function SectionSelectorBar({
       <CardContent className="flex flex-wrap items-center gap-x-4 gap-y-2 p-2">
         <TabsList
           className={cn(
-            'h-auto gap-1 bg-transparent p-0',
+            // Beside an open sidebar a tablet leaves less room than the triggers need: they wrap.
+            'h-auto max-w-full flex-wrap justify-start gap-1 bg-transparent p-0',
             phoneGrid && 'grid w-full grid-cols-2 sm:flex sm:w-auto',
           )}
         >

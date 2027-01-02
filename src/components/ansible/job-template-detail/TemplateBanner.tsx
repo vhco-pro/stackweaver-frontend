@@ -40,10 +40,10 @@ export function TemplateBanner({
       );
       break;
     case 'sync-failed-no-snapshot':
-      detail = 'Launches capture the branch until a sync succeeds. The playbook page has the error.';
+      detail = 'Jobs update from Git at start until a sync succeeds. The playbook page has the error.';
       break;
     case 'sync-failed-fresh':
-      detail = 'Launches capture the branch. The playbook page has the error.';
+      detail = 'Jobs update from Git at start. The playbook page has the error.';
       break;
   }
   return (

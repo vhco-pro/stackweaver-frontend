@@ -6,12 +6,13 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ansibleInventoriesApi, ansiblePlaybooksApi } from '@/api/ansible';
-import { projectsApi, vcsConnectionsApi } from '@/api/client';
+import { organizationsApi, vcsConnectionsApi } from '@/api/client';
 import Inventories from './Inventories';
 import Playbooks from './Playbooks';
 
 vi.mock('@/api/client', () => ({
-  projectsApi: { get: vi.fn() },
+  organizationsApi: { get: vi.fn() },
+  projectsApi: { getById: vi.fn((id: string) => Promise.resolve({ id })) },
   vcsConnectionsApi: { list: vi.fn(), listAllRepositories: vi.fn(), listBranches: vi.fn(), listInventoryFiles: vi.fn() },
 }));
 vi.mock('@/api/ansible', () => ({
@@ -36,7 +37,7 @@ it.each([
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.mocked(ansibleInventoriesApi.list).mockResolvedValue({ data: [] });
   vi.mocked(ansiblePlaybooksApi.listByOrganization).mockResolvedValue({ data: [] });
-  vi.mocked(projectsApi.get).mockRejectedValue({ status: 500 });
+  vi.mocked(organizationsApi.get).mockRejectedValue({ status: 500 });
   vi.mocked(vcsConnectionsApi.list).mockClear().mockResolvedValue([]);
   const user = userEvent.setup();
   render(
@@ -55,8 +56,8 @@ it.each([
   expect(await dialog.findByRole('alert')).toHaveTextContent('Could not load the default project.');
   expect(vcsConnectionsApi.list).not.toHaveBeenCalled();
 
-  vi.mocked(projectsApi.get).mockResolvedValue({
-    id: 'proj-default', name: 'default', organization_id: 'acme', created_at: '', updated_at: '',
+  vi.mocked(organizationsApi.get).mockResolvedValue({
+    id: 'acme', name: 'acme', default_project_id: 'proj-default', created_at: '', updated_at: '',
   });
   await user.click(dialog.getByRole('button', { name: 'Retry' }));
   await waitFor(() => { expect(vcsConnectionsApi.list).toHaveBeenCalledWith('acme', 'proj-default'); });
@@ -65,8 +66,8 @@ it.each([
 function mockVcsSource() {
   vi.mocked(ansibleInventoriesApi.list).mockResolvedValue({ data: [] });
   vi.mocked(ansiblePlaybooksApi.listByOrganization).mockResolvedValue({ data: [] });
-  vi.mocked(projectsApi.get).mockResolvedValue({
-    id: 'proj-default', name: 'default', organization_id: 'acme', created_at: '', updated_at: '',
+  vi.mocked(organizationsApi.get).mockResolvedValue({
+    id: 'acme', name: 'acme', default_project_id: 'proj-default', created_at: '', updated_at: '',
   });
   vi.mocked(vcsConnectionsApi.list).mockResolvedValue([{
     id: 'token-1', provider: 'github', account_name: 'acme', account_type: 'user',

@@ -54,11 +54,19 @@ function projectResponse(id: string, name: string) {
   };
 }
 
-function mockProjectRequests(projects: ReturnType<typeof projectResponse>[]) {
+function mockProjectRequests(projects: ReturnType<typeof projectResponse>[], defaultProjectId = 'prj-default') {
   const collection = '/api/v2/organizations/acme/projects';
   const fetchMock = vi.fn((url: string, options: RequestInit) => {
     const path = decodeURIComponent(new URL(url).pathname);
     const method = options.method ?? 'GET';
+    if (path === '/api/v2/organizations/acme') {
+      return Response.json({
+        data: {
+          id: 'acme', type: 'organizations', attributes: {},
+          relationships: defaultProjectId ? { 'default-project': { data: { id: defaultProjectId, type: 'projects' } } } : {},
+        },
+      });
+    }
     if (path === collection) {
       if (method === 'POST') {
         const { data } = JSON.parse(typeof options.body === 'string' ? options.body : '') as { data: { attributes: { name: string } } };
@@ -239,9 +247,18 @@ describe('Projects first load', () => {
     });
   }
 
+  it('explains why the renamed default cannot be deleted', async () => {
+    mockProjectRequests([projectResponse('prj-1', 'renamed'), projectResponse('prj-2', 'default')], 'prj-1');
+    renderPage();
+
+    expect(await screen.findByText("The organization's default project cannot be deleted.")).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Delete project renamed' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Delete project default' })).toBeVisible();
+  });
+
   it('explains that the project and its workspaces are deleted and restored together', async () => {
     mockProjectList();
-    vi.spyOn(organizationsApi, 'get').mockResolvedValue({ deletion_retention_days: 30 } as Organization);
+    vi.spyOn(organizationsApi, 'get').mockResolvedValue({ default_project_id: 'prj-default', deletion_retention_days: 30 } as Organization);
     const user = userEvent.setup();
     renderPage();
 
@@ -251,22 +268,18 @@ describe('Projects first load', () => {
     expect(screen.getByRole('dialog')).toHaveTextContent('Its workspaces will be deleted and restored with it.');
   });
 
-  it('explains that workspaces are deleted while retention is loading', async () => {
+  it('waits for the organization before offering delete', async () => {
     mockProjectList();
     vi.spyOn(organizationsApi, 'get').mockReturnValue(new Promise(() => {}));
-    const user = userEvent.setup();
     renderPage();
 
-    await user.click(await screen.findByRole('button', { name: 'Delete project Production' }));
-
-    const dialog = screen.getByRole('dialog');
-    expect(dialog).toHaveTextContent('Its workspaces will be deleted with it.');
-    expect(dialog).not.toHaveTextContent('estimated purge time');
+    expect(await screen.findByRole('link', { name: /Production/ })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Delete project Production' })).not.toBeInTheDocument();
   });
 
   it('invalidates fresh recovery and workspace lists after deleting a project', async () => {
     mockProjectList();
-    vi.spyOn(organizationsApi, 'get').mockResolvedValue({ deletion_retention_days: 30 } as Organization);
+    vi.spyOn(organizationsApi, 'get').mockResolvedValue({ default_project_id: 'prj-default', deletion_retention_days: 30 } as Organization);
     vi.spyOn(projectsApi, 'delete').mockResolvedValue(undefined);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
     const deletedProjects = ['deleted-resources', 'acme', 'deleted-projects'];
@@ -293,6 +306,7 @@ describe('Projects first load', () => {
     vi.spyOn(projectsApi, 'list').mockResolvedValue({
       data: [{ id: 'prj-1', organization_id: 'org-1', name: 'payments', created_at: '', updated_at: '' }],
     } as Awaited<ReturnType<typeof projectsApi.list>>);
+    vi.spyOn(organizationsApi, 'get').mockResolvedValue({ id: 'acme', default_project_id: 'prj-default' } as Organization);
     renderPage();
 
     const remove = await screen.findByRole('button', { name: 'Delete project payments' });

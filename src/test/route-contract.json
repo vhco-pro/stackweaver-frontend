@@ -93,6 +93,7 @@
   {"path": "/app/:orgName/ansible/schedules/:scheduleId/edit","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout"},{"name": "AnsibleScheduleEditor"}]},
   {"path": "/app/:orgName/ansible/collections","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout","width": "wide"},{"name": "AnsibleCollections"}]},
   {"path": "/app/:orgName/ansible/workflows","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout"},{"name": "AnsibleWorkflows"}]},
+  {"path": "/app/:orgName/ansible/workflows/:workflowId","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout"},{"name": "AnsibleWorkflowDetail"}]},
   {"path": "/app/:org/:workspace/runs/:id","wrappers": [{"name": "ProtectedRoute"},{"name": "Layout"},{"name": "RunDetail"}]},
   {"path": "/runs/:id","wrappers": [{"name": "ProtectedRoute"},{"name": "Layout"},{"name": "RunRedirect"}]}
 ]

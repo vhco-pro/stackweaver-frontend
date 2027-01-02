@@ -10,11 +10,11 @@ import WorkspaceDetail from './WorkspaceDetail';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
-function renderWorkspace({ seedWorkspace = true, search = '' } = {}) {
+function renderWorkspace({ seedWorkspace = true, search = '', permissions = {} }: { seedWorkspace?: boolean; search?: string; permissions?: Record<string, boolean> } = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   if (seedWorkspace) {
     client.setQueryData(['workspace-detail', 'acme', 'sample'], {
-      workspace: { id: 'ws-one', name: 'sample', auto_apply: true, permissions: {} },
+      workspace: { id: 'ws-one', name: 'sample', auto_apply: true, permissions },
       runs: [], variables: [], variableSets: [], stateVersions: [], platformVariableKeys: [],
     });
   }
@@ -292,7 +292,7 @@ it('shows the output permission error without offering a retry', async () => {
 });
 
 it('shows managed resources, data sources and outputs on the first read', async () => {
-  vi.spyOn(apiClient, 'get').mockImplementation(path => Promise.resolve({ data: path.endsWith('outputs')
+  vi.spyOn(apiClient, 'get').mockImplementation(path => Promise.resolve({ data: path.endsWith('kept-states') ? [] : path.endsWith('outputs')
     ? [{ id: 'out', attributes: { name: 'region', value: 'west' } }]
     : [
       { id: 'res', attributes: { mode: 'managed', address: 'terraform_data.one', name: 'one', type: 'terraform_data' } },
@@ -417,6 +417,24 @@ it('shows only the sets returned for this workspace, with their owner, attachmen
   expect(screen.getByText('Owned by organization')).toBeVisible();
   expect(screen.queryByText('Detached')).not.toBeInTheDocument();
   expect(screen.getByText(/unless that set has priority/)).toBeVisible();
+});
+
+it('marks a long environment variable key without submitting', async () => {
+  vi.spyOn(apiClient, 'get').mockResolvedValue({ data: [] });
+  const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: {} });
+  renderWorkspace({ search: '?tab=variables' });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Add variable' }));
+  const dialog = within(screen.getByRole('dialog'));
+  await user.click(dialog.getByRole('combobox', { name: 'Category' }));
+  await user.click(screen.getByRole('option', { name: 'Environment' }));
+  const key = dialog.getByLabelText('Key');
+  fireEvent.change(key, { target: { value: 'A'.repeat(256) } });
+  await user.type(dialog.getByLabelText('Value'), 'yes');
+  await user.click(dialog.getByRole('button', { name: 'Create' }));
+
+  expect(key).toHaveAccessibleDescription('Key must be at most 255 characters.');
+  expect(post).not.toHaveBeenCalled();
 });
 
 it('preserves a variable value changed after the description editor opens', async () => {
@@ -548,4 +566,30 @@ it.each([
     expect(screen.queryByText(notice)).not.toBeInTheDocument();
     expect(screen.getByText('Create a run to get started.')).toBeInTheDocument();
   }
+});
+
+it('disables New run for a caller who cannot queue runs', async () => {
+  vi.spyOn(apiClient, 'get').mockResolvedValue({ data: [] });
+  renderWorkspace({ permissions: { 'can-queue-run': false, 'can-queue-apply': false } });
+  expect(await screen.findByRole('button', { name: 'New run' })).toBeDisabled();
+});
+
+it('tells a caller who can plan but not apply that the run waits, without Destroy', async () => {
+  vi.spyOn(apiClient, 'get').mockResolvedValue({ data: [] });
+  renderWorkspace({ permissions: { 'can-queue-run': true, 'can-queue-apply': false } });
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'New run' }));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.getByText('This run waits for someone who can apply runs.')).toBeInTheDocument();
+  expect(dialog.queryByRole('button', { name: /^Destroy/ })).toBeNull();
+});
+
+it('keeps the full run dialog when the API sends no queue flags', async () => {
+  vi.spyOn(apiClient, 'get').mockResolvedValue({ data: [] });
+  renderWorkspace();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'New run' }));
+  const dialog = within(screen.getByRole('dialog'));
+  expect(dialog.queryByText('This run waits for someone who can apply runs.')).toBeNull();
+  expect(dialog.getByRole('button', { name: /^Destroy/ })).toBeInTheDocument();
 });

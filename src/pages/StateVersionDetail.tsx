@@ -193,25 +193,29 @@ function StateVersionPage(
 
   const rawState = stateFile?.data;
 
-  // Find the previous state version (for the diff).
-  const previousVersion = useQuery({
-    queryKey: ['previousStateVersion', stateVersion?.workspace_id, stateVersion?.id],
+  // Read the latest version for deletion and the preceding version for the diff.
+  const stateHistory = useQuery({
+    queryKey: ['stateVersionHistory', stateVersion?.workspace_id, stateVersion?.id],
     queryFn: async () => {
       const { workspace_id, version } = stateVersion!;
+      let latest = null;
       for (let page = 1; ;) {
         const { data, pagination } = await stateVersionsApi.list(workspace_id, page, 100);
+        if (page === 1) latest = data[0] ?? null;
         const previous = data.find((candidate) => candidate.version < version);
-        if (previous) return previous;
+        if (previous) return { latest, previous };
         const next = pagination?.['next-page'];
         if (!next || next <= page) break;
         page = next;
       }
-      return null;
+      return { latest, previous: null };
     },
     enabled: !!stateVersion?.workspace_id && !!stateVersion?.id,
   });
 
-  const previousStateVersion = previousVersion.data;
+  const previousStateVersion = stateHistory.data?.previous;
+  const latestStateVersion = stateHistory.data?.latest;
+  const canConfirmDelete = !stateHistory.isFetching && !stateHistory.isError && !!latestStateVersion;
 
   // Fetch the previous version's raw state for the diff.
   const { data: previousStateFile, error: previousRawStateError } = useQuery({
@@ -276,7 +280,7 @@ function StateVersionPage(
       await stateVersionsApi.delete(stateVersion.id);
       void queryClient.invalidateQueries({ queryKey: ['workspace-detail', orgName, workspaceName] });
       void queryClient.invalidateQueries({ queryKey: ['workspace-state-versions', stateVersion.workspace_id] });
-      void queryClient.invalidateQueries({ queryKey: ['previousStateVersion', stateVersion.workspace_id] });
+      void queryClient.invalidateQueries({ queryKey: ['stateVersionHistory', stateVersion.workspace_id] });
       void queryClient.invalidateQueries({ queryKey: ['stateVersion', stateVersion.id] });
       queryClient.removeQueries({ queryKey: ['stateVersionRaw', stateVersion.id] });
       toast.success('State version deleted successfully');
@@ -378,7 +382,10 @@ function StateVersionPage(
           <Button
             variant="outline"
             className={dangerOutline}
-            onClick={() => setDeleteDialogOpen(true)}
+            onClick={() => {
+              setDeleteDialogOpen(true);
+              void stateHistory.refetch();
+            }}
             disabled={!stateVersion}
           >
             <Trash2 className="mr-2 h-4 w-4" />
@@ -596,11 +603,11 @@ function StateVersionPage(
       )}
 
       {/* No changes message if no previous state */}
-      {previousVersion.isError && (
-        <ReadError message={`Could not load state history. ${previousVersion.error.message}`} fetching={previousVersion.isFetching}
-          retry={() => { void previousVersion.refetch(); }} />
+      {stateHistory.isError && (
+        <ReadError message={`Could not load state history. ${stateHistory.error.message}`} fetching={stateHistory.isFetching}
+          retry={() => { void stateHistory.refetch(); }} />
       )}
-      {previousVersion.data === null && (
+      {previousStateVersion === null && (
         <div className="border rounded-lg p-6 text-center text-muted-foreground">
           <p>There is no earlier stored state version to compare.</p>
         </div>
@@ -627,10 +634,26 @@ function StateVersionPage(
                   <br />
                 </>
               )}
+              {stateHistory.isFetching ? (
+                'Checking the current state version.'
+              ) : canConfirmDelete ? (
+                <span>
+                  {latestStateVersion.id !== stateVersion?.id
+                    ? 'The current state version will stay the same.'
+                    : previousStateVersion
+                      ? `State version #${previousStateVersion.version} will become current.`
+                      : 'The workspace will have no current state.'}
+                </span>
+              ) : 'Could not determine the current state version.'}
+              <br />
+              <br />
               This action cannot be undone. If this is the latest state version and the workspace is locked, deletion will be blocked.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
+            {stateHistory.isError && (
+              <Button variant="outline" onClick={() => { void stateHistory.refetch(); }}>Try again</Button>
+            )}
             <Button
               variant="outline"
               onClick={() => setDeleteDialogOpen(false)}
@@ -641,7 +664,7 @@ function StateVersionPage(
             <Button
               variant="destructive"
               onClick={() => { void handleDeleteStateVersion(); }}
-              disabled={deleting}
+              disabled={deleting || !canConfirmDelete}
             >
               {deleting ? (
                 <>

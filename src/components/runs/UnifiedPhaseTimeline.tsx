@@ -1,6 +1,6 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
-import { type ReactNode } from 'react';
+import { type MouseEvent, type ReactNode } from 'react';
 import { PhaseBox } from './PhaseBox';
 import { planCounts, type PhaseCounts } from './phaseSummary';
 import type { Run } from '@/api/client';
@@ -17,8 +17,8 @@ interface UnifiedPhaseTimelineProps {
   isApplyStarting?: boolean;
   canApply?: boolean;
   canDiscard?: boolean;
-  onApplyClick?: () => void;
-  onDiscardClick?: () => void;
+  onApplyClick?: (event: MouseEvent<HTMLButtonElement>) => void;
+  onDiscardClick?: (event: MouseEvent<HTMLButtonElement>) => void;
   applying?: boolean;
   discarding?: boolean;
   actionButtonsRef?: React.RefObject<HTMLDivElement | null>;

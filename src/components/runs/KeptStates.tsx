@@ -1,8 +1,8 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, Download, Loader2, Trash2 } from 'lucide-react';
+import { AlertTriangle, ChevronDown, Download, Loader2, Trash2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { keptStatesApi, type KeptState } from '@/api/client';
 import { Button } from '@/components/ui/button';
@@ -41,6 +41,7 @@ function LoadFailure({ onRetry, pending }: { onRetry: () => void; pending: boole
 
 function KeptStateItem({ state, workspaceId, runPath }: { state: KeptState; workspaceId: string; runPath?: string }) {
   const queryClient = useQueryClient();
+  const deleteButton = useRef<HTMLButtonElement>(null);
   const [downloading, setDownloading] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -102,6 +103,7 @@ function KeptStateItem({ state, workspaceId, runPath }: { state: KeptState; work
           Download
         </Button>
         <Button
+          ref={deleteButton}
           variant="outline" size="sm" className={dangerOutline} aria-label={`Delete kept state ${state.id}`}
           onClick={() => { setRefusal(undefined); setConfirming(true); }}
         >
@@ -119,6 +121,12 @@ function KeptStateItem({ state, workspaceId, runPath }: { state: KeptState; work
         loading={deleting}
         error={refusal}
         onConfirm={remove}
+        onCloseAutoFocus={event => {
+          if (deleteButton.current?.isConnected) {
+            event.preventDefault();
+            deleteButton.current.focus();
+          }
+        }}
       />
     </li>
   );
@@ -166,5 +174,25 @@ export function KeptStateList({ workspaceId, runsPath }: { workspaceId: string; 
         {data.map(state => <KeptStateItem key={state.id} state={state} workspaceId={workspaceId} runPath={`${runsPath}/${state.run_id}`} />)}
       </ul>
     </section>
+  );
+}
+
+/** One closed row on the workspace page, so that a kept state is found without looking for it. */
+export function KeptStateRow({ workspaceId, runsPath }: { workspaceId: string; runsPath: string }) {
+  const { data } = useKeptStates(workspaceId, 60_000);
+  if (!data?.length) return null;
+  return (
+    <details data-testid="kept-state-row" className="group rounded-xl border border-amber-500/30 bg-amber-500/10 text-sm">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 px-4 py-2 text-amber-800 dark:text-amber-200 [&::-webkit-details-marker]:hidden">
+        <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span className="min-w-0 flex-1">
+          {data.length === 1 ? 'An apply left a state that did not become current' : `Applies left ${data.length} states that did not become current`}
+        </span>
+        <ChevronDown className="h-4 w-4 shrink-0 transition-transform duration-200 group-open:rotate-180 motion-reduce:transition-none" aria-hidden="true" />
+      </summary>
+      <ul className="divide-y divide-amber-500/20 border-t border-amber-500/20 px-4 py-3">
+        {data.map(state => <KeptStateItem key={state.id} state={state} workspaceId={workspaceId} runPath={`${runsPath}/${state.run_id}`} />)}
+      </ul>
+    </details>
   );
 }

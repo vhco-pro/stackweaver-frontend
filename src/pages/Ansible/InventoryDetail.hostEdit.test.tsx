@@ -16,7 +16,7 @@ import {
   ansibleInventorySourcesApi,
   ansibleCredentialsApi,
 } from '@/api/ansible';
-import { vcsConnectionsApi, azureOIDCConfigApi, permissionsApi, projectsApi, type EffectivePermissions } from '@/api/client';
+import { vcsConnectionsApi, azureOIDCConfigApi, permissionsApi, organizationsApi, type EffectivePermissions } from '@/api/client';
 import { toast } from '@/lib/toast';
 import InventoryDetail from './InventoryDetail';
 
@@ -32,7 +32,7 @@ vi.mock('@/api/client', () => ({
   vcsConnectionsApi: { list: vi.fn() },
   azureOIDCConfigApi: { list: vi.fn() },
   permissionsApi: { getEffective: vi.fn() },
-  projectsApi: { get: vi.fn() },
+  organizationsApi: { get: vi.fn() },
 }));
 
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
@@ -78,7 +78,7 @@ describe('InventoryDetail host editor', () => {
     vi.mocked(vcsConnectionsApi.list).mockResolvedValue([] as never);
     vi.mocked(azureOIDCConfigApi.list).mockResolvedValue({ data: [] });
     vi.mocked(permissionsApi.getEffective).mockResolvedValue({} as EffectivePermissions);
-    vi.mocked(projectsApi.get).mockResolvedValue({ id: 'prj-default', name: 'default' } as Awaited<ReturnType<typeof projectsApi.get>>);
+    vi.mocked(organizationsApi.get).mockResolvedValue({ id: 'acme', name: 'acme', default_project_id: 'prj-default', created_at: '', updated_at: '' });
   });
 
   it('shows cloud host variables as literal text from the display attribute', async () => {

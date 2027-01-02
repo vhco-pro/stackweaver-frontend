@@ -7,6 +7,7 @@ import { ansibleJobTemplatesApi, type AnsibleJob, type AnsibleJobTemplate, type 
 import {
   changedExtraVars,
   hasLaunchPrompts,
+  launchOptionLengthError,
   launchPromptsOf,
   launchSourceHint,
   parseExtraVars,
@@ -201,6 +202,10 @@ function LaunchTemplateForm({ template, jobTypesSupported, onLaunched, onCancel 
     'aria-invalid': !!error,
   });
 
+  const limitError = launchOptionLengthError('Limit', control('limit').value);
+  const tagsError = launchOptionLengthError('Tags', control('tags').value);
+  const skipTagsError = launchOptionLengthError('Skip Tags', control('skip_tags').value);
+
   const handleLaunch = async () => {
     setRefused({ fields: {} });
     let extraVars: Record<string, unknown> | undefined;
@@ -304,13 +309,13 @@ function LaunchTemplateForm({ template, jobTypesSupported, onLaunched, onCancel 
             </Select>
           </Field>
         )}
-        <Field label="Limit (optional)" hint={hint('limit')} hintSize="sm" error={refused.fields.limit}>
+        <Field label="Limit (optional)" hint={hint('limit')} hintSize="sm" error={limitError ?? refused.fields.limit}>
           <Input id="launch_limit" {...control('limit')} placeholder={prompted.limit ? 'Host pattern (e.g., webservers)' : 'None'} />
         </Field>
-        <Field label="Tags (optional)" hint={hint('tags')} hintSize="sm" error={refused.fields.tags}>
+        <Field label="Tags (optional)" hint={hint('tags')} hintSize="sm" error={tagsError ?? refused.fields.tags}>
           <Input id="launch_tags" {...control('tags')} placeholder={prompted.tags ? 'Comma-separated tags' : 'None'} />
         </Field>
-        <Field label="Skip Tags (optional)" hint={hint('skip_tags')} hintSize="sm" error={refused.fields.skip_tags}>
+        <Field label="Skip Tags (optional)" hint={hint('skip_tags')} hintSize="sm" error={skipTagsError ?? refused.fields.skip_tags}>
           <Input id="launch_skip_tags" {...control('skip_tags')} placeholder={prompted.skip_tags ? 'Comma-separated tags to skip' : 'None'} />
         </Field>
         <Field
@@ -333,7 +338,7 @@ function LaunchTemplateForm({ template, jobTypesSupported, onLaunched, onCancel 
         <Button variant="outline" onClick={onCancel}>
           Cancel
         </Button>
-        <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { void handleLaunch(); }} disabled={launching}>
+        <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { void handleLaunch(); }} disabled={launching || !!limitError || !!tagsError || !!skipTagsError}>
           {launching && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
           Launch Job
         </GradientButton>

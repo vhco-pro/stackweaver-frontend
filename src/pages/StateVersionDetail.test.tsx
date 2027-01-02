@@ -131,6 +131,7 @@ it('invalidates cached history after deleting a state version', async () => {
   const user = userEvent.setup();
   await user.click(await screen.findByRole('button', { name: 'Delete State' }));
   const dialog = within(screen.getByRole('dialog', { name: 'Delete State Version' }));
+  expect(await dialog.findByText('The workspace will have no current state.')).toBeVisible();
   await user.click(dialog.getByRole('button', { name: 'Delete State Version' }));
   expect(client.getQueryState(workspaceKey)?.isInvalidated).toBe(true);
   expect(client.getQueryState(versionsKey)?.isInvalidated).toBe(true);
@@ -157,4 +158,20 @@ it('downloads the stored state without rounding integer values', async () => {
   const saved = await contents.text();
   expect(saved).toContain('9007199254740993');
   expect(saved).toBe(raw);
+});
+
+it.each([
+  { newer: [], warning: 'State version #1 will become current.' },
+  { newer: [stateVersion('sv-2', 3)], warning: 'The current state version will stay the same.' },
+])('describes the resulting current state before deletion ($warning)', async ({ newer, warning }) => {
+  const state = stateVersion('sv-1', 2);
+  serveState(state, {
+    [listRoute]: pagedRoute([...newer, state, stateVersion('sv-0', 1)]),
+    [previousDownload]: { body: { serial: 1 } },
+  });
+  const user = userEvent.setup();
+  renderStateVersion();
+  await user.click(await screen.findByRole('button', { name: 'Delete State' }));
+  const dialog = within(screen.getByRole('dialog', { name: 'Delete State Version' }));
+  expect(await dialog.findByText(warning)).toBeVisible();
 });

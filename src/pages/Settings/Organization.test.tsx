@@ -106,6 +106,18 @@ describe('Organization settings: legacy storage controls', () => {
     expect(registryStorageApi.get).toHaveBeenCalledWith('acme');
   });
 
+  it('gives the sections of one organization different keys', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      renderPage();
+      await screen.findByText('Run Defaults');
+      expect(await screen.findByRole('region', { name: 'Registry Storage' })).toBeVisible();
+      expect(errors.mock.calls.filter(([message]) => String(message).includes('same key'))).toEqual([]);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
   it('shows the legacy controls when the storage endpoint returns 404', async () => {
     renderPage();
 

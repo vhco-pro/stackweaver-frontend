@@ -26,7 +26,7 @@ function makeResource(
   return {
     id: 'test-id-123',
     type,
-    attributes: attrs as Record<string, any>,
+    attributes: attrs,
     relationships: rels,
   };
 }
@@ -247,6 +247,17 @@ describe('getAnsibleJobTemplateFromJsonApi', () => {
   it('preserves forks 0 and defaults missing forks to 0', () => {
     expect(getAnsibleJobTemplateFromJsonApi(makeResource('ansible-job-templates', { forks: 0 })).forks).toBe(0);
     expect(getAnsibleJobTemplateFromJsonApi(makeResource('ansible-job-templates', {})).forks).toBe(0);
+  });
+
+  it('distinguishes omitted, unreadable and empty recent runs', () => {
+    const read = (attributes: Record<string, unknown>) =>
+      getAnsibleJobTemplateFromJsonApi(makeResource('ansible-job-templates', attributes)).recent_runs;
+
+    expect(read({})).toBeUndefined();
+    expect(read({ 'recent-runs': null })).toBeNull();
+    expect(read({ 'recent-runs': [] })).toEqual([]);
+    expect(read({ 'recent-runs': [{ id: 'job-1', status: 'successful', 'created-at': '2026-12-01', 'job-count': 2 }] }))
+      .toMatchObject([{ id: 'job-1', status: 'successful', created_at: '2026-12-01', job_count: 2 }]);
   });
 });
 

@@ -13,7 +13,7 @@ import { ReadError } from '@/components/layout/ReadError';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { InviteUserDialog } from '@/components/settings/InviteUserDialog';
 import { Badge } from '@/components/ui/badge';
-import { organizationMembershipsApi, teamsApi, type OrganizationMembership, type Team } from '@/api/client';
+import { organizationMembershipsApi, teamsApi, type OrganizationMembership, type Team, type TeamUser } from '@/api/client';
 import { apiErrorDetail } from '@/lib/apiError';
 import { toast } from '@/lib/toast';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -481,7 +481,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
   const membersKey = ['teamMembers', orgName, selectedTeam?.id];
   const membersQuery = useQuery({
     queryKey: membersKey,
-    queryFn: async () => (await teamsApi.listOrganizationMemberships(selectedTeam!.id)).data,
+    queryFn: () => teamsApi.listMembers(selectedTeam!.id),
     enabled: showMembersDialog && !!selectedTeam,
     staleTime: 0,
   });
@@ -680,7 +680,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
     }
   };
 
-  const handleUpdateMembers = async (membershipIdsToAdd: string[], membershipIdsToRemove: string[]) => {
+  const handleUpdateMembers = async (membershipIdsToAdd: string[], membershipIdsToRemove: string[], emailsToRemove: string[]) => {
     if (!selectedTeam || !membersQuery.isSuccess || membersQuery.isFetching) return false;
 
     let wroteMembers = false;
@@ -690,6 +690,13 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
       // Add members
       if (membershipIdsToAdd.length > 0) {
         await teamsApi.addOrganizationMemberships(selectedTeam.id, membershipIdsToAdd);
+        wroteMembers = true;
+      }
+
+      // Before the members: the API counts these people as owners too, so the other order could
+      // leave the owners team with nobody from the organization.
+      if (emailsToRemove.length > 0) {
+        await teamsApi.removeUsers(selectedTeam.id, emailsToRemove);
         wroteMembers = true;
       }
 
@@ -1610,7 +1617,8 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
             key={selectedTeam?.id}
             team={selectedTeam}
             membershipList={membershipList}
-            teamMembers={membersQuery.data}
+            teamMembers={membersQuery.data?.data}
+            withoutMembership={membersQuery.data?.withoutMembership}
             loadingMembers={membersQuery.isPending}
             fetchingMembers={membersQuery.isFetching}
             membersFailed={membersQuery.isError}
@@ -1625,16 +1633,50 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
   );
 }
 
+function TeamMemberRow({ label, email, detail, current, selected, disabled, onSelect }: {
+  label: string;
+  email?: string;
+  detail: string;
+  current: boolean;
+  selected: boolean;
+  disabled: boolean;
+  onSelect: (selected: boolean) => void;
+}) {
+  return (
+    <div
+      className={cn(
+        'flex items-center justify-between p-3 rounded-lg border',
+        selected ? 'bg-primary/10 border-primary' : 'bg-background'
+      )}
+    >
+      <div className="flex items-center gap-3">
+        <Checkbox classicLook="native-16"
+          checked={selected}
+          disabled={disabled}
+          onCheckedChange={(checked) => { onSelect(checked === true); }}
+          aria-label={`Select ${label}`}
+        />
+        <div>
+          <div className="font-medium">{email || 'N/A'}</div>
+          <div className="text-sm text-muted-foreground">{detail}</div>
+        </div>
+      </div>
+      {current && <Badge variant="secondary">Current Member</Badge>}
+    </div>
+  );
+}
+
 // Team Members Manager Component
 interface TeamMembersManagerProps {
   team: Team | null;
   membershipList: UseQueryResult<OrganizationMembership[]>;
   teamMembers?: OrganizationMembership[];
+  withoutMembership?: TeamUser[];
   loadingMembers: boolean;
   fetchingMembers: boolean;
   membersFailed: boolean;
   updatingMembers: boolean;
-  onUpdateMembers: (toAdd: string[], toRemove: string[]) => Promise<boolean>;
+  onUpdateMembers: (toAdd: string[], toRemove: string[], emailsToRemove: string[]) => Promise<boolean>;
   onRetry: () => void;
 }
 
@@ -1642,6 +1684,7 @@ function TeamMembersManager({
   team,
   membershipList,
   teamMembers,
+  withoutMembership = [],
   loadingMembers,
   fetchingMembers,
   membersFailed,
@@ -1652,19 +1695,23 @@ function TeamMembersManager({
   const { data: allMemberships = [], isPending: membershipsPending, isError: membershipsFailed, isFetching, refetch } = membershipList;
   const [choices, setChoices] = useState<Record<string, boolean>>({});
   const currentMemberIds = new Set(teamMembers?.map((member) => member.id));
+  const outsiders = new Set(withoutMembership.map((member) => member.id));
+  const choose = (id: string, selected: boolean) => { setChoices(previous => ({ ...previous, [id]: selected })); };
 
   const handleSave = async () => {
     if (!team || !teamMembers || membersFailed || fetchingMembers || !membershipList.isSuccess) return;
 
     const edits = Object.entries(choices);
-    const toAdd = edits.filter(([id, selected]) => selected && !currentMemberIds.has(id)).map(([id]) => id);
+    const toAdd = edits.filter(([id, selected]) => selected && !currentMemberIds.has(id) && !outsiders.has(id)).map(([id]) => id);
     const toRemove = edits.filter(([id, selected]) => !selected && currentMemberIds.has(id)).map(([id]) => id);
 
-    if (toAdd.length === 0 && toRemove.length === 0) {
+    const emailsToRemove = withoutMembership.filter(({ id }) => choices[id] === false).map(({ email }) => email);
+
+    if (toAdd.length === 0 && toRemove.length === 0 && emailsToRemove.length === 0) {
       return; // No changes
     }
 
-    if (await onUpdateMembers(toAdd, toRemove)) setChoices({});
+    if (await onUpdateMembers(toAdd, toRemove, emailsToRemove)) setChoices({});
   };
 
   if (!team) return null;
@@ -1689,37 +1736,33 @@ function TeamMembersManager({
         <div className="space-y-4 max-h-[400px] overflow-y-auto">
           {allMemberships.map((membership) => {
             const isCurrentMember = currentMemberIds.has(membership.id);
-            const isSelected = choices[membership.id] ?? isCurrentMember;
             return (
-              <div
+              <TeamMemberRow
                 key={membership.id}
-                className={cn(
-                  'flex items-center justify-between p-3 rounded-lg border',
-                  isSelected ? 'bg-primary/10 border-primary' : 'bg-background'
-                )}
-              >
-                <div className="flex items-center gap-3">
-                  <Checkbox classicLook="native-16"
-                    checked={isSelected}
-                    disabled={updatingMembers}
-                    onCheckedChange={(checked) => { setChoices(previous => ({ ...previous, [membership.id]: checked === true })); }}
-                    aria-label={`Select ${membership.user?.email || membership.id}`}
-                  />
-                  <div>
-                    <div className="font-medium">
-                      {membership.user?.email || 'N/A'}
-                    </div>
-                    <div className="text-sm text-muted-foreground">
-                      {membership.user?.name || '-'} • {membership.role}
-                    </div>
-                  </div>
-                </div>
-                {isCurrentMember && (
-                  <Badge variant="secondary">Current Member</Badge>
-                )}
-              </div>
+                label={membership.user?.email || membership.id}
+                email={membership.user?.email}
+                detail={`${membership.user?.name || '-'} • ${membership.role}`}
+                current={isCurrentMember}
+                selected={choices[membership.id] ?? isCurrentMember}
+                disabled={updatingMembers}
+                onSelect={(selected) => { choose(membership.id, selected); }}
+              />
             );
           })}
+          {/* They can leave the team here. Once gone they are not listed: joining takes an organization membership. */}
+          {withoutMembership.map((member) => (
+            <TeamMemberRow
+              key={member.id}
+              label={member.email || member.id}
+              email={member.email}
+              detail={`${member.name || '-'} • no organization membership`}
+              current
+              selected={choices[member.id] ?? true}
+              // The API removes them by address, so without one there is nothing to send.
+              disabled={updatingMembers || !member.email}
+              onSelect={(selected) => { choose(member.id, selected); }}
+            />
+          ))}
         </div>
       )}
       <DialogFooter>

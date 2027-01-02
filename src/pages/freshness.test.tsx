@@ -14,6 +14,7 @@ import PlaybookDetail from './Ansible/PlaybookDetail';
 import Inventories from './Ansible/Inventories';
 import WorkspaceDetail from './WorkspaceDetail';
 import InventoryDetail from './Ansible/InventoryDetail';
+import { ansibleInventoriesApi, ansiblePlaybooksApi } from '@/api/ansible';
 import { toast } from '@/lib/toast';
 import type { ComponentType } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -89,6 +90,39 @@ describe('page refresh', { timeout: 12_000 }, () => {
     expect(reads()).toBe(before + 1);
     await pass(20_000);
     expect(reads()).toBe(before + 1);
+  });
+
+  it('keeps the first playbook sync action disabled while another sync starts', async () => {
+    const playbooks = ['site-a', 'site-b'].map((name) => ({
+      id: name, type: 'ansible-playbooks',
+      attributes: { name, 'playbook-path': 'site.yml', 'last-sync-status': 'successful' },
+      relationships: { 'vcs-connection': { data: { id: 'vcs-1', type: 'vcs-connections' } } },
+    }));
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const sync = vi.spyOn(ansiblePlaybooksApi, 'sync').mockImplementation(async (id) => {
+      await pending;
+      return { data: playbooks[id === 'site-a' ? 0 : 1] };
+    });
+    const { user } = show(Playbooks, '/app/:orgName/ansible/playbooks', '/app/acme/ansible/playbooks', {
+      'GET /organizations/acme/ansible/playbooks': page(playbooks),
+      'GET /ansible/playbooks/site-a': { body: { data: playbooks[0] } },
+      'GET /ansible/playbooks/site-b': { body: { data: playbooks[1] } },
+    });
+    const openSync = async (index: number) => {
+      await user.click((await screen.findAllByRole('button', { name: 'Playbook actions' }))[index]);
+      return screen.getByRole('menuitem', { name: 'Sync from VCS' });
+    };
+    try {
+      await user.click(await openSync(0));
+      await user.click(await openSync(1));
+      await user.click(await openSync(0));
+      expect(sync.mock.calls).toEqual([['site-a'], ['site-b']]);
+    } finally {
+      await act(() => { finish(); return pending; });
+      await pass(2100);
+      sync.mockRestore();
+    }
   });
 
   it.each(['recovers', 'stays unavailable'])('follows a playbook sync when the detail read %s', async (outage) => {
@@ -186,6 +220,98 @@ describe('page refresh', { timeout: 12_000 }, () => {
     await pass(6000);
     expect(await screen.findByText('5', { exact: true })).toBeVisible();
     expect(counts()).toBe(2);
+  });
+
+  it('keeps each inventory retry disabled while its own sync request is pending', async () => {
+    const inventories = ['prod-a', 'prod-b'].map((name) => ({
+      id: name, type: 'ansible-inventories',
+      attributes: { name, 'inventory-type': 'vcs', 'last-sync-status': 'failed', 'last-sync-error': name },
+    }));
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => { finish = resolve; });
+    const sync = vi.spyOn(ansibleInventoriesApi, 'sync').mockImplementation(async (id) => {
+      await pending;
+      return { data: inventories[id === 'prod-a' ? 0 : 1] };
+    });
+    const { user } = show(Inventories, '/app/:orgName/ansible/inventories', '/app/acme/ansible/inventories', {
+      'GET /organizations/acme/ansible/inventories': page(inventories),
+    });
+    const showRetry = async (name: string) => {
+      const status = await screen.findByLabelText(`Sync failed: ${name}`);
+      await user.hover(status);
+      await pass(200);
+      return screen.getByRole('button', { name: /retry sync|retrying/i });
+    };
+    try {
+      await user.click(await showRetry('prod-a'));
+      await user.click(await showRetry('prod-b'));
+      const firstRetry = await showRetry('prod-a');
+      await user.click(firstRetry);
+      expect(sync.mock.calls).toEqual([['prod-a'], ['prod-b']]);
+      expect(firstRetry).toBeDisabled();
+    } finally {
+      await act(() => { finish(); return pending; });
+      sync.mockRestore();
+    }
+  });
+
+  it.each([
+    ['adding hosts', 'hosts', 'Host', 'Hostname / IP', 'web-2'],
+    ['adding groups', 'groups', 'Group', 'Name', 'edge'],
+    ['deleting hosts', 'hosts', 'Host', '', ''],
+    ['deleting groups', 'groups', 'Group', '', ''],
+  ])('refreshes the inventory card after %s and going back', async (operation, collection, kind, field, name) => {
+    vi.useRealTimers();
+    const inventory = { id: 'inv-1', type: 'ansible-inventories', attributes: { name: 'prod', 'inventory-type': 'static' } };
+    const resource = (id: string, name: string) => ({ id, type: `ansible-inventory-${collection}`, attributes: { name } });
+    const items = [resource('first', 'existing')];
+    const otherCollection = collection === 'hosts' ? 'groups' : 'hosts';
+    stubJsonApiFetch(new Proxy({
+      'GET /organizations/acme/ansible/inventories': page([inventory]),
+      'GET /ansible/inventories/inv-1': { body: { data: inventory } },
+      [`GET /ansible/inventories/inv-1/${collection}`]: () => page(items),
+      [`GET /ansible/inventories/inv-1/${otherCollection}`]: {
+        body: { data: [], meta: { pagination: { 'total-count': 3 } } },
+      },
+      [`POST /ansible/inventories/inv-1/${collection}`]: () => {
+        const created = resource('second', name);
+        items.push(created);
+        return { status: 201, body: { data: created } };
+      },
+      [`DELETE /ansible/${collection}/first`]: () => {
+        items.pop();
+        return { status: 204 };
+      },
+    } satisfies ApiRoutes, { get: (target: ApiRoutes, key: string) => target[key] ?? page([]) }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={['/app/acme/ansible/inventories']}>
+          <Routes>
+            <Route path="/app/:orgName/ansible/inventories" element={<Inventories />} />
+            <Route path="/app/:orgName/ansible/inventories/:inventoryId" element={<InventoryDetail />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const user = userEvent.setup();
+    expect(await screen.findByText('1', { exact: true })).toBeVisible();
+    await user.click(screen.getByRole('link', { name: 'prod' }));
+    await user.click(await screen.findByRole('tab', { name: new RegExp(`${kind}s`) }));
+    if (operation.startsWith('adding')) {
+      const action = `Add ${kind}`;
+      await user.click(screen.getByRole('button', { name: action }));
+      const dialog = within(screen.getByRole('dialog', { name: action }));
+      await user.type(dialog.getByLabelText(new RegExp(field)), name);
+      await user.click(dialog.getByRole('button', { name: action }));
+      expect((await screen.findAllByText(name))[0]).toBeVisible();
+    } else {
+      await user.click(screen.getByRole('button', { name: `${kind} actions` }));
+      await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+      await waitFor(() => { expect(screen.queryAllByText('existing')).toHaveLength(0); });
+    }
+    await user.click(screen.getByRole('link', { name: 'Back to inventories' }));
+    expect(await screen.findByText(operation.startsWith('adding') ? '2' : '0', { exact: true }, { timeout: 2000 })).toBeVisible();
   });
 
   it('reads the runs again by itself after one read of them failed', async () => {
@@ -303,15 +429,15 @@ describe('page refresh', { timeout: 12_000 }, () => {
   it('filters the workspace run list by failed status from the menu', async () => {
     const { user } = show(WorkspaceDetail, '/app/:orgName/workspaces/:workspaceName', '/app/acme/workspaces/net?tab=runs', {
       'GET /organizations/acme/workspaces/net': { body: { data: workspace('net') } },
-      'GET /workspaces/ws-net/runs': page([
+      'GET /workspaces/ws-net/runs': (_body, query) => page([
         { id: 'run-failed', type: 'runs', attributes: { operation: 'plan-and-apply', status: 'errored', 'created-at': '2026-06-01T10:00:00Z' } },
         { id: 'run-applied', type: 'runs', attributes: { operation: 'plan-and-apply', status: 'applied', 'created-at': '2026-06-01T10:00:00Z' } },
-      ]),
+      ].filter(({ attributes }) => (query.get('filter[status]')?.split(',') ?? [attributes.status]).includes(attributes.status))),
     });
     expect(await screen.findByText(/run-failed/)).toBeVisible();
     await user.click(screen.getByRole('combobox'));
     await user.click(await screen.findByRole('option', { name: 'Failed' }));
-    expect(screen.getByText(/run-failed/)).toBeVisible();
+    expect(await screen.findByText(/run-failed/)).toBeVisible();
     expect(screen.queryByText(/run-applied/)).not.toBeInTheDocument();
   });
 
@@ -388,6 +514,45 @@ describe('page refresh', { timeout: 12_000 }, () => {
     const reads = requestsTo(sent(), 'GET /ansible/inventories/inv-1').length;
     await pass(8000);
     expect(requestsTo(sent(), 'GET /ansible/inventories/inv-1')).toHaveLength(reads);
+  });
+
+  it.each([
+    { status: 'failed', toastKind: 'error', reason: 'Inventory file was not found' },
+    { status: 'canceled', toastKind: 'warning', reason: 'Inventory configuration changed' },
+  ] as const)('reports an inventory sync that is $status without an applied timestamp change', async ({ status, toastKind, reason }) => {
+    let outcome = 'successful';
+    const inventory = () => ({ data: {
+      id: 'inv-1', type: 'ansible-inventories',
+      attributes: { name: 'prod', 'inventory-type': 'vcs', 'last-sync-status': outcome,
+        'last-sync-at': '2026-11-21T08:00:00Z', 'last-sync-error': outcome === status ? reason : '',
+        'vcs-repository': 'acme/infra', 'vcs-connection-id': 'vcs-1', 'inventory-path': 'hosts.yml' },
+    } });
+    const { user, sent } = show(InventoryDetail, '/app/:orgName/ansible/inventories/:inventoryId', '/app/acme/ansible/inventories/inv-1', {
+      'GET /ansible/inventories/inv-1': () => ({ body: inventory() }),
+      'GET /organizations/acme/effective-permissions': { body: { data: { attributes: {} } } },
+      'POST /ansible/inventories/inv-1/actions/sync': () => {
+        outcome = 'syncing';
+        const accepted = inventory();
+        if (status === 'failed') outcome = status;
+        return { status: 202, body: accepted };
+      },
+    });
+    const sync = await screen.findByRole('button', { name: /sync from vcs/i });
+    await user.click(sync);
+    const reads = () => requestsTo(sent(), 'GET /ansible/inventories/inv-1').length;
+    await waitFor(() => { expect(reads()).toBe(2); });
+    if (status === 'canceled') {
+      expect(sync).toBeDisabled();
+      outcome = status;
+      await pass(5000);
+    }
+    expect(await screen.findByText(reason)).toBeVisible();
+    expect(toast[toastKind]).toHaveBeenCalledWith(`Inventory sync ${status}: ${reason}`);
+    expect(sync).toBeEnabled();
+    const completedReads = reads();
+    await pass(65_000);
+    expect(reads()).toBe(completedReads);
+    expect(toast.warning).not.toHaveBeenCalledWith('Sync is taking longer than expected');
   });
 
   it('stops inventory sync reads when the page closes', async () => {

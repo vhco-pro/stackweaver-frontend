@@ -211,7 +211,8 @@ function ProviderPage(
   });
   const publishLocked = uploading || removeVersion.isPending;
   const canUpload = !publishLocked && !!release && !versionsUnavailable && !!protocols.trim() &&
-    signingKeys.data?.includes(keyId) === true && !!shasums && !!signature && hasOutstanding;
+    signingKeys.data?.includes(keyId) === true && !!shasums && !!signature && hasOutstanding &&
+    archives.every(({ stored, os, arch }) => stored || (os.length <= 50 && arch.length <= 50));
 
   const retryOrganization = async () => {
     if (retryingOrganization) return;
@@ -471,13 +472,13 @@ function ProviderPage(
                         <p id={`provider-archive-${index}`} className="break-all text-sm font-medium">{file.name}</p>
                         {stored ? <p className="text-sm text-muted-foreground">{os}/{arch} stored</p> : (
                           <div role="group" aria-labelledby={`provider-archive-${index}`} className="grid gap-3 sm:grid-cols-2">
-                            <Field label="Operating system *" error={errorField === 'os' ? error : undefined}>
+                            <Field label="Operating system *" error={os.length > 50 ? 'Operating system must be at most 50 characters.' : errorField === 'os' ? error : undefined}>
                               <Input value={os} placeholder="e.g., linux" pattern="[a-z0-9_]+" required onChange={(e) => {
                                 const os = e.target.value;
                                 setArchives((current) => current.map((item, row) => row === index ? { ...item, os, error: undefined, conflict: false } : item));
                               }} />
                             </Field>
-                            <Field label="Architecture *" error={errorField === 'arch' ? error : undefined}>
+                            <Field label="Architecture *" error={arch.length > 50 ? 'Architecture must be at most 50 characters.' : errorField === 'arch' ? error : undefined}>
                               <Input value={arch} placeholder="e.g., amd64" pattern="[a-z0-9_]+" required onChange={(e) => {
                                 const arch = e.target.value;
                                 setArchives((current) => current.map((item, row) => row === index ? { ...item, arch, error: undefined, conflict: false } : item));

@@ -1,6 +1,6 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { runTasksApi, type TaskStage, type TaskResult, type TaskStageName } from '@/api/client';
 import { Button } from '@/components/ui/button';
@@ -142,6 +142,7 @@ function ResultRow({ result }: { result: TaskResult }) {
 export function RunTaskStages({ runId, runStatus }: { runId: string; runStatus: string }) {
   const queryClient = useQueryClient();
   const [overriding, setOverriding] = useState<TaskStage | null>(null);
+  const overrideOpener = useRef<HTMLButtonElement>(null);
   const [comment, setComment] = useState('');
 
   const inTaskState = runStatus.endsWith('_running') || runStatus.endsWith('_completed');
@@ -181,7 +182,10 @@ export function RunTaskStages({ runId, runStatus }: { runId: string; runStatus: 
               <StatusChip status={stage.status} />
             </div>
             {stage.is_overridable && stage.can_override && (
-              <Button size="sm" variant="outline" onClick={() => { setOverriding(stage); }}>
+              <Button size="sm" variant="outline" onClick={event => {
+                overrideOpener.current = event.currentTarget;
+                setOverriding(stage);
+              }}>
                 <ShieldAlert className="h-4 w-4 mr-1.5" />
                 Override and continue
               </Button>
@@ -194,7 +198,13 @@ export function RunTaskStages({ runId, runStatus }: { runId: string; runStatus: 
       ))}
 
       <Dialog open={overriding !== null} onOpenChange={open => { if (!open) setOverriding(null); }}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent className="sm:max-w-md" onCloseAutoFocus={event => {
+          const opener = overrideOpener.current;
+          if (opener?.isConnected) {
+            event.preventDefault();
+            opener.focus();
+          }
+        }}>
           <DialogHeader>
             <DialogTitle>Override failed tasks</DialogTitle>
             <DialogDescription>

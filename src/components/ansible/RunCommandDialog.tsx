@@ -6,6 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ansibleAdHocApi, ansibleLaunchPoolsApi, type AnsibleCredential } from '@/api/ansible';
 import { namedLaunchPoolChoices, projectDefaultPoolLabel, readLaunchPools } from '@/utils/ansible-jsonapi';
 import { agentPoolsApi } from '@/api/client';
+import { launchOptionLengthError } from '@/components/ansible/launch-prompts';
 import { credentialsForProject, defaultProjectId } from '@/components/ansible/playbook-selection';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
@@ -67,10 +68,9 @@ export function RunCommandDialog({ open, onOpenChange, inventoryId, orgName, pro
     ...MODES_OFF,
   });
 
-  // The dialog stays mounted, so the two modes are turned off as it closes: a dry run is asked for
-  // each time, and never carried over to the next command by accident.
+  // The dialog stays mounted. Restore the target and turn off check and diff mode for the next command.
   const setOpen = (next: boolean) => {
-    if (!next) setForm((current) => ({ ...current, ...MODES_OFF }));
+    if (!next) setForm((current) => ({ ...current, limit: initialLimit || '', ...MODES_OFF }));
     onOpenChange(next);
   };
 
@@ -136,8 +136,10 @@ export function RunCommandDialog({ open, onOpenChange, inventoryId, orgName, pro
     enabled: !!orgName && open && launchPools === null,
   });
 
+  const limitError = launchOptionLengthError('Limit', form.limit);
+
   const handleRun = async () => {
-    if (!launchPoolsRead) return;
+    if (!launchPoolsRead || limitError) return;
     if (!form.module) {
       toast.error('Pick a module');
       return;
@@ -198,15 +200,14 @@ export function RunCommandDialog({ open, onOpenChange, inventoryId, orgName, pro
                 </SelectContent>
               </Select>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="adhoc-limit">Limit</Label>
+            <Field label="Limit" error={limitError}>
               <Input
                 id="adhoc-limit"
                 placeholder="all"
                 value={form.limit}
                 onChange={(e) => { setForm({ ...form, limit: e.target.value }); }}
               />
-            </div>
+            </Field>
           </div>
           <Field label="Arguments" hint="Free-form for command/shell; key=value pairs for other modules." hintSize="sm">
             <Input
@@ -320,7 +321,7 @@ export function RunCommandDialog({ open, onOpenChange, inventoryId, orgName, pro
         </div>
         <div className="flex justify-end gap-2">
           <Button variant="outline" onClick={() => { setOpen(false); }}>Cancel</Button>
-          <GradientButton ramp="app" className="w-auto" disabled={busy || lookingUp || !form.module || !launchPoolsRead} onClick={() => { void handleRun(); }}>
+          <GradientButton ramp="app" className="w-auto" disabled={busy || lookingUp || !form.module || !launchPoolsRead || !!limitError} onClick={() => { void handleRun(); }}>
             {busy ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Terminal className="h-4 w-4 mr-2" />}
             Run
           </GradientButton>

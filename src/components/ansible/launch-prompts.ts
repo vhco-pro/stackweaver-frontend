@@ -3,6 +3,10 @@
 import type { AnsibleJobTemplate, PlaybookSourceMode } from '@/api/ansible';
 import { ExactNumber, parseExactNumbers } from '@/utils/ansible-jsonapi';
 
+export function launchOptionLengthError(label: string, value: string): string | undefined {
+  return [...value].length > 500 ? `${label} must be at most 500 characters.` : undefined;
+}
+
 /** Which of its launch values a job template prompts for (#1118). */
 export interface TemplateLaunchPrompts {
   ask_variables_on_launch: boolean;
@@ -75,10 +79,10 @@ export type LaunchSource = 'playbook' | PlaybookSourceMode;
  */
 export function launchSourceHint(choice: LaunchSource, own: PlaybookSourceMode): string {
   if (choice === 'playbook') return "This job runs with the playbook's own source setting at the time of the launch.";
-  if (choice === 'cached') return "This job runs the playbook's current snapshot. Without one it waits for a capture of the branch.";
-  const fresh = 'This job waits for a capture of the branch, or joins one that is already in progress.';
+  if (choice === 'cached') return "This job runs the playbook's current snapshot. Without one it updates from Git first.";
+  const fresh = 'This job updates from Git first, or joins an update that is already in progress.';
   return own === 'cached'
-    ? `${fresh} When the capture succeeds and no newer one replaced it, it becomes the snapshot that later cached jobs run.`
+    ? `${fresh} When the update succeeds and no newer one replaced it, it becomes the snapshot that later cached jobs run.`
     : fresh;
 }
 

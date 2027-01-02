@@ -31,7 +31,7 @@ export function outcomeOf(status: string): RunOutcome {
   }
 }
 
-/** Fresh mode captures the branch at launch; anything else reuses the published snapshot. */
+/** Fresh mode updates from Git at launch, within its cache timeout; anything else reuses the published snapshot. */
 export function isFreshMode(playbook: AnsiblePlaybook): boolean {
   return playbook.source_mode === 'fresh';
 }
@@ -44,6 +44,15 @@ export function isFreshMode(playbook: AnsiblePlaybook): boolean {
 export function hasCurrentSnapshot(playbook: AnsiblePlaybook): boolean {
   if (playbook.snapshot_current !== undefined) return playbook.snapshot_current;
   return !!playbook.cached_commit;
+}
+
+/**
+ * When jobs that do not run a stored commit as it is get the latest version. The cache timeout counts only
+ * while the API would reuse the snapshot: it is of the playbook's source, and the last sync succeeded. what names the sync whose age counts.
+ */
+export function updateAtStart(playbook: AnsiblePlaybook, what = 'this'): string {
+  const timeout = isFreshMode(playbook) && hasCurrentSnapshot(playbook) && playbook.last_sync_status === 'successful' ? playbook.update_cache_timeout : 0;
+  return timeout ? `update from Git at start when ${what} is older than ${timeout} second${timeout === 1 ? '' : 's'}` : 'update from Git at start';
 }
 
 export type SourceState = 'current' | 'ahead' | 'rewound' | 'diverged' | 'unknown' | 'not-applicable';
@@ -84,15 +93,15 @@ export function bannerCase(playbook: AnsiblePlaybook, syncing: boolean, source?:
 
 export type RunText =
   | { kind: 'runs-this' }
-  | { kind: 'captured-before-change' }
-  | { kind: 'fresh-capture' }
+  | { kind: 'synced-before-change' }
+  | { kind: 'fresh' }
   | null;
 
 /** The run text of the source card's commit line; null hides the commit line. */
 export function commitRunText(playbook: AnsiblePlaybook): RunText {
   if (!playbook.cached_commit) return null;
-  if (isFreshMode(playbook)) return { kind: 'fresh-capture' };
-  return hasCurrentSnapshot(playbook) ? { kind: 'runs-this' } : { kind: 'captured-before-change' };
+  if (isFreshMode(playbook)) return { kind: 'fresh' };
+  return hasCurrentSnapshot(playbook) ? { kind: 'runs-this' } : { kind: 'synced-before-change' };
 }
 
 /** A template's run history on the page: the API's runs, or null when the caller may not read them. */

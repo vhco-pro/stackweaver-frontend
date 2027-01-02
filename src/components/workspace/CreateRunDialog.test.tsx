@@ -306,3 +306,42 @@ describe('CreateRunDialog: allow empty apply (#1076)', () => {
     expect(option()).not.toBeChecked();
   });
 });
+
+describe('CreateRunDialog: a caller who can plan but not apply (#1217)', () => {
+  const waits = 'This run waits for someone who can apply runs.';
+
+  it('offers no Destroy and no empty apply, says the run waits, and never sends an empty apply', async () => {
+    const onCreateRun = vi.fn();
+    render(
+      <CreateRunDialog open isCreatingRun={false} onOpenChange={vi.fn()} workspace={autoApply}
+        onCreateRun={onCreateRun} offersEmptyApply canQueueApply={false} />,
+    );
+    expect(dialog().getByText(waits)).toBeInTheDocument();
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(`Select the run type for this workspace. ${waits}`);
+    expect(dialog().queryByRole('button', { name: /^Destroy/ })).toBeNull();
+    expect(dialog().queryByRole('checkbox', { name: 'Apply even if the plan has no changes' })).toBeNull();
+
+    await userEvent.setup().click(dialog().getByRole('button', { name: /^Plan & Apply/ }));
+    expect(onCreateRun.mock.calls).toEqual([['plan-and-apply', { allowEmptyApply: false }]]);
+  });
+
+  it('leaves an open destroy confirmation when the apply right is lost', async () => {
+    const props = { open: true, isCreatingRun: false, onOpenChange: vi.fn(), workspace: autoApply, onCreateRun: vi.fn(), offersEmptyApply: true };
+    const { rerender } = render(<CreateRunDialog {...props} canQueueApply />);
+    await userEvent.setup().click(destroyChoice());
+    expect(dialog().getByRole('button', { name: 'Queue destroy run' })).toBeInTheDocument();
+    rerender(<CreateRunDialog {...props} canQueueApply={false} />);
+    expect(dialog().queryByRole('button', { name: 'Queue destroy run' })).toBeNull();
+    expect(dialog().getByText(waits)).toBeInTheDocument();
+  });
+
+  it('keeps the full dialog when the API does not send the flag', () => {
+    render(
+      <CreateRunDialog open isCreatingRun={false} onOpenChange={vi.fn()} workspace={autoApply}
+        onCreateRun={vi.fn()} offersEmptyApply />,
+    );
+    expect(dialog().queryByText(waits)).toBeNull();
+    expect(destroyChoice()).toBeEnabled();
+    expect(dialog().getByRole('checkbox', { name: 'Apply even if the plan has no changes' })).toBeInTheDocument();
+  });
+});

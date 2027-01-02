@@ -74,6 +74,7 @@ import { PlaybookImportWizard } from '@/components/ansible/PlaybookImportWizard'
 import { ListSortControl, ListFilterSelect, type ListControlOption } from '@/components/ansible/ListControls';
 import { SyncStatusIndicator } from '@/components/ansible/SyncStatusIndicator';
 import { normalizeSyncState, syncStateRank, type SyncState } from './syncStatus';
+import { PlaybookSourceModeFields } from '@/components/ansible/PlaybookSourceModeFields';
 import { FieldHint } from '@/components/ui/field';
 import { VcsConnectionOption } from '@/components/vcs/VcsConnectionOption';
 
@@ -138,7 +139,7 @@ export default function Playbooks() {
   // Set to the server's 409 dependency message when a plain delete is blocked;
   // switches the delete dialog into the force-delete escalation.
   const [forceDeleteDetail, setForceDeleteDetail] = useState<string | null>(null);
-  const [syncing, setSyncing] = useState<string | null>(null);
+  const [syncingIds, setSyncingIds] = useState<string[]>([]);
 
   // Create dialog state
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
@@ -440,7 +441,8 @@ export default function Playbooks() {
   };
 
   const handleSync = async (playbook: AnsiblePlaybook) => {
-    setSyncing(playbook.id);
+    if (syncingIds.includes(playbook.id)) return;
+    setSyncingIds((ids) => [...ids, playbook.id]);
     try {
       await ansiblePlaybooksApi.sync(playbook.id);
       toast.success('Playbook sync started');
@@ -461,7 +463,7 @@ export default function Playbooks() {
           // If sync is complete (not syncing anymore), stop polling
           if (updated.last_sync_status !== 'syncing') {
             clearInterval(pollInterval);
-            setSyncing((prevSyncing) => (prevSyncing === playbook.id ? null : prevSyncing));
+            setSyncingIds((ids) => ids.filter((id) => id !== playbook.id));
             if (updated.last_sync_status === 'successful') {
               toast.success('Playbook synced successfully');
             } else if (updated.last_sync_status === 'failed') {
@@ -470,12 +472,12 @@ export default function Playbooks() {
           } else if (pollCount >= maxPolls) {
             // Timeout - stop polling
             clearInterval(pollInterval);
-            setSyncing((prevSyncing) => (prevSyncing === playbook.id ? null : prevSyncing));
+            setSyncingIds((ids) => ids.filter((id) => id !== playbook.id));
           }
         } catch (err) {
           console.warn('Failed to refresh playbook after sync:', err);
           clearInterval(pollInterval);
-          setSyncing((prevSyncing) => (prevSyncing === playbook.id ? null : prevSyncing));
+          setSyncingIds((ids) => ids.filter((id) => id !== playbook.id));
         }
         })();
       }, 2000); // Poll every 2 seconds
@@ -483,7 +485,7 @@ export default function Playbooks() {
       console.error('Failed to sync playbook:', err);
       const errorMessage = err instanceof Error ? err.message : 'Failed to sync playbook';
       toast.error(errorMessage);
-      setSyncing(null);
+      setSyncingIds((ids) => ids.filter((id) => id !== playbook.id));
     }
   };
 
@@ -640,9 +642,9 @@ export default function Playbooks() {
                       {playbook.vcs_connection_id && (
                         <DropdownMenuItem
                           onClick={() => { void handleSync(playbook); }}
-                          disabled={syncing === playbook.id}
+                          disabled={syncingIds.includes(playbook.id)}
                         >
-                          {syncing === playbook.id ? (
+                          {syncingIds.includes(playbook.id) ? (
                             <Loader2 className="h-4 w-4 mr-2 animate-spin" />
                           ) : (
                             <RefreshCw className="h-4 w-4 mr-2" />
@@ -749,7 +751,7 @@ export default function Playbooks() {
                     syncedAt={playbook.last_synced_at}
                     detailHref={`/app/${selectedOrg}/ansible/playbooks/${playbook.id}`}
                     onRetry={playbook.vcs_connection_id ? () => { void handleSync(playbook); } : undefined}
-                    retrying={syncing === playbook.id}
+                    retrying={syncingIds.includes(playbook.id)}
                   />
 
                   {/* Created */}
@@ -1086,26 +1088,10 @@ export default function Playbooks() {
                     : 'Path to the main playbook file within the repository (e.g., site.yml, playbooks/deploy.yml)'}
                 </FieldHint>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="source_mode">Source</Label>
-                <Select
-                  value={createForm.source_mode}
-                  onValueChange={(value) => setCreateForm({ ...createForm, source_mode: value })}
-                >
-                  <SelectTrigger id="source_mode">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="cached">Cached snapshot (recommended)</SelectItem>
-                    <SelectItem value="fresh">Fresh from remote</SelectItem>
-                  </SelectContent>
-                </Select>
-                <FieldHint size="sm">
-                  {createForm.source_mode === 'fresh'
-                    ? 'Each run clones the playbook fresh from the VCS at runtime (always latest HEAD).'
-                    : 'Runs the last synced snapshot from storage; the first run syncs it automatically. Keeps critical playbooks runnable even when the VCS is unreachable.'}
-                </FieldHint>
-              </div>
+              <PlaybookSourceModeFields
+                value={{ source_mode: createForm.source_mode }}
+                onChange={(source) => setCreateForm({ ...createForm, source_mode: source.source_mode })}
+              />
               </>
             )}
           </div>

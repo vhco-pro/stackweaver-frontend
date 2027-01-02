@@ -48,8 +48,10 @@ export interface IdentityCardProps {
   orgName: string;
   template: AnsibleJobTemplate;
   playbook?: { id: string; name: string } | null;
-  /** The synced commit a launch runs, or null when a launch captures the branch. */
+  /** The synced commit a launch runs, or null when its job gets the latest version from Git. */
   runsCommit: string | null;
+  /** When a job without runsCommit updates from Git. */
+  updates?: string;
   inventory?: { id: string; name: string } | null;
   /** Undefined while the host count loads or when it cannot be read. */
   hostCount?: number;
@@ -64,7 +66,7 @@ export interface IdentityCardProps {
 const icon = 'h-3.5 w-3.5';
 
 export function IdentityCard({
-  orgName, template, playbook, runsCommit, inventory, hostCount, credentials, poolName, poolInherited, timeoutSeconds, timeoutInherited,
+  orgName, template, playbook, runsCommit, updates, inventory, hostCount, credentials, poolName, poolInherited, timeoutSeconds, timeoutInherited,
 }: IdentityCardProps) {
   const options: [string, ReactNode][] = [];
   // A check template's jobs run with --check and change nothing: said first, so it is never missed (#1376).
@@ -93,8 +95,8 @@ export function IdentityCard({
           sub={
             runsCommit ? (
               <>jobs run <span className="font-mono">{shortSha(runsCommit)}</span></>
-            ) : playbook ? (
-              'captures the branch at launch'
+            ) : playbook && updates ? (
+              `jobs ${updates}`
             ) : undefined
           }
         />

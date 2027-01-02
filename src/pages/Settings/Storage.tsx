@@ -142,7 +142,7 @@ function OrganizationStorage({ orgName }: { orgName: string }) {
       {storage.data && (
         <>
           <StorageUsage usage={storage.data} />
-          <div className="grid gap-6 lg:grid-cols-2">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             <OrgCacheStorage orgName={orgName} effectiveLimit={storage.data['cache-size-limit']}
               storedLimit={org.data?.cache_size_limit} canEdit={!!org.data && isOwner} />
             <OrgRegistryStorage orgName={orgName} limit={org.data?.registry_storage_limit ?? 0}

@@ -356,6 +356,10 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
     hostname: '',
     port: '',
   });
+  const hostNameError = [...(hostForm.name.trim() || hostForm.hostname.trim())].length > 255
+    ? 'Name must be at most 255 characters.' : undefined;
+  const hostnameError = [...hostForm.hostname].length > 255
+    ? 'Hostname / IP must be at most 255 characters.' : undefined;
   const [hostFormGroups, setHostFormGroups] = useState<string[]>([]);
 
   // Edit host state
@@ -371,6 +375,10 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
     port: '',
     enabled: true,
   });
+  const editHostNameError = editHostForm.name !== editHostOpened.name && [...editHostForm.name].length > 255
+    ? 'Name must be at most 255 characters.' : undefined;
+  const editHostnameError = editHostForm.hostname !== editHostOpened.hostname && [...editHostForm.hostname].length > 255
+    ? 'Hostname / IP must be at most 255 characters.' : undefined;
   // The host's groups as the dialog opened with them, and as the person has toggled them.
   const [editHostGroupsOpened, setEditHostGroupsOpened] = useState<string[]>([]);
   const [editHostGroups, setEditHostGroups] = useState<string[]>([]);
@@ -383,6 +391,8 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
     name: '',
     description: '',
   });
+
+  const groupNameError = [...groupForm.name].length > 255 ? 'Name must be at most 255 characters.' : undefined;
 
   // Add source state (for dynamic inventories)
   const [addSourceDialogOpen, setAddSourceDialogOpen] = useState(false);
@@ -434,7 +444,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
   const [syncing, setSyncing] = useState(false);
   const [addingSource, setAddingSource] = useState(false);
   const [syncingSourceId, setSyncingSourceId] = useState<string | null>(null);
-  const syncRequest = useRef<{ sourceId?: string; previousSync?: string; unchangedReads: number } | null>(null);
+  const syncRequest = useRef<{ sourceId?: string; unchangedReads: number } | null>(null);
   const mounted = useRef(false);
   useMountEffect(() => {
     mounted.current = true;
@@ -539,9 +549,10 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
     if (pending && syncRequest.current === pending) {
       const source = pending.sourceId ? sourcesData.find(row => row.id === pending.sourceId) : undefined;
       const status = pending.sourceId ? source?.status : inv.last_sync_status;
-      const lastSync = pending.sourceId ? source?.last_sync_at : inv.last_sync_at;
       if (status === 'syncing') pending.unchangedReads = 0;
-      else if (status && lastSync !== pending.previousSync) {
+      // The accepted request marks the target syncing before the follow-up read. Its terminal
+      // status can change without advancing the time of the last applied sync.
+      else if (status === 'successful' || status === 'failed' || status === 'canceled') {
         finishSyncRequest();
         const name = pending.sourceId ? 'Source sync' : 'Inventory sync';
         const reason = pending.sourceId ? source?.last_sync_error : inv.last_sync_error;
@@ -870,6 +881,12 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
     }
   };
 
+  const invalidateInventoryCounts = async () => {
+    const counts = { queryKey: ['inventoryCounts', orgName] };
+    await queryClient.cancelQueries(counts);
+    await queryClient.invalidateQueries(counts);
+  };
+
   const handleAddHost = async () => {
     // Auto-fill name from hostname if left blank
     const effectiveName = hostForm.name.trim() || hostForm.hostname.trim();
@@ -898,6 +915,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
         port: trimmedPort === '' ? undefined : Number(trimmedPort),
       });
       created = getAnsibleHostFromJsonApi(doc.data);
+      await invalidateInventoryCounts();
       // Membership is not a host attribute: the new host joins each selected group on its own (#346).
       for (const groupId of hostFormGroups) {
         await ansibleHostsApi.addToGroup(created.id, groupId);
@@ -939,6 +957,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
   const handleDeleteHost = async (hostId: string) => {
     try {
       await ansibleHostsApi.delete(hostId);
+      await invalidateInventoryCounts();
       await refetch();
       toast.success('Host deleted');
     } catch (err: unknown) {
@@ -1173,6 +1192,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
         name: groupForm.name,
         description: groupForm.description || undefined,
       });
+      await invalidateInventoryCounts();
       await refetch();
       setAddGroupDialogOpen(false);
       setGroupForm({ name: '', description: '' });
@@ -1189,6 +1209,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
   const handleDeleteGroup = async (groupId: string) => {
     try {
       await ansibleGroupsApi.delete(groupId);
+      await invalidateInventoryCounts();
       await refetch();
       toast.success('Group deleted');
     } catch (err: unknown) {
@@ -1289,7 +1310,6 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
       if (!mounted.current) return;
       syncRequest.current = {
         sourceId,
-        previousSync: sourceId ? sources.find(source => source.id === sourceId)?.last_sync_at : inventory.last_sync_at,
         unchangedReads: 0,
       };
       toast.success(sourceId ? 'Sync started' : 'Inventory sync started');
@@ -2264,7 +2284,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                     </DialogDescription>
                   </DialogHeader>
                   <div className="space-y-4 py-4">
-                    <Field label="Name" hint="Leave blank to use hostname/IP as name" hintSize="sm">
+                    <Field label="Name" error={hostNameError} hint="Leave blank to use hostname/IP as name" hintSize="sm">
                       <Input
                         id="host-name"
                         placeholder="web-server-01 (auto-filled from hostname if blank)"
@@ -2272,15 +2292,14 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                         onChange={(e) => setHostForm({ ...hostForm, name: e.target.value })}
                       />
                     </Field>
-                    <div className="space-y-2">
-                      <Label htmlFor="host-hostname">Hostname / IP *</Label>
+                    <Field label="Hostname / IP" required error={hostnameError}>
                       <Input
                         id="host-hostname"
                         placeholder="192.168.1.100"
                         value={hostForm.hostname}
                         onChange={(e) => setHostForm({ ...hostForm, hostname: e.target.value })}
                       />
-                    </div>
+                    </Field>
                     <Field
                       label="SSH Port"
                       hint="Sets the host port unless a host-level ansible_port variable overrides it. Without an inventory override, leaving it empty uses the credential, ansible.cfg, or Ansible's default (22)."
@@ -2323,7 +2342,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                     <Button variant="outline" onClick={() => setAddHostDialogOpen(false)}>
                       Cancel
                     </Button>
-                    <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { void handleAddHost(); }} disabled={addingHost}>
+                    <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { void handleAddHost(); }} disabled={addingHost || !!hostNameError || !!hostnameError}>
                       {addingHost && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                       Add Host
                     </GradientButton>
@@ -2559,15 +2578,14 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                     </DialogDescription>
                   </DialogHeader>
                   <div className="space-y-4 py-4">
-                    <div className="space-y-2">
-                      <Label htmlFor="group-name">Name *</Label>
+                    <Field label="Name" required error={groupNameError}>
                       <Input
                         id="group-name"
                         placeholder="webservers"
                         value={groupForm.name}
                         onChange={(e) => setGroupForm({ ...groupForm, name: e.target.value })}
                       />
-                    </div>
+                    </Field>
                     <div className="space-y-2">
                       <Label htmlFor="group-description">Description</Label>
                       <Textarea
@@ -2582,7 +2600,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                     <Button variant="outline" onClick={() => setAddGroupDialogOpen(false)}>
                       Cancel
                     </Button>
-                    <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { void handleAddGroup(); }} disabled={addingGroup}>
+                    <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { void handleAddGroup(); }} disabled={addingGroup || !!groupNameError}>
                       {addingGroup && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                       Add Group
                     </GradientButton>
@@ -3253,23 +3271,21 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
-            <div className="space-y-2">
-              <Label htmlFor="edit-host-name">Name</Label>
+            <Field label="Name" error={editHostNameError}>
               <Input
                 id="edit-host-name"
                 value={editHostForm.name}
                 onChange={(e) => setEditHostForm({ ...editHostForm, name: e.target.value })}
               />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="edit-host-hostname">Hostname / IP</Label>
+            </Field>
+            <Field label="Hostname / IP" error={editHostnameError}>
               <Input
                 id="edit-host-hostname"
                 placeholder="192.168.1.100"
                 value={editHostForm.hostname}
                 onChange={(e) => setEditHostForm({ ...editHostForm, hostname: e.target.value })}
               />
-            </div>
+            </Field>
             <Field
               label="SSH Port"
               hint="Sets the host port unless a host-level ansible_port variable overrides it. Without an inventory override, leaving it empty uses the credential, ansible.cfg, or Ansible's default (22)."
@@ -3328,7 +3344,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
             <Button variant="outline" onClick={() => { handleHostEditorOpenChange(false); }}>
               Cancel
             </Button>
-            <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { void handleUpdateHost(); }} disabled={editingHost}>
+            <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { void handleUpdateHost(); }} disabled={editingHost || !!editHostNameError || !!editHostnameError}>
               {editingHost && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Save Changes
             </GradientButton>

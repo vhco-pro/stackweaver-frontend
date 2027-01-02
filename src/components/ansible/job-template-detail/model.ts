@@ -7,12 +7,12 @@ import type { SettingLevel } from '@/api/runPlacement';
 import { formatSeconds } from '@/lib/runPlacement';
 import { hasCurrentSnapshot, isFreshMode, outcomeOf } from '@/components/ansible/playbook-detail/model';
 
-/** What a launch runs from the playbook: the synced commit, or a fresh capture of the branch. */
-export function launchRuns(playbook: AnsiblePlaybook): { kind: 'commit'; commit: string } | { kind: 'capture' } {
+/** What a launch runs from the playbook: the synced commit, or the latest version from Git. */
+export function launchRuns(playbook: AnsiblePlaybook): { kind: 'commit'; commit: string } | { kind: 'update' } {
   if (!isFreshMode(playbook) && hasCurrentSnapshot(playbook) && playbook.cached_commit) {
     return { kind: 'commit', commit: playbook.cached_commit };
   }
-  return { kind: 'capture' };
+  return { kind: 'update' };
 }
 
 export type TemplateBannerCase =

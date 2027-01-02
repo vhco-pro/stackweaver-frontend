@@ -12,6 +12,7 @@ import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Input } from '@/components/ui/input';
 import { DateInput } from '@/components/ui/date-input';
+import { Field } from '@/components/ui/field';
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { cn } from '@/lib/utils';
@@ -53,8 +54,11 @@ export default function PersonalAccessTokens() {
     }
   };
 
+  const descriptionError = [...newTokenName.trim()].length > 255 ? 'Description must be at most 255 characters.' : undefined;
+
   const handleCreateToken = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (descriptionError) return;
 
     if (!newTokenName.trim()) {
       toast.error('Token description is required');
@@ -218,8 +222,7 @@ export default function PersonalAccessTokens() {
         <Surface variant="panel" glow="purple" className="p-6">
           <h3 className="text-lg font-semibold mb-4">Create Personal Token</h3>
           <form onSubmit={(e) => { void handleCreateToken(e); }} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="token-name">Description</Label>
+            <Field label="Description" error={descriptionError}>
               <Input
                 id="token-name"
                 value={newTokenName}
@@ -228,7 +231,7 @@ export default function PersonalAccessTokens() {
                 required
                 disabled={creatingToken}
               />
-            </div>
+            </Field>
             <div className="space-y-2">
               <Label htmlFor="token-expiry">Expiry Date (Optional)</Label>
               <DateInput
@@ -271,7 +274,7 @@ export default function PersonalAccessTokens() {
                 ramp="app"
                 emphasis="secondary"
                 type="submit"
-                disabled={creatingToken}
+                disabled={creatingToken || !!descriptionError}
                 className="w-auto px-4 py-2"
               >
                 {creatingToken ? (

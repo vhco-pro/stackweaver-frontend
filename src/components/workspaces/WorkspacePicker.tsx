@@ -35,6 +35,7 @@ export function WorkspacePicker({
   const trigger = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLDivElement>(null);
+  const firstResult = () => results.current?.querySelector<HTMLElement>(':is([role=menuitemcheckbox], [role=menuitem]):not([data-disabled])');
   const initial = useWorkspaceChoices(org, '', true, projectId);
   const fleet = initial.data?.pages[0]?.meta['fleet-search'] === true;
   const searched = useWorkspaceChoices(org, q, open && fleet && !!q, projectId);
@@ -98,7 +99,12 @@ export function WorkspacePicker({
         </DropdownMenuTrigger>
         <DropdownMenuContent
           className="w-[var(--radix-dropdown-menu-trigger-width)] min-w-52"
-          onFocus={event => { if (event.target === event.currentTarget) search.current?.focus(); }}
+          onFocus={event => {
+            if (event.target === event.currentTarget && search.current) {
+              event.preventDefault();
+              search.current.focus();
+            }
+          }}
         >
           {fleet && !selectedOnly && (
             <SearchField
@@ -110,7 +116,7 @@ export function WorkspacePicker({
               onKeyDown={event => {
                 if (event.key === 'ArrowDown') {
                   event.preventDefault();
-                  results.current?.querySelector<HTMLElement>('[role=menuitemcheckbox]')?.focus();
+                  firstResult()?.focus();
                 }
                 if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation();
               }}
@@ -121,6 +127,12 @@ export function WorkspacePicker({
             role="group"
             aria-label="Workspace results"
             className="max-h-60 overflow-y-auto"
+            onKeyDownCapture={event => {
+              if (event.key === 'ArrowUp' && search.current && event.target === firstResult()) {
+                event.preventDefault();
+                search.current.focus();
+              }
+            }}
             onScroll={event => {
               const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
               if (scrollHeight - scrollTop - clientHeight < 48) loadMore();

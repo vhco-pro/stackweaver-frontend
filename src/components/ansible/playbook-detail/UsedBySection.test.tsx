@@ -19,7 +19,7 @@ describe('UsedBySection launch label', () => {
     const template = getAnsibleJobTemplateFromJsonApi({ id: 'tpl-1', type: 'ansible-job-templates', attributes: { name: 'nightly', ...attributes } });
     render(
       <MemoryRouter>
-        <UsedBySection orgName="acme" templates={[template]} jobs={[]} schedules={[]} branch="main" canLaunch={false} launching={null} onLaunch={vi.fn()} />
+        <UsedBySection orgName="acme" templates={[template]} jobs={[]} schedules={[]} branch="main" canLaunch={false} launchingIds={[]} onLaunch={vi.fn()} />
       </MemoryRouter>,
     );
     for (const label of labels) expect(screen.getByTestId('used-by-tpl-1')).toHaveTextContent(label);
@@ -32,7 +32,7 @@ describe('UsedBySection launch label', () => {
     });
     render(
       <MemoryRouter>
-        <UsedBySection orgName="acme" templates={[template]} jobs={[]} schedules={[]} branch="main" canLaunch={false} launching={null} onLaunch={vi.fn()} />
+        <UsedBySection orgName="acme" templates={[template]} jobs={[]} schedules={[]} branch="main" canLaunch={false} launchingIds={[]} onLaunch={vi.fn()} />
       </MemoryRouter>,
     );
     const row = screen.getByTestId('used-by-tpl-1');
@@ -53,7 +53,7 @@ describe('UsedBySection launch label', () => {
     };
     render(
       <MemoryRouter>
-        <UsedBySection orgName="acme" templates={[template]} jobs={[]} schedules={[schedule]} branch="main" canLaunch={false} launching={null} onLaunch={vi.fn()} />
+        <UsedBySection orgName="acme" templates={[template]} jobs={[]} schedules={[schedule]} branch="main" canLaunch={false} launchingIds={[]} onLaunch={vi.fn()} />
       </MemoryRouter>,
     );
     const row = screen.getByTestId('used-by-tpl-1');

@@ -134,6 +134,48 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe('Schedules list', () => {
+  it('keeps each schedule busy until its own Run now request finishes', async () => {
+    schedules = [schedule('schedule-a', {}), schedule('schedule-b', {})];
+    let finishFirst!: (result: { data: JsonApiResource }) => void;
+    let finishSecond!: (result: { data: JsonApiResource }) => void;
+    const first = new Promise<{ data: JsonApiResource }>((resolve) => { finishFirst = resolve; });
+    const second = new Promise<{ data: JsonApiResource }>((resolve) => { finishSecond = resolve; });
+    const runNow = vi.mocked(ansibleSchedulesApi.runNow);
+    runNow.mockImplementationOnce(() => first).mockImplementationOnce(() => second).mockReturnValueOnce(first);
+    const user = userEvent.setup();
+    renderPage();
+    const openActions = async (id: string) => {
+      await user.click(await screen.findByRole('button', { name: `Actions for ${id}` }));
+      return screen.getByRole('menuitem', { name: 'Run now' });
+    };
+
+    await user.click(await openActions('schedule-a'));
+    await user.click(await openActions('schedule-b'));
+    try {
+      const firstAction = await openActions('schedule-a');
+      await user.click(firstAction);
+      expect(runNow.mock.calls).toEqual([['schedule-a'], ['schedule-b']]);
+      expect(firstAction).toHaveAttribute('aria-disabled', 'true');
+      await user.keyboard('{Escape}');
+      expect(screen.getByRole('switch', { name: 'Disable schedule-a' })).toBeDisabled();
+
+      await act(() => {
+        finishSecond({ data: schedules[1] });
+        return second;
+      });
+      expect(await openActions('schedule-b')).not.toHaveAttribute('aria-disabled');
+      await user.keyboard('{Escape}');
+      expect(await openActions('schedule-a')).toHaveAttribute('aria-disabled', 'true');
+    } finally {
+      await act(() => {
+        finishFirst({ data: schedules[0] });
+        finishSecond({ data: schedules[1] });
+        return Promise.all([first, second]);
+      });
+    }
+    expect(screen.getByRole('menuitem', { name: 'Run now' })).not.toHaveAttribute('aria-disabled');
+  });
+
   it.each([
     { refreshInFlight: false, scenario: 'with a cached forecast' },
     { refreshInFlight: true, scenario: 'with old list and forecast responses arriving after save' },

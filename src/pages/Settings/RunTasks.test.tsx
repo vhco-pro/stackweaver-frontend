@@ -1,30 +1,103 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { toast } from '@/lib/toast';
-import { requestsTo, stubJsonApiFetch } from '@/test/jsonapi-fetch';
+import { pagedRoute, requestsTo, stubJsonApiFetch } from '@/test/jsonapi-fetch';
+import { WorkspaceRunTasks } from '@/components/workspace/WorkspaceRunTasks';
 import RunTasks from './RunTasks';
 
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
-function renderRunTasks() {
+function renderRunTasks(element = <RunTasks />) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/app/acme/settings/run-tasks']}>
         <Routes>
-          <Route path="/app/:orgName/settings/run-tasks" element={<RunTasks />} />
+          <Route path="/app/:orgName/settings/run-tasks" element={element} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
   );
 }
+
+const runTask = (number: number) => ({
+  id: `task-${number}`, type: 'tasks', attributes: {
+    name: `Check ${number}`, url: 'https://example.test/hook', enabled: true,
+  },
+});
+
+it('shows task 101 after creating it and after reopening settings', async () => {
+  const tasks = Array.from({ length: 100 }, (_, index) => runTask(index + 1));
+  stubJsonApiFetch({
+    'GET /organizations/acme/tasks': pagedRoute(tasks),
+    'POST /organizations/acme/tasks': () => {
+      const task = runTask(101);
+      tasks.push(task);
+      return { status: 201, body: { data: task } };
+    },
+  });
+  const user = userEvent.setup();
+  const { unmount } = renderRunTasks();
+  expect(await screen.findByRole('button', { name: 'Edit Check 100' })).toBeVisible();
+  await user.click(screen.getByRole('button', { name: 'New run task' }));
+  const dialog = within(screen.getByRole('dialog'));
+  await user.type(dialog.getByLabelText('Name'), 'Check 101');
+  await user.type(dialog.getByLabelText('Endpoint URL'), 'https://example.test/hook');
+  await user.click(dialog.getByRole('button', { name: 'Create' }));
+  expect(await screen.findByRole('button', { name: 'Edit Check 101' })).toBeVisible();
+
+  unmount();
+  renderRunTasks();
+  expect(await screen.findByRole('button', { name: 'Edit Check 101' })).toBeVisible();
+});
+
+it('offers task 101 in the workspace attach picker', async () => {
+  stubJsonApiFetch({
+    'GET /organizations/acme/tasks': pagedRoute(Array.from({ length: 101 }, (_, index) => runTask(index + 1))),
+    'GET /workspaces/ws-1/tasks': pagedRoute([]),
+  });
+  const user = userEvent.setup();
+  renderRunTasks(<WorkspaceRunTasks orgName="acme" workspaceId="ws-1" />);
+  const attach = await screen.findByRole('button', { name: 'Attach task' });
+  await waitFor(() => { expect(attach).toBeEnabled(); });
+  await user.click(attach);
+  await user.click(screen.getByRole('combobox', { name: 'Task' }));
+  expect(await screen.findByRole('option', { name: 'Check 101' })).toBeVisible();
+});
+
+it.each([21, 101])('shows all %i workspace attachments and excludes them from the picker', async (count) => {
+  const attached = Array.from({ length: count }, (_, index) => runTask(index + 1));
+  const last = attached[count - 1];
+  stubJsonApiFetch({
+    'GET /organizations/acme/tasks': pagedRoute([
+      ...attached.slice(0, -1),
+      { ...last, attributes: { ...last.attributes, 'global-configuration': { enabled: true } } },
+      runTask(count + 1),
+    ]),
+    'GET /workspaces/ws-1/tasks': pagedRoute(attached.map((task) => ({
+      id: `attachment-${task.id}`,
+      type: 'workspace-tasks',
+      attributes: { 'enforcement-level': 'mandatory', stages: ['post_plan'] },
+      relationships: { task: { data: { id: task.id, type: 'tasks' } } },
+    }))),
+  });
+  const user = userEvent.setup();
+  renderRunTasks(<WorkspaceRunTasks orgName="acme" workspaceId="ws-1" />);
+
+  expect(await screen.findByRole('button', { name: `Detach Check ${count}` })).toBeVisible();
+  expect(screen.queryByRole('region', { name: 'Inherited run tasks' })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Attach task' }));
+  await user.click(screen.getByRole('combobox', { name: 'Task' }));
+  expect(await screen.findByRole('option', { name: `Check ${count + 1}` })).toBeVisible();
+  expect(screen.queryByRole('option', { name: `Check ${count}` })).not.toBeInTheDocument();
+});
 
 it.each([
   { name: 'omits global settings for a description edit on an unconfigured task', global: { enabled: false }, toggle: false, sendsGlobal: false },
@@ -104,6 +177,21 @@ it('closes the conflicted edit and reopens it with the current endpoint', async 
   await waitFor(() => { expect(edit).toBeEnabled(); });
   await user.click(edit);
   expect(within(screen.getByRole('dialog')).getByLabelText('Endpoint URL')).toHaveValue(currentURL);
+});
+
+it('marks a long run task name without submitting', async () => {
+  const sent = stubJsonApiFetch({ 'GET /organizations/acme/tasks': { body: { data: [] } } });
+  const user = userEvent.setup();
+  renderRunTasks();
+  await user.click(await screen.findByRole('button', { name: 'New run task' }));
+  const dialog = within(screen.getByRole('dialog'));
+  const name = dialog.getByLabelText('Name');
+  fireEvent.change(name, { target: { value: 'a'.repeat(256) } });
+  await user.type(dialog.getByLabelText('Endpoint URL'), 'https://example.test/hook');
+  await user.click(dialog.getByRole('button', { name: 'Create' }));
+
+  expect(name).toHaveAccessibleDescription('Name must be at most 255 characters.');
+  expect(requestsTo(sent(), 'POST /organizations/acme/tasks')).toHaveLength(0);
 });
 
 it('creates a global run task in one request', async () => {

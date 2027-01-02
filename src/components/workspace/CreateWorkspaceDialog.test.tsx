@@ -12,7 +12,7 @@
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CreateModuleDialog } from '@/components/registry/CreateModuleDialog';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -386,6 +386,19 @@ describe('CreateWorkspaceDialog: the rows beside it are the same checkbox (AC11)
     expect(autoQueueRuns()).not.toBeChecked();
   });
 
+  it('marks a long working directory without creating the workspace', async () => {
+    const user = await setup([githubConnection]);
+    await user.click(dialog().getByText('GitHub - acme-org (App)'));
+    await user.click(await dialog().findByRole('combobox', { name: /^Repository/ }));
+    await user.click(await screen.findByRole('option', { name: /acme-org\/network/ }));
+    const directory = dialog().getByLabelText('Working Directory');
+    fireEvent.change(directory, { target: { value: 'a/'.repeat(250) + 'b' } });
+    await user.click(dialog().getByRole('button', { name: 'Create Workspace' }));
+
+    expect(workspacesApi.create).not.toHaveBeenCalled();
+    expect(directory).toHaveAccessibleDescription(expect.stringContaining('Working Directory must be at most 500 characters.'));
+  });
+
   it('submits auto-queue-runs with a VCS connection, repository and branch selected', async () => {
     const user = await setup([githubConnection]);
 
@@ -423,7 +436,7 @@ describe('CreateWorkspaceDialog: the rows beside it are the same checkbox (AC11)
 
 // The Project select is required, so a dialog that opens without a project blocks the submit
 // until the user picks one by hand. Opened from the Workspaces list the dialog has no project of
-// its own and has to choose one: the project named `default`, otherwise the first.
+// its own and uses the organization's default if visible.
 describe('CreateWorkspaceDialog: the project is preselected', () => {
   it('offers Retry without remounting the picker when the VCS list keeps failing', async () => {
     const { user } = await openDialog({ connections: [githubConnection], projects: [defaultProject, platformProject] });
@@ -440,18 +453,21 @@ describe('CreateWorkspaceDialog: the project is preselected', () => {
     expect(await connectionField.findByRole('alert')).toBeInTheDocument();
   });
 
-  it('preselects the project named default when opened without a project', async () => {
-    // `default` is listed second, so it is chosen by name and not by position.
-    const { user } = await openDialog({ projects: [platformProject, defaultProject] });
+  it('preselects the organization default after it is renamed', async () => {
+    const organization = { id: 'acme', name: 'acme', created_at: '', updated_at: '', default_project_id: defaultProject.id };
+    vi.mocked(organizationsApi.get).mockResolvedValue(organization);
+    const { user } = await openDialog({
+      projects: [{ ...platformProject, name: 'default' }, { ...defaultProject, name: 'renamed' }],
+    });
 
-    expect(projectSelect()).toHaveTextContent('default');
+    expect(projectSelect()).toHaveTextContent('renamed');
     const [orgName, data] = await submit(user);
 
     expect(orgName).toBe('acme');
     expect(data).toMatchObject({ name: 'network', project_id: 'proj-default' });
   });
 
-  it('preselects the first project when none is named default', async () => {
+  it('preselects the first project when the organization has no default', async () => {
     const { user } = await openDialog({ projects: [platformProject, sandboxProject] });
 
     expect(projectSelect()).toHaveTextContent('platform');
@@ -497,6 +513,9 @@ describe('CreateWorkspaceDialog: the project is preselected', () => {
   it('still has its projects and connections when it is mounted again while they are cached', async () => {
     // Leaving the page and coming back mounts the dialog again without a new request.
     const client = cachingClient();
+    vi.mocked(organizationsApi.get).mockResolvedValue({
+      id: 'acme', name: 'acme', created_at: '', updated_at: '', default_project_id: defaultProject.id,
+    });
     const options = { client, connections: [githubConnection], projects: [platformProject, defaultProject] };
     const first = await openDialog(options);
     expect(projectSelect()).toHaveTextContent('default');

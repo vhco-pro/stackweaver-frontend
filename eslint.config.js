@@ -86,18 +86,6 @@ export default [
       }],
     },
   },
-  // Disable unsafe-* rules for JSON:API utility files and API client which work with dynamic JSON:API structures
-  // These files intentionally use 'any' to handle the dynamic nature of JSON:API attributes
-  {
-    files: ['**/api/client.ts', '**/utils/jsonapi.ts', '**/utils/ansible-jsonapi.ts'],
-    rules: {
-      '@typescript-eslint/no-unsafe-assignment': 'off',
-      '@typescript-eslint/no-unsafe-member-access': 'off',
-      '@typescript-eslint/no-unsafe-call': 'off',
-      '@typescript-eslint/no-unsafe-argument': 'off',
-      '@typescript-eslint/no-unsafe-return': 'off',
-    },
-  },
   // Relax type-safety rules for test files - test assertions on `any`-returning utilities (flattenResource, etc.)
   {
     files: ['**/*.test.ts', '**/*.test.tsx'],

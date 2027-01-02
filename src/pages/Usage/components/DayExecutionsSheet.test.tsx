@@ -116,3 +116,36 @@ it('loads the executions for the refreshed bounds when reopening the same day', 
   expect(await screen.findByText('2 executions')).toBeInTheDocument();
   expect(screen.getByRole('link', { name: /New plan/ })).toBeInTheDocument();
 });
+
+it('shows UTC execution times across the local date boundary', async () => {
+  vi.spyOn(Date.prototype, 'toLocaleTimeString').mockImplementation(function (this: Date, _locale, options) {
+    return new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Los_Angeles', ...options }).format(this);
+  });
+  const date = '2027-01-03';
+  const earlyRun = {
+    id: 'early', platform: 'terraform', name: 'Early plan', detail: '', status: 'applied',
+    outcome: 'succeeded', created_at: `${date}T00:30:00Z`,
+  } as const;
+  const lateRun = { ...earlyRun, id: 'late', name: 'Late plan', created_at: `${date}T23:30:00Z` };
+  vi.spyOn(analyticsApi, 'getExecutions').mockResolvedValue({
+    executions: [lateRun, earlyRun], count: 2, truncated: false,
+  });
+
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <ThemeProvider>
+          <DayExecutionsSheet
+            selection={{ date, counts: { succeeded: 2, failed: 0, other: 0 } }}
+            orgName="acme"
+            window={{ since: new Date(date), until: new Date('2027-01-04') }}
+            onOpenChange={vi.fn()}
+          />
+        </ThemeProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+  expect(await screen.findByRole('link', { name: /Late plan/ })).toHaveTextContent('23:30 UTC');
+  expect(screen.getByRole('link', { name: /Early plan/ })).toHaveTextContent('00:30 UTC');
+});

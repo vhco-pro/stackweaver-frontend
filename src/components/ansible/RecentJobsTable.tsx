@@ -94,7 +94,7 @@ export function RecentJobsTable({ orgName, jobs, name, secondLine, otherRows, ro
             : elapsed;
           return (
             <TableRow key={job.id} data-testid={`recent-job-${job.id}`} className={row}>
-              <TableCell className={cn(td, 'min-w-0 [overflow-wrap:anywhere]')}>
+              <TableCell className={cn(td, 'min-w-0 sm:min-w-48 [overflow-wrap:anywhere]')}>
                 <span className="flex max-w-full flex-wrap items-center gap-2">
                   <Link
                     to={`/app/${orgName}/ansible/jobs/${job.id}`}

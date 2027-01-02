@@ -15,7 +15,7 @@ import UsersPage from './Users';
 
 vi.mock('@/api/client', () => ({
   organizationMembershipsApi: { list: vi.fn(), create: vi.fn(), delete: vi.fn() },
-  teamsApi: { list: vi.fn(), create: vi.fn(), update: vi.fn(), listOrganizationMemberships: vi.fn() },
+  teamsApi: { list: vi.fn(), create: vi.fn(), update: vi.fn(), listMembers: vi.fn() },
   permissionsApi: { getEffective: vi.fn() },
 }));
 
@@ -245,7 +245,7 @@ describe('creating a team', () => {
 it('invites by email and lets an administrator withdraw the pending invitation', async () => {
   const email = 'invited@example.com';
   const invitation = {
-    id: 'membership-1', organization_id: 'acme', user_id: 'placeholder-1', role: 'member',
+    id: 'membership-1', organization_id: 'acme', user_id: 'placeholder-1', role: 'member' as const,
     status: 'invited' as const, created_at: '', updated_at: '',
     user: { id: 'placeholder-1', email, name: '' }, teams: undefined,
   };
@@ -275,7 +275,7 @@ it('invites by email and lets an administrator withdraw the pending invitation',
 
 it('blocks saving team members until the organization membership list loads', async () => {
   const member = {
-    id: 'membership-1', organization_id: 'acme', user_id: 'user-1', role: 'member',
+    id: 'membership-1', organization_id: 'acme', user_id: 'user-1', role: 'member' as const,
     status: 'active' as const, teams: [],
     created_at: '', updated_at: '', user: { id: 'user-1', email: 'member@example.com', name: 'Member' },
   };
@@ -288,7 +288,7 @@ it('blocks saving team members until the organization membership list loads', as
       resolveRetry = () => { resolve({ data: [member], meta: undefined }); };
     }));
   vi.mocked(teamsApi.list).mockResolvedValue({ data: [owners] } as never);
-  vi.mocked(teamsApi.listOrganizationMemberships).mockResolvedValue({ data: [member] });
+  vi.mocked(teamsApi.listMembers).mockResolvedValue({ data: [member], withoutMembership: [] });
   vi.mocked(permissionsApi.getEffective).mockResolvedValue({} as EffectivePermissions);
 
   const user = userEvent.setup();
@@ -321,7 +321,7 @@ it('blocks saving team members until the organization membership list loads', as
 
 it('shows a retry, not an empty organization, when the members cannot be read', async () => {
   const member = {
-    id: 'membership-1', organization_id: 'acme', user_id: 'user-1', role: 'member',
+    id: 'membership-1', organization_id: 'acme', user_id: 'user-1', role: 'member' as const,
     status: 'active' as const, teams: [],
     created_at: '', updated_at: '', user: { id: 'user-1', email: 'member@example.com', name: 'Member' },
   };

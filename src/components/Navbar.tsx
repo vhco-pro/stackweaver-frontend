@@ -15,7 +15,7 @@ export function Navbar() {
   const { session, logout } = useAuth();
 
   return (
-    <nav className="h-16 border-b border-border/40 bg-white/10 dark:bg-black/10 backdrop-blur-xs">
+    <nav className="@container h-16 border-b border-border/40 bg-white/10 dark:bg-black/10 backdrop-blur-xs">
       <div className="flex h-full items-center justify-between px-6">
         {/* Mobile Logo and Hamburger - only visible on mobile */}
         <div className="md:hidden flex items-center gap-3">
@@ -40,13 +40,16 @@ export function Navbar() {
               </Link>
             </div>
         {/* Right side items - pushed to the right, hidden on mobile (moved to sidebar) */}
-        <div className="hidden md:flex items-center space-x-4 ml-auto">
+        {/* Beside the open sidebar a tablet's bar is as narrow as a phone's: the address leaves, the avatar stays.
+            With the sidebar closed a shortened address fits. */}
+        <div className="hidden min-w-0 md:flex items-center space-x-4 ml-auto">
             {/* On every view: an organization inside /app/, "All organizations" on the user-level views (#629) */}
-            <OrganizationSelector />
+            <OrganizationSelector className="shrink @max-3xl:min-w-36" />
             {session?.user && (
             <Link
               to="/settings/profile"
-              className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+              title={session.user.email}
+              className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors cursor-pointer @max-2xl:shrink-0"
             >
                 <UserAvatar
                   picture={session.user.picture}
@@ -54,7 +57,7 @@ export function Navbar() {
                   email={session.user.email}
                   size="sm"
                 />
-                {session.user.email}
+                <span className="truncate @max-2xl:sr-only">{session.user.email}</span>
             </Link>
             )}
             <NotificationBell />
@@ -63,7 +66,7 @@ export function Navbar() {
               variant="ghost"
               size="sm"
               onClick={() => { void logout(); }}
-            className="flex items-center space-x-2 transition-all duration-300 hover:bg-gradient-to-r hover:from-blue-500/10 hover:to-cyan-500/10 hover:shadow-md hover:shadow-blue-500/10"
+            className="flex shrink-0 items-center space-x-2 transition-all duration-300 hover:bg-gradient-to-r hover:from-blue-500/10 hover:to-cyan-500/10 hover:shadow-md hover:shadow-blue-500/10"
             >
               <LogOut className="h-4 w-4" />
               <span>Logout</span>

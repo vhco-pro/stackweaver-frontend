@@ -21,9 +21,11 @@ interface RunCardProps {
   getRunStatusBadge: (run: Run) => ReactNode;
   orgName: string;
   workspaceName: string;
+  /** The address of the list the card is in, which the run page links back to. */
+  listSearch: string;
 }
 
-export function RunCard({ run, formatTimeAgo, getRunStatusBadge, orgName, workspaceName }: RunCardProps) {
+export function RunCard({ run, formatTimeAgo, getRunStatusBadge, orgName, workspaceName, listSearch }: RunCardProps) {
   const [expanded, setExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
   const copyReset = useRef<number | undefined>(undefined);
@@ -65,6 +67,7 @@ export function RunCard({ run, formatTimeAgo, getRunStatusBadge, orgName, worksp
           {/* Stretch the detail link across the header; the source and copy controls stay independent. */}
           <Link
             to={`/app/${orgName}/workspaces/${workspaceName}/runs/${run.id}`}
+            state={{ runList: listSearch }}
             aria-label={`${operationLabel} ${run.id}`}
             className="font-semibold after:absolute after:inset-0 after:rounded-lg focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring"
           >

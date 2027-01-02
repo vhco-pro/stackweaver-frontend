@@ -19,8 +19,9 @@ import {
   type Variable,
 } from '@/api/client';
 import { getRunFromJsonApi } from '@/utils/jsonapi';
-import { calculateRunDuration, isRunActive, listedRuns, runMatchesStatusFilter, workspaceRunsPollInterval, type RunStatusFilter } from './WorkspaceDetail.helpers';
+import { calculateRunDuration, isRunActive, listedRuns, runMatchesStatusFilter, RUN_FILTER_STATUSES, readRunList, workspaceRunsPollInterval, type RunStatusFilter } from './WorkspaceDetail.helpers';
 import { variableSetAttachmentSummary } from '@/lib/variableSets';
+import { useWorkspaceSearchText } from '@/components/workspaces/useWorkspaceSearchText';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { useNow } from '@/hooks/useNow';
 import { useAuth } from '@/contexts/AuthContext';
@@ -49,7 +50,8 @@ import { Button } from '@/components/ui/button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
-import { KeptStateList } from '@/components/runs/KeptStates';
+import { EndingApplyNotice } from '@/components/runs/EndingApplyNotice';
+import { KeptStateList, KeptStateRow } from '@/components/runs/KeptStates';
 import { ReadError } from '@/components/layout/ReadError';
 import { Pager } from '@/components/ui/pager';
 import { Page } from '@/components/layout/Page';
@@ -59,6 +61,7 @@ import { StatusBadge } from '@/components/runs/StatusBadge';
 import { computeDisplayStatus } from '@/utils/runStatus';
 import { Input } from '@/components/ui/input';
 import { SensitiveValueInput } from '@/components/variables/SensitiveValueInput';
+import { Field } from '@/components/ui/field';
 import { SearchField } from '@/components/ui/search-field';
 import { Label } from '@/components/ui/label';
 import {
@@ -174,15 +177,15 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
   const { session } = useAuth();
   // workspace, runs, stateVersions, variables, variableSets, platformVariableKeys
   // are derived from the main useQuery below (workspaceData)
-  // Seed the active tab from the URL `?tab=` once (lazy init). Nothing in-app
-  // mutates `?tab` after mount, so a sync effect isn't needed - tab clicks below
-  // drive `setActiveTab` directly. Avoids set-state-in-effect.
+  // The tab and the run list are read from the address once. After that this page is the only one
+  // that changes them, and writeAddress keeps the address in step for back, reload and a copied link.
   const [activeTab, setActiveTab] = useState<TabType>(() => {
     const tabParam = searchParams.get('tab');
     return isTabType(tabParam) ? tabParam : 'overview';
   });
-  const [searchQuery, setSearchQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
+  const [askedRuns] = useState(() => readRunList(searchParams));
+  const runSearch = useWorkspaceSearchText(askedRuns.q);
+  const [statusFilter, setStatusFilter] = useState<'all' | RunStatusFilter>(askedRuns.status);
   const [createRunDialogOpen, setCreateRunDialogOpen] = useState(false);
   const [isCreatingRun, setIsCreatingRun] = useState(false);
   const [createVariableDialogOpen, setCreateVariableDialogOpen] = useState(false);
@@ -215,6 +218,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
     sensitive: false,
     encrypted: false, // Legacy field, kept for compatibility
   });
+  const variableKeyError = [...variableForm.key].length > 255 ? 'Key must be at most 255 characters.' : undefined;
   const variableUsesHcl = variableForm.category === 'terraform' && variableForm.hcl;
   const [importEnvDialogOpen, setImportEnvDialogOpen] = useState(false);
   const [platformVariableOverrideWarningOpen, setPlatformVariableOverrideWarningOpen] = useState(false);
@@ -294,7 +298,38 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
     return summary;
   };
 
-  const [requestedRunsPage, setRunsPage] = useState(1);
+  // The page belongs to what was asked for: a new filter or search starts at its first page.
+  const runsQuestion = `${statusFilter} ${runSearch.q.trim()}`;
+  const [requestedRuns, setRequestedRuns] = useState({ question: runsQuestion, page: askedRuns.page });
+  const requestedRunsPage = requestedRuns.question === runsQuestion ? requestedRuns.page : 1;
+  const addressOf = ({ tab = activeTab, q = runSearch.text, status = statusFilter, page = requestedRunsPage }:
+    { tab?: TabType; q?: string; status?: typeof statusFilter; page?: number } = {}) => {
+    const next = new URLSearchParams(searchParams);
+    const put = (key: string, value: string, unset: string) => {
+      if (value === unset) next.delete(key);
+      else next.set(key, value);
+    };
+    next.set('tab', tab);
+    put('q', q, '');
+    put('status', status, 'all');
+    put('page', String(page), '1');
+    return next;
+  };
+  // Replaced, not added: one step back leaves the page instead of undoing a filter.
+  const writeAddress = (change: Parameters<typeof addressOf>[0]) => { setSearchParams(addressOf(change), { replace: true }); };
+  const setRunsPage = (page: number) => {
+    setRequestedRuns({ question: runsQuestion, page });
+    // A search still being typed starts at its first page once it is asked.
+    writeAddress({ page: runSearch.text === runSearch.q ? page : 1 });
+  };
+  const chooseStatus = (status: typeof statusFilter) => {
+    setStatusFilter(status);
+    writeAddress({ status, page: 1 });
+  };
+  const searchRuns = (q: string) => {
+    runSearch.change(q);
+    writeAddress({ q, page: 1 });
+  };
   const [requestedStatesPage, setStatesPage] = useState(1);
 
   // Workspace details and settings
@@ -330,6 +365,8 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
       };
     },
     enabled: !!orgName && !!workspaceName,
+    // An ended apply that keeps the workspace busy ends its hold by itself.
+    refetchInterval: query => (query.state.data?.workspace.ending_apply ? 15_000 : false),
   });
 
   // Derive fetched data from the query result
@@ -342,10 +379,16 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
       const uniqueRuns = listedRuns(Array.isArray(runsRes?.data) ? runsRes.data : []);
       const previousRuns = queryClient.getQueryData<{ runs: Run[] }>(queryKey)?.runs;
       if (previousRuns?.some(previous => isRunActive(previous) &&
-        uniqueRuns.some(run => run.id === previous.id && run.status === 'applied'))) {
-        // The apply publishes its state before it reports completion. Refresh the state list
+        uniqueRuns.some(run => run.id === previous.id && ['applied', 'errored', 'canceled', 'force_canceled'].includes(run.status)))) {
+        // The apply publishes its state before it reports completion, and one that was ended from outside
+        // can keep the workspace busy. Refresh the state list
         // through the workspace query even when this is the last run poll.
         void queryClient.invalidateQueries({ queryKey: workspaceDetailKey, exact: true });
+      }
+      if (previousRuns?.some(previous => isRunActive(previous) &&
+        uniqueRuns.some(run => run.id === previous.id && !isRunActive(run)))) {
+        // A filtered list may gain or lose the run that just came to rest, after its last poll.
+        void queryClient.invalidateQueries({ queryKey: ['workspace-runs', workspace.id] });
       }
       return { runs: uniqueRuns, meta: runsRes.meta };
     } : skipToken,
@@ -371,11 +414,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
   const effectiveTab = activeTab === 'diagram' && !diagramAvailable ? 'overview' : activeTab;
   function selectTab(value: TabType) {
     setActiveTab(value);
-    if (value === 'diagram' || searchParams.get('tab') === 'diagram') {
-      const updated = new URLSearchParams(searchParams);
-      updated.set('tab', value);
-      setSearchParams(updated, { replace: true });
-    }
+    writeAddress({ tab: value });
   }
   const revealActiveTab = useCallback((list: HTMLDivElement | null) => {
     const tab = list?.querySelector(`[data-state="active"][data-workspace-tab="${effectiveTab}"]`);
@@ -406,30 +445,53 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
       retry={() => { void runHistory.refetch(); }} fetching={runHistory.isFetching} />
   );
   const stateVersions = workspaceData?.stateVersions ?? [];
-  const runsTotalPages = runsDenied ? 1 : Math.max(1, runHistory.data?.meta?.pagination?.['total-pages'] ?? 1);
+  const allRunsPages = runsDenied ? 1 : Math.max(1, runHistory.data?.meta?.pagination?.['total-pages'] ?? 1);
   const statesTotalPages = Math.max(1, workspaceData?.statesPagination?.['total-pages'] ?? 1);
-  const runsPage = Math.min(requestedRunsPage, runsTotalPages);
   const statesPage = Math.min(requestedStatesPage, statesTotalPages);
+  const runsFiltered = statusFilter !== 'all' || runSearch.q.trim() !== '';
+  const wantedRunsPage = runsFiltered ? requestedRunsPage : Math.min(requestedRunsPage, allRunsPages);
+  // Every page but the first of the whole history, which runHistory already holds.
   const olderRuns = useQuery({
-    queryKey: ['workspace-runs', workspace?.id, runsPage],
-    queryFn: async () => listedRuns((await runsApi.list(workspace!.id, runsPage)).data),
-    enabled: !!workspace?.id && activeTab === 'runs' && runsPage > 1,
-    refetchInterval: (query) => workspaceRunsPollInterval(query.state.data ?? []),
+    queryKey: ['workspace-runs', workspace?.id, runsQuestion, wantedRunsPage],
+    queryFn: async () => {
+      const read = (page: number) => runsApi.list(workspace!.id, page, {
+        statuses: statusFilter === 'all' ? undefined : RUN_FILTER_STATUSES[statusFilter],
+        search: runSearch.q.trim(),
+      });
+      let page = wantedRunsPage;
+      let result = await read(page);
+      const pages = result.meta?.pagination?.['total-pages'] ?? 1;
+      if (page > pages && pages > 0) {
+        // Runs left the filter since the page was offered: show the last one there is.
+        page = pages;
+        result = await read(page);
+      }
+      return { runs: listedRuns(result.data), page, pagination: result.meta?.pagination };
+    },
+    enabled: !!workspace?.id && activeTab === 'runs' && (runsFiltered || wantedRunsPage > 1),
+    // The pager keeps its total while the next page of the same list loads.
+    placeholderData: (previous, previousQuery) => previousQuery?.queryKey[2] === runsQuestion ? previous : undefined,
+    refetchInterval: (query) => workspaceRunsPollInterval([...(query.state.data?.runs ?? []), ...(runsFiltered ? runs : [])]),
   });
+  const olderRunsLoading = olderRuns.isPending || olderRuns.isPlaceholderData;
   const olderStates = useQuery({
     queryKey: ['workspace-state-versions', workspace?.id, statesPage],
     queryFn: async () => (await stateVersionsApi.list(workspace!.id, statesPage)).data,
     enabled: !!workspace?.id && activeTab === 'states' && statesPage > 1,
   });
   const olderRunsDenied = [401, 403, 404].some(status => hasStatus(olderRuns.error, status));
-  const pageRuns = runsPage === 1 ? runs : olderRunsDenied ? [] : olderRuns.data ?? [];
+  const firstRunsPage = !runsFiltered && wantedRunsPage === 1;
+  const runsPage = !firstRunsPage && !olderRunsLoading && olderRuns.data ? olderRuns.data.page : wantedRunsPage;
+  // A page that could not be read keeps the way back to the one before it.
+  const runsTotalPages = runsFiltered ? Math.max(olderRuns.isError ? wantedRunsPage : 1, olderRuns.data?.pagination?.['total-pages'] ?? 1) : allRunsPages;
+  const pageRuns = firstRunsPage ? runs : olderRunsDenied ? [] : olderRuns.data?.runs ?? [];
   // The orchestrator skips a run trigger whose target has no configuration yet, and a repository
   // workspace gets its first one from a run, so the empty run list says so.
   const { data: runTriggerSources = [] } = useQuery({
     queryKey: ['workspace-run-trigger-sources', workspace?.id],
     queryFn: () => workspacesApi.runTriggerSources(workspace!.id),
     enabled: !!workspace?.vcs_connection_id && !!workspace.vcs_repository && activeTab === 'runs'
-      && (runsPage === 1 ? runHistory.isSuccess : olderRuns.isSuccess) && pageRuns.length === 0,
+      && !runsFiltered && (firstRunsPage ? runHistory.isSuccess : olderRuns.isSuccess) && pageRuns.length === 0,
   });
   const pageStates = statesPage === 1 ? stateVersions : olderStates.data ?? [];
   const variables: Variable[] = workspaceData?.variables ?? [];
@@ -526,6 +588,10 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
         // The API client puts the response's error detail in the message, so a refusal such as
         // a disallowed destroy plan reads as what it is. The dialog stays open on the step it was on.
         toast.error(err instanceof Error && err.message ? err.message : 'Failed to create run');
+        // A refusal can mean the caller's rights changed: read the workspace's permissions again.
+        if (err instanceof Error && 'status' in err && err.status === 403) {
+          void refetchData();
+        }
       })
       .finally(() => {
         setIsCreatingRun(false);
@@ -777,30 +843,11 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
     return `${diffYears} year${diffYears > 1 ? 's' : ''} ago`;
   };
 
-  const countRuns = (filter: RunStatusFilter) =>
-    runsTotalPages === 1 && !runHistory.isError ? runs.filter((run) => runMatchesStatusFilter(run, filter)).length : undefined;
-  const filteredRuns = pageRuns.filter(run => {
-    const matchesSearch = searchQuery === '' ||
-      run.id.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      run.operation.toLowerCase().includes(searchQuery.toLowerCase());
-    
-    // Status filter with TFE-style status mapping
-    let matchesStatus = true;
-    if (statusFilter !== 'all') {
-      switch (statusFilter) {
-        case 'errored':
-        case 'running':
-        case 'on_hold':
-        case 'success':
-          matchesStatus = runMatchesStatusFilter(run, statusFilter);
-          break;
-        default:
-          matchesStatus = run.status === statusFilter;
-      }
-    }
-    
-    return matchesSearch && matchesStatus;
-  });
+  // A count covers the whole history or is left out: one page that holds every run, or the filter in use.
+  const countRuns = (filter: RunStatusFilter) => {
+    if (statusFilter === filter && runSearch.q.trim() === '' && !olderRunsLoading) return olderRuns.data?.pagination?.['total-count'] ?? undefined;
+    return allRunsPages === 1 && !runHistory.isError ? runs.filter((run) => runMatchesStatusFilter(run, filter)).length : undefined;
+  };
 
   const latestStateVersionSummary = stateVersions.length > 0 ? stateVersions[0] : null;
 
@@ -901,6 +948,11 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
           </div>
         </div>
       )}
+
+      {workspace.ending_apply && (
+        <EndingApplyNotice apply={workspace.ending_apply} runPath={`/app/${orgName}/workspaces/${workspaceName}/runs/${workspace.ending_apply.run_id}`} />
+      )}
+      {activeTab !== 'states' && <KeptStateRow workspaceId={workspace.id} runsPath={`/app/${orgName}/workspaces/${workspaceName}/runs`} />}
 
       {/* Header */}
       <PageHeader
@@ -1102,7 +1154,12 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
           </>
         }
         action={
-          <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { setCreateRunDialogOpen(true); }}>
+          <GradientButton
+            ramp="app"
+            className="w-auto px-4 py-2"
+            onClick={() => { setCreateRunDialogOpen(true); }}
+            disabled={workspace.permissions?.['can-queue-run'] === false}
+          >
             <Plus className="mr-2 h-4 w-4" />
             New run
           </GradientButton>
@@ -1658,30 +1715,30 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
 
         {/* Runs Tab */}
         <TabsContent value="runs" className="space-y-6 mt-6">
-          <div className="flex items-center justify-between gap-4 max-sm:flex-col max-sm:items-stretch">
+          <div className="flex items-center justify-between gap-4 max-lg:flex-col max-lg:items-stretch">
             {/* Icon and count only once the full labels no longer fit beside the search */}
-            <StatusFilterChips className="sm:flex-1">
-              <StatusFilterChip icon={Layers} label="All" count={runHistory.isError ? undefined : runsTotalPages === 1 ? runs.length : runHistory.data?.meta?.pagination?.['total-count'] ?? undefined} tone="purple"
-                active={statusFilter === 'all'} onClick={() => { setStatusFilter('all'); }} />
+            <StatusFilterChips className="lg:flex-1">
+              <StatusFilterChip icon={Layers} label="All" count={runHistory.isError ? undefined : allRunsPages === 1 ? runs.length : runHistory.data?.meta?.pagination?.['total-count'] ?? undefined} tone="purple"
+                active={statusFilter === 'all'} onClick={() => { chooseStatus('all'); }} />
               <StatusFilterChip icon={XCircle} label="Errored" count={countRuns('errored')} tone="red"
-                active={statusFilter === 'errored'} onClick={() => { setStatusFilter('errored'); }} />
-              <StatusFilterChip icon={Loader2} iconClassName={pageRuns.some(r => runMatchesStatusFilter(r, 'running')) ? 'animate-spin' : undefined}
+                active={statusFilter === 'errored'} onClick={() => { chooseStatus('errored'); }} />
+              <StatusFilterChip icon={Loader2} iconClassName={[...runs, ...pageRuns].some(r => runMatchesStatusFilter(r, 'running')) ? 'animate-spin' : undefined}
                 label="Running" count={countRuns('running')} tone="blue"
-                active={statusFilter === 'running'} onClick={() => { setStatusFilter('running'); }} />
+                active={statusFilter === 'running'} onClick={() => { chooseStatus('running'); }} />
               <StatusFilterChip icon={Pause} label="On Hold" count={countRuns('on_hold')} tone="gray"
-                active={statusFilter === 'on_hold'} onClick={() => { setStatusFilter('on_hold'); }} />
+                active={statusFilter === 'on_hold'} onClick={() => { chooseStatus('on_hold'); }} />
               <StatusFilterChip icon={CheckCircle2} label="Success" count={countRuns('success')} tone="green"
-                active={statusFilter === 'success'} onClick={() => { setStatusFilter('success'); }} />
+                active={statusFilter === 'success'} onClick={() => { chooseStatus('success'); }} />
             </StatusFilterChips>
-            <div className="flex min-w-0 shrink-0 items-center gap-2">
+            <div className="flex min-w-0 shrink-0 items-center gap-2 max-sm:flex-wrap">
               <SearchField
-                placeholder="Search runs..."
-                aria-label="Search runs"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="w-[200px] max-sm:w-auto max-sm:flex-1"
+                placeholder="Message, committer, commit, run ID"
+                aria-label="Search runs by message, committer, commit or run ID"
+                value={runSearch.text}
+                onChange={(e) => { searchRuns(e.target.value); }}
+                className="flex-1 max-sm:basis-full lg:w-[325px] lg:flex-none"
               />
-              <Select value={statusFilter} onValueChange={setStatusFilter}>
+              <Select value={statusFilter} onValueChange={(value) => { chooseStatus(value as typeof statusFilter); }}>
                 <SelectTrigger className="w-[150px] shrink-0">
                   <SelectValue placeholder="Status" />
                 </SelectTrigger>
@@ -1698,20 +1755,19 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
             </div>
           </div>
 
-          {runsTotalPages > 1 && (
-            <p className="text-sm text-muted-foreground">Search and filters cover the runs on this page.</p>
-          )}
           {runsError}
-          {runsPage > 1 && olderRuns.isError && (
+          {!firstRunsPage && olderRuns.isError && (
             <ReadError message="Could not load these runs" fetching={olderRuns.isFetching} retry={() => { void olderRuns.refetch(); }} />
           )}
-          {runsPage === 1 && runHistory.isLoading ? (
+          {firstRunsPage && runHistory.isLoading ? (
             <p role="status" className="text-center py-12 text-muted-foreground">Loading run history...</p>
-          ) : runsPage > 1 && olderRuns.isPending ? (
+          ) : !firstRunsPage && olderRunsLoading ? (
             <p role="status">Loading runs…</p>
-          ) : filteredRuns.length === 0 && pageRuns.length > 0 ? (
-            <p className="py-12 text-center text-muted-foreground">{runsTotalPages > 1 ? 'No runs on this page match.' : 'No runs match.'}</p>
-          ) : filteredRuns.length === 0 ? !(runsPage === 1 ? runHistory.isError : olderRuns.isError) && (
+          ) : runsFiltered && !olderRuns.isError && pageRuns.length === 0 ? (
+            <p className="py-12 text-center text-muted-foreground">
+              No runs match.{runSearch.q.trim() !== '' && ' The search covers the message, committer, start of the commit hash and full run ID.'}
+            </p>
+          ) : pageRuns.length === 0 ? !(firstRunsPage ? runHistory.isError : olderRuns.isError) && (
             <div className="text-center py-12 text-muted-foreground border rounded-lg">
               <p>No runs found.</p>
               <p className="text-sm mt-2">
@@ -1722,7 +1778,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
             </div>
           ) : (
             <div className="space-y-3">
-              {filteredRuns.map((run) => (
+              {pageRuns.map((run) => (
                 <RunCard 
                   key={run.id} 
                   run={run} 
@@ -1730,6 +1786,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
                   getRunStatusBadge={getRunStatusBadge}
                   orgName={orgName || ''}
                   workspaceName={workspaceName || ''}
+                  listSearch={`?${addressOf().toString()}`}
                 />
               ))}
             </div>
@@ -2165,6 +2222,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
           offersEmptyApply={offersRunCreateAttribute(runHistory.data?.meta, 'allow-empty-apply')}
           runCreateMeta={runHistory.data?.meta}
           canWriteRunVariables={workspace.permissions?.['can-update-variable'] === true}
+          canQueueApply={workspace.permissions?.['can-queue-apply']}
         />
       )}
 
@@ -2186,15 +2244,14 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-4">
-            <div>
-              <Label htmlFor="var-key">Key</Label>
+            <Field label="Key" error={variableKeyError}>
               <Input
                 id="var-key"
                 value={variableForm.key}
                 onChange={(e) => setVariableForm({ ...variableForm, key: e.target.value })}
                 placeholder="variable_name"
               />
-            </div>
+            </Field>
             <div>
               <Label htmlFor="var-value">Value</Label>
               {variableForm.sensitive ? (
@@ -2263,7 +2320,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
             <Button variant="outline" onClick={() => setCreateVariableDialogOpen(false)}>
               Cancel
             </Button>
-            <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { void handleCreateVariable(); }}>
+            <GradientButton ramp="app" className="w-auto px-4 py-2" disabled={!!variableKeyError} onClick={() => { void handleCreateVariable(); }}>
               {editingVariable ? 'Update' : 'Create'}
             </GradientButton>
           </DialogFooter>

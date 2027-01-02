@@ -145,6 +145,7 @@ function EditWorkspaceFormBody({
   const [pickedRepositoryId, setPickedRepositoryId] = useState<string>();
   const [selectedBranch, setSelectedBranch] = useState(originalVcs.branch);
   const [workingDirectory, setWorkingDirectory] = useState(originalSettings.workingDirectory);
+  const workingDirectoryError = [...workingDirectory].length > 500 ? 'Working Directory must be at most 500 characters.' : undefined;
   // Null until the user edits the version. An unrelated save leaves the stored setting alone.
   const [versionChoice, setVersionChoice] = useState<WorkspaceVersionChoice | null>(null);
   const [autoQueueChoice, setAutoQueueChoice] = useState<boolean>();
@@ -306,6 +307,7 @@ function EditWorkspaceFormBody({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (workingDirectoryError) return;
 
     if (!name.trim()) {
       toast.error('Workspace name is required');
@@ -641,7 +643,7 @@ function EditWorkspaceFormBody({
         )}
 
         {/* Working Directory */}
-        <Field label="Working Directory" hint="Path within the repository where Terraform files are located" hintSize="sm">
+        <Field label="Working Directory" error={workingDirectoryError} hint="Path within the repository where Terraform files are located" hintSize="sm">
           <Input
             id="edit-working-directory"
             value={workingDirectory}
@@ -877,7 +879,7 @@ function EditWorkspaceFormBody({
           >
             Cancel
           </Button>
-          <GradientButton ramp="app" type="submit" disabled={updating} className="w-auto px-4 py-2">
+          <GradientButton ramp="app" type="submit" disabled={updating || !!workingDirectoryError} className="w-auto px-4 py-2">
             {updating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Update Workspace
           </GradientButton>

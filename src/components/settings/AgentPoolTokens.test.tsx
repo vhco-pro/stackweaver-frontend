@@ -4,7 +4,7 @@
 // grace window, reveals the replacement once, and says when the old token stops working.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { agentTokensApi } from '@/api/client';
@@ -40,6 +40,18 @@ describe('AgentPoolTokens rotate', () => {
       rotatedFrom: 'at-1',
       previousExpiresAt: '2026-09-30T12:00:00Z',
     });
+  });
+
+  it('marks a long description without creating an agent token', async () => {
+    vi.mocked(agentTokensApi.create).mockResolvedValueOnce({ id: 'created', description: 'fixture' });
+    const user = userEvent.setup();
+    renderTokens();
+    const description = screen.getByRole('textbox', { name: 'Agent token description' });
+    fireEvent.change(description, { target: { value: 'a'.repeat(256) } });
+    await user.click(screen.getByRole('button', { name: 'New token' }));
+
+    expect(description).toHaveAccessibleDescription('Description must be at most 255 characters.');
+    expect(agentTokensApi.create).not.toHaveBeenCalled();
   });
 
   it('reports an unreadable token list and retries it', async () => {

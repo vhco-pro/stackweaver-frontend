@@ -12,12 +12,12 @@
 
 import { useState } from 'react';
 import { beforeAll, beforeEach, describe, it, expect, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ansibleAdHocApi, type AnsibleCredential } from '@/api/ansible';
-import { agentPoolsApi, projectsApi } from '@/api/client';
+import { agentPoolsApi, organizationsApi } from '@/api/client';
 import { RunCommandDialog } from './RunCommandDialog';
 
 const launchPools = vi.hoisted(() => ({ forProject: vi.fn(), forInventory: vi.fn() }));
@@ -26,7 +26,11 @@ vi.mock('@/api/ansible', () => ({
   ansibleAdHocApi: { listModules: vi.fn(), runCommand: vi.fn() },
   ansibleLaunchPoolsApi: launchPools,
 }));
-vi.mock('@/api/client', () => ({ agentPoolsApi: { list: vi.fn() }, projectsApi: { get: vi.fn() } }));
+vi.mock('@/api/client', () => ({
+  agentPoolsApi: { list: vi.fn() },
+  organizationsApi: { get: vi.fn() },
+  projectsApi: { getById: vi.fn((id: string) => Promise.resolve({ id })) },
+}));
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const retired = /built-in runner|server-side|platform runner|platform managed|runner pool|\brunner\b/i;
@@ -75,8 +79,8 @@ beforeEach(() => {
   vi.mocked(agentPoolsApi.list).mockResolvedValue({ data: [{ id: 'pool-1', name: 'edge-pool' }] } as never);
   launchPools.forInventory.mockReset();
   launchPools.forInventory.mockRejectedValue(notFound());
-  vi.mocked(projectsApi.get).mockReset();
-  vi.mocked(projectsApi.get).mockResolvedValue({ id: 'prj-default', name: 'default' } as never);
+  vi.mocked(organizationsApi.get).mockReset();
+  vi.mocked(organizationsApi.get).mockResolvedValue({ id: 'acme', name: 'acme', default_project_id: 'prj-default', created_at: '', updated_at: '' });
 });
 
 describe('RunCommandDialog placement against an API without launch pools', () => {
@@ -125,7 +129,7 @@ describe('RunCommandDialog credentials', () => {
   it("are the inventory's project's, without a lookup", async () => {
     render(dialog(client(), { projectId: 'prj-1' }));
     expect(await offered()).toEqual(['None', 'shared', 'web-key']);
-    expect(projectsApi.get).not.toHaveBeenCalled();
+    expect(organizationsApi.get).not.toHaveBeenCalled();
   });
 
   // The API picks the default project at launch, so the command names none.
@@ -141,7 +145,7 @@ describe('RunCommandDialog credentials', () => {
   });
 
   it('are the organization-wide ones when there is no default project', async () => {
-    vi.mocked(projectsApi.get).mockRejectedValue(failure(404));
+    vi.mocked(organizationsApi.get).mockRejectedValue(failure(404));
     render(dialog(client()));
     await waitFor(() => expect(run()).toBeEnabled());
     expect(await offered()).toEqual(['None', 'shared']);
@@ -149,7 +153,7 @@ describe('RunCommandDialog credentials', () => {
   });
 
   it('are the organization-wide ones, with a retry, when the lookup fails', async () => {
-    vi.mocked(projectsApi.get).mockRejectedValueOnce(failure(500));
+    vi.mocked(organizationsApi.get).mockRejectedValueOnce(failure(500));
     render(dialog(client()));
     expect(await screen.findByRole('alert')).toHaveTextContent('could not be loaded');
     expect(await offered()).toEqual(['None', 'shared']);
@@ -166,10 +170,10 @@ describe('RunCommandDialog credentials', () => {
     await userEvent.click(await screen.findByRole('option', { name: 'default-key' }));
 
     view.rerender(dialog(c, { open: false }));
-    vi.mocked(projectsApi.get).mockResolvedValue({ id: 'prj-1', name: 'default' } as never);
+    vi.mocked(organizationsApi.get).mockResolvedValue({ id: 'acme', name: 'acme', default_project_id: 'prj-1', created_at: '', updated_at: '' });
     view.rerender(dialog(c));
 
-    await waitFor(() => expect(projectsApi.get).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(organizationsApi.get).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(run()).toBeEnabled());
     expect(screen.getByRole('combobox', { name: 'Machine credential' })).toHaveTextContent('None');
     expect(await offered()).toEqual(['None', 'shared', 'web-key']);
@@ -324,6 +328,10 @@ describe('RunCommandDialog check and diff mode', () => {
   it.each(['Cancel', 'Close'])('turns both off when %s closes it and it reopens for the same limit', async (close) => {
     supported({ 'supports-check-mode': true, 'supports-diff-mode': true });
     renderReopenable();
+    const limit = screen.getByRole('textbox', { name: 'Limit' });
+    expect(limit).toHaveValue('web1');
+    await userEvent.clear(limit);
+    await userEvent.type(limit, 'db-1');
     await userEvent.click(await screen.findByRole('switch', { name: CHECK }));
     await userEvent.click(screen.getByRole('switch', { name: DIFF }));
     await userEvent.click(screen.getByRole('button', { name: close }));
@@ -332,6 +340,7 @@ describe('RunCommandDialog check and diff mode', () => {
     expect(await screen.findByRole('switch', { name: CHECK })).not.toBeChecked();
     expect(screen.getByRole('switch', { name: DIFF })).not.toBeChecked();
     await run();
+    expect(sent()).toHaveProperty('limit', 'web1');
     expect(sent()).not.toHaveProperty('check_mode');
     expect(sent()).not.toHaveProperty('diff_mode');
   });
@@ -395,4 +404,18 @@ describe('RunCommandDialog forks (#1607)', () => {
     await waitFor(() => { expect(ansibleAdHocApi.runCommand).toHaveBeenCalledTimes(1); });
     expect(vi.mocked(ansibleAdHocApi.runCommand).mock.calls[0][1]).toMatchObject({ forks: 0 });
   });
+});
+
+it('marks a 501-character Limit without running a command', async () => {
+  const user = userEvent.setup();
+  renderDialog();
+  const run = screen.getByRole('button', { name: 'Run' });
+  await waitFor(() => { expect(run).toBeEnabled(); });
+
+  const limit = screen.getByLabelText('Limit');
+  fireEvent.change(limit, { target: { value: 'x'.repeat(501) } });
+  await user.click(run);
+
+  expect(limit).toHaveAccessibleDescription('Limit must be at most 500 characters.');
+  expect(ansibleAdHocApi.runCommand).not.toHaveBeenCalled();
 });

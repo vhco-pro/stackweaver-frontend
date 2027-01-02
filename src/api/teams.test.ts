@@ -89,3 +89,37 @@ describe('teamsApi and sso-provider-id', () => {
     expect(sent().body!.data.attributes).toEqual({ 'sso-team-id': '' });
   });
 });
+
+describe('teamsApi.listMembers', () => {
+  it('returns everyone in the team, with and without an organization membership', async () => {
+    const user = (id: string) => ({ id, type: 'users', attributes: { username: id, email: `${id}@example.com`, name: id } });
+    const request = respond({
+      data: teamResource({ 'users-count': 2 }),
+      included: [
+        {
+          id: 'ou-ann', type: 'organization-memberships', attributes: { role: 'member' },
+          relationships: { user: { data: { id: 'ann', type: 'users' } }, organization: { data: { id: 'acme', type: 'organizations' } } },
+        },
+        user('ann'),
+        user('cleo'),
+      ],
+    });
+
+    const { data, withoutMembership } = await teamsApi.listMembers('team-1');
+
+    expect(request().url).toMatch(/\/teams\/team-1\?include=users,organization-memberships$/);
+    expect(data).toMatchObject([{ id: 'ou-ann', user_id: 'ann', role: 'member', user: { email: 'ann@example.com', name: 'ann' } }]);
+    expect(withoutMembership).toEqual([{ id: 'cleo', email: 'cleo@example.com', name: 'cleo' }]);
+  });
+});
+
+describe('teamsApi.removeUsers', () => {
+  it('names the people by their address', async () => {
+    const request = respond(null);
+    await teamsApi.removeUsers('team-1', ['cleo@example.com']);
+
+    expect(request().url).toMatch(/\/teams\/team-1\/relationships\/users$/);
+    expect(request().method).toBe('DELETE');
+    expect(request().body).toEqual({ data: [{ type: 'users', id: 'cleo@example.com' }] });
+  });
+});

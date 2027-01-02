@@ -6,9 +6,6 @@ export function accessLevelLabel(value: string) {
 }
 
 export function storedPermissionLabel(field: string, value: string | boolean) {
-  if (field === 'runs' && (value === 'plan' || value === 'apply')) {
-    return `${value} (whoever can plan can read the workspace's variables, credentials and state)`;
-  }
   if (field === 'teams' && value === 'manage') {
     return "manage (with organization team management, can manage this project's team access)";
   }

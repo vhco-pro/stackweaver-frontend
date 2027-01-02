@@ -15,7 +15,7 @@ import {
   ansibleInventorySourcesApi,
   ansibleCredentialsApi,
 } from '@/api/ansible';
-import { vcsConnectionsApi, azureOIDCConfigApi, permissionsApi, projectsApi, type EffectivePermissions } from '@/api/client';
+import { vcsConnectionsApi, azureOIDCConfigApi, permissionsApi, organizationsApi, type EffectivePermissions } from '@/api/client';
 import InventoryDetail from './InventoryDetail';
 
 vi.mock('@/api/ansible', () => ({
@@ -30,7 +30,7 @@ vi.mock('@/api/client', () => ({
   vcsConnectionsApi: { list: vi.fn() },
   azureOIDCConfigApi: { list: vi.fn() },
   permissionsApi: { getEffective: vi.fn() },
-  projectsApi: { get: vi.fn() },
+  organizationsApi: { get: vi.fn() },
 }));
 
 const page = (data: unknown[]) => ({ data, meta: { pagination: { 'total-count': data.length, 'total-pages': 1 } } });
@@ -69,7 +69,7 @@ describe('InventoryDetail synced variables', () => {
     vi.mocked(vcsConnectionsApi.list).mockResolvedValue([] as never);
     vi.mocked(azureOIDCConfigApi.list).mockResolvedValue({ data: [] });
     vi.mocked(permissionsApi.getEffective).mockResolvedValue({} as EffectivePermissions);
-    vi.mocked(projectsApi.get).mockResolvedValue({ id: 'prj-default', name: 'default' } as Awaited<ReturnType<typeof projectsApi.get>>);
+    vi.mocked(organizationsApi.get).mockResolvedValue({ id: 'acme', name: 'acme', default_project_id: 'prj-default', created_at: '', updated_at: '' });
   });
 
   it('hides a vault-encrypted value at any depth', async () => {

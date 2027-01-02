@@ -8,6 +8,34 @@ import { TeamPicker } from './TeamPicker';
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('reopens in search from the keyboard when teams are cached', async () => {
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({
+    data: [{ type: 'teams', id: 'team-one', attributes: { name: 'Network' } }],
+  }))));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={client}>
+      <TeamPicker org="acme" excludedIds={[]} onSelect={vi.fn()} />
+    </QueryClientProvider>,
+  );
+  const trigger = screen.getByRole('button', { name: 'Select a team' });
+  await user.tab();
+  expect(trigger).toHaveFocus();
+  await user.keyboard('{Enter}');
+  expect(await screen.findByRole('menuitem', { name: 'Network' })).toBeVisible();
+  await user.keyboard('{Escape}');
+  expect(trigger).toHaveFocus();
+  await user.keyboard('{Enter}');
+
+  const search = screen.getByRole('textbox', { name: 'Search teams' });
+  expect(search).toHaveFocus();
+  await user.keyboard('{ArrowDown}');
+  expect(screen.getByRole('menuitem', { name: 'Network' })).toHaveFocus();
+  await user.keyboard('{ArrowUp}');
+  expect(search).toHaveFocus();
+});
+
 it('searches beyond the unfiltered first page, excludes direct grants, and pages on scroll', async () => {
   const fetch = vi.fn<typeof globalThis.fetch>(input => {
     if (typeof input !== 'string') throw new Error('Expected a URL string');

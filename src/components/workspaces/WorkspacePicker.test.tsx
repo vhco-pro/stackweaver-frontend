@@ -60,6 +60,22 @@ beforeEach(() => {
 });
 
 describe('workspace picker', () => {
+  it('opens in search from the keyboard and returns there from the first workspace', async () => {
+    const user = userEvent.setup();
+    renderPicker();
+    const trigger = await screen.findByRole('button', { name: 'Select workspaces' });
+    await user.tab();
+    expect(trigger).toHaveFocus();
+    await user.keyboard('{Enter}');
+
+    const search = screen.getByRole('textbox', { name: 'Search workspaces' });
+    expect(search).toHaveFocus();
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByRole('menuitemcheckbox', { name: 'first-workspace' })).toHaveFocus();
+    await user.keyboard('{ArrowUp}');
+    expect(search).toHaveFocus();
+  });
+
   it('searches and fetches the next page on scroll', async () => {
     const user = userEvent.setup();
     renderPicker();

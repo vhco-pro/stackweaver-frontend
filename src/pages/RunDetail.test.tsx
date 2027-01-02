@@ -5,14 +5,15 @@ import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { preparationApi, runsApi, type LogChunk, type Preparation } from '@/api/client';
+import { keptStatesApi, preparationApi, runsApi, type LogChunk, type Preparation } from '@/api/client';
 import { toast } from '@/lib/toast';
 import { placementFromAttributes } from '@/lib/placement';
 import RunDetail from './RunDetail';
 
 vi.mock('@/api/client', () => ({
+  keptStatesApi: { list: vi.fn() },
   preparationApi: { get: vi.fn(), output: vi.fn(), tools: vi.fn() },
-  runsApi: { get: vi.fn(), cancel: vi.fn(), discard: vi.fn(), getPlanDocument: vi.fn(), getPlanLogs: vi.fn(), getPlacement: vi.fn(), getApply: vi.fn(), getApplyLogs: vi.fn(), getOutputs: vi.fn() },
+  runsApi: { get: vi.fn(), cancel: vi.fn(), forceCancel: vi.fn(), apply: vi.fn(), discard: vi.fn(), getPlanDocument: vi.fn(), getPlanLogs: vi.fn(), getPlacement: vi.fn(), getApply: vi.fn(), getApplyLogs: vi.fn(), getOutputs: vi.fn() },
 }));
 vi.mock('@/contexts/RunDisplayPreferencesContext', () => ({
   useRunDisplayPreferences: () => ({ preferences: { showTerminalDuringPlanning: false } }),
@@ -63,6 +64,47 @@ it('keeps the run header mounted while a newly finished plan loads', async () =>
   resolvePlan({ output: { terraform_version: '1.9.0' }, protectedPlan: false, canReadValues: false });
   expect(await screen.findByText('No changes detected')).toBeVisible();
   expect(screen.getByRole('heading', { name: 'Plan and Apply' })).toBe(header);
+});
+
+it.each([
+  { previous: 'planning', ready: 'planned', deadline: null },
+  { previous: 'planning', ready: 'planned', deadline: '2026-12-27T11:00:00Z' },
+  { previous: 'post_plan_running', ready: 'post_plan_completed', deadline: '2026-12-27T11:00:00Z' },
+])('announces approval from $previous to $ready with deadline $deadline without moving focus', async ({ previous, ready, deadline }) => {
+  const attributes = {
+    status: previous, operation: 'plan-and-apply', 'status-detail': '',
+    'plan-expires-at': previous === 'post_plan_running' ? deadline : null,
+  };
+  vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes } });
+  vi.mocked(runsApi.getPlanLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+  vi.mocked(runsApi.getPlacement).mockResolvedValue(null as never);
+  vi.mocked(runsApi.getPlanDocument).mockResolvedValue({
+    output: { 'has-changes': true }, protectedPlan: false, canReadValues: false,
+  });
+  const client = renderRun();
+  const copy = await screen.findByRole('button', { name: 'Copy run ID' });
+  copy.focus();
+  const existingRegions = screen.queryAllByRole('status');
+  const existingDeadline = screen.queryByText(/^Plan expires/);
+  if (previous === 'post_plan_running') expect(existingDeadline).toBeVisible();
+  expect(screen.queryByText('Plan is ready and waiting for approval.')).not.toBeInTheDocument();
+
+  vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+    ...attributes, status: ready, 'plan-expires-at': deadline,
+    'status-timestamps': { 'planned-at': '2026-12-27T09:00:00Z' },
+    actions: { 'is-confirmable': true }, permissions: { 'can-apply': true },
+  } } });
+  await act(async () => { await client.refetchQueries({ queryKey: ['polled-run', 'run-1'] }); });
+  expect(await screen.findByRole('button', { name: 'Apply Plan' })).toBeVisible();
+  const notice = screen.getByText('Plan is ready and waiting for approval.');
+  const region = notice.closest<HTMLElement>('[role="status"]')!;
+  expect(existingRegions).toContain(region);
+  if (deadline) {
+    const expiry = within(region).getByText(/^Plan expires/);
+    expect(expiry.querySelector('time')).toHaveAttribute('datetime', deadline);
+    if (existingDeadline) expect(expiry).toBe(existingDeadline);
+  }
+  expect(copy).toHaveFocus();
 });
 
 it('keeps the run header and cancel button mounted during a plan log retry', async () => {
@@ -147,13 +189,28 @@ it.each([
   expect(screen.queryByText(/Applying updates the state/)).not.toBeInTheDocument();
 });
 
-function renderRun(path = '/runs/run-1') {
+it.each([
+  [{ runList: '?tab=runs&status=errored' }, '/app/acme/workspaces/net?tab=runs&status=errored'],
+  [undefined, '/app/acme/workspaces/net'],
+])('links back to the run list it was opened from: %o', async (state, href) => {
+  vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+    status: 'planning', operation: 'plan-only',
+  } } });
+  vi.mocked(runsApi.getPlanLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+  vi.mocked(runsApi.getPlacement).mockResolvedValue(null as never);
+  renderRun({ pathname: '/app/acme/workspaces/net/runs/run-1', state });
+  expect(await screen.findByRole('link', { name: 'Back to workspace' })).toHaveAttribute('href', href);
+  expect(screen.getByRole('link', { name: 'net' })).toHaveAttribute('href', href);
+});
+
+function renderRun(path: string | { pathname: string; state: unknown } = '/runs/run-1') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}>
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/runs/:runId" element={<RunDetail />} />
         <Route path="/app/:orgName/:workspaceName/runs/:runId" element={<RunDetail />} />
+        <Route path="/app/:orgName/workspaces/:workspaceName/runs/:runId" element={<RunDetail />} />
       </Routes>
     </MemoryRouter>
   </QueryClientProvider>);
@@ -291,6 +348,133 @@ it('takes a missing run back to its own organization', async () => {
   vi.mocked(runsApi.get).mockRejectedValue(Object.assign(new Error('Missing'), { status: 404 }));
   renderRun('/app/acme/network/runs/run-1');
   expect(await screen.findByRole('link', { name: 'Back to Workspaces' })).toHaveAttribute('href', '/app/acme/workspaces');
+});
+
+it.each([
+  { operation: 'plan-and-apply', name: 'Apply Plan', dismissal: 'Escape' },
+  { operation: 'plan-and-apply', name: 'Discard Plan', dismissal: 'Cancel' },
+  { operation: 'destroy', name: 'Confirm Destroy', dismissal: 'Escape' },
+])('returns focus to $name after dismissal with $dismissal', async ({ operation, name, dismissal }) => {
+  vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+    status: 'planned', operation,
+    actions: { 'is-confirmable': true, 'is-discardable': true },
+    permissions: { 'can-apply': true, 'can-discard': true },
+  } } });
+  vi.mocked(runsApi.getPlanLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+  vi.mocked(runsApi.getPlacement).mockResolvedValue(null as never);
+  renderRun();
+  const user = userEvent.setup();
+  const opener = await screen.findByRole('button', { name });
+  opener.focus();
+  await user.keyboard('{Enter}');
+  const dialog = screen.getByRole('dialog', { name });
+  if (dismissal === 'Escape') {
+    await user.keyboard('{Escape}');
+  } else {
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+    expect(cancel).toHaveFocus();
+    await user.keyboard('{Enter}');
+  }
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+});
+
+it('returns focus to Delete kept state after Escape', async () => {
+  vi.mocked(runsApi.get).mockResolvedValue({ data: {
+    id: 'run-1', type: 'runs', attributes: { status: 'errored', operation: 'plan-and-apply' },
+    relationships: { workspace: { data: { type: 'workspaces', id: 'ws-1' } } },
+  } });
+  vi.mocked(runsApi.getPlanLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+  vi.mocked(runsApi.getPlacement).mockResolvedValue(null as never);
+  vi.mocked(runsApi.getPlanDocument).mockResolvedValue({
+    output: { 'has-changes': true }, protectedPlan: false, canReadValues: false,
+  });
+  vi.mocked(keptStatesApi.list).mockResolvedValue([{
+    id: 'kept-1', run_id: 'run-1', attempt: 1, sequence: null, final: true,
+    size: 1024, kept_at: '2026-12-27T09:00:00Z', reason: 'job-terminal',
+  }]);
+  renderRun();
+
+  const user = userEvent.setup();
+  const opener = await screen.findByRole('button', { name: 'Delete kept state kept-1' });
+  opener.focus();
+  await user.keyboard('{Enter}');
+  const dialog = screen.getByRole('dialog', { name: 'Delete kept state?' });
+  await user.keyboard('{Escape}');
+  await waitFor(() => {
+    expect(dialog).not.toBeInTheDocument();
+    expect(opener).toHaveFocus();
+  });
+});
+
+it.each([
+  { action: 'discard', button: 'Discard Plan', conflict: false },
+  { action: 'discard', button: 'Discard Plan', conflict: true },
+  { action: 'apply', button: 'Apply Plan', conflict: true },
+] as const)('reads the run again or names the refusal after $action with conflict=$conflict', async ({ action, button, conflict }) => {
+  vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+    status: 'planned', operation: 'plan-and-apply',
+    actions: { 'is-confirmable': true, 'is-discardable': true },
+    permissions: { 'can-apply': true, 'can-discard': true },
+  } } });
+  vi.mocked(runsApi.getPlanLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+  vi.mocked(runsApi.getPlacement).mockResolvedValue(null as never);
+  const reason = action === 'apply'
+    ? 'Run was not paused for confirmation; apply not allowed.'
+    : 'Run was not paused for confirmation or priority; discard not allowed.';
+  const error = vi.spyOn(toast, 'error');
+  vi.mocked(runsApi[action]).mockImplementation(() => {
+    if (conflict) return Promise.reject(Object.assign(new Error(reason), { status: 409 }));
+    return Promise.resolve({ data: { id: 'run-1', type: 'runs', attributes: { status: 'discarded' } } });
+  });
+  renderRun();
+
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: button }));
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: button }));
+  if (conflict) {
+    await waitFor(() => expect(error).toHaveBeenCalledWith(reason));
+  } else {
+    await waitFor(() => { expect(runsApi.get).toHaveBeenCalledTimes(2); });
+  }
+});
+
+it('offers a Plan user no Apply or Discard on a planned run that waits for confirmation', async () => {
+  vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+    status: 'planned', operation: 'plan-and-apply',
+    actions: { 'is-confirmable': true, 'is-discardable': true },
+    permissions: { 'can-apply': false, 'can-discard': false },
+  } } });
+  vi.mocked(runsApi.getPlanLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+  vi.mocked(runsApi.getPlacement).mockResolvedValue(null as never);
+  renderRun();
+  expect(await screen.findAllByText('Planned')).not.toHaveLength(0);
+  expect(screen.queryByRole('button', { name: 'Apply Plan' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Discard Plan' })).toBeNull();
+});
+
+it.each([
+  { canApply: true, offered: true },
+  { canApply: false, offered: false },
+])('offers the re-queue of a lost apply only to a caller who can apply (can-apply $canApply)', async ({ canApply, offered }) => {
+  vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+    status: 'errored', operation: 'plan-and-apply',
+    'error-message': 'launcher lost during apply: the apply was not retried, because running it twice could change infrastructure twice; re-queue the apply to apply the saved plan as a new attempt',
+    'status-timestamps': { 'planned-at': '2026-12-01T10:00:00Z', 'applying-at': '2026-12-01T10:01:00Z', 'errored-at': '2026-12-01T10:05:00Z' },
+    permissions: { 'can-apply': canApply },
+  } } });
+  vi.mocked(runsApi.getPlanLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+  vi.mocked(runsApi.getPlacement).mockResolvedValue(null as never);
+  renderRun();
+  expect(await screen.findByTestId('lost-apply-requeue')).toHaveTextContent('The launcher running this apply was lost');
+  if (offered) {
+    expect(screen.getByRole('button', { name: 'Re-queue apply' })).toBeVisible();
+  } else {
+    expect(screen.queryByRole('button', { name: 'Re-queue apply' })).toBeNull();
+    expect(screen.getByTestId('lost-apply-requeue')).not.toHaveTextContent('Re-queue it');
+  }
 });
 
 it('shows why the API refused to discard a plan', async () => {
@@ -518,4 +702,91 @@ it.each([
     expect(download).not.toBeInTheDocument();
     expect(rawOutput).not.toBeInTheDocument();
   }
+});
+
+it('shows a queued run with the same Queued badge as the Runs tab', async () => {
+  vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+    status: 'pending', operation: 'plan-and-apply', 'position-in-queue': 2,
+  } } });
+  vi.mocked(runsApi.getPlanLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+  vi.mocked(runsApi.getPlacement).mockResolvedValue(null as never);
+  renderRun();
+
+  expect(await screen.findByText('Queued (2)')).toBeVisible();
+  expect(screen.queryByText('Pending')).not.toBeInTheDocument();
+});
+
+it('keeps the Pending badge for a pending run with nothing ahead', async () => {
+  vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+    status: 'pending', operation: 'plan-and-apply', 'position-in-queue': 0,
+  } } });
+  vi.mocked(runsApi.getPlanLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+  vi.mocked(runsApi.getPlacement).mockResolvedValue(null as never);
+  renderRun();
+
+  expect(await screen.findByText('Pending')).toBeVisible();
+  expect(screen.queryByText(/Queued/)).not.toBeInTheDocument();
+});
+
+it('offers the force-cancel of a lost apply that still holds its workspace, and its re-queue only after that', async () => {
+  const run = (forceable: boolean) => ({ data: { id: 'run-1', type: 'runs', attributes: {
+    status: 'errored', operation: 'plan-and-apply', 'error-message': 'launcher lost during apply: the apply was not retried, because running it twice could change infrastructure twice; re-queue the apply to apply the saved plan as a new attempt',
+    'status-timestamps': { 'planned-at': '2027-01-01T10:00:00Z', 'applying-at': '2027-01-01T10:01:00Z' },
+    actions: { 'is-force-cancelable': forceable }, permissions: { 'can-force-cancel': true },
+  } } });
+  vi.mocked(runsApi.get).mockResolvedValue(run(true));
+  vi.mocked(runsApi.getPlanLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+  vi.mocked(runsApi.getPlacement).mockResolvedValue({ queue_reason: 'workspace_apply_ending', blocked_by_run: 'run-1', driver: '' } as never);
+  vi.mocked(runsApi.forceCancel).mockImplementation(() => {
+    vi.mocked(runsApi.get).mockResolvedValue(run(false));
+    vi.mocked(runsApi.getPlacement).mockResolvedValue({ queue_reason: '', driver: '' } as never);
+    return Promise.resolve(undefined);
+  });
+  renderRun();
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Force-cancel' }));
+  expect(screen.queryByTestId('lost-apply-requeue')).not.toBeInTheDocument();
+  expect(screen.getByText(/could change infrastructure twice/)).toBeInTheDocument();
+  expect(screen.queryByText(/re-queue the apply/)).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole('button', { name: 'It has stopped, force-cancel' }));
+  expect(runsApi.forceCancel).toHaveBeenCalledWith('run-1');
+  expect(await screen.findByTestId('lost-apply-requeue')).toBeInTheDocument();
+  expect(screen.queryByTestId('ending-apply')).not.toBeInTheDocument();
+});
+
+it('offers no re-queue of a lost apply before it knows whether the workspace is free, and asks again until it does', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+      status: 'errored', operation: 'plan-and-apply', 'error-message': 'launcher lost during apply: the apply was not retried, because running it twice could change infrastructure twice; re-queue the apply to apply the saved plan as a new attempt',
+      'status-timestamps': { 'planned-at': '2026-12-30T10:00:00Z', 'applying-at': '2026-12-30T10:01:00Z' },
+    } } });
+    vi.mocked(runsApi.getPlanLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+    vi.mocked(runsApi.getPlacement).mockRejectedValue(new Error('unavailable'));
+    renderRun();
+
+    expect(await screen.findByText('Could not load run placement')).toBeInTheDocument();
+    expect(screen.queryByTestId('lost-apply-requeue')).not.toBeInTheDocument();
+    expect(screen.queryByText(/re-queue the apply/)).not.toBeInTheDocument();
+
+    vi.mocked(runsApi.getPlacement).mockResolvedValue({ queue_reason: '', driver: '' } as never);
+    await act(async () => { await vi.advanceTimersByTimeAsync(11_000); });
+    expect(await screen.findByTestId('lost-apply-requeue')).toBeInTheDocument();
+    expect(screen.getByText(/re-queue the apply/)).toBeInTheDocument();
+    expect(screen.queryByText('Could not load run placement')).not.toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('warns on a plan that can miss what the apply before it did', async () => {
+  const detail = 'An apply before this one may have made changes that the state does not show. Compare this plan with your infrastructure before you apply it.';
+  vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+    status: 'planned', operation: 'plan-and-apply', 'status-detail': detail, actions: { 'is-confirmable': true },
+  } } });
+  vi.mocked(runsApi.getPlanLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+  vi.mocked(runsApi.getPlacement).mockResolvedValue({ queue_reason: '', driver: '' } as never);
+  renderRun();
+  expect(await screen.findByTestId('undelivered-apply')).toHaveTextContent(detail);
+  expect(screen.getAllByText(detail)).toHaveLength(1);
 });

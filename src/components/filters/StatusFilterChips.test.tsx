@@ -2,6 +2,8 @@
 
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { Layers, XCircle } from 'lucide-react';
 import { StatusFilterChip, StatusFilterChips } from './StatusFilterChips';
 
@@ -15,6 +17,31 @@ function chips(onErrored = () => {}) {
 }
 
 describe('StatusFilterChips', () => {
+  it('moves a visible check mark with the selection after focus leaves the status chips', async () => {
+    function Filters() {
+      const [errored, setErrored] = useState(false);
+      return (
+        <>
+          <StatusFilterChips>
+            <StatusFilterChip icon={Layers} label="All" count={4} tone="purple" active={!errored} onClick={() => { setErrored(false); }} />
+            <StatusFilterChip icon={XCircle} label="Errored" count={1} tone="red" active={errored} onClick={() => { setErrored(true); }} />
+          </StatusFilterChips>
+          <button type="button">Next control</button>
+        </>
+      );
+    }
+
+    const user = userEvent.setup();
+    render(<Filters />);
+    const all = screen.getByRole('button', { name: 'All: 4' });
+    const errored = screen.getByRole('button', { name: 'Errored: 1' });
+    await user.click(errored);
+    await user.click(screen.getByRole('button', { name: 'Next control' }));
+    expect(screen.getByRole('button', { name: 'Next control' })).toHaveFocus();
+    expect(errored.querySelector('svg.lucide-check')).toBeVisible();
+    expect(all.querySelector('svg.lucide-check')).toBeNull();
+  });
+
   it('names each chip by its label and count and reports which one is selected', () => {
     const onErrored = vi.fn();
     render(chips(onErrored));

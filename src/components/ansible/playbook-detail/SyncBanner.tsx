@@ -55,7 +55,7 @@ export function SyncBanner({
       );
       break;
     case 'failed-no-snapshot':
-      title = 'The last sync failed. Jobs capture the branch when they launch until a sync succeeds.';
+      title = 'The last sync failed. Jobs update from Git at start until a sync succeeds.';
       break;
     case 'failed-fresh':
       title = 'The last sync failed.';

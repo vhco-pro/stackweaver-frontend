@@ -7,7 +7,6 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
 import {
   ansibleInventoriesApi,
-  ansibleInventorySourcesApi,
   ansibleJobTemplatesApi,
   ansiblePlaybooksApi,
   ansibleWorkflowsApi,
@@ -16,10 +15,10 @@ import {
   type ScheduleType,
 } from '@/api/ansible';
 import { hasLaunchPrompts, launchPromptsOf, type TemplateLaunchPrompts } from '@/components/ansible/launch-prompts';
+import { inventorySourceQuery } from '@/lib/inventorySourceQuery';
 import { fetchAllPages } from '@/lib/pagination';
 import {
   getAnsibleInventoryFromJsonApi,
-  getAnsibleInventorySourceFromJsonApi,
   getAnsibleJobTemplateFromJsonApi,
   getAnsiblePlaybookFromJsonApi,
 } from '@/utils/ansible-jsonapi';
@@ -98,11 +97,7 @@ export function useTargetCatalogue(orgName: string) {
 function useScheduleSources(schedules: AnsibleSchedule[]) {
   const ids = [...new Set(schedules.filter((s) => s.type === 'inventory_source' && s.inventory_source_id).map((s) => s.inventory_source_id!))];
   return useQueries({
-    queries: ids.map((id) => ({
-      queryKey: ['inventory-source', id],
-      staleTime: 60_000,
-      queryFn: async () => getAnsibleInventorySourceFromJsonApi((await ansibleInventorySourcesApi.get(id)).data),
-    })),
+    queries: ids.map(inventorySourceQuery),
   });
 }
 

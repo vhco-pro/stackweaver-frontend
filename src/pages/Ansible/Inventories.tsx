@@ -126,7 +126,7 @@ export default function Inventories() {
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
-  const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [syncingIds, setSyncingIds] = useState<string[]>([]);
   const [invPage, setInvPage] = useState(1);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -482,7 +482,7 @@ export default function Inventories() {
   // Retry a failed sync from the card. Optimistically flips the inventory to
   // 'syncing' in the cache; the existing 5s poll reconciles the final status.
   const handleSync = async (inventory: AnsibleInventory) => {
-    setSyncingId(inventory.id);
+    setSyncingIds((ids) => [...ids, inventory.id]);
     try {
       await ansibleInventoriesApi.sync(inventory.id);
       queryClient.setQueryData<{ inventories: AnsibleInventory[] }>(['inventories', selectedOrg], (old) =>
@@ -495,7 +495,7 @@ export default function Inventories() {
       console.error('Failed to sync inventory:', err);
       toast.error(err instanceof Error ? err.message : 'Failed to sync inventory');
     } finally {
-      setSyncingId(null);
+      setSyncingIds((ids) => ids.filter((id) => id !== inventory.id));
     }
   };
 
@@ -1171,7 +1171,7 @@ export default function Inventories() {
                           ? () => { void handleSync(inventory); }
                           : undefined
                       }
-                      retrying={syncingId === inventory.id}
+                      retrying={syncingIds.includes(inventory.id)}
                     />
                   </div>
                   <div className="flex items-center gap-3 text-sm text-muted-foreground">

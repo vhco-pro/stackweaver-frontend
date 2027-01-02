@@ -583,11 +583,11 @@ describe('JobDetail waiting line', () => {
 
   it.each([
     [['inventory-refresh'], 'Waiting for an inventory refresh'],
-    [['playbook-capture'], "Waiting for the playbook's capture"],
+    [['playbook-capture'], "Waiting for the playbook's update from Git"],
     [['template-job'], 'Waiting for another job of this template'],
     [['template-disabled'], 'Waiting for its template to be enabled'],
     [['launcher'], 'Waiting for a launcher'],
-    [['inventory-refresh', 'playbook-capture'], "Waiting for an inventory refresh and the playbook's capture"],
+    [['inventory-refresh', 'playbook-capture'], "Waiting for an inventory refresh and the playbook's update from Git"],
     [['inventory-refresh', 'template-job', 'template-disabled'], 'Waiting for an inventory refresh, another job of this template and its template to be enabled'],
   ])('says what a job with %j waits for', async (waitingFor, text) => {
     await renderPending({ 'waiting-for': waitingFor });
@@ -685,7 +685,7 @@ describe('JobDetail playbook source of a job (#725)', () => {
 });
 
 describe('JobDetail commit of a job', () => {
-  const waiting = "The commit is fixed when the playbook's capture finishes";
+  const waiting = "The commit is fixed when the playbook's update from Git finishes";
   const playbook = (fromRepository: boolean) => ({
     data: {
       id: 'pb-1',

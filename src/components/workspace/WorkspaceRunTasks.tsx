@@ -44,13 +44,13 @@ export function WorkspaceRunTasks({ workspaceId, orgName }: { workspaceId: strin
     queryFn: () => runTasksApi.listForWorkspace(workspaceId),
     enabled: !!workspaceId,
   });
-  const { data: orgTasks } = useQuery({
+  const { data: orgTasks = [] } = useQuery({
     queryKey: ['runTasks', orgName],
-    queryFn: () => runTasksApi.list(orgName, { pageSize: 100 }),
+    queryFn: () => runTasksApi.listAll(orgName),
     enabled: !!orgName,
   });
-  const taskNames = new Map((orgTasks?.data ?? []).map(t => [t.id, t.name]));
-  const attachable = (orgTasks?.data ?? []).filter(t => !attachments.some(a => a.task_id === t.id));
+  const taskNames = new Map(orgTasks.map(t => [t.id, t.name]));
+  const attachable = orgTasks.filter(t => !attachments.some(a => a.task_id === t.id));
   const inherited = attachable.filter(t => t.enabled && t.global_enabled);
   const planAccessKey = ['workspace-task-plan-access', workspaceId, accessTask];
   const planAccess = useQuery({
