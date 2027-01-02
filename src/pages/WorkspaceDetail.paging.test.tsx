@@ -75,7 +75,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('reaches the oldest run and states the total', { timeout: 15_000 }, async () => {
+it('reaches the oldest run and states the total', async () => {
   const { user } = renderTab('runs');
   expect(await screen.findByText(/run-50\b/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /^All/ })).toHaveTextContent('50');
@@ -88,7 +88,7 @@ it('reaches the oldest run and states the total', { timeout: 15_000 }, async () 
   expect(screen.getByText('Page 3 of 3')).toBeInTheDocument();
 });
 
-it('filters the whole run history, not the loaded page', { timeout: 15_000 }, async () => {
+it('filters the whole run history, not the loaded page', async () => {
   const { user } = renderTab('runs');
   await screen.findByText(/run-50\b/);
   await user.click(screen.getByRole('button', { name: 'Next' }));
@@ -102,7 +102,7 @@ it('filters the whole run history, not the loaded page', { timeout: 15_000 }, as
   expect(screen.queryByText(/^Page /)).not.toBeInTheDocument();
 });
 
-it('pages through a filtered history from its first page', { timeout: 15_000 }, async () => {
+it('pages through a filtered history from its first page', async () => {
   const { user } = renderTab('runs');
   await screen.findByText(/run-50\b/);
   await user.click(screen.getByRole('button', { name: 'Next' }));
@@ -117,7 +117,7 @@ it('pages through a filtered history from its first page', { timeout: 15_000 }, 
   expect(screen.queryByText(/run-3\b/)).not.toBeInTheDocument();
 });
 
-it('searches the whole run history and says when nothing matches', { timeout: 15_000 }, async () => {
+it('searches the whole run history and says when nothing matches', async () => {
   const { user, sent } = renderTab('runs');
   await screen.findByText(/run-50\b/);
   // Pasted, so the delay between keys on a busy machine cannot split the text into two searches.
@@ -134,7 +134,7 @@ it('searches the whole run history and says when nothing matches', { timeout: 15
   expect(await screen.findByText('No runs match.')).toBeInTheDocument();
 });
 
-it('shows the last page when a filtered history shrinks under the reader', { timeout: 15_000 }, async () => {
+it('shows the last page when a filtered history shrinks under the reader', async () => {
   let rows = newestFirst(50, run);
   const { user } = renderTab('runs', 50, {
     'GET /workspaces/ws-1/runs': (body, query) => runsRoute(rows)(body, query),
@@ -175,7 +175,7 @@ it('moves a finished run into the filter it now matches', async () => {
   expect(await screen.findByRole('article', { name: 'Run run-21' })).toBeVisible();
 });
 
-it('keeps the Running icon moving while another filter is shown', { timeout: 15_000 }, async () => {
+it('keeps the Running icon moving while another filter is shown', async () => {
   const { user } = renderTab('runs', 2, {
     'GET /workspaces/ws-1/runs': runsRoute(newestFirst(2, (n) => {
       const row = run(n);
@@ -188,7 +188,7 @@ it('keeps the Running icon moving while another filter is shown', { timeout: 15_
   expect(screen.getByRole('button', { name: /^Running/ }).querySelector('svg')).toHaveClass('animate-spin');
 });
 
-it('keeps the pager when a filtered page cannot be read', { timeout: 15_000 }, async () => {
+it('keeps the pager when a filtered page cannot be read', async () => {
   const { user } = renderTab('runs', 50, {
     'GET /workspaces/ws-1/runs': (body, query) => query.has('filter[status]') && query.get('page[number]') === '2'
       ? { status: 500, body: { errors: [{ status: '500', title: 'Internal Server Error' }] } }
@@ -203,7 +203,7 @@ it('keeps the pager when a filtered page cannot be read', { timeout: 15_000 }, a
   expect(await screen.findByText(/run-50\b/)).toBeInTheDocument();
 });
 
-it.each(['Browser back', 'Back to workspace'])('keeps the filter, search and page of the list after %s', { timeout: 15_000 }, async (back) => {
+it.each(['Browser back', 'Back to workspace'])('keeps the filter, search and page of the list after %s', async (back) => {
   const { user } = renderTab('runs', 50, { 'GET /workspaces/ws-1/runs': searchMatchesOldest30 });
   await screen.findByText(/run-50\b/);
   await user.click(screen.getByRole('button', { name: /^Success/ }));
@@ -220,7 +220,7 @@ it.each(['Browser back', 'Back to workspace'])('keeps the filter, search and pag
   expect(address()).toEqual({ tab: 'runs', status: 'success', q: 'fix dns', page: '2' });
 });
 
-it('names the first page when Next is selected before a new search is asked', { timeout: 15_000 }, async () => {
+it('names the first page when Next is selected before a new search is asked', async () => {
   renderTab('runs', 50, { 'GET /workspaces/ws-1/runs': searchMatchesOldest30 });
   await screen.findByText(/run-50\b/);
   const next = screen.getByRole('button', { name: 'Next' });
@@ -231,7 +231,7 @@ it('names the first page when Next is selected before a new search is asked', { 
   expect(address()).toEqual({ tab: 'runs', q: 'fix dns' });
 });
 
-it('opens the list an address names with one request for it', { timeout: 15_000 }, async () => {
+it('opens the list an address names with one request for it', async () => {
   const { sent } = renderTab('runs&status=errored&q=run-3');
   expect(await screen.findByRole('article', { name: 'Run run-3' })).toBeVisible();
   expect(screen.getByLabelText(searchLabel)).toHaveValue('run-3');
@@ -239,20 +239,20 @@ it('opens the list an address names with one request for it', { timeout: 15_000 
     .toEqual(['run-3']);
 });
 
-it('opens the page of the whole history an address names', { timeout: 15_000 }, async () => {
+it('opens the page of the whole history an address names', async () => {
   renderTab('runs&page=3');
   expect(await screen.findByText('Page 3 of 3')).toBeInTheDocument();
   expect(await screen.findByText(/run-1\b/)).toBeInTheDocument();
 });
 
-it('shows every run for an address with an unknown status and page', { timeout: 15_000 }, async () => {
+it('shows every run for an address with an unknown status and page', async () => {
   renderTab('runs&status=toString&page=-4');
   expect(await screen.findByText(/run-50\b/)).toBeInTheDocument();
   expect(screen.getByRole('button', { name: /^All/ })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByText('Page 1 of 3')).toBeInTheDocument();
 });
 
-it('starts a new filter at its first page and clears what is switched off', { timeout: 15_000 }, async () => {
+it('starts a new filter at its first page and clears what is switched off', async () => {
   const { user } = renderTab('runs&page=2&q=x');
   await user.click(await screen.findByRole('button', { name: /^Errored/ }));
   await waitFor(() => { expect(address()).toEqual({ tab: 'runs', status: 'errored', q: 'x' }); });
@@ -261,13 +261,13 @@ it('starts a new filter at its first page and clears what is switched off', { ti
   await waitFor(() => { expect(address()).toEqual({ tab: 'runs' }); });
 });
 
-it('counts every status when one page holds all runs', { timeout: 15_000 }, async () => {
+it('counts every status when one page holds all runs', async () => {
   renderTab('runs', 5);
   await screen.findByText(/run-5\b/);
   expect(screen.getByRole('button', { name: /^Errored/ })).toHaveTextContent('1');
 });
 
-it('filters Pending runs separately from plans waiting for confirmation', { timeout: 15_000 }, async () => {
+it('filters Pending runs separately from plans waiting for confirmation', async () => {
   const { user } = renderTab('runs', 2, {
     'GET /workspaces/ws-1/runs': runsRoute(newestFirst(2, (n) => {
       const row = run(n);
@@ -308,7 +308,7 @@ it('refreshes an applying run on the displayed older page until it finishes', as
   expect(olderReads()).toBe(reads);
 });
 
-it('reaches the oldest state version', { timeout: 15_000 }, async () => {
+it('reaches the oldest state version', async () => {
   const { user } = renderTab('states');
   expect(await screen.findByText('State version #50')).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Next' }));
@@ -319,7 +319,7 @@ it('reaches the oldest state version', { timeout: 15_000 }, async () => {
 it.each([
   ['runs', '/workspaces/ws-1/runs', 'Could not load run history', 'No runs found.'],
   ['states', '/workspaces/ws-1/state-versions', 'Could not load state versions.', 'No state versions found.'],
-])('does not call a refused first page of %s empty', { timeout: 15_000 }, async (tab, path, title, empty) => {
+])('does not call a refused first page of %s empty', async (tab, path, title, empty) => {
   renderTab(tab, 50, { [`GET ${path}`]: { status: 403, body: { errors: [{ status: '403', title: 'Forbidden', detail: 'refused' }] } } });
   expect(await screen.findByRole('alert')).toHaveTextContent(title);
   expect(screen.getByRole('button', { name: /try again|retry state versions/i })).toBeInTheDocument();

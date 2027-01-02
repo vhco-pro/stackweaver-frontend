@@ -48,7 +48,7 @@ async function submit(date: string) {
   await user.type(screen.getByLabelText(/Expiry Date/), `${date}{Enter}`);
 }
 
-it('sends the end of the typed day in a time zone west of UTC', { timeout: 15_000 }, async () => {
+it('sends the end of the typed day in a time zone west of UTC', async () => {
   vi.stubEnv('TZ', 'America/New_York');
   onTestFinished(() => { vi.unstubAllEnvs(); });
   await submit('2099-01-31');
@@ -56,7 +56,7 @@ it('sends the end of the typed day in a time zone west of UTC', { timeout: 15_00
   expect(vi.mocked(settingsApi.createApiKey).mock.calls[0][0]).toMatchObject({ name: 'ci', expires_at: '2099-02-01T04:59:59.999Z' });
 });
 
-it.each(['next friday', '2020-01-31'])('creates no key for %s', { timeout: 15_000 }, async (date) => {
+it.each(['next friday', '2020-01-31'])('creates no key for %s', async (date) => {
   await submit(date);
   expect(screen.getByLabelText<HTMLInputElement>(/Expiry Date/).validity.valid).toBe(false);
   expect(settingsApi.createApiKey).not.toHaveBeenCalled();
@@ -72,7 +72,7 @@ it('lists the keys of this organization only', async () => {
   expect(screen.queryByText('theirs')).not.toBeInTheDocument();
 });
 
-it.each([500, 403])('handles an API key refresh answered with %i', { timeout: 15_000 }, async (status) => {
+it.each([500, 403])('handles an API key refresh answered with %i', async (status) => {
   const key: ApiKey = {
     id: 'key-1', name: 'release key', key_prefix: 'sw-example', organization_id: 'org-1',
     scopes: [], created_at: '2026-01-01T00:00:00Z',

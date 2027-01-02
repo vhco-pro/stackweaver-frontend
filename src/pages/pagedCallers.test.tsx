@@ -41,7 +41,7 @@ it.each<[string, string, ReactNode, string[]]>([
   ['the run image form', ':orgName/:id', <RunImages />, ['credentials']],
   ['the pull secret form', ':orgName/:id', <AgentPoolPullSecrets orgName="acme" poolId="pool-1" />, ['credentials']],
   ['the schedule targets', ':orgName/:id', <Catalogue />, ['inventories', 'playbooks', 'job-templates', 'workflows']],
-])('%s reads every page', { timeout: 15_000 }, async (_name, path, element, lists) => {
+])('%s reads every page', async (_name, path, element, lists) => {
   const sent = stubJsonApiFetch({
     ...Object.fromEntries(LISTS.map((list) => [`GET ${ORG}/ansible/${list}`, pagedRoute(rows(list))])),
     'GET /ansible/inventories/id-1': one('ansible-inventories'),
