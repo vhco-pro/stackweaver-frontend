@@ -27,7 +27,7 @@ export function workspaceRunsPollInterval(runs: ReadonlyArray<Pick<Run, 'status'
 export type RunStatusFilter = 'errored' | 'running' | 'on_hold' | 'success';
 
 const EXECUTING = ['planning', 'applying', 'pre_plan_running', 'post_plan_running', 'pre_apply_running', 'post_apply_running', 'post_apply_completed'];
-const WAITING_FOR_CONFIRMATION = ['planned', 'post_plan_completed'];
+const WAITING_FOR_CONFIRMATION = ['planned', 'planned_and_saved', 'post_plan_completed'];
 
 /**
  * Whether a run belongs in a run-list status filter: errored; executing; on hold (queued, or a

@@ -124,6 +124,7 @@ class ApiClient {
           const error = new Error(errorMessage);
           (error as Error & { status?: number }).status = response.status;
           (error as Error & { meta?: unknown }).meta = errorData.meta;
+          (error as Error & { errorMeta?: unknown }).errorMeta = errorData.errors?.[0]?.meta;
           // False when the server answered without a JSON:API error document, as an API that
           // predates a route does: callers detecting an optional route read it.
           (error as Error & { errorDocument?: boolean }).errorDocument = Array.isArray(
@@ -626,7 +627,7 @@ export interface Run {
   // TFE run statuses (https://developer.hashicorp.com/terraform/enterprise/api-docs/run#run-states).
   // planned_and_finished ends a plan-only run and a plan with nothing to apply.
   status:
-    | 'pending' | 'planning' | 'planned' | 'applying' | 'applied' | 'planned_and_finished'
+    | 'pending' | 'planning' | 'planned' | 'planned_and_saved' | 'applying' | 'applied' | 'planned_and_finished'
     | 'errored' | 'canceled' | 'force_canceled' | 'discarded'
     // Run-task stage statuses: entered only when the run has task stages at that boundary.
     | 'pre_plan_running' | 'pre_plan_completed' | 'post_plan_running' | 'post_plan_completed'
@@ -676,6 +677,7 @@ export interface Run {
     'plan-queueable-at'?: string;
     'planning-at'?: string;
     'planned-at'?: string;
+    'planned-and-saved-at'?: string;
     'planned-and-finished-at'?: string;
     'applying-at'?: string;
     'applied-at'?: string;
@@ -2816,6 +2818,7 @@ const readLogChunk = async (response: Response): Promise<LogChunk> =>
  */
 export type RunIntent =
   | { kind: 'plan-only' }
+  | { kind: 'save-plan' }
   | { kind: 'plan-and-apply'; autoApply?: boolean; allowEmptyApply?: boolean }
   | { kind: 'destroy'; autoApply?: boolean; allowEmptyApply?: boolean };
 
@@ -2833,6 +2836,7 @@ export interface RunCreateOptions {
 // `allow-empty-apply` is sent only when it is asked for.
 function runIntentAttributes(intent: RunIntent): Record<string, boolean> {
   if (intent.kind === 'plan-only') return { 'plan-only': true };
+  if (intent.kind === 'save-plan') return { 'save-plan': true, 'auto-apply': false };
   const attributes: Record<string, boolean> = intent.kind === 'destroy' ? { 'is-destroy': true } : {};
   if (intent.autoApply !== undefined) attributes['auto-apply'] = intent.autoApply;
   if (intent.allowEmptyApply) attributes['allow-empty-apply'] = true;
@@ -2852,7 +2856,7 @@ export function offersRunCreateAttribute(meta: unknown, attribute: string): bool
 
 // The workspace run list leaves plan-only runs out unless filter[operation] names them, as
 // Terraform Enterprise's does, so the workspace page asks for every operation it shows.
-const ALL_RUN_OPERATIONS = 'plan_only,plan_and_apply,destroy,empty_apply';
+const ALL_RUN_OPERATIONS = 'plan_only,plan_and_apply,destroy,empty_apply,save_plan';
 
 /** A run's configuration version: its status, and what its capture recorded (#1628). */
 export type ConfigurationVersionAttributes = CaptureContentAttributes & { status: string };

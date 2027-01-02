@@ -502,8 +502,23 @@ describe('runsApi.list', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const url = new URL((fetchMock.mock.calls[0] as [string])[0], 'http://localhost');
     expect(url.pathname).toMatch(/\/workspaces\/ws-abc\/runs$/);
-    expect(url.searchParams.get('filter[operation]')).toBe('plan_only,plan_and_apply,destroy,empty_apply');
+    expect(url.searchParams.get('filter[operation]')).toBe('plan_only,plan_and_apply,destroy,empty_apply,save_plan');
   });
+});
+
+it('preserves the blocking run in the confirmation error metadata', async () => {
+  const errorMeta = { 'blocking-run-id': 'run-blocker' };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(
+    new Response(JSON.stringify({ errors: [{ status: '409', detail: 'Another run has started.', meta: errorMeta }] }), {
+      status: 409,
+      headers: { 'Content-Type': 'application/vnd.api+json' },
+    }),
+  ));
+  try {
+    await expect(runsApi.apply('run-saved')).rejects.toMatchObject({ status: 409, errorMeta });
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 describe('runsApi.create', () => {
@@ -522,6 +537,7 @@ describe('runsApi.create', () => {
   // that is neither speculative nor a destroy is applyable by default.
   const cases: { name: string; intent: RunIntent; attributes: Record<string, boolean> }[] = [
     { name: 'plan-only', intent: { kind: 'plan-only' }, attributes: { 'plan-only': true } },
+    { name: 'saved plan', intent: { kind: 'save-plan' }, attributes: { 'save-plan': true, 'auto-apply': false } },
     {
       name: 'plan-and-apply that waits for confirmation',
       intent: { kind: 'plan-and-apply', autoApply: false },

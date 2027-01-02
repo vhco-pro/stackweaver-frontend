@@ -50,6 +50,7 @@ export type DisplayStatus =
   | 'pending'
   | 'planning'
   | 'planned'
+  | 'saved-plan'
   | 'applying'
   | 'applied'
   | 'finished'
@@ -84,6 +85,8 @@ export function computeDisplayStatus(input: RunStatusInput): DisplayStatus {
       return 'pending';
     case 'planning':
       return 'planning';
+    case 'planned_and_saved':
+      return 'saved-plan';
     case 'applying':
     case 'post_apply_completed':
       return 'applying';

@@ -7,7 +7,7 @@
 
 import { describe, it, expect } from 'vitest';
 import type { Run } from '@/api/client';
-import { calculateRunDuration, formatDuration, isRunActive, RUN_ACTIVE_STATUSES, workspaceRunsPollInterval } from './WorkspaceDetail.helpers';
+import { calculateRunDuration, formatDuration, isRunActive, runMatchesStatusFilter, RUN_ACTIVE_STATUSES, workspaceRunsPollInterval } from './WorkspaceDetail.helpers';
 
 const T0 = Date.parse('2026-06-13T10:00:00.000Z');
 
@@ -26,6 +26,11 @@ describe('formatDuration', () => {
     expect(formatDuration(65000)).toBe('1m 5s');
     expect(formatDuration(3 * 3600_000 + 4 * 60_000)).toBe('3h 4m');
   });
+});
+
+it('lists a waiting saved plan under On Hold', () => {
+  const run = mkRun({ status: 'planned_and_saved' });
+  expect(runMatchesStatusFilter(run, 'on_hold')).toBe(true);
 });
 
 describe('isRunActive', () => {

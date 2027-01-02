@@ -1,7 +1,7 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { useState } from 'react';
-import { FileText, Loader2, PlayCircle, Trash2 } from 'lucide-react';
+import { Bookmark, FileText, Loader2, PlayCircle, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import {
   Dialog,
@@ -15,10 +15,10 @@ import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
-import { offersRunCreateAttribute, type RunCreateOptions, type Workspace } from '@/api/client';
+import { offersRunCreateAttribute, type RunCreateOptions, type RunIntent, type Workspace } from '@/api/client';
 import { RunOptionsFields, type RunOptionsDraft } from '@/components/runs/RunOptionsFields';
 
-export type RunOperation = 'plan-only' | 'plan-and-apply' | 'destroy';
+export type RunOperation = RunIntent['kind'];
 
 /** Options selected when starting a run. */
 export interface ApplyableRunOptions {
@@ -28,7 +28,7 @@ export interface ApplyableRunOptions {
 }
 
 /** The workspace settings the dialog reads. */
-export type CreateRunDialogWorkspace = Pick<Workspace, 'name' | 'auto_apply' | 'auto_apply_policy' | 'allow_destroy_plan'>;
+export type CreateRunDialogWorkspace = Pick<Workspace, 'name' | 'auto_apply' | 'auto_apply_policy' | 'allow_destroy_plan' | 'vcs_repository'>;
 
 interface CreateRunDialogProps {
   open: boolean;
@@ -97,6 +97,7 @@ export function CreateRunDialog({
 
   // The setting is on unless it was turned off; only an explicit false disables the choice.
   const destroyAllowed = workspace.allow_destroy_plan !== false;
+  const offersSavedPlan = !workspace.vcs_repository && offersRunCreateAttribute(runCreateMeta, 'save-plan');
   const offered = {
     targets: offersRunCreateAttribute(runCreateMeta, 'target-addrs'),
     replacements: offersRunCreateAttribute(runCreateMeta, 'replace-addrs'),
@@ -127,7 +128,7 @@ export function CreateRunDialog({
       return;
     }
     onCreateRun(operation, {
-      allowEmptyApply: operation !== 'plan-only' && offersEmptyApply && allowEmptyApply,
+      allowEmptyApply: (operation === 'plan-and-apply' || operation === 'destroy') && offersEmptyApply && allowEmptyApply,
       ...(hasPlanOptions && { planOptions }),
     });
   };
@@ -220,6 +221,20 @@ export function CreateRunDialog({
                   <span className="text-xs text-muted-foreground font-normal">Preview changes without applying</span>
                 </div>
               </Button>
+              {offersSavedPlan && (
+                <Button
+                  className="w-full h-auto py-3 px-4 justify-start text-left"
+                  variant="outline"
+                  onClick={() => { queueRun('save-plan'); }}
+                  disabled={isCreatingRun || incompleteVariable}
+                >
+                  <Bookmark className="mr-3 h-5 w-5 shrink-0" />
+                  <div className="flex flex-col gap-0.5">
+                    <span className="font-medium">Save the plan for later</span>
+                    <span className="text-xs text-muted-foreground font-normal">Plan now and keep the workspace free until you confirm</span>
+                  </div>
+                </Button>
+              )}
               {/* Not allowed is a standing state with a reason to read, not a moment of being busy:
                   it is shown as a muted outline at full opacity, because the default disabled
                   dimming would halve the contrast of the one sentence that explains it. */}

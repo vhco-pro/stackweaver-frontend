@@ -16,10 +16,10 @@ const manual: CreateRunDialogWorkspace = { name: 'network-prod', auto_apply: fal
 const autoApply: CreateRunDialogWorkspace = { name: 'network-prod', auto_apply: true, allow_destroy_plan: true };
 const destroyOff: CreateRunDialogWorkspace = { name: 'network-prod', auto_apply: false, allow_destroy_plan: false };
 
-function setup(workspace: CreateRunDialogWorkspace = manual, isCreatingRun = false, offersEmptyApply = true) {
+function setup(workspace: CreateRunDialogWorkspace = manual, isCreatingRun = false, offersEmptyApply = true, runCreateMeta?: unknown) {
   const onCreateRun = vi.fn();
   const onOpenChange = vi.fn();
-  const props = { onOpenChange, workspace, onCreateRun, offersEmptyApply };
+  const props = { onOpenChange, workspace, onCreateRun, offersEmptyApply, runCreateMeta };
   const view = render(<CreateRunDialog open isCreatingRun={isCreatingRun} {...props} />);
   const rerender = (next: { open?: boolean; isCreatingRun?: boolean }) => {
     view.rerender(
@@ -33,6 +33,27 @@ const dialog = () => within(screen.getByRole('dialog'));
 const destroyChoice = () => dialog().getByRole('button', { name: /^Destroy/ });
 const queueButton = () => dialog().getByRole('button', { name: 'Queue destroy run' });
 const nameInput = () => dialog().getByRole('textbox', { name: 'Workspace name' });
+
+describe('saved plans', () => {
+  const capability = { 'run-create-attributes': ['save-plan'] };
+
+  it('can save a plan on an auto-applying workspace', async () => {
+    const { user, onCreateRun } = setup(autoApply, false, true, capability);
+    await user.click(dialog().getByRole('checkbox', { name: 'Apply even if the plan has no changes' }));
+    await user.click(dialog().getByRole('button', { name: /^Save the plan for later/ }));
+    expect(onCreateRun).toHaveBeenCalledWith('save-plan', { allowEmptyApply: false });
+  });
+
+  it('hides the choice when the API omits save-plan', () => {
+    setup(autoApply);
+    expect(dialog().queryByRole('button', { name: /^Save the plan for later/ })).toBeNull();
+  });
+
+  it('hides the choice for a workspace with a repository', () => {
+    setup({ ...autoApply, vcs_repository: 'acme/network' }, false, true, capability);
+    expect(dialog().queryByRole('button', { name: /^Save the plan for later/ })).toBeNull();
+  });
+});
 
 describe('CreateRunDialog: the three choices', () => {
   it('offers Plan & Apply, Plan Only and Destroy', () => {

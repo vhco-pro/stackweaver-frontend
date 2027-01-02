@@ -89,6 +89,42 @@ it('shows why a plan was discarded', () => {
   expect(screen.getByText(detail)).toBeInTheDocument();
 });
 
+const savedPlan = {
+  status: 'planned_and_saved',
+  'plan-expires-at': '2026-12-29T12:00:00Z',
+  actions: { 'is-confirmable': true, 'is-discardable': true },
+  permissions: { 'can-apply': true, 'can-discard': true },
+};
+
+it('shows a saved plan, its deadline and its actions', () => {
+  showRun(savedPlan);
+  expect(screen.getByText('Saved plan')).toBeInTheDocument();
+  expect(screen.getByText('This saved plan leaves the workspace free until you confirm it.')).toBeInTheDocument();
+  expect(screen.getByText(/Plan expires/)).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Confirm & apply' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Discard Plan' })).toBeVisible();
+});
+
+it('shows the deadline and Discard for a saved plan the API does not let you confirm', () => {
+  showRun({ ...savedPlan, actions: { 'is-confirmable': false, 'is-discardable': true } });
+  expect.soft(screen.queryByText(/Plan expires/)).toBeInTheDocument();
+  expect.soft(screen.queryByRole('button', { name: 'Discard Plan' })).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Confirm & apply' })).not.toBeInTheDocument();
+});
+
+it('links to the run blocking confirmation of a saved plan', async () => {
+  vi.spyOn(apiClient, 'post').mockRejectedValue(Object.assign(new Error('Another run has started.'), {
+    status: 409, errorMeta: { 'blocking-run-id': 'run-blocker' },
+  }));
+  vi.spyOn(toast, 'error').mockReturnValue('confirmation-refused');
+  const user = userEvent.setup();
+  showRun(savedPlan);
+
+  await user.click(screen.getByRole('button', { name: 'Confirm & apply' }));
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm & apply' }));
+  expect(await screen.findByRole('link', { name: 'run-blocker' })).toHaveAttribute('href', '/app/acme/workspaces/sample/runs/run-blocker');
+});
+
 it('shows why confirmation was refused and refreshes the run', async () => {
   const detail = 'Discarded: the workspace state changed after this plan was made.';
   const apply = vi.spyOn(apiClient, 'post').mockRejectedValue(Object.assign(new Error(detail), { status: 409 }));
