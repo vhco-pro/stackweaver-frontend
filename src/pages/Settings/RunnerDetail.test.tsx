@@ -182,11 +182,12 @@ describe('RunnerDetail drain', () => {
 
     await user.click(await screen.findByRole('button', { name: /^drain$/i }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText(/finishes the jobs it is running/i)).toBeInTheDocument();
+    expect(dialog).toHaveAccessibleDescription(/stops any jobs still running when the drain grace period ends/i);
     expect(runnersApi.drain).not.toHaveBeenCalled();
 
     await user.click(within(dialog).getByRole('button', { name: /^drain$/i }));
     expect(runnersApi.drain).toHaveBeenCalledWith('runner-1');
+    await waitFor(() => { expect(toast.success).toHaveBeenCalledWith('Drain requested'); });
   });
 
   it('shows a requested drain and disables the action', async () => {

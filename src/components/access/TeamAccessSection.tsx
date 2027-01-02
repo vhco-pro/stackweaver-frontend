@@ -29,7 +29,7 @@ function accessSummary(grant: EffectiveTeamAccess) {
   if (grant.access === 'custom') {
     const projectAccess = grant['project-access'];
     const permissions = grant.permissions ?? grant['workspace-access'];
-    const runs = permissions?.runs;
+    const runs = permissions?.runs ?? 'none';
     const variables = permissions?.variables === 'write' ? storedPermissionLabel('variables', permissions.variables) : permissions?.variables;
     const locking = grant.permissions?.['workspace-locking'] ?? grant['workspace-access']?.locking;
     return [

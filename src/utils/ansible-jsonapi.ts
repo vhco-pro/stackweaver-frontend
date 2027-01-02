@@ -142,6 +142,21 @@ export function parseJobDocument(text: string): unknown {
   return parseAnsibleDocument(text, true);
 }
 
+/**
+ * Parses the document of one inventory. Its own variables are also kept as formatted text with every digit
+ * of a number, in `variables-text`, for the form that edits them. A browser that cannot tell how a number
+ * was written leaves that out.
+ */
+export function parseInventoryDocument(text: string): unknown {
+  type Document = { data?: { attributes?: Record<string, unknown> } } | null;
+  const doc = JSON.parse(text) as Document;
+  const attributes = doc?.data?.attributes;
+  if (!rawJSON || !attributes?.variables) return doc;
+  const exact = (parseExactNumbers(text) as Document)?.data?.attributes?.variables;
+  attributes['variables-text'] = JSON.stringify(exact, null, 2);
+  return doc;
+}
+
 function parseAnsibleDocument(text: string, showArtifacts: boolean): unknown {
   type Attributes = Record<string, unknown> & { config?: Record<string, unknown> };
   type Resource = { attributes?: Attributes };
@@ -326,6 +341,7 @@ export function getAnsibleInventoryFromJsonApi(resource: JsonApiResource): Ansib
     description: getAttribute<string>(resource, 'description'),
     type: type as InventoryType,
     variables: getAttribute<Record<string, unknown>>(resource, 'variables'),
+    variables_text: presentAttribute<string>(resource, 'variables-text'),
     synced_variables: getAttribute<Record<string, unknown>>(resource, 'synced-variables'),
     variables_display: presentAttribute<Record<string, string>>(resource, 'variables-display'),
     synced_variables_display: presentAttribute<Record<string, string>>(resource, 'synced-variables-display'),

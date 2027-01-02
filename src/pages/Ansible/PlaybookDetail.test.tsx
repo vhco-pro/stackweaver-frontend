@@ -923,10 +923,9 @@ describe('Source', () => {
     first.unmount();
 
     vi.mocked(ansiblePlaybooksApi.snapshotFile).mockRejectedValue(Object.assign(new Error('storage is down'), { status: 500, errorDocument: true }));
-    vi.mocked(vcsConnectionsApi.getFileContent).mockRejectedValue(new Error('provider is down'));
     renderPage(client);
     await user.click(await screen.findByRole('tab', { name: /Source/ }));
-    await waitFor(() => { expect(vcsConnectionsApi.getFileContent).toHaveBeenCalled(); });
+    await waitFor(() => { expect(ansiblePlaybooksApi.snapshotFile).toHaveBeenCalledTimes(2); });
     await waitFor(() => { expect(client.isFetching()).toBe(0); });
     expect(screen.getByTestId('source-origin')).toBeInTheDocument();
     expect(screen.queryByTestId('source-unavailable')).toBeNull();
@@ -1220,6 +1219,25 @@ describe('source card: what the snapshot holds (#1628, AC-09)', () => {
     expect(card.getByText('github.com/acme/lib')).toBeInTheDocument();
     expect(card.getByText('bbbbbbb')).toBeInTheDocument();
     expect(card.getByText(/^3 files are Git LFS pointers\. LFS content is not fetched/)).toBeInTheDocument();
+  });
+
+  it('says that the snapshot comes from a tag, not a branch', async () => {
+    vi.mocked(ansiblePlaybooksApi.sourceStatus).mockResolvedValue(source({ 'lfs-pointer-count': 0, 'from-tag': true }) as never);
+    renderPage();
+    const card = within(await screen.findByTestId('source-card'));
+
+    expect(await card.findByTitle('The last snapshot came from the tag stable')).toHaveTextContent(/tag$/);
+    expect(card.queryByTitle(/^Branch /)).toBeNull();
+  });
+
+  it('does not say that a fresh job gets the tag of the last snapshot', async () => {
+    serve(playbookResource({ 'source-mode': 'fresh' }));
+    vi.mocked(ansiblePlaybooksApi.sourceStatus).mockResolvedValue(source({ 'lfs-pointer-count': 0, 'from-tag': true }) as never);
+    renderPage();
+
+    await waitFor(() => { expect(screen.getByTestId('commit-run-text')).toHaveTextContent('jobs update from Git at start'); });
+    expect(screen.getByTestId('commit-run-text')).not.toHaveTextContent(/tag|stable/);
+    expect(screen.getByTitle('Jobs get the latest version from Git before they run')).toBeInTheDocument();
   });
 
   it.each([

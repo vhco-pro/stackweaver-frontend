@@ -18,7 +18,7 @@ import UsersPage from './Users';
 vi.mock('@/api/client', () => ({
   organizationMembershipsApi: { list: vi.fn(), create: vi.fn(), delete: vi.fn() },
   organizationsApi: { list: vi.fn() },
-  teamsApi: { list: vi.fn(), create: vi.fn(), update: vi.fn(), listMembers: vi.fn() },
+  teamsApi: { list: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn(), listMembers: vi.fn() },
   permissionsApi: { getEffective: vi.fn() },
 }));
 
@@ -51,10 +51,10 @@ const ansibleReaders = {
   'organization-access': { 'read-ansible': true, 'read-ansible-playbooks': true, 'read-ansible-jobs': true },
 } as unknown as Team;
 
-async function openEditor(team = 'owners') {
+async function openTeams(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   const user = userEvent.setup();
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/app/acme/settings/users']}>
         <Routes>
           <Route path="/app/:orgName/settings/users" element={<UsersPage />} />
@@ -63,6 +63,11 @@ async function openEditor(team = 'owners') {
     </QueryClientProvider>,
   );
   await user.click(await screen.findByRole('tab', { name: /Teams/ }));
+  return user;
+}
+
+async function openEditor(team = 'owners', client?: QueryClient) {
+  const user = await openTeams(client);
   await user.click(await screen.findByRole('button', { name: `Edit team ${team}` }));
   await screen.findByRole('dialog');
   return user;
@@ -88,6 +93,21 @@ describe('editing a team', () => {
     expect(sent()['organization-access']).toBeUndefined();
   });
 
+  it.each(['rename', 'delete'])('reads the access lists again after a team %s', async action => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const access = ['team-access', 'workspaces', 'ws-1'];
+    client.setQueryData(access, []);
+    if (action === 'rename') {
+      const user = await openEditor('ansible-readers', client);
+      await user.click(screen.getByRole('button', { name: /^(Save|Update)/ }));
+    } else {
+      const user = await openTeams(client);
+      await user.click(await screen.findByRole('button', { name: 'Delete team ansible-readers' }));
+      await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^Delete/ }));
+    }
+    await waitFor(() => { expect(client.getQueryState(access)?.isInvalidated).toBe(true); });
+  });
+
   it('sends the organization access when the edit changes it', async () => {
     const user = await openEditor();
     await user.click(screen.getByRole('checkbox', { name: /^Manage policies/i }));
@@ -103,6 +123,70 @@ describe('editing a team', () => {
     await user.click(screen.getByRole('button', { name: /^(Save|Update)/ }));
     await waitFor(() => { expect(teamsApi.update).toHaveBeenCalledTimes(1); });
     expect(sent()['organization-access']).toEqual({ 'manage-projects': false, 'read-projects': false });
+  });
+
+  const member = (email: string, ...teams: string[]) =>
+    ({ data: [{ id: 'ou-1', user: { id: 'user-1', email }, teams: teams.map((id) => ({ id, name: id })) }] }) as never;
+
+  it.each([
+    ['belongs to no team', member('owner@example.test')],
+    ['belongs to another team', member('owner@example.test', 'team-1')],
+    ['manages a team of others', member('other@example.test', 'team-2')],
+  ])('does not offer Secret to a team manager who %s', async (_, members) => {
+    vi.mocked(permissionsApi.getEffective).mockResolvedValue({ 'org:manage-teams': true } as EffectivePermissions);
+    vi.mocked(organizationMembershipsApi.list).mockResolvedValue(members);
+    const user = await openEditor('ansible-readers');
+    const visibility = screen.getByRole('combobox', { name: 'Visibility' });
+    expect(visibility).toHaveAccessibleDescription('Making this team secret takes the Access secret teams permission or membership of the team.');
+    await user.click(visibility);
+    expect(await screen.findByRole('option', { name: 'Secret' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it.each([
+    ['a member of the team', { 'org:manage-teams': true }, member('Owner@example.test', 'team-2')],
+    ['someone with the secret teams permission', { 'org:manage-teams': true, 'org:access-secret-teams': true }, member('owner@example.test')],
+  ])('changes the visibility of a team for %s', async (_, permissions, members) => {
+    vi.mocked(permissionsApi.getEffective).mockResolvedValue(permissions as EffectivePermissions);
+    vi.mocked(organizationMembershipsApi.list).mockResolvedValue(members);
+    const user = await openEditor('ansible-readers');
+    const visibility = screen.getByRole('combobox', { name: 'Visibility' });
+    expect(visibility).toHaveTextContent('Organization');
+    await waitFor(() => { expect(visibility).not.toHaveAccessibleDescription(); });
+    await user.click(visibility);
+    await user.click(await screen.findByRole('option', { name: 'Secret' }));
+    await user.click(screen.getByRole('button', { name: /^(Save|Update)/ }));
+    await waitFor(() => { expect(teamsApi.update).toHaveBeenCalledTimes(1); });
+    expect(sent().visibility).toBe('secret');
+  });
+
+  it('raises workspace access when the edit enables project management', async () => {
+    const user = await openEditor('ansible-readers');
+    await user.click(screen.getByRole('radio', { name: 'Manage all projects' }));
+    expect(screen.getByRole('radio', { name: 'Manage all workspaces' })).toBeChecked();
+    await user.click(screen.getByRole('button', { name: /^(Save|Update)/ }));
+    await waitFor(() => { expect(teamsApi.update).toHaveBeenCalledTimes(1); });
+    expect(sent()['organization-access']).toEqual({
+      'manage-projects': true, 'read-projects': false, 'manage-workspaces': true, 'read-workspaces': false,
+    });
+  });
+
+  it.each([false, true])('restores the workspace choice after clearing project management (explicit workspace read: %s)', async (readSelected) => {
+    const user = await openEditor('ansible-readers');
+    if (readSelected) await user.click(screen.getByRole('radio', { name: 'View all workspaces' }));
+    await user.click(screen.getByRole('radio', { name: 'Manage all projects' }));
+    expect(screen.getByRole('radio', { name: 'Manage all workspaces' })).toBeChecked();
+    await user.click(within(screen.getByRole('radiogroup', { name: /project permissions/i })).getByRole('radio', { name: 'None' }));
+    await user.click(screen.getByRole('button', { name: /^(Save|Update)/ }));
+    await waitFor(() => { expect(teamsApi.update).toHaveBeenCalledTimes(1); });
+    expect(sent()['organization-access']).toEqual(readSelected ? { 'manage-workspaces': false, 'read-workspaces': true } : undefined);
+  });
+
+  it('lowers project access when the edit lowers workspace access', async () => {
+    const user = await openEditor('ansible-readers');
+    await user.click(screen.getByRole('radio', { name: 'Manage all workspaces' }));
+    await user.click(screen.getByRole('radio', { name: 'Manage all projects' }));
+    await user.click(screen.getByRole('radio', { name: 'View all workspaces' }));
+    expect(screen.getByRole('radio', { name: 'View all projects' })).toBeChecked();
   });
 
   it('offers no rename or deletion of a system team', async () => {
@@ -241,6 +325,77 @@ describe('creating a team', () => {
     });
     expect(within(dialog).getByRole('button', { name: 'Create Team' })).toBeDisabled();
     expect(within(dialog).getByRole('button', { name: 'Try again' })).toBeInTheDocument();
+  });
+
+  it('locks a permission that another choice includes and says which', async () => {
+    const { user, dialog } = await openCreate({ 'org:manage-teams': true, 'org:manage-organization-access': true });
+    const box = (name: string) => within(dialog).getByRole('checkbox', { name });
+    await user.click(box('Manage Workspaces'));
+    expect(box('Read Workspaces')).toBeChecked();
+    expect(box('Read Workspaces')).toBeDisabled();
+    expect(box('Read Workspaces')).toHaveAccessibleDescription('Included with Manage Workspaces');
+    await user.click(box('Read Workspaces'));
+    expect(box('Manage Workspaces')).toBeChecked();
+
+    await user.click(box('Manage Projects'));
+    for (const included of ['Manage Workspaces', 'Read Projects', 'Read Workspaces']) {
+      expect(box(included)).toBeChecked();
+      expect(box(included)).toBeDisabled();
+      expect(box(included)).toHaveAccessibleDescription('Included with Manage Projects');
+    }
+
+    await user.click(box('Manage Projects'));
+    expect(box('Manage Workspaces')).toBeChecked();
+    expect(box('Manage Workspaces')).toBeEnabled();
+    expect(box('Read Projects')).not.toBeChecked();
+    expect(box('Read Projects')).not.toHaveAccessibleDescription();
+  });
+
+  it.each([
+    ['Manage Workspaces', false, false, true],
+    ['Manage Projects', true, false, true],
+    ['Read Projects', false, true, false],
+  ] as const)('saves %s with only the required workspace grant added', async (choice, manageProjects, readProjects, manageWorkspaces) => {
+    const { user, dialog } = await openCreate({ 'org:manage-teams': true, 'org:manage-organization-access': true });
+    await user.click(within(dialog).getByRole('checkbox', { name: choice }));
+    expect(within(dialog).getByRole('checkbox', { name: 'Read Workspaces' })).toBeChecked();
+    await user.click(within(dialog).getByRole('button', { name: 'Create Team' }));
+    await waitFor(() => { expect(teamsApi.create).toHaveBeenCalledTimes(1); });
+    expect(vi.mocked(teamsApi.create).mock.calls[0][1]['organization-access']).toMatchObject({
+      'manage-projects': manageProjects,
+      'read-projects': readProjects,
+      'manage-workspaces': manageWorkspaces,
+      'read-workspaces': !manageWorkspaces,
+    });
+  });
+
+  it.each([false, true])('saves only remaining permissions after clearing Manage Projects (explicit Read Workspaces: %s)', async (readWorkspacesSelected) => {
+    const { user, dialog } = await openCreate({ 'org:manage-teams': true, 'org:manage-organization-access': true });
+    const readWorkspaces = within(dialog).getByRole('checkbox', { name: 'Read Workspaces' });
+    const manageProjects = within(dialog).getByRole('checkbox', { name: 'Manage Projects' });
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Manage Policies' }));
+    if (readWorkspacesSelected) await user.click(readWorkspaces);
+    const manageWorkspaces = within(dialog).getByRole('checkbox', { name: 'Manage Workspaces' });
+    await user.click(manageProjects);
+    for (const included of [manageWorkspaces, readWorkspaces]) {
+      expect(included).toBeChecked();
+      expect(included).toBeDisabled();
+    }
+    await user.click(manageProjects);
+    expect(manageWorkspaces).not.toBeChecked();
+    expect(manageWorkspaces).toBeEnabled();
+    expect(readWorkspaces).toBeEnabled();
+    if (readWorkspacesSelected) expect(readWorkspaces).toBeChecked();
+    else expect(readWorkspaces).not.toBeChecked();
+    await user.click(within(dialog).getByRole('button', { name: 'Create Team' }));
+    await waitFor(() => { expect(teamsApi.create).toHaveBeenCalledTimes(1); });
+    expect(vi.mocked(teamsApi.create).mock.calls[0][1]['organization-access']).toMatchObject({
+      'manage-policies': true,
+      'manage-projects': false,
+      'manage-workspaces': false,
+      'read-projects': false,
+      'read-workspaces': readWorkspacesSelected,
+    });
   });
 
   it('keeps a choice the user makes', async () => {

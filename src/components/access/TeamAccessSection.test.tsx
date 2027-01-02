@@ -104,6 +104,21 @@ it.each(['workspaces', 'projects'] as const)('uses the entries and patches only 
   expect(within(third.getByRole('radiogroup', { name: 'Runs' })).getByRole('radio', { name: 'Plan' })).toBeChecked();
 });
 
+it.each(['workspaces', 'projects'] as const)('shows custom grants without runs access for %s', async scope => {
+  const grant = scope === 'workspaces'
+    ? { ...workspaceGrant, permissions: { 'workspace-locking': false } }
+    : { ...projectGrant, 'workspace-access': { locking: false } };
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(grants(grant)));
+  show(scope);
+  const table = within(await screen.findByRole('region', { name: 'Granted here' }));
+  await table.findByText('Operations');
+  expect.soft(table.queryByText(/Runs: none/)).toBeVisible();
+  const dialog = within(await openEdit(userEvent.setup()));
+  expect(dialog.getByText('No runs access')).toBeVisible();
+  const runs = within(dialog.getByRole('radiogroup', { name: 'Runs' }));
+  expect(runs.getByRole('radio', { name: 'Read' })).not.toBeChecked();
+});
+
 it.each(['workspaces', 'projects'] as const)('shows a saved custom runs Plan on %s as the offered Plan', async scope => {
   const grant = scope === 'workspaces'
     ? { ...workspaceGrant, permissions: { ...workspaceGrant.permissions, runs: 'plan' } }

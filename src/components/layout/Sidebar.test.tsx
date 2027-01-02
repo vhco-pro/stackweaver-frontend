@@ -74,7 +74,11 @@ describe('Sidebar intent and preserved markup', () => {
       view.unmount();
     }
   });
-  it.each([['/organizations', 'Dashboard', '/dashboard'], ['/app/demo/ansible/inventories', 'Playbooks', '/app/:orgName/ansible/playbooks']])('starts the intended route from %s', (current, label, pattern) => {
+  it.each([
+    ['/organizations', 'Dashboard', '/dashboard'],
+    ['/app/demo/ansible/inventories', 'Playbooks', '/app/:orgName/ansible/playbooks'],
+    ['/app/demo/usage', 'Activity Log', '/app/:orgName/activities'],
+  ])('starts the intended route from %s via %s', (current, label, pattern) => {
     const prefetch = vi.fn(() => Promise.resolve());
     const Destination = Object.assign(() => null, { prefetch, preload: prefetch });
     render(<MemoryRouter initialEntries={[current]}><RoutePreloadProvider routes={[{ path: pattern, element: <Destination /> }]}><Sidebar /></RoutePreloadProvider></MemoryRouter>);

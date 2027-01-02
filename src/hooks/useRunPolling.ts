@@ -2,6 +2,7 @@
 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { runsApi, type LogChunk, type Run } from '@/api/client';
+import { isLostApply } from '@/lib/lostApply';
 import { getRunFromJsonApi } from '@/utils/jsonapi';
 import { isCanceledRunStatus, isFinalRunStatus } from '@/utils/runStatus';
 import type { StoredApplyResource } from '@/components/runs/applyOutputParsing';
@@ -9,6 +10,8 @@ import type { StoredApplyResource } from '@/components/runs/applyOutputParsing';
 const FINAL_DRAIN_MS = 30_000;
 // Allow the server's 90-second diagnostic window to close after cancellation.
 const CANCELED_APPLY_DRAIN_MS = 120_000;
+// The archive sweep waits two minutes and runs once a minute. Allow time for the copy too.
+const LOST_APPLY_DRAIN_MS = 240_000;
 
 function canDrain(finalAt: number | undefined, drainMs = FINAL_DRAIN_MS) {
   return finalAt === undefined || Date.now() - finalAt < drainMs;
@@ -79,7 +82,8 @@ export function useRunPolling({
     },
     enabled: active,
     refetchInterval: (query) => isFinalRunStatus(query.state.data?.status) ? false : pollInterval,
-    refetchOnWindowFocus: false,
+    // A lost apply is the one final run that can go on, when someone re-queues it from another page.
+    refetchOnWindowFocus: (query) => query.state.data && isLostApply(query.state.data) ? 'always' : false,
   });
   const run = runQuery.data;
   const finalAt = isFinalRunStatus(run?.status) ? runQuery.dataUpdatedAt : undefined;
@@ -111,15 +115,18 @@ export function useRunPolling({
   );
   const streamApply = twoPhases && (applying || applied || run.status === 'applying');
   const applyDrainMs = applying && run?.status === 'canceled' ? CANCELED_APPLY_DRAIN_MS : FINAL_DRAIN_MS;
+  const applyLogDrainMs = streamApply && isLostApply(run) ? LOST_APPLY_DRAIN_MS : applyDrainMs;
   const streamOther = !planOperation && run?.status === 'errored';
   const applyLog = useRunLog(
     ['run-apply-log', runId, applyingAt],
     (offset, signal) => streamApply
       ? runsApi.getApplyLogs(runId!, { offset, signal })
       : runsApi.getLogs(runId!, { offset, signal }),
-    active && (streamApply || streamOther), pollInterval, finalAt, applyDrainMs,
+    active && (streamApply || streamOther), pollInterval, finalAt, applyLogDrainMs,
   );
   const applyLogDone = applyLog.data?.done === true;
+  // Observe the last fetch even when it returns no new bytes, so the retry can appear.
+  const applyLogFetching = applyLog.isFetching;
   const applySettled = (applied || finalAt !== undefined) && (!streamApply || applyLogDone);
   const apply = useQuery({
     // Each attempt has its own progress, and a final run starts a fresh result read.
@@ -152,7 +159,7 @@ export function useRunPolling({
   });
 
   const output = plan.data?.output;
-  const applyDrainExpired = !canDrain(finalAt, applyDrainMs);
+  const applyLogDrainExpired = !canDrain(finalAt, applyLogDrainMs);
   return {
     run: run ?? null,
     planOutput: output && !Array.isArray(output) && Object.keys(output).length > 0 ? output : null,
@@ -161,8 +168,8 @@ export function useRunPolling({
     logs: applyLog.data?.text ?? null,
     planLogs: planLog.data?.text ?? null,
     applyState: apply.data?.state ?? null,
-    applyLogComplete: applyLogDone || (applyDrainExpired && !applyLog.isFetching),
-    applyDrainExpired,
+    applyLogComplete: applyLogDone || (applyLogDrainExpired && !applyLogFetching),
+    applyLogDrainExpired,
     runQuery,
     plan,
     planLog,

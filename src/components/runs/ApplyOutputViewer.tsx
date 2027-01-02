@@ -614,11 +614,11 @@ export function ApplyOutputViewer({
             {visibleResources.map(resource => <AppliedResourceCard key={applyRowKey(resource)} resource={resource} />)}
           </div>
         </div>
-      ) : totalResources === 0 && isApplied && (!outputReady ? (
+      ) : totalResources === 0 && ((isApplied || isFailed) && !outputReady ? (
         <p className="py-4 text-sm text-muted-foreground">
           {resourceReadFailed ? 'Apply resource results are unavailable.' : 'Loading apply output...'}
         </p>
-      ) : !resourceReadFailed && (
+      ) : isApplied && !resourceReadFailed && (
         <div className="border rounded-lg p-8 text-center text-muted-foreground">
           <CheckCircle2 className="h-12 w-12 mx-auto mb-3 opacity-50" />
           {refreshedResourceCount > 0 ? (

@@ -1,7 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { apiClient, type RepositoryIdentity } from './client';
-import { parseEffectiveVariablesDocument, parseExtraVarsDocument, parseJobDocument, parseJobEvents } from '@/utils/ansible-jsonapi';
+import { parseEffectiveVariablesDocument, parseExtraVarsDocument, parseInventoryDocument, parseJobDocument, parseJobEvents } from '@/utils/ansible-jsonapi';
 import type { JsonApiResource, JsonApiResponse, JsonApiListResponse } from '@/utils/jsonapi';
 import type { CaptureContentAttributes } from '@/lib/captureContent';
 import type { Placement } from '@/lib/placement';
@@ -97,6 +97,8 @@ export interface AnsibleInventory extends RepositoryIdentity {
   description?: string;
   type: InventoryType;
   variables?: Record<string, unknown>;
+  /** The variables as JSON text with every digit of a number, on the read of one inventory. */
+  readonly variables_text?: string;
   /** What the inventory's syncs set on every host, read-only; undefined from an API without it (#1478). */
   synced_variables?: Record<string, unknown>;
   /** The variables as text, with every digit of a number; undefined from an API without it. */
@@ -686,7 +688,8 @@ export const ansibleInventoriesApi = {
 
   get: (id: string) =>
     apiClient.get<JsonApiResponse<JsonApiResource>>(
-      `/ansible/inventories/${id}`
+      `/ansible/inventories/${id}`,
+      parseInventoryDocument
     ),
 
   create: (organizationName: string, data: { name: string; description?: string; type?: InventoryType; variables?: Record<string, unknown>; vcs_connection_id?: string; vcs_repository?: string; vcs_repository_id?: string; vcs_branch?: string; inventory_path?: string; project_id?: string; source_vars?: string; constructed_limit?: string; constructed_cache_timeout?: number; input_inventory_ids?: string[] }) =>
@@ -733,7 +736,8 @@ export const ansibleInventoriesApi = {
       }
     ),
 
-  update: (id: string, data: Partial<AnsibleInventory> & { input_inventory_ids?: string[] }) =>
+  /** expected_variables are the variables the edit started from: the API answers 409 when the inventory has others by then. */
+  update: (id: string, data: Partial<AnsibleInventory> & { input_inventory_ids?: string[]; expected_variables?: Record<string, unknown> }) =>
     apiClient.patch<JsonApiResponse<JsonApiResource>>(
       `/ansible/inventories/${id}`,
       {
@@ -742,6 +746,8 @@ export const ansibleInventoriesApi = {
           attributes: {
             name: data.name,
             description: data.description,
+            variables: data.variables,
+            'expected-variables': data.expected_variables,
             'vcs-repository': data.vcs_repository,
             'vcs-repository-id': data.vcs_repository_id,
             'vcs-branch': data.vcs_branch,

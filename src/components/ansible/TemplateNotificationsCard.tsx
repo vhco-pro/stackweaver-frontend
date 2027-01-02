@@ -9,7 +9,8 @@ import { GradientButton } from '@/components/ui/gradient-button';
 import { Card } from '@/components/ui/card';
 import { Dialog, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { Field } from '@/components/ui/field';
+import { Field, FieldHint } from '@/components/ui/field';
+import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
@@ -40,6 +41,22 @@ interface TemplateNotificationsCardProps {
 
 type Trigger = 'started' | 'success' | 'failure';
 const TRIGGERS: Trigger[] = ['started', 'success', 'failure'];
+
+function splitMailboxes(value: string) {
+  const mailboxes: string[] = [];
+  let start = 0;
+  let quoted = false;
+  for (const match of value.matchAll(/\\.|"|,/g)) {
+    const [token] = match;
+    if (token === '"') quoted = !quoted;
+    if (token === ',' && !quoted) {
+      mailboxes.push(value.slice(start, match.index));
+      start = match.index + 1;
+    }
+  }
+  mailboxes.push(value.slice(start));
+  return mailboxes.map((mailbox) => mailbox.trim()).filter(Boolean);
+}
 
 /**
  * Notification attachments for a job template (AWX-style), as the job template lab lists them:
@@ -139,7 +156,7 @@ export function TemplateNotificationsCard({ templateId, orgName, canManage, atta
             port: newChannel.port ? Number(newChannel.port) : undefined,
             username: newChannel.username || undefined,
             from: newChannel.from,
-            to: newChannel.to.split(',').map((s) => s.trim()).filter(Boolean),
+            to: splitMailboxes(newChannel.to),
             use_tls: newChannel.useTls,
           }
         : { url: newChannel.url, username: (newChannel.type === 'webhook' && newChannel.username) || undefined };
@@ -302,9 +319,14 @@ export function TemplateNotificationsCard({ templateId, orgName, canManage, atta
                       <Field size="sm" label="Port (default 587)">
                         <Input type="number" value={newChannel.port} onChange={(e) => { setNewChannel({ ...newChannel, port: e.target.value }); }} placeholder="587" />
                       </Field>
-                      <div className="col-span-2 flex items-center gap-2">
-                        <Switch id={tlsFieldId} checked={newChannel.useTls} onCheckedChange={(useTls) => { setNewChannel({ ...newChannel, useTls }); }} />
-                        <label htmlFor={tlsFieldId} className={textScale.label}>Use STARTTLS</label>
+                      <div className="col-span-2 space-y-1">
+                        <div className="flex items-center gap-2">
+                          <Switch id={tlsFieldId} aria-describedby={`${tlsFieldId}-hint`} checked={newChannel.useTls} onCheckedChange={(useTls) => { setNewChannel({ ...newChannel, useTls }); }} />
+                          <Label htmlFor={tlsFieldId} variant="choice">Require STARTTLS</Label>
+                        </div>
+                        <FieldHint id={`${tlsFieldId}-hint`} size="sm">
+                          Required with an SMTP username on a remote relay. When off, SMTP uses an unencrypted connection.
+                        </FieldHint>
                       </div>
                     </>
                   )}

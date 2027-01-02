@@ -9,12 +9,14 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { runImagesApi, type RunImage } from '@/api/runPlacement';
+import { permissionsApi } from '@/api/client';
 import { ansibleCredentialsApi } from '@/api/ansible';
 import RunImages from './RunImages';
 
 vi.mock('@/api/runPlacement', () => ({
   runImagesApi: { list: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() },
 }));
+vi.mock('@/api/client', () => ({ permissionsApi: { getEffective: vi.fn() } }));
 vi.mock('@/api/ansible', () => ({ ansibleCredentialsApi: { list: vi.fn() } }));
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
@@ -46,6 +48,7 @@ beforeAll(() => {
 describe('Run Images', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(permissionsApi.getEffective).mockResolvedValue({ 'org:manage-agent-pools': true } as Awaited<ReturnType<typeof permissionsApi.getEffective>>);
     vi.mocked(runImagesApi.list).mockResolvedValue([image]);
     vi.mocked(runImagesApi.create).mockResolvedValue({ ...image, id: 'ri-2', name: 'awx-ee', kind: 'ansible' });
     vi.mocked(ansibleCredentialsApi.list).mockResolvedValue({
@@ -61,6 +64,18 @@ describe('Run Images', () => {
     expect(within(row).getByText('Pinned')).toBeInTheDocument();
     expect(within(row).getByText('ghcr.io/acme/tofu-aws:1.9@sha256:abc')).toBeInTheDocument();
     await waitFor(() => { expect(row).toHaveTextContent('Pulled with ghcr-pull'); });
+  });
+
+  it.each([{ images: [] }, { images: [image] }])('keeps Run Images read-only without Manage Agent Pools (%j)', async ({ images }) => {
+    vi.mocked(permissionsApi.getEffective).mockResolvedValue({ 'org:manage-agent-pools': false } as Awaited<ReturnType<typeof permissionsApi.getEffective>>);
+    vi.mocked(runImagesApi.list).mockResolvedValue(images);
+    renderPage();
+
+    if (images.length) expect(await screen.findByText(image.name)).toBeVisible();
+    else expect(await screen.findByText('No run images yet')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Add run image' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Delete run image/ })).not.toBeInTheDocument();
   });
 
   it('creates an Ansible image pulled without a credential', async () => {

@@ -39,7 +39,8 @@ export function isMissingPlaybookSnapshot(err: unknown): err is Error & { code: 
  * snapshot comes first and can be read during a provider outage. A playbook without a snapshot
  * answers 404 and the file is read live at the branch head. An API without the snapshot-file route
  * answers 404 with no error document, and the file is read live at `cached_commit`, else at the
- * branch head. If storage lost a published snapshot, the page shows the API's sync guidance.
+ * branch head. A published snapshot that cannot be read or is too large to
+ * show is reported with the API's reason, never replaced by the branch head.
  * A busy API is asked again a few times to give it time to return the same file that jobs run.
  */
 export function usePlaybookFile(playbook: AnsiblePlaybook | null) {
@@ -51,20 +52,19 @@ export function usePlaybookFile(playbook: AnsiblePlaybook | null) {
     ],
     queryFn: async (): Promise<PlaybookFileView> => {
       const pb = playbook!;
-      let snapshotProblem = '';
       let withoutRoute = false;
       try {
         const res = await ansiblePlaybooksApi.snapshotFile(pb.id);
         const file = res.meta?.['snapshot-file'];
         if (file) return { content: file.content, source: 'snapshot', commit: file.commit };
       } catch (err: unknown) {
-        if (snapshotBusy(err) || isMissingPlaybookSnapshot(err)) throw err;
+        // Only a 404 means that there is no snapshot. Any other failure is of the one jobs run.
+        if (statusOf(err) !== 404) throw err;
         withoutRoute = routeAbsent(err);
-        if (statusOf(err) !== 404) snapshotProblem = err instanceof Error ? err.message : 'the snapshot could not be read';
       }
       const [owner, repo] = currentRepository(pb).split('/');
       if (!pb.vcs_connection_id || !owner || !repo) {
-        throw new Error(snapshotProblem || 'this playbook has no snapshot and is not connected to version control');
+        throw new Error('this playbook has no snapshot and is not connected to version control');
       }
       const branch = pb.vcs_branch || 'main';
       const commit = withoutRoute ? pb.cached_commit : undefined;

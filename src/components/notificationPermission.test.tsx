@@ -14,7 +14,7 @@ import { NotificationBell } from '@/components/NotificationBell';
 // error otherwise), so the SPA asks only when the user opens the notification bell
 // (docs/internal/bug-reports/frontend/notification-permission-requested-without-user-action.md).
 
-vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ session: { user: { name: 'Reader' } } }) }));
+vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ session: { user: { id: 'u-1', name: 'Reader' } } }) }));
 vi.mock('@/api/client', () => ({
   activitiesApi: { getRecent: vi.fn(() => Promise.resolve({ data: [] })) },
 }));

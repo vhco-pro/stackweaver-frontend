@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   getLogs: vi.fn(),
   status: { value: 'planning' },
   operation: { value: 'plan-only' },
+  errorMessage: { value: '' },
   applyingAt: { value: '2026-12-27T09:05:00Z' },
 }));
 
@@ -63,10 +64,11 @@ describe('useRunPolling', () => {
     vi.useFakeTimers();
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     mocks.status.value = 'planning';
+    mocks.errorMessage.value = '';
     mocks.operation.value = 'plan-only';
     mocks.applyingAt.value = '2026-12-27T09:05:00Z';
     mocks.get.mockImplementation((id: string) =>
-      Promise.resolve({ data: { id, status: mocks.status.value } }));
+      Promise.resolve({ data: { id, status: mocks.status.value, error_message: mocks.errorMessage.value } }));
     mocks.getPlanLogs.mockResolvedValue({ bytes: 0, text: '', done: false });
     mocks.getPlan.mockResolvedValue({ output: {}, protectedPlan: false, canReadValues: false });
   });
@@ -236,6 +238,51 @@ describe('useRunPolling', () => {
     await act(async () => { await vi.advanceTimersByTimeAsync(4000); });
     expect(mocks.getApplyLogs).toHaveBeenCalledTimes(reads);
   });
+  it('reads a lost apply log from its byte cursor after the archive sweep', async () => {
+    mocks.operation.value = 'plan-and-apply';
+    mocks.status.value = 'applying';
+    mocks.get.mockImplementation((id: string) => Promise.resolve({ data: {
+      id, status: mocks.status.value, error_message: mocks.status.value === 'errored' ? 'launcher lost during apply' : undefined,
+    } }));
+    mocks.getApply.mockResolvedValue({});
+    mocks.getApplyLogs.mockResolvedValueOnce({ bytes: 5, text: 'head\n', done: false })
+      .mockResolvedValue({ bytes: 0, text: '', done: false });
+    const { result } = renderHook(() => useRunPolling({ runId: 'run-1' }), { wrapper });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(result.current.logs).toBe('head\n');
+
+    mocks.status.value = 'errored';
+    await act(async () => { await vi.advanceTimersByTimeAsync(174_000); });
+    expect(result.current.applyLogComplete).toBe(false);
+    mocks.getApplyLogs.mockResolvedValue({ bytes: 16, text: 'LAST_DIAGNOSTIC\n', done: true });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+
+    expect(result.current.logs).toBe('head\nLAST_DIAGNOSTIC\n');
+    expect(result.current.applyLogComplete).toBe(true);
+    expect(mocks.getApplyLogs).toHaveBeenLastCalledWith('run-1', { offset: 5, signal: expect.any(AbortSignal) });
+  });
+
+  it('lets the viewer retry the same cursor when a lost apply log stops polling', async () => {
+    mocks.operation.value = 'plan-and-apply';
+    mocks.get.mockResolvedValue({ data: { id: 'run-1', status: 'errored', error_message: 'launcher lost during apply' } });
+    mocks.getApply.mockResolvedValue({});
+    mocks.getApplyLogs.mockResolvedValueOnce({ bytes: 5, text: 'head\n', done: false })
+      .mockResolvedValue({ bytes: 0, text: '', done: false });
+    const { result } = renderHook(() => useRunPolling({ runId: 'run-1' }), { wrapper });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(result.current.logs).toBe('head\n');
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(242_000); });
+    expect(result.current.applyLogDrainExpired).toBe(true);
+    expect(result.current.applyLog.data?.done).toBe(false);
+
+    mocks.getApplyLogs.mockResolvedValue({ bytes: 16, text: 'LAST_DIAGNOSTIC\n', done: true });
+    await act(async () => { await result.current.applyLog.refetch(); });
+    await flush();
+    expect(result.current.logs).toBe('head\nLAST_DIAGNOSTIC\n');
+    expect(mocks.getApplyLogs).toHaveBeenLastCalledWith('run-1', { offset: 5, signal: expect.any(AbortSignal) });
+  });
+
   it('drains multiple tails after the run becomes final', async () => {
     mocks.status.value = 'planned_and_finished';
     mocks.getPlanLogs
@@ -326,6 +373,33 @@ describe('useRunPolling', () => {
     expect(result.current.planOutput).toEqual({ 'resource-additions': 1 });
     expect(mocks.getPlan).toHaveBeenCalledTimes(1);
     expect(mocks.getApplyLogs.mock.lastCall?.[1].offset).toBe(0);
+  });
+
+  it('finds an apply that another tab re-queued when the window gets the focus', async () => {
+    mocks.operation.value = 'plan-and-apply';
+    mocks.status.value = 'errored';
+    mocks.errorMessage.value = 'launcher lost during apply';
+    mocks.getApplyLogs.mockResolvedValue({ bytes: 9, text: 'lost log', done: true });
+    const { result } = renderHook(() => useRunPolling({ runId: 'run-1', pollInterval: 2000 }), { wrapper });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+    expect(result.current.run?.status).toBe('errored');
+
+    const focus = async () => {
+      await act(async () => {
+        window.dispatchEvent(new Event('visibilitychange'));
+        await vi.advanceTimersByTimeAsync(10);
+      });
+    };
+    mocks.status.value = 'applying';
+    await focus();
+    expect(result.current.run?.status).toBe('applying');
+
+    mocks.status.value = 'errored';
+    mocks.errorMessage.value = 'exit status 1';
+    await act(async () => { await vi.advanceTimersByTimeAsync(2100); });
+    const reads = mocks.get.mock.calls.length;
+    await focus();
+    expect(mocks.get).toHaveBeenCalledTimes(reads);
   });
 
   it('aborts an in-flight log read when the page moves to another run', async () => {

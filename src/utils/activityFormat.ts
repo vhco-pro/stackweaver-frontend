@@ -13,9 +13,8 @@ export interface ActivityAttributes {
 
 /**
  * One-line description of an activity, for feeds that render a single sentence per row (the
- * dashboard's Recent Activity card and the Activity Log page). Behaviour is verbatim from the two
- * copies it replaces; {@link formatActivityNotification} stays separate because a toast needs a
- * title, a body, and a severity rather than one line.
+ * dashboard's Recent Activity card and the Activity Log page). Notification toasts use
+ * {@link formatActivityNotification} for their title, body and severity.
  */
 export function formatActivityDescription(attrs: ActivityAttributes): string {
   const details = attrs.details || {};
@@ -30,6 +29,12 @@ export function formatActivityDescription(attrs: ActivityAttributes): string {
       return `Updated ${resourceType}${named}`;
     case 'delete':
       return `Deleted ${resourceType}${named}`;
+    case 'team_sync.membership_removed':
+      return 'Team membership removed by SSO sync';
+    case 'team_sync.org_membership_removed':
+      return 'Organization membership removed by SSO sync';
+    case 'state.recovered':
+      return 'Recovered state version';
     case 'run_plan':
     case 'run_apply':
     case 'run_destroy': {

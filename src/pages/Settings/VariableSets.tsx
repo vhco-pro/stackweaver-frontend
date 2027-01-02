@@ -315,12 +315,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
       // Always reload to get the full set with variables
       refreshAfterWrite();
       
-      setCreateDialogOpen(false);
-      setVariableSetForm(emptyForm);
-      setInitialVariables([]);
-      setShowSelectedProjects(false);
-      setShowSelectedWorkspaces(false);
-      setVariableForm({ key: '', value: '', sensitive: false, hcl: false, encrypted: false, category: 'terraform', description: '' });
+      closeCreate();
     } catch (err: unknown) {
       const errorMessage = err && typeof err === 'object' && 'message' in err
         ? String((err).message)
@@ -331,6 +326,16 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
     }
   };
 
+  // Every way out of the create dialog drops its draft, so that the next set starts empty.
+  const closeCreate = () => {
+    setCreateDialogOpen(false);
+    setVariableSetForm(emptyForm);
+    setInitialVariables([]);
+    setVariableForm({ key: '', value: '', sensitive: false, hcl: false, encrypted: false, category: 'terraform', description: '' });
+    setShowSelectedProjects(false);
+    setShowSelectedWorkspaces(false);
+  };
+
   const handleAddInitialVariable = () => {
     // An empty value is allowed (#674); only the key is required.
     if (!variableForm.key.trim()) {
@@ -339,7 +344,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
     }
 
     // Check for duplicate keys in initial variables
-    if (initialVariables.some(v => v.key.trim().toLowerCase() === variableForm.key.trim().toLowerCase())) {
+    if (initialVariables.some(v => v.key.trim() === variableForm.key.trim())) {
       toast.error(`A variable with the key '${variableForm.key.trim()}' has already been added. Variable keys must be unique within a variable set.`);
       return;
     }
@@ -492,7 +497,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
     }
 
     // Check for duplicate keys in existing variables
-    if (selectedVariableSet.variables?.some(v => v.key.trim().toLowerCase() === variableForm.key.trim().toLowerCase())) {
+    if (selectedVariableSet.variables?.some(v => v.key.trim() === variableForm.key.trim())) {
       toast.error(`A variable with the key '${variableForm.key.trim()}' already exists in this variable set. Variable keys must be unique within a variable set.`);
       return;
     }
@@ -726,15 +731,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
 
       {/* Create Variable Set Dialog */}
       <Dialog open={createDialogOpen} onOpenChange={(open) => {
-        if (creating) return;
-        setCreateDialogOpen(open);
-        if (!open) {
-          setVariableSetForm(emptyForm);
-          setInitialVariables([]);
-          setVariableForm({ key: '', value: '', sensitive: false, hcl: false, encrypted: false, category: 'terraform', description: '' });
-          setShowSelectedProjects(false);
-          setShowSelectedWorkspaces(false);
-        }
+        if (!open && !creating) closeCreate();
       }}>
         <PageDialogContent hideCloseButton={creating} className="max-w-4xl max-h-[90vh] overflow-y-auto">
           <form onSubmit={(e) => { void handleCreateVariableSet(e); }}>
@@ -1213,7 +1210,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
               <Button
                 type="button"
                 variant="outline"
-                onClick={() => setCreateDialogOpen(false)}
+                onClick={closeCreate}
                 disabled={creating}
               >
                 Cancel

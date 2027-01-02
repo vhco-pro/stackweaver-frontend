@@ -38,9 +38,10 @@ vi.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ canExecuteJo
 
 // The run viewer draws the events; these tests are about the page, and which slices it hands over.
 vi.mock('./run-viewer/RunView', () => ({
-  RunView: ({ events, isError, siblingSlices }: { events: unknown[]; isError: boolean; siblingSlices?: { jobId: string; events: unknown[] }[] }) => (
+  RunView: ({ events, isError, siblingSlices, rawOutput, onCopyOutput }: { events: unknown[]; isError: boolean; siblingSlices?: { jobId: string; events: unknown[] }[]; rawOutput?: string; onCopyOutput?: () => void }) => (
     <>
       {isError && <p>the run view shows an error</p>}
+      {rawOutput && <button type="button" onClick={onCopyOutput}>Copy the job's raw output</button>}
       <output data-testid="own-events">{events.length}</output>
       <output data-testid="sibling-slices">{siblingSlices?.map((s) => s.jobId).join(',')}</output>
       <output data-testid="sibling-events">{siblingSlices?.map((s) => s.events.length).join(',')}</output>
@@ -927,7 +928,9 @@ describe('JobDetail events', () => {
 });
 
 describe('JobDetail polling', () => {
-  const event = (counter: number, stdout = '') => ({ id: `ev-${counter}`, type: 'ansible-job-events', attributes: { counter, stdout } });
+  const event = (counter: number, stdout = '', stderr = '', eventType = '') => ({
+    id: `ev-${counter}`, type: 'ansible-job-events', attributes: { counter, stdout, stderr, 'event-type': eventType },
+  });
   const job = (id: string, attributes: Record<string, unknown>) => ({ ...jobResource([]), id, attributes: { ...jobResource([]).attributes, ...attributes } });
 
   beforeEach(() => { vi.useFakeTimers({ shouldAdvanceTime: true }); });
@@ -964,6 +967,28 @@ describe('JobDetail polling', () => {
     const before = vi.mocked(ansibleJobsApi.getEvents).mock.calls.length;
     await act(() => vi.advanceTimersByTimeAsync(15_000));
     expect(ansibleJobsApi.getEvents).toHaveBeenCalledTimes(before);
+  });
+
+  it('copies each stdout and stderr line on its own line across polls', async () => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    const diagnostic = 'ERROR! could not resolve\n';
+    const logs = [event(1, 'Starting Galaxy\n'), event(2, '', '[WARNING]: a', 'runner_stderr')];
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: job('job-1', { status: 'running' }) });
+    vi.mocked(ansibleJobsApi.getEvents).mockImplementation((_id, opts) => Promise.resolve({
+      data: logs.filter((row) => row.attributes.counter > (opts?.after ?? 0)),
+    }));
+    renderPage();
+    await screen.findByRole('button', { name: "Copy the job's raw output" });
+    logs.push(
+      event(3, '', '[WARNING]: b', 'runner_stderr'),
+      event(4, '', diagnostic, 'galaxy_install_failed'),
+      event(5, 'one', '', 'runner_output'),
+      event(6, 'two', '', 'runner_output'),
+    );
+    await act(() => vi.advanceTimersByTimeAsync(3100));
+
+    await user.click(screen.getByRole('button', { name: "Copy the job's raw output" }));
+    expect(await navigator.clipboard.readText()).toBe('Starting Galaxy\n[WARNING]: a\n[WARNING]: b\n' + diagnostic + 'one\ntwo\n');
   });
 
   it('keeps reading a canceled job until its launcher reports the end', async () => {
@@ -1109,6 +1134,37 @@ describe('JobDetail polling', () => {
     const reads = vi.mocked(ansibleJobsApi.getEvents).mock.calls.filter(([jobId]) => jobId === id).length;
     await act(() => vi.advanceTimersByTimeAsync(10_000));
     expect(vi.mocked(ansibleJobsApi.getEvents).mock.calls.filter(([jobId]) => jobId === id)).toHaveLength(reads);
+  });
+
+  it('replaces full events with summaries when an open job grows past 5,000 events', async () => {
+    let count = 1;
+    vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: job('job-1', { status: 'running' }) });
+    vi.mocked(ansibleJobsApi.getEvents).mockImplementation((_id, opts) => {
+      const size = opts?.pageSize ?? 2000;
+      const page = opts?.page ?? 1;
+      const pages = Math.ceil(count / size);
+      const from = opts?.after ?? (page - 1) * size;
+      return Promise.resolve({
+        data: Array.from({ length: Math.min(size, count - from) }, (_, index) =>
+          event(from + index + 1, opts?.summary ? '' : 'runner output\n')),
+        ...(opts?.after === undefined ? { meta: { pagination: {
+          'current-page': page, 'page-size': size, 'prev-page': page > 1 ? page - 1 : null,
+          'next-page': page < pages ? page + 1 : null, 'total-count': count, 'total-pages': pages,
+        } } } : {}),
+      });
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    renderPage(client);
+    await screen.findByRole('button', { name: "Copy the job's raw output" });
+
+    count = 5001;
+    await act(() => vi.advanceTimersByTimeAsync(10_000));
+
+    expect(screen.getByTestId('own-events')).toHaveTextContent(/^5001$/);
+    expect(screen.queryByRole('button', { name: "Copy the job's raw output" })).not.toBeInTheDocument();
+    const cache = client.getQueryData<{ summary: boolean; events: unknown[] }>(['jobEvents', 'job-1']);
+    expect(cache?.summary).toBe(true);
+    expect(cache?.events[0]).toMatchObject({ counter: 1, stdout: '' });
   });
 
   it('checks the output size again when the last read had no events', async () => {

@@ -17,7 +17,7 @@ import {
   ansibleSchedulesApi,
   ansibleWorkflowsApi,
 } from './ansible';
-import { getAnsibleCredentialFromJsonApi } from '../utils/ansible-jsonapi';
+import { getAnsibleCredentialFromJsonApi, getAnsibleInventoryFromJsonApi } from '../utils/ansible-jsonapi';
 import { changedExtraVars, parseExtraVars } from '../components/ansible/launch-prompts';
 
 
@@ -604,6 +604,18 @@ describe('ansibleAdHocApi.runCommand', () => {
 
 describe('Ansible inventory repository update', () => {
   afterEach(() => vi.unstubAllGlobals());
+
+  it('sends the variables with every digit of a number', async () => {
+    const sent = captureRequest();
+    await ansibleInventoriesApi.update('inv-1', { variables: parseExtraVars('{"account":9007199254740993}') });
+    expect(sent().rawBody).toBe('{"data":{"type":"ansible-inventories","attributes":{"variables":{"account":9007199254740993}}}}');
+  });
+
+  it('reads the variables as text with every digit of a number', async () => {
+    captureRequest('{"data":{"id":"inv-1","type":"ansible-inventories","attributes":{"variables":{"account":9007199254740993}}}}', { status: 200 });
+    const { data } = await ansibleInventoriesApi.get('inv-1');
+    expect(getAnsibleInventoryFromJsonApi(data).variables_text).toBe('{\n  "account": 9007199254740993\n}');
+  });
 
   it('sends the selected repository identity and connection', async () => {
     const sent = captureRequest();

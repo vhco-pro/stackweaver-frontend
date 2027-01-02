@@ -7,6 +7,7 @@ import { Building2, GitPullRequest, KeyRound, Loader2, Save, ShieldCheck, Trash2
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Page } from '@/components/layout/Page';
+import { ReadError } from '@/components/layout/ReadError';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { usePermissions } from '@/hooks/usePermissions';
 import { Input } from '@/components/ui/input';
@@ -27,8 +28,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import { organizationsApi, terraformVersionsApi, type Organization } from '@/api/client';
-import { compareVersionsDesc } from '@/lib/semver';
+import { organizationsApi, type Organization } from '@/api/client';
+import { useTofuVersionCatalogue } from '@/hooks/useTofuVersionCatalogue';
 import { RecentlyDeleted } from '@/components/settings/RecentlyDeleted';
 import { OrgRegistryStorage } from '@/components/settings/OrgRegistryStorage';
 import { storageQuery } from '@/lib/storageQueries';
@@ -99,24 +100,8 @@ export default function OrganizationSettings() {
   // The API lets only an owner change these settings.
   const { isOrganizationOwner: isOwner, loading: permissionsLoading, canManageProjects, canManageWorkspaces } = usePermissions(orgName);
 
-  // The versions a workspace may run: the open list (enabled versions), without the deprecated
-  // ones, newest first, and the installation default the list's meta names (#1069, D4). Any member
-  // may read it, so an owner needs no platform access to choose.
-  const { data: catalogue } = useQuery({
-    queryKey: ['enabledTofuVersions'],
-    queryFn: async () => {
-      const res = await terraformVersionsApi.listEnabled();
-      return {
-        versions: (res.data ?? [])
-          .filter((v) => v.attributes.enabled && !v.attributes.deprecated)
-          .map((v) => v.attributes.version)
-          .sort(compareVersionsDesc),
-        installationDefault: res.meta?.['installation-default-version'] ?? '',
-      };
-    },
-  });
-  const tofuVersions = catalogue?.versions ?? [];
-  const installationDefault = catalogue?.installationDefault ?? '';
+  const catalogue = useTofuVersionCatalogue();
+  const { versions: tofuVersions, installationDefault } = catalogue;
 
   // Sync the editable general fields from server data when it changes (adjust-state-during-render).
   const dataKey = org ? `${org.name}:${org.email ?? ''}:${org.collaborator_auth_policy ?? ''}` : 'none';
@@ -326,6 +311,8 @@ export default function OrganizationSettings() {
                 workspace runs the installation's engine; any other version is downloaded once per organization and
                 then served from the organization's cache.
               </FieldHint>
+              {catalogue.isPending && <FieldHint>Reading the OpenTofu versions.</FieldHint>}
+              {catalogue.failed && <ReadError message="The OpenTofu versions could not be read." retry={catalogue.retry} fetching={catalogue.isFetching} />}
             </div>
             <div className="flex items-center gap-2">
               {savingFlag === 'default-terraform-version' && (

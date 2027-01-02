@@ -258,6 +258,9 @@ interface LaunchValues {
   extra_vars?: string;
 }
 type LaunchValueKey = keyof LaunchValues;
+/** What the browser can find wrong with a typed value. Each keeps the form from saving. */
+const INVALID_INPUT = ['customError', 'badInput', 'valueMissing', 'rangeUnderflow', 'rangeOverflow', 'stepMismatch'] as const;
+
 const LAUNCH_VALUE_KEYS: LaunchValueKey[] = ['limit', 'tags', 'skip_tags', 'extra_vars'];
 /** Where the API points at a refused launch value or a refused limit on a late occurrence. */
 const REFUSAL_PLACES: Record<string, FieldKey> = {
@@ -568,7 +571,7 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
       }
     }
     for (const input of fields.current?.querySelectorAll('input') ?? []) {
-      if (input.disabled || !(input.validity.customError || input.validity.badInput || input.validity.valueMissing)) continue;
+      if (input.disabled || !INVALID_INPUT.some(reason => input.validity[reason])) continue;
       const key = input.id === idOf('start') ? 'window' : input.id === idOf('end') ? 'windowEnd' : 'cron';
       next[key] ??= input.validationMessage;
     }
@@ -725,7 +728,7 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
               {builder.mode === 'minutes' && (
                 <div className={cn('flex flex-wrap items-center gap-2.5', textScale.control)}>
                   <span>Every</span>
-                  <span className="block w-20"><Input aria-label="Minutes between runs" type="number" min={2} max={59} value={builder.minutes} onChange={(e) => { setB({ minutes: Number(e.target.value) }); }} /></span>
+                  <span className="block w-20"><Input aria-label="Minutes between runs" type="number" min={1} max={59} value={builder.minutes} onChange={(e) => { setB({ minutes: Number(e.target.value) }); }} /></span>
                   <span>minutes</span>
                 </div>
               )}

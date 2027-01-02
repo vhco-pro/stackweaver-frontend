@@ -68,6 +68,8 @@ export interface SourceStatus {
   checked_at?: string;
   /** The submodules and Git LFS pointers of the published snapshot, null when there are none. */
   content?: CaptureContent | null;
+  /** The published snapshot was captured from a tag with the configured branch name. */
+  from_tag?: boolean;
 }
 
 export type BannerCase =

@@ -56,6 +56,7 @@
   {"path": "/app/:orgName/registry/providers","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout"},{"name": "ProviderList"}]},
   {"path": "/app/:orgName/registry/providers/:registryName/:namespace/:providerName","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout"},{"name": "ProviderPublish"}]},
   {"path": "/app/:orgName/usage","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout"},{"name": "Usage"}]},
+  {"path": "/app/:orgName/activities","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout"},{"name": "Activities"}]},
   {"path": "/app/:orgName/settings","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout","width": "wide"},{"name": "Settings"}]},
   {"path": "/app/:orgName/settings/variable-sets","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout"},{"name": "VariableSets"}]},
   {"path": "/app/:orgName/settings/vcs-connections","wrappers": [{"name": "ProtectedRoute"},{"name": "OrganizationGuard"},{"name": "Layout"},{"name": "VCSConnections"}]},

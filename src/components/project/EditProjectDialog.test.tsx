@@ -8,7 +8,7 @@ import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { agentPoolsApi, projectsApi, platformSettingsApi, type PlatformSettings, type Project } from '@/api/client';
+import { agentPoolsApi, projectsApi, platformSettingsApi, terraformVersionsApi, type PlatformSettings, type Project } from '@/api/client';
 import { toast } from '@/lib/toast';
 import { EditProjectDialog } from './EditProjectDialog';
 
@@ -17,6 +17,7 @@ vi.mock('@/api/client', () => ({
   organizationsApi: { get: vi.fn().mockResolvedValue({ provider_lock_mode: 'readonly' }) },
   agentPoolsApi: { list: vi.fn() },
   projectsApi: { update: vi.fn() },
+  terraformVersionsApi: { listEnabled: vi.fn() },
 }));
 vi.mock('@/api/runPlacement', () => ({
   runImagesApi: { list: vi.fn().mockResolvedValue([]) },
@@ -45,6 +46,52 @@ describe('EditProjectDialog', () => {
     vi.clearAllMocks();
     vi.mocked(agentPoolsApi.list).mockResolvedValue({ data: [], meta: { pagination: { 'current-page': 1, 'page-size': 20, 'total-count': 0, 'prev-page': null, 'next-page': null, 'total-pages': 1 } } });
     vi.mocked(projectsApi.update).mockResolvedValue(project);
+    vi.mocked(terraformVersionsApi.listEnabled).mockResolvedValue({
+      data: ['1.9.0', '1.10.0'].map(version => ({ id: version, type: 'terraform-versions', attributes: { version, enabled: true } })),
+    } as Awaited<ReturnType<typeof terraformVersionsApi.listEnabled>>);
+  });
+
+  function openWith(saved: Project) {
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><EditProjectDialog open onOpenChange={vi.fn()} orgName="acme" project={saved} onUpdated={vi.fn()} /></QueryClientProvider>);
+    return { user, version: screen.getByRole('combobox', { name: 'OpenTofu version' }) };
+  }
+
+  it('sets the OpenTofu version the workspaces inherit', async () => {
+    const { user, version } = openWith(project);
+    expect(version).toHaveTextContent('Inherit from the organization');
+    await user.click(version);
+    await user.click(await screen.findByRole('option', { name: '1.10.0' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => { expect(projectsApi.update).toHaveBeenCalledWith(project.id, expect.objectContaining({ tofu_version: '1.10.0' })); });
+  });
+
+  it('says that the versions could not be read, saves another edit, and reads them again', async () => {
+    vi.mocked(terraformVersionsApi.listEnabled).mockRejectedValueOnce(new Error('unavailable'));
+    const { user, version } = openWith({ ...project, default_agent_pool_id: 'pool-1' });
+    expect(await screen.findByRole('alert')).toHaveTextContent('The OpenTofu versions could not be read.');
+    await user.type(screen.getByLabelText('Description'), '!');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => { expect(projectsApi.update).toHaveBeenCalledWith(project.id, expect.objectContaining({ description: 'Shared infra!' })); });
+
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => { expect(screen.queryByRole('alert')).toBeNull(); });
+    await user.click(version);
+    expect(await screen.findByRole('option', { name: '1.10.0' })).toBeInTheDocument();
+  });
+
+  it('keeps a version the catalogue no longer offers until it is changed, and clears it', async () => {
+    const { user, version } = openWith({ ...project, tofu_version: '1.6.2' });
+    expect(version).toHaveTextContent('1.6.2');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => { expect(projectsApi.update).toHaveBeenCalledTimes(1); });
+    expect(vi.mocked(projectsApi.update).mock.calls[0][1]).not.toHaveProperty('tofu_version');
+
+    await user.click(version);
+    await user.click(await screen.findByRole('option', { name: 'Inherit from the organization' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => { expect(projectsApi.update).toHaveBeenLastCalledWith(project.id, expect.objectContaining({ tofu_version: '' })); });
   });
 
   it('shows when the organization decides the lock mode', async () => {

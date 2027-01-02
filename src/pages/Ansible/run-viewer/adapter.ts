@@ -25,7 +25,7 @@ import type {
   StreamLine,
   TaskMeta,
 } from './model';
-import { shortPath } from './status';
+import { shortPath, stripAnsi } from './status';
 
 const RESULT_EVENT_PREFIX = 'v2_runner_on_';
 
@@ -100,12 +100,20 @@ function recapMessage(stats: Record<string, RecapStats>): string {
     .join('\n');
 }
 
-/** Text for a line the adapter could not classify - runner output, verbatim. */
+/** Recorded output in the same order as the job output endpoint. */
+export function eventOutput(event: AnsibleJobEvent): string {
+  let output = '';
+  for (const part of [event.stdout, event.stderr]) {
+    if (!part) continue;
+    output += part.endsWith('\n') ? part : part + '\n';
+  }
+  return output;
+}
+
+/** Text for a line the adapter could not classify. */
 function rawMessage(event: AnsibleJobEvent, data: Record<string, unknown>): string {
-  const stdout = event.stdout?.trim();
-  if (stdout) return stdout;
-  const stderr = event.stderr?.trim();
-  if (stderr) return stderr;
+  const output = stripAnsi(eventOutput(event)).trim();
+  if (output) return output;
   if (Object.keys(data).length > 0) {
     try {
       return JSON.stringify(data);
@@ -253,7 +261,7 @@ export function buildRunModel(events: AnsibleJobEvent[]): RunModel {
             kind: 'result',
             label: lead.status,
             host: lead.host,
-            message: summarizeResult(lead.result, lead.status),
+            message: stripAnsi(summarizeResult(lead.result, lead.status)),
             status: lead.status,
             taskId: task.id,
           });

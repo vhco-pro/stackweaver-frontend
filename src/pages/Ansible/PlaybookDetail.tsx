@@ -298,7 +298,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
           ? {
               branch: s.branch, snapshot_commit: s['snapshot-commit'], head_commit: s['head-commit'],
               ahead_by: s['ahead-by'], behind_by: s['behind-by'], state: s.state, reason: s.reason,
-              content: captureContentOf(s),
+              content: captureContentOf(s), from_tag: s['from-tag'],
             }
           : null;
       } catch (err: unknown) {
@@ -649,7 +649,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
           />
         )}
 
-        <SourceCard playbook={playbook} syncing={syncing} snapshotMissing={snapshotError !== null} content={sourceStatus?.content}
+        <SourceCard playbook={playbook} syncing={syncing} snapshotMissing={snapshotError !== null} content={sourceStatus?.content} fromTag={sourceStatus?.from_tag}
           organization={selectedOrg} onChooseRepository={() => { openEditDialog(true); }} />
 
         {(templates.length > 0 || jobs.length > 0) && (

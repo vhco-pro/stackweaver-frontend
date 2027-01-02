@@ -22,15 +22,16 @@ interface ErrorDisplayProps {
   className?: string;
   collapsed?: boolean;
   trace?: string;
+  traceIncomplete?: boolean;
   publicLog?: boolean;
   onViewRawOutput?: () => void;
 }
 
-export function ErrorDisplay({ logs, title = 'Error', className, collapsed, trace, publicLog = false, onViewRawOutput }: ErrorDisplayProps) {
+export function ErrorDisplay({ logs, title = 'Error', className, collapsed, trace, traceIncomplete, publicLog = false, onViewRawOutput }: ErrorDisplayProps) {
   const parseResult = parseTerraformErrors(logs);
   const { errors, warnings, hasTrace } = parseResult;
   const fullTrace = trace ?? parseResult.fullTrace;
-  const downloadLabel = publicLog ? 'Download public log' : 'Download full trace';
+  const downloadLabel = publicLog ? 'Download public log' : traceIncomplete ? 'Download partial trace' : 'Download full trace';
   
   const handleDownload = () => {
     const blob = new Blob([fullTrace], { type: 'text/plain' });
@@ -64,6 +65,7 @@ export function ErrorDisplay({ logs, title = 'Error', className, collapsed, trac
           <p className="text-sm text-muted-foreground">{remaining} more {remaining === 1 ? 'error' : 'errors'} in the trace</p>
         )}
         <p className="text-sm text-muted-foreground">Open the phase to see its resources and errors.</p>
+        {traceIncomplete && <p className="text-sm text-muted-foreground">The apply log is incomplete.</p>}
         <div className="flex flex-wrap gap-2">
           {traceAvailable && <Button variant="outline" size="sm" onClick={handleDownload}>{downloadLabel}</Button>}
           {onViewRawOutput && <Button variant="outline" size="sm" onClick={onViewRawOutput}>View raw output</Button>}
@@ -102,7 +104,9 @@ export function ErrorDisplay({ logs, title = 'Error', className, collapsed, trac
             <div className="flex-1">
               <h3 className="font-semibold text-red-700 dark:text-red-400 mb-2">{title}</h3>
               <p className="text-red-800 dark:text-red-300 text-sm mb-3">
-                Unable to parse error details. Use the download button to view the full error trace.
+                {traceIncomplete
+                  ? 'Unable to parse error details. The apply log is incomplete.'
+                  : 'Unable to parse error details. Use the download button to view the full error trace.'}
               </p>
               <Button
                 variant="outline"

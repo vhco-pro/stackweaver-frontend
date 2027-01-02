@@ -171,6 +171,7 @@ const EMPTY_EDIT_FORM = {
   // '' inherits from the project, the organization or the platform (#933, D0).
   run_image_id: '',
   identity_binding_id: '',
+  become: false,
   allow_simultaneous: false,
   retention_days: '', // '' = inherit org setting
   job_slice_count: 1,
@@ -440,6 +441,7 @@ function JobTemplatePage({ orgName, templateId }: { orgName?: string; templateId
         timeout_minutes: minutesText(template.timeout_seconds),
         run_image_id: template.run_image_id ?? '',
         identity_binding_id: template.identity_binding_id ?? '',
+        become: template.become,
         allow_simultaneous: template.allow_simultaneous,
         retention_days: template.retention_days == null ? '' : String(template.retention_days),
         job_slice_count: template.job_slice_count || 1,
@@ -1379,6 +1381,17 @@ function JobTemplatePage({ orgName, templateId }: { orgName?: string; templateId
               value={editForm.agent_pool_id}
               onChange={(agentPoolId) => { setEditForm({ ...editForm, agent_pool_id: agentPoolId }); }}
             />
+            <div className="flex items-center justify-between rounded-md border p-3">
+              <div className="min-w-0">
+                <Label htmlFor="edit_become">Privilege escalation (become)</Label>
+                <FieldHint size="sm">Runs tasks as root, or as the become user that the credential or the playbook names.</FieldHint>
+              </div>
+              <Switch
+                id="edit_become"
+                checked={editForm.become}
+                onCheckedChange={(checked) => { setEditForm({ ...editForm, become: checked }); }}
+              />
+            </div>
             {jobTypesSupported && (
               <TemplateRunModeFields idPrefix="edit" value={editRunMode} onChange={setEditRunMode} />
             )}

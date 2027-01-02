@@ -4,7 +4,7 @@
 // key at all when the date cannot be read or has passed (FDC-03, FDC-49).
 
 import { beforeEach, expect, it, onTestFinished, vi } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -28,7 +28,7 @@ beforeEach(() => {
 });
 
 function renderSettings() {
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000, refetchOnWindowFocus: false } } });
   render(
     <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={['/app/acme/settings/api-keys']}>
@@ -99,4 +99,38 @@ it.each([500, 403])('handles an API key refresh answered with %i', { timeout: 15
     await waitFor(() => { expect(screen.queryByRole('alert')).not.toBeInTheDocument(); });
     expect(screen.getByLabelText('Key Name')).toHaveValue('draft');
   }
+});
+
+const ciKey: ApiKey = {
+  id: 'key-1', name: 'ci', key_prefix: 'example', organization_id: 'org-1',
+  scopes: [], created_at: '2026-01-01T00:00:00Z',
+};
+
+it('refreshes last used when the API Keys window regains focus', async () => {
+  vi.mocked(settingsApi.listApiKeys).mockResolvedValue([ciKey]);
+  renderSettings();
+  expect(await screen.findByText('Last used: Never')).toBeVisible();
+
+  vi.mocked(settingsApi.listApiKeys).mockResolvedValue([{ ...ciKey, last_used_at: new Date().toISOString() }]);
+  act(() => { window.dispatchEvent(new Event('focus')); });
+  expect(await screen.findByText('Last used: just now')).toBeVisible();
+});
+
+it('clears the revealed API key after deleting it', async () => {
+  vi.mocked(settingsApi.createApiKey).mockImplementation(() => {
+    vi.mocked(settingsApi.listApiKeys).mockResolvedValue([ciKey]);
+    return Promise.resolve({ ...ciKey, key: 'tfe-new-api-key' });
+  });
+  vi.mocked(settingsApi.deleteApiKey).mockImplementation(() => {
+    vi.mocked(settingsApi.listApiKeys).mockResolvedValue([]);
+    return Promise.resolve();
+  });
+  await submit('2099-01-31');
+  const user = userEvent.setup();
+  expect(await screen.findByText('tfe-new-api-key')).toBeVisible();
+  await user.click(await screen.findByRole('button', { name: 'Delete API key ci' }));
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+  await waitFor(() => { expect(screen.queryByRole('button', { name: 'Delete API key ci' })).not.toBeInTheDocument(); });
+  expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument();
+  expect(screen.queryByText('tfe-new-api-key')).not.toBeInTheDocument();
 });

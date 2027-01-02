@@ -96,6 +96,7 @@ export default function AgentPools() {
     },
     enabled: !!orgName,
     refetchOnWindowFocus: true,
+    refetchInterval: 30_000,
   });
 
   const scopeQuery = useQuery({

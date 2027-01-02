@@ -623,6 +623,24 @@ describe('Variable Sets', () => {
     });
   });
 
+  it('takes keys that differ only in case, as programs that read http_proxy and HTTP_PROXY need', async () => {
+    vi.mocked(variableSetsApi.get).mockResolvedValue({ ...set, variables: [{ id: 'var-1', key: 'http_proxy', value: 'a', category: 'env' }] } as never);
+    vi.mocked(variableSetsApi.createVariable).mockResolvedValue({} as never);
+    const user = show();
+    await user.click(await screen.findByRole('button', { name: /manage/i }));
+    await user.click(await screen.findByRole('tab', { name: 'Variables' }));
+    await user.type(screen.getByLabelText('Key *'), 'http_proxy');
+    await user.click(screen.getByRole('button', { name: 'Add Variable' }));
+    expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('already exists'));
+    expect(variableSetsApi.createVariable).not.toHaveBeenCalled();
+    await user.clear(screen.getByLabelText('Key *'));
+    await user.type(screen.getByLabelText('Key *'), 'HTTP_PROXY');
+    await user.click(screen.getByRole('button', { name: 'Add Variable' }));
+    await waitFor(() => {
+      expect(variableSetsApi.createVariable).toHaveBeenCalledWith('acme', set.id, expect.objectContaining({ key: 'HTTP_PROXY' }));
+    });
+  });
+
   it('submits the variables with the set and preserves a refused draft', async () => {
     vi.mocked(variableSetsApi.create).mockRejectedValueOnce(new Error('Invalid HCL'));
     const user = show();
@@ -640,6 +658,19 @@ describe('Variable Sets', () => {
       variables: [expect.objectContaining({ key: 'blocks', value: 'hello ', hcl: true })],
     }));
     expect(variableSetsApi.createVariable).not.toHaveBeenCalled();
+  });
+
+  it('drops the staged variables when the create dialog is cancelled', async () => {
+    const user = show();
+    await user.click(await screen.findByRole('button', { name: /new variable set/i }));
+    await user.type(screen.getByLabelText('Key *'), 'region');
+    await user.click(screen.getByRole('button', { name: 'Add Variable' }));
+    expect(screen.getByText('region')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(await screen.findByRole('button', { name: /new variable set/i }));
+    await user.type(screen.getByLabelText(/^Name/), 'Another');
+    await user.click(screen.getByRole('button', { name: 'Create Variable Set' }));
+    await waitFor(() => { expect(variableSetsApi.create).toHaveBeenCalledWith('acme', expect.objectContaining({ name: 'Another', variables: [] })); });
   });
 
   it('keeps the create dialog open until the set is created', async () => {

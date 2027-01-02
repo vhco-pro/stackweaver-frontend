@@ -507,7 +507,10 @@ export default function VCSConnections() {
         </div>
       </div>
 
-      <ConnectionHealthDialog connection={healthOf} onClose={() => { setHealthOf(null); }} />
+      <ConnectionHealthDialog connection={healthOf} onClose={() => {
+        setHealthOf(null);
+        refreshConnections();
+      }} />
 
       {orgName && (
         <AzureDevOpsConnectDialog organization={orgName} returnPath={`/app/${orgName}/settings/vcs-connections`}

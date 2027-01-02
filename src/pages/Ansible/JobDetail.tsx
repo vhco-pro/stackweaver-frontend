@@ -52,6 +52,7 @@ import {
   Check,
   LayoutGrid,
 } from 'lucide-react';
+import { eventOutput } from './run-viewer/adapter';
 import { RunView } from './run-viewer/RunView';
 import { formatForks } from '@/lib/ansibleForks';
 import { toast } from '@/lib/toast';
@@ -148,7 +149,7 @@ async function readNewEvents(jobId: string, known: AnsibleJobEvent[], summary: b
     const page = (response.data ?? []).map(getAnsibleJobEventFromJsonApi).filter((event) => event.counter > after);
     if (page.length === 0) return events;
     events.push(...page);
-    if (!drain) return events;
+    if (!drain || (!summary && known.length + events.length > SUMMARY_ABOVE_EVENTS)) return events;
     after = page.reduce((max, event) => Math.max(max, event.counter), after);
   }
 }
@@ -160,7 +161,7 @@ interface SiblingSlice extends EventProgress {
 }
 
 interface JobEventsData extends EventProgress {
-  /** Concatenated raw runner output; empty in summary mode, which omits stdout. */
+  /** Concatenated raw runner output; empty in summary mode, which omits stdout and stderr. */
   output: string;
   /** True when the events were fetched in the reduced projection. */
   summary: boolean;
@@ -302,7 +303,7 @@ export default function JobDetail() {
   });
 
   // Fetch the full event history on initial load and derive the output from it.
-  // Output is the concatenation of every event's stdout (identical to the
+  // Output is the concatenation of every event's stdout and stderr (identical to the
   // server's GetJobOutput), so deriving both the Events tab and the Output pane
   // from the one paginated event stream keeps them consistent and lets the
   // poll below append with `?after=<counter>` without any chance of drift or
@@ -330,35 +331,41 @@ export default function JobDetail() {
     queryFn: async () => {
       const cached = queryClient.getQueryData<JobEventsData>(['jobEvents', jobId]);
 
+      let switchToSummary = false;
       // An empty read has no cursor and may precede the first large batch of events.
       if (cached && cached.events.length > 0) {
         const freshEvents = await readNewEvents(jobId!, cached.events, cached.summary, !jobRunning);
-        const events = freshEvents.length ? [...cached.events, ...freshEvents] : cached.events;
-        return {
-          ...eventProgress(queryClient, eventJob!, events),
-          summary: cached.summary,
-          output: cached.output + freshEvents.map((e) => e.stdout || '').join(''),
-        };
+        switchToSummary = !cached.summary && cached.events.length + freshEvents.length > SUMMARY_ABOVE_EVENTS;
+        if (!switchToSummary) {
+          const events = freshEvents.length ? [...cached.events, ...freshEvents] : cached.events;
+          return {
+            ...eventProgress(queryClient, eventJob!, events),
+            summary: cached.summary,
+            output: cached.output + freshEvents.map(eventOutput).join(''),
+          };
+        }
       }
 
       // The first page doubles as the size probe: its `total-count` decides
       // whether the rest of the history is worth fetching in full. Only a job
       // over the threshold pays for the probe twice.
-      const firstPage = await ansibleJobsApi.getEvents(jobId!, { page: 1, pageSize: EVENTS_PAGE_SIZE });
+      const firstPage = await ansibleJobsApi.getEvents(jobId!, {
+        page: 1, pageSize: EVENTS_PAGE_SIZE, ...(switchToSummary && { summary: true }),
+      });
       const total = firstPage.meta?.pagination?.['total-count'] ?? firstPage.data?.length ?? 0;
-      const totalPages = firstPage.meta?.pagination?.['total-pages'] ?? 1;
-      const summary = total > SUMMARY_ABOVE_EVENTS;
-
-      const resources = summary
-        ? (await ansibleJobsApi.getEvents(jobId!, { page: 1, pageSize: EVENTS_PAGE_SIZE, summary: true })).data ?? []
-        : firstPage.data ?? [];
+      const summary = switchToSummary || total > SUMMARY_ABOVE_EVENTS;
+      const start = summary && !switchToSummary
+        ? await ansibleJobsApi.getEvents(jobId!, { page: 1, pageSize: EVENTS_PAGE_SIZE, summary: true })
+        : firstPage;
+      const totalPages = start.meta?.pagination?.['total-pages'] ?? 1;
+      const resources = [...(start.data ?? [])];
       for (let page = 2; page <= totalPages; page++) {
         const response = await ansibleJobsApi.getEvents(jobId!, { page, pageSize: EVENTS_PAGE_SIZE, summary });
         resources.push(...(response.data ?? []));
       }
 
       const eventsData = resources.map(getAnsibleJobEventFromJsonApi);
-      const outputData = eventsData.map((e) => e.stdout || '').join('');
+      const outputData = eventsData.map(eventOutput).join('');
       return { ...eventProgress(queryClient, eventJob!, eventsData), output: outputData, summary };
     },
     enabled: !!jobId && jobStatus !== undefined,

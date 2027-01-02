@@ -114,6 +114,39 @@ describe('cellMatches', () => {
 });
 
 describe('streamLineMatches', () => {
+  it.each(['msg', 'stdout'])('finds a phrase split by colour codes in a task result %s', (field) => {
+    const event: AnsibleJobEvent = {
+      id: 'command', job_id: 'demo', counter: 1, event_type: 'runner_on_ok',
+      created_at: '2026-08-15T09:41:12.000Z',
+      event_data: {
+        _event: 'v2_runner_on_ok',
+        task: { id: 'command', name: 'Check connectivity' },
+        hosts: { db01: {
+          [field]: 'database \x1b[31mtimeout\x1b[0m',
+          details: { stderr: ['connection \x1b[31mrefused\x1b[0m'] },
+        } },
+      },
+    };
+    const run = buildRunModel([event]);
+    const [line] = run.streamLines;
+    const [task] = run.tasks;
+    const result = resultFor(run, 'db01', task.id)!;
+    expect.soft(line).toMatchObject({ kind: 'result', message: 'database timeout' });
+    expect.soft(streamLineMatches(filters([], 'database timeout'), line)).toBe(true);
+    expect.soft(streamLineMatches(filters([], 'connection refused'), line)).toBe(true);
+    expect(cellMatches(filters([], 'connection refused'), 'db01', task, result)).toBe(true);
+  });
+
+  it('finds a phrase split by terminal colour codes in plain runner output', () => {
+    const event: AnsibleJobEvent = {
+      id: 'plain', job_id: 'demo', counter: 1, event_type: 'runner_output',
+      stdout: 'database \x1b[31mtimeout\x1b[0m\n',
+      created_at: '2026-08-15T09:41:12.000Z',
+    };
+    const [line] = buildRunModel([event]).streamLines;
+    expect(streamLineMatches(filters([], 'database timeout'), line)).toBe(true);
+  });
+
   it('keeps every line when nothing is filtered', () => {
     const kept = model.streamLines.filter((line) => streamLineMatches(filters([]), line));
     expect(kept).toHaveLength(model.streamLines.length);

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
-import { beforeEach, expect, it, vi } from 'vitest';
-import { act, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -272,6 +272,24 @@ it.each(['applying', 'errored', 'canceled', 'post_apply_running'])(
     expect(screen.queryByText(/Updated the state for/)).not.toBeInTheDocument();
   },
 );
+
+it('keeps the apply finished when the run was canceled during its post-apply tasks', async () => {
+  const detail = 'Canceled during the post-apply tasks. The apply had finished.';
+  vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+    status: 'canceled', operation: 'plan-and-apply', 'status-detail': detail,
+    'status-timestamps': { 'planned-at': '2026-12-27T09:00:00Z', 'applying-at': '2026-12-27T09:05:00Z', 'canceled-at': '2026-12-27T09:09:00Z' },
+  } } });
+  vi.mocked(runsApi.getPlanDocument).mockResolvedValue({ output: {}, protectedPlan: false, canReadValues: false });
+  vi.mocked(runsApi.getPlanLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+  vi.mocked(runsApi.getApply).mockResolvedValue({ 'apply-resources': [] });
+  vi.mocked(runsApi.getApplyLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+  vi.mocked(runsApi.getPlacement).mockResolvedValue(null as never);
+  renderRun();
+
+  expect(await screen.findByText(detail)).toBeVisible();
+  expect(screen.getByRole('button', { name: /Applied/ })).toBeInTheDocument();
+  expect(screen.queryByText('Apply Cancelled')).not.toBeInTheDocument();
+});
 
 it('shows the state error detail when run outputs are unreadable', async () => {
   const detail = "The state cannot be opened with this installation's encryption key. Ask your administrator to check ENCRYPTION_KEY.";
@@ -598,6 +616,63 @@ it('waits for apply output and counts completed log rows when stored rows are ab
   expect(header).toHaveTextContent('1 added');
 });
 
+describe('lost apply logs', () => {
+  const applyingAt = '2026-12-27T09:05:00Z';
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+      status: 'errored', operation: 'plan-and-apply', 'error-message': 'launcher lost during apply',
+      'status-timestamps': { 'planned-at': '2026-12-27T09:00:00Z', 'applying-at': applyingAt },
+    } } });
+    vi.mocked(runsApi.getPlanDocument).mockResolvedValue({ output: {}, protectedPlan: false, canReadValues: false });
+    vi.mocked(runsApi.getPlanLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+    vi.mocked(runsApi.getApply).mockResolvedValue({});
+    vi.mocked(runsApi.getPlacement).mockResolvedValue(null as never);
+  });
+
+  afterEach(() => { vi.useRealTimers(); });
+
+  it.each([
+    { log: '', message: 'No apply output was recorded.' },
+    { log: 'Opening message\n', message: 'The apply log may remain incomplete.' },
+  ])('describes an unsealed log after polling and retry as "$message"', async ({ log, message }) => {
+    vi.mocked(runsApi.getApplyLogs)
+      .mockResolvedValueOnce({ bytes: log.length, text: log, done: false })
+      .mockResolvedValue({ bytes: 0, text: '', done: false });
+    renderRun();
+    await act(() => vi.advanceTimersByTimeAsync(242_000));
+
+    const notice = screen.getByText(message).closest<HTMLElement>('[role="alert"]')!;
+    const reads = vi.mocked(runsApi.getApplyLogs).mock.calls.length;
+    fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    expect(runsApi.getApplyLogs).toHaveBeenCalledTimes(reads + 1);
+    expect(runsApi.getApplyLogs).toHaveBeenLastCalledWith('run-1', { offset: log.length, signal: expect.any(AbortSignal) });
+    expect(screen.getByText(message)).toBeVisible();
+  });
+
+  it.each(['', 'Opening message\n'])('keeps waiting for resource rows when the initial log is %j', async (head) => {
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    vi.mocked(runsApi.getApplyLogs)
+      .mockResolvedValueOnce({ bytes: head.length, text: head, done: false })
+      .mockResolvedValue({ bytes: 0, text: '', done: false });
+    renderRun();
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    const header = screen.getByRole('button', { name: /Apply Phase/ });
+    if (header.getAttribute('aria-expanded') === 'false') await user.click(header);
+    await act(() => vi.advanceTimersByTimeAsync(32_000));
+    expect.soft(screen.queryByText('Loading apply output...')).toBeVisible();
+    expect.soft(screen.queryByText('Apply resource results are unavailable.')).not.toBeInTheDocument();
+    expect.soft(screen.queryByText('No resources were modified')).not.toBeInTheDocument();
+
+    const tail = 'terraform_data.first: Creation complete after 0s [id=first]\n';
+    vi.mocked(runsApi.getApplyLogs).mockResolvedValueOnce({ bytes: tail.length, text: tail, done: true });
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    expect(screen.getByText('terraform_data.first')).toBeVisible();
+  });
+});
+
 it('keeps waiting for resource results after a protected status log finishes', async () => {
   vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
     status: 'applied', operation: 'plan-and-apply',
@@ -678,6 +753,13 @@ it.each([
     publicLog: true,
   },
   {
+    label: 'a partial trace while a lost apply is being archived',
+    partialLog: true,
+    errorMessage: 'launcher lost during apply',
+    log: 'Opening message\n',
+    message: 'launcher lost during apply',
+  },
+  {
     label: 'a partial public log download',
     partialLog: true,
     errorMessage: 'The runner lost its connection.',
@@ -714,6 +796,9 @@ it.each([
     expect(download).not.toBeInTheDocument();
     expect(within(notice).getByRole('button', { name: 'Download public log' })).toBeVisible();
     expect(rawOutput).toBeVisible();
+  } else if (partialLog) {
+    expect(download).not.toBeInTheDocument();
+    expect(within(notice).getByRole('button', { name: 'Download partial trace' })).toBeVisible();
   } else if (log) {
     expect(download).toBeVisible();
     expect(rawOutput).toBeVisible();

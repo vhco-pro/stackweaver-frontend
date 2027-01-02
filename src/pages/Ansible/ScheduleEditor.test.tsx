@@ -391,6 +391,24 @@ describe('Schedule editor', () => {
     expect(ansibleSchedulesApi.create).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['Minutes', 'Minutes between runs', '0'],
+    ['Minutes', 'Minutes between runs', '90'],
+    ['Hours', 'Hours between runs', '0'],
+    ['Months', 'Day of the month', '32'],
+  ])('refuses in %s a value of %s out of range: %s', async (mode, label, value) => {
+    const user = userEvent.setup();
+    renderAt('/app/acme/ansible/schedules/new?type=job_template&target=tpl-1');
+    await user.type(await screen.findByLabelText(/Name/), 'new-one');
+    await user.click(within(screen.getByRole('group', { name: 'Repeat' })).getByText(mode));
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    await user.click(screen.getByRole('button', { name: 'Create schedule' }));
+    expect(ansibleSchedulesApi.create).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText(label), { target: { value: '1' } });
+    await user.click(screen.getByRole('button', { name: 'Create schedule' }));
+    await waitFor(() => { expect(ansibleSchedulesApi.create).toHaveBeenCalled(); });
+  });
+
   it('creates a schedule from the builder, defaulting to the browser zone, and previews its runs', async () => {
     const user = userEvent.setup();
     vi.mocked(ansibleSchedulesApi.create).mockResolvedValue(schedule({ name: 'new-one' }));

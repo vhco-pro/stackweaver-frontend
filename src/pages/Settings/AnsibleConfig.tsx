@@ -145,6 +145,9 @@ export default function AnsibleConfiguration() {
   const [retentionDraft, setRetentionDraft] = useState<string | null>(null);
   const retentionDays = retentionDraft ?? orgSettings?.retentionDays ?? '';
   const retentionDirty = retentionDraft !== null;
+  // The API ignores a negative number, so a save of one would change nothing.
+  const retentionValid = /^\d+$/.test(retentionDays);
+  const retentionRefused = retentionDirty && !retentionValid;
   const [adhocDraft, setAdhocDraft] = useState<string | null>(null);
   const adhocModules = adhocDraft ?? orgSettings?.adhocModules ?? '';
   const adhocDirty = adhocDraft !== null;
@@ -172,7 +175,7 @@ export default function AnsibleConfiguration() {
   };
 
   const handleSaveRetention = async () => {
-    if (!orgName || !orgSettings || retentionDays === '') return;
+    if (!orgName || !orgSettings || !retentionValid) return;
     setSavingRetention(true);
     try {
       await organizationsApi.update(orgName, {
@@ -512,6 +515,7 @@ export default function AnsibleConfiguration() {
                         min="0"
                         className="w-40"
                         aria-describedby="retention-days-hint"
+                        aria-invalid={retentionRefused}
                         value={retentionDays}
                         onChange={(e) => { setRetentionDraft(e.target.value); }}
                       />
@@ -520,7 +524,7 @@ export default function AnsibleConfiguration() {
                       ramp="app" emphasis="secondary"
                       className="w-auto"
                       onClick={() => { void handleSaveRetention(); }}
-                      disabled={savingRetention || !retentionDirty || retentionDays === ''}
+                      disabled={savingRetention || !retentionDirty || !retentionValid}
                     >
                       {savingRetention ? (
                         <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -530,7 +534,9 @@ export default function AnsibleConfiguration() {
                       Save
                     </GradientButton>
                   </div>
-                  <FieldHint size="sm" id="retention-days-hint">0 = keep jobs forever.</FieldHint>
+                  <FieldHint size="sm" id="retention-days-hint" role={retentionRefused ? 'alert' : undefined}>
+                    {retentionRefused ? 'Enter a whole number of days, or 0 to keep jobs forever.' : '0 = keep jobs forever.'}
+                  </FieldHint>
                 </>
               )}
             </CardContent>

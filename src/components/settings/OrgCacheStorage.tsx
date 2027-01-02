@@ -29,7 +29,7 @@ export function CacheSizeLimitField({ value, onChange, deploymentLimit, error, d
         min={0}
         aria-invalid={!!error}
         aria-describedby={error ? 'org-cache-size-limit-error' : 'org-cache-size-limit-hint'}
-        step="0.5"
+        step="any"
         inputMode="decimal"
         value={value}
         disabled={disabled}
@@ -77,7 +77,7 @@ export function OrgCacheStorage({ orgName, effectiveLimit, storedLimit, canEdit 
     },
   });
   const bytes = parsed.bytes;
-  const canSave = value !== initial && bytes !== undefined && !save.isPending;
+  const canSave = bytes !== undefined && bytes !== (storedLimit ?? 0) && !save.isPending;
 
   return (
     <Surface variant="glass" role="region" aria-labelledby="cache-storage-heading">

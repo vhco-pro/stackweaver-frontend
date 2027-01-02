@@ -20,6 +20,8 @@ export interface CaptureContent {
 export interface CaptureContentAttributes {
   submodules?: CapturedSubmodule[];
   'lfs-pointer-count'?: number;
+  /** The configured branch name is a tag of the repository. */
+  'from-tag'?: boolean;
 }
 
 /** What a read says about its capture, or null when there is nothing to show. */

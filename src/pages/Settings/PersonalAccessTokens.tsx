@@ -9,7 +9,9 @@ import { GradientButton } from '@/components/ui/gradient-button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
+import { useRefetchOnWindowFocus } from '@/hooks/useRefetchOnWindowFocus';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
+import { ReadError } from '@/components/layout/ReadError';
 import { Input } from '@/components/ui/input';
 import { DateInput } from '@/components/ui/date-input';
 import { Field } from '@/components/ui/field';
@@ -39,10 +41,13 @@ export default function PersonalAccessTokens() {
   const [pendingRevokeTokenId, setPendingRevokeTokenId] = useState<string | null>(null);
   const [newlyCreatedToken, setNewlyCreatedToken] = useState<CreateUserTokenResponse | null>(null);
 
-  const { data: userTokens = [], isLoading: loading, isError: loadFailed, refetch: refetchUserTokens } = useQuery({
+  const { data: userTokens = [], isLoading: loading, isError: loadFailed, isFetching, refetch: refetchUserTokens } = useQuery({
     queryKey: ['userTokens'],
     queryFn: () => tokensApi.list(),
+    refetchOnWindowFocus: 'always',
   });
+
+  useRefetchOnWindowFocus(refetchUserTokens);
 
   const copyToClipboard = async (text: string) => {
     try {
@@ -94,6 +99,7 @@ export default function PersonalAccessTokens() {
     try {
       setDeletingToken(tokenId);
       await tokensApi.delete(tokenId);
+      setNewlyCreatedToken((token) => token?.id === tokenId ? null : token);
       toast.success('Token revoked successfully');
       await refetchUserTokens();
     } catch (err) {
@@ -292,6 +298,9 @@ export default function PersonalAccessTokens() {
       )}
 
       {/* Personal tokens list */}
+      {loadFailed && (
+        <ReadError message="Could not load API tokens" fetching={isFetching} retry={() => { void refetchUserTokens(); }} />
+      )}
       {userTokens.length > 0 ? (
         <div className="space-y-4">
           {userTokens.map((token) => {
@@ -351,7 +360,7 @@ export default function PersonalAccessTokens() {
           })}
         </div>
       ) : (
-        !loading && !showTokenForm && (
+        !loading && !loadFailed && !showTokenForm && (
           <PageEmptyState
             icon={Terminal}
             title="No API Tokens"
@@ -361,7 +370,7 @@ export default function PersonalAccessTokens() {
                 <code className="px-1 py-0.5 rounded-sm bg-muted">terraform login</code> to generate one.
               </>
             }
-            action={loadFailed ? undefined : createTokenAction}
+            action={createTokenAction}
           />
         )
       )}

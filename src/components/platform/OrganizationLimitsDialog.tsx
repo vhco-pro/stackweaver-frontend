@@ -10,7 +10,7 @@ import { Field, FieldError } from '@/components/ui/field';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { formatBytes, parseGiB, parseRegistryStorageLimit } from '@/lib/runPlacement';
+import { cacheLimitText, formatBytes, parseGiB, parseRegistryStorageLimit } from '@/lib/runPlacement';
 import { toast } from '@/lib/toast';
 import { isNotFound } from './notFound';
 
@@ -68,7 +68,7 @@ export function OrganizationLimitsDialog({ organization, onClose }: { organizati
   const storedCache = organization.cache_size_limit ?? 0;
   const smallCache = storedCache > 0 && storedCache < 0.001 * GIB;
   const initialRegistry = storedRegistry > 0 ? String(storedRegistry / GIB) : '';
-  const initialCache = storedCache > 0 && !smallCache ? String(storedCache / GIB) : '';
+  const initialCache = storedCache > 0 && !smallCache ? cacheLimitText(storedCache) : '';
   const initialJobs = String(organization.hosted_max_concurrent_jobs ?? '');
   const initialGroup = organization.hosted_placement_group ?? '';
 

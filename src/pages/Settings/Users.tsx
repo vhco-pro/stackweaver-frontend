@@ -374,6 +374,16 @@ function accessGroup(name: string): string {
   return name;
 }
 
+type AccessLevel = 'none' | 'read' | 'manage';
+const accessLevels: AccessLevel[] = ['none', 'read', 'manage'];
+
+// What a permission of the Create Team form includes, the widest first.
+const includedAccess = [
+  { name: 'manage-projects', label: 'Manage Projects', includes: ['manage-workspaces', 'read-projects', 'read-workspaces'] },
+  { name: 'manage-workspaces', label: 'Manage Workspaces', includes: ['read-workspaces'] },
+  { name: 'read-projects', label: 'Read Projects', includes: ['read-workspaces'] },
+];
+
 // The teams every organization is created with. The API refuses to rename or delete them.
 const isSystemTeam = (name: string | undefined) => name === 'owners' || name === 'viewers';
 
@@ -402,21 +412,17 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
 }) {
   const queryClient = useQueryClient();
   const { data: teams = [], isLoading: loading, isError: loadFailed, refetch: refetchTeams } = useQuery(teamsQueryOptions(orgName));
+  // The access lists of projects and workspaces name the teams and hold what they inherit.
+  const refreshTeams = () => {
+    void refetchTeams();
+    void queryClient.invalidateQueries({ queryKey: ['team-access'] });
+  };
 
   const [showEditDialog, setShowEditDialog] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showMembersDialog, setShowMembersDialog] = useState(false);
   const [selectedTeam, setSelectedTeam] = useState<Team | null>(null);
   const canManageMembers = canUpdateTeamMembership(selectedTeam);
-  const membershipList = useQuery({
-    queryKey: ['allMemberships', orgName],
-    queryFn: async () => {
-      const response = await organizationMembershipsApi.list(orgName);
-      return response.data || [];
-    },
-    enabled: showMembersDialog && canManageMembers,
-    staleTime: 0, // someone may have joined the organization since the page was opened
-  });
   
   // Form state
   const [newTeamName, setNewTeamName] = useState('');
@@ -432,6 +438,20 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
     permissions?.['org:access-secret-teams'] &&
     (permissions['org:manage-teams'] || permissions['org:manage-membership'] || permissions['org:manage-organization-access']),
   );
+  // Making a team secret takes the same permission, or membership of that team. A secret one may stay so.
+  const secretTakesMembership = permissionsKnown && !mayCreateSecretTeams && selectedTeam?.visibility === 'organization';
+  const membershipList = useQuery({
+    queryKey: ['allMemberships', orgName],
+    queryFn: async () => {
+      const response = await organizationMembershipsApi.list(orgName);
+      return response.data || [];
+    },
+    enabled: (showMembersDialog && canManageMembers) || (showEditDialog && secretTakesMembership),
+    staleTime: 0, // someone may have joined the organization since the page was opened
+  });
+  const ownEmail = useAuth().session?.user.email.toLowerCase();
+  const mayMakeSecret = mayCreateSecretTeams || selectedTeam?.visibility === 'secret' || (secretTakesMembership && !!ownEmail &&
+    !!membershipList.data?.some((m) => m.user?.email.toLowerCase() === ownEmail && m.teams?.some((t) => t.id === selectedTeam?.id)));
   const [chosenTeamVisibility, setChosenTeamVisibility] = useState<'organization' | 'secret' | null>(null);
   const newTeamVisibility = mayCreateSecretTeams ? (chosenTeamVisibility ?? 'secret') : 'organization';
   const [newTeamSSOID, setNewTeamSSOID] = useState<string>('');
@@ -467,8 +487,17 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
   const [providerOnly, setProviderOnly] = useState(false);
   
   // Organization access structured like TFE
-  const [editingProjectPermission, setEditingProjectPermission] = useState<'none' | 'read' | 'manage'>('none');
-  const [editingWorkspacePermission, setEditingWorkspacePermission] = useState<'none' | 'read' | 'manage'>('none');
+  const [editingProjectPermission, setEditingProjectPermission] = useState<AccessLevel>('none');
+  const [editingWorkspacePermission, setEditingWorkspacePermission] = useState<AccessLevel>('none');
+  // Apply the minimum when the project choice changes. An existing unpaired grant can be left alone.
+  const projectPermissionChanged = openedOrgAccess !== null && (
+    openedOrgAccess['manage-projects'] !== (editingProjectPermission === 'manage') ||
+    openedOrgAccess['read-projects'] !== (editingProjectPermission === 'read')
+  );
+  const effectiveEditingWorkspacePermission = projectPermissionChanged &&
+    accessLevels.indexOf(editingWorkspacePermission) < accessLevels.indexOf(editingProjectPermission)
+    ? editingProjectPermission
+    : editingWorkspacePermission;
   const [editingTeamPermission, setEditingTeamPermission] = useState<'none' | 'manage-membership' | 'manage-teams' | 'manage-organization-access'>('none');
   const [editingAccessSecretTeams, setEditingAccessSecretTeams] = useState(false);
   const [editingManagePolicies, setEditingManagePolicies] = useState(false);
@@ -507,9 +536,12 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
     try {
       setSaving(true);
       
-      // Prepare organization-access object (only include true values, or all if any are true)
-      const hasOrgAccess = Object.values(newTeamOrgAccess).some(v => v);
-      const orgAccess = hasOrgAccess ? newTeamOrgAccess : undefined;
+      const manageWorkspaces = newTeamOrgAccess['manage-workspaces'] || newTeamOrgAccess['manage-projects'];
+      const orgAccess = {
+        ...newTeamOrgAccess,
+        'manage-workspaces': manageWorkspaces,
+        'read-workspaces': newTeamOrgAccess['read-workspaces'] || (newTeamOrgAccess['read-projects'] && !manageWorkspaces),
+      };
 
       setCreateError('');
       const provider = hasSSOProvider ? newTeamSSOProvider.trim() : '';
@@ -518,7 +550,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
         visibility: newTeamVisibility,
         'sso-team-id': newTeamSSOID.trim() || null,
         ...(provider && { 'sso-provider-id': provider }),
-        'organization-access': orgAccess,
+        'organization-access': Object.values(orgAccess).some(Boolean) ? orgAccess : undefined,
       });
       // A list from this API and a create answered by the one before it can meet during an
       // upgrade: that API created the team and ignored the provider. The team exists, so the form
@@ -564,6 +596,33 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
     }
   };
 
+  const newTeamAccessChoice = (name: string, label: string) => {
+    const id = `org-access-${name}`;
+    const source = includedAccess.find(choice => newTeamOrgAccess[choice.name] && choice.includes.includes(name));
+    return (
+      <div className="space-y-1">
+        <div className="flex items-center space-x-2">
+          <Checkbox
+            id={id}
+            checked={newTeamOrgAccess[name] || source !== undefined}
+            disabled={source !== undefined}
+            aria-describedby={source && `${id}-source`}
+            onCheckedChange={(checked) => setNewTeamOrgAccess(current => ({ ...current, [name]: checked === true }))}
+          />
+          <Label variant="choice" htmlFor={id}>{label}</Label>
+        </div>
+        {source && <p id={`${id}-source`} className="pl-6 text-xs text-muted-foreground">Included with {source.label}</p>}
+      </div>
+    );
+  };
+
+  const chooseWorkspacePermission = (level: AccessLevel) => {
+    setEditingWorkspacePermission(level);
+    if (accessLevels.indexOf(editingProjectPermission) > accessLevels.indexOf(level)) {
+      setEditingProjectPermission(level);
+    }
+  };
+
   const editedOrgAccess = (): Record<string, boolean> => {
     // Convert TFE-style structure back to API format
     // Send ALL fields (both true and false) so backend can properly clear unchecked permissions
@@ -574,8 +633,8 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
     orgAccess['read-projects'] = editingProjectPermission === 'read';
     
     // Workspace permissions (mutually exclusive)
-    orgAccess['manage-workspaces'] = editingWorkspacePermission === 'manage';
-    orgAccess['read-workspaces'] = editingWorkspacePermission === 'read';
+    orgAccess['manage-workspaces'] = effectiveEditingWorkspacePermission === 'manage';
+    orgAccess['read-workspaces'] = effectiveEditingWorkspacePermission === 'read';
     
     // Team permissions (mutually exclusive)
     orgAccess['manage-organization-access'] = editingTeamPermission === 'manage-organization-access';
@@ -654,14 +713,14 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
       // with what was typed, so saving again repeats the update.
       if ((providerOnly || 'sso-provider-id' in sso) && !('sso-provider-id' in updated)) {
         setEditError('The SSO provider ID was not saved. Save again to retry.');
-        void refetchTeams();
+        refreshTeams();
         return;
       }
       toast.success('Team updated successfully');
       setShowEditDialog(false);
       setSelectedTeam(null);
       setProviderOnly(false);
-      void refetchTeams();
+      refreshTeams();
     } catch (err) {
       const errorMessage = apiErrorDetail(err, 'Could not update team');
       setEditError(errorMessage);
@@ -680,7 +739,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
       toast.success('Team deleted successfully');
       setShowDeleteDialog(false);
       setSelectedTeam(null);
-      void refetchTeams();
+      refreshTeams();
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Failed to delete team';
       toast.error(errorMessage);
@@ -1006,16 +1065,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                     Manage Policy Overrides
                   </Label>
                 </div>
-                <div className="flex items-center space-x-2">
-                  <Checkbox
-                    id="org-access-manage-workspaces"
-                    checked={newTeamOrgAccess['manage-workspaces']}
-                    onCheckedChange={(checked) => setNewTeamOrgAccess({ ...newTeamOrgAccess, 'manage-workspaces': checked === true })}
-                  />
-                  <Label variant="choice" htmlFor="org-access-manage-workspaces">
-                    Manage Workspaces
-                  </Label>
-                </div>
+                {newTeamAccessChoice('manage-workspaces', 'Manage Workspaces')}
                 <div className="flex items-center space-x-2">
                   <Checkbox
                     id="org-access-manage-vcs-settings"
@@ -1056,36 +1106,9 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                     Manage Run Tasks
                   </Label>
                 </div>
-                <div className="flex items-center space-x-2">
-                  <Checkbox
-                    id="org-access-manage-projects"
-                    checked={newTeamOrgAccess['manage-projects']}
-                    onCheckedChange={(checked) => setNewTeamOrgAccess({ ...newTeamOrgAccess, 'manage-projects': checked === true })}
-                  />
-                  <Label variant="choice" htmlFor="org-access-manage-projects">
-                    Manage Projects
-                  </Label>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <Checkbox
-                    id="org-access-read-workspaces"
-                    checked={newTeamOrgAccess['read-workspaces']}
-                    onCheckedChange={(checked) => setNewTeamOrgAccess({ ...newTeamOrgAccess, 'read-workspaces': checked === true })}
-                  />
-                  <Label variant="choice" htmlFor="org-access-read-workspaces">
-                    Read Workspaces
-                  </Label>
-                </div>
-                <div className="flex items-center space-x-2">
-                  <Checkbox
-                    id="org-access-read-projects"
-                    checked={newTeamOrgAccess['read-projects']}
-                    onCheckedChange={(checked) => setNewTeamOrgAccess({ ...newTeamOrgAccess, 'read-projects': checked === true })}
-                  />
-                  <Label variant="choice" htmlFor="org-access-read-projects">
-                    Read Projects
-                  </Label>
-                </div>
+                {newTeamAccessChoice('manage-projects', 'Manage Projects')}
+                {newTeamAccessChoice('read-workspaces', 'Read Workspaces')}
+                {newTeamAccessChoice('read-projects', 'Read Projects')}
                 <div className="flex items-center space-x-2">
                   <Checkbox
                     id="org-access-manage-membership"
@@ -1182,6 +1205,24 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                   onChange={(e) => setEditingTeamName(e.target.value)}
                 />
               </div>
+              <div className="space-y-2">
+                <Label htmlFor="edit-team-visibility">Visibility</Label>
+                <Select
+                  value={editingTeamVisibility}
+                  onValueChange={(value) => setEditingTeamVisibility(value as 'organization' | 'secret')}
+                >
+                  <SelectTrigger id="edit-team-visibility" aria-describedby={mayMakeSecret ? undefined : 'edit-team-visibility-hint'}><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="secret" disabled={!mayMakeSecret}>Secret</SelectItem>
+                    <SelectItem value="organization">Organization</SelectItem>
+                  </SelectContent>
+                </Select>
+                {!mayMakeSecret && (
+                  <FieldHint id="edit-team-visibility-hint">
+                    Making this team secret takes the Access secret teams permission or membership of the team.
+                  </FieldHint>
+                )}
+              </div>
               {(!hasSSOProvider || takesSSOMapping(selectedTeam?.name)) && (
                 <Field label="SSO Team ID (Optional)" hint="SSO team ID for OIDC/SAML integration">
                   <Input
@@ -1223,7 +1264,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                 <RadioGroup
                   aria-labelledby="project-perm-heading"
                   value={editingProjectPermission}
-                  onValueChange={(value) => { setEditingProjectPermission(value as 'none' | 'read' | 'manage'); }}
+                  onValueChange={(value) => { setEditingProjectPermission(value as AccessLevel); }}
                 >
                   <RadioOption
                     id="project-perm-none"
@@ -1235,13 +1276,13 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                     id="project-perm-read"
                     value="read"
                     label="View all projects"
-                    description="Allow this team to view all projects in this organization."
+                    description="Allow this team to view all projects in this organization. Requires viewing all workspaces."
                   />
                   <RadioOption
                     id="project-perm-manage"
                     value="manage"
                     label="Manage all projects"
-                    description="Grants members the ability to view, edit, delete, and assign team access to all projects in this organization, as well as the ability to create new workspaces in any project."
+                    description="Grants members the ability to view, edit, delete, and assign team access to all projects in this organization, as well as the ability to create new workspaces in any project. Requires managing all workspaces."
                   />
                 </RadioGroup>
               </div>
@@ -1251,8 +1292,8 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                 <p id="workspace-perm-heading" className="text-base font-medium leading-none">Workspace permissions</p>
                 <RadioGroup
                   aria-labelledby="workspace-perm-heading"
-                  value={editingWorkspacePermission}
-                  onValueChange={(value) => { setEditingWorkspacePermission(value as 'none' | 'read' | 'manage'); }}
+                  value={effectiveEditingWorkspacePermission}
+                  onValueChange={(value) => { chooseWorkspacePermission(value as AccessLevel); }}
                 >
                   <RadioOption
                     id="workspace-perm-none"

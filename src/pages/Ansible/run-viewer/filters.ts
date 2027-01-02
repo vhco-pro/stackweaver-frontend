@@ -10,6 +10,7 @@
  */
 
 import type { HostResult, ModuleResult, RunStatus, StreamLine, TaskMeta } from './model';
+import { stripAnsi } from './status';
 
 export interface RunFilters {
   statuses: Set<RunStatus>;
@@ -50,14 +51,14 @@ function cachedText(key: object, build: () => string): string {
 
 /**
  * The names and values of a JSON value, one per line. The values are the plain strings a reader
- * sees: JSON text would double every backslash and escape every quote.
+ * sees, without colour codes: JSON text would double every backslash and escape every quote.
  */
 function plainText(value: unknown): string {
   if (Array.isArray(value)) return value.map(plainText).join('\n');
   if (value !== null && typeof value === 'object') {
     return Object.entries(value).map(([key, item]) => `${key}: ${plainText(item)}`).join('\n');
   }
-  return String(value);
+  return stripAnsi(String(value));
 }
 
 export function resultSearchText(result: ModuleResult): string {

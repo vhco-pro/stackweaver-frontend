@@ -9,12 +9,13 @@
  * is never worse than a plain output view no matter what the runner emits.
  */
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { FileCode2 } from 'lucide-react';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { JsonSyntaxHighlighter } from '@/components/code/JsonSyntaxHighlighter';
 import { cn } from '@/lib/utils';
 import { Surface } from '@/components/ui/surface';
+import { eventOutput } from './adapter';
 import type { StreamLine } from './model';
 import { STATUS_META, countNoun, formatOffset } from './status';
 import { HostStatusIcon } from '@/components/ansible/HostStatus';
@@ -34,10 +35,8 @@ interface StreamViewProps {
 }
 
 /**
- * Raw rows never wrap - a log viewer scrolls sideways, and wrapping a 900-char
- * JSONL line into twenty visual lines forces the virtualizer to measure every
- * row, which shifts the total size on every scroll and makes the lane stutter.
- * One line per event means the estimate is exact and no measurement is needed.
+ * Raw rows scroll sideways and preserve explicit line breaks. Their height
+ * follows the number of log lines, so the virtualizer can size them before they mount.
  */
 const RAW_ROW_HEIGHT = 22;
 
@@ -89,13 +88,21 @@ export function StreamView({ lines, startMs, query, emptyNote, rawAvailable = tr
   // events unvirtualized and unsearchable, not showing them raw.
   const [raw, setRaw] = useState(false);
   const showRaw = raw && rawAvailable;
-  const getItemKey = useCallback((index: number) => lines[index].event.id, [lines]);
+  const rawRows = useMemo(() => showRaw ? lines.map(({ event }) => {
+    const text = eventOutput(event).trimEnd() || JSON.stringify(event.event_data ?? {});
+    return { text, height: RAW_ROW_HEIGHT * text.split(/\r\n?|\n/).length };
+  }) : undefined, [lines, showRaw]);
+  // Use separate keys so a measured Stream row cannot set the height of a Raw row.
+  const getItemKey = useCallback((index: number) => {
+    const id = lines[index].event.id;
+    return showRaw ? `raw:${id}` : id;
+  }, [lines, showRaw]);
 
   const virtualizer = useVirtualizer({
     count: lines.length,
     getItemKey,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => (showRaw ? RAW_ROW_HEIGHT : 26),
+    estimateSize: (index) => rawRows?.[index].height ?? 26,
     overscan: 16,
   });
 
@@ -115,7 +122,7 @@ export function StreamView({ lines, startMs, query, emptyNote, rawAvailable = tr
     <div className="space-y-2">
       <div className="flex items-center justify-end gap-2">
         <span className="text-xs text-muted-foreground">
-          {showRaw ? 'Raw Ansible output, one line per event' : `${lines.length} ${countNoun(lines.length, 'line')} · click one for its raw event`}
+          {showRaw ? 'Raw Ansible output' : `${lines.length} ${countNoun(lines.length, 'line')} · click one for its raw event`}
         </span>
         <button
           type="button"
@@ -147,21 +154,19 @@ export function StreamView({ lines, startMs, query, emptyNote, rawAvailable = tr
           const eventId = line.event.id;
           const isOpen = expanded.has(eventId);
 
-          if (showRaw) {
-            // The runner's own line, verbatim - the same text the old Output
-            // tab concatenated, except virtualized, filtered and searchable.
-            const rawText = line.event.stdout?.trimEnd() || JSON.stringify(line.event.event_data ?? {});
+          const rawRow = rawRows?.[item.index];
+          if (rawRow) {
             return (
               <div
                 key={eventId}
                 data-index={item.index}
                 className="absolute left-0 top-0 flex w-max items-baseline gap-3 pr-4"
-                style={{ transform: `translateY(${item.start}px)`, height: RAW_ROW_HEIGHT, lineHeight: `${RAW_ROW_HEIGHT}px` }}
+                style={{ transform: `translateY(${item.start}px)`, height: rawRow.height, lineHeight: `${RAW_ROW_HEIGHT}px` }}
               >
                 <span className="sticky left-0 z-10 w-14 shrink-0 bg-card/95 pl-3 tabular-nums text-muted-foreground backdrop-blur-sm">
                   {formatOffset(line.atMs, startMs)}
                 </span>
-                <span className="whitespace-pre text-muted-foreground">{highlight(rawText, query)}</span>
+                <span className="whitespace-pre text-muted-foreground">{highlight(rawRow.text, query)}</span>
               </div>
             );
           }

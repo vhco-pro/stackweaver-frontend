@@ -188,6 +188,7 @@ export function Sidebar({ isOpen = false, onClose, collapsed = false, onToggleCo
           items: [
             { label: 'Projects', icon: FolderKanban, path: `/app/${currentOrgName}/projects` },
             { label: 'Usage', icon: BarChart3, path: `/app/${currentOrgName}/usage` },
+            { label: 'Activity Log', icon: Activity, path: `/app/${currentOrgName}/activities` },
             { label: 'Settings', icon: Settings, path: `/app/${currentOrgName}/settings` },
           ],
         },

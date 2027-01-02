@@ -9,7 +9,7 @@
  */
 
 import { RepositoryRename, RepositoryStatusNotice } from '@/components/vcs/RepositoryStatusNotice';
-import { CheckCircle2, ChevronRight, CircleX, FolderGit2, GitBranch, GitCommitHorizontal, Loader2, RefreshCw } from 'lucide-react';
+import { CheckCircle2, ChevronRight, CircleX, FolderGit2, GitBranch, GitCommitHorizontal, Loader2, RefreshCw, Tag } from 'lucide-react';
 import type { AnsiblePlaybook } from '@/api/ansible';
 import { Card } from '@/components/ui/card';
 import { LFSPointerNotice, SubmoduleList } from '@/components/vcs/CaptureContentDetails';
@@ -102,9 +102,11 @@ interface SourceCardProps {
   onChooseRepository: () => void;
   /** What the published snapshot holds beside the repository's own files. */
   content?: CaptureContent | null;
+  /** The snapshot was captured from a tag with the configured branch name. */
+  fromTag?: boolean;
 }
 
-export function SourceCard({ playbook, syncing, snapshotMissing, content, organization, onChooseRepository }: SourceCardProps) {
+export function SourceCard({ playbook, syncing, snapshotMissing, content, fromTag, organization, onChooseRepository }: SourceCardProps) {
   const notice = (
     <RepositoryStatusNotice status={playbook.vcs_status} account={playbook.vcs_account_name}
       organization={organization} onChooseRepository={onChooseRepository} />
@@ -176,7 +178,13 @@ export function SourceCard({ playbook, syncing, snapshotMissing, content, organi
         </div>
         <RepositoryRename configured={playbook.vcs_repository} current={repo} />
         <div className="flex min-w-0 max-w-full flex-nowrap items-center gap-2 sm:ml-auto" data-testid="source-meta">
-          {branchUrl ? (
+          {fromTag ? (
+            <span className={branchChip} title={`The last snapshot came from the tag ${branch}`}>
+              <Tag aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate font-mono text-xs">{branch}</span>
+              <span className="shrink-0 text-xs text-muted-foreground">tag</span>
+            </span>
+          ) : branchUrl ? (
             <a href={branchUrl} target="_blank" rel="noopener noreferrer" className={cn(branchChip, 'hover:border-slate-400 dark:hover:border-white/25')} title={`Branch ${branch}`}>
               <GitBranch aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
               <span className="truncate font-mono text-xs">{branch}</span>

@@ -64,3 +64,22 @@ it('offers a later global task in the attach picker and shows its inherited plan
   await user.click(screen.getByRole('combobox', { name: 'Task' }));
   expect(await screen.findByRole('option', { name: 'Check 101' })).toBeVisible();
 });
+
+it.each([
+  [true, /replaces this workspace's settings.*Pre-apply.*mandatory/i],
+  [false, /will stop gating new runs/],
+])('says before detaching what applies next when the task is global: %s', async (global, text) => {
+  stubJsonApiFetch({
+    'GET /organizations/acme/tasks': pagedRoute([{
+      type: 'tasks', id: 'task-1',
+      attributes: { name: 'Budget', enabled: true, 'global-configuration': { enabled: global, stages: ['pre_apply'], 'enforcement-level': 'mandatory' } },
+    }]),
+    'GET /workspaces/ws-1/tasks': pagedRoute([{
+      type: 'workspace-tasks', id: 'attachment-1', attributes: { stages: ['post_plan'], 'enforcement-level': 'advisory' },
+      relationships: { task: { data: { type: 'tasks', id: 'task-1' } } },
+    }]),
+  });
+  const user = openTab();
+  await user.click(await screen.findByRole('button', { name: 'Detach Budget' }));
+  expect(screen.getByRole('dialog', { name: 'Detach run task' })).toHaveTextContent(text);
+});

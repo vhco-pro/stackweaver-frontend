@@ -24,10 +24,11 @@ interface StatusView {
 const good = 'bg-green-500/10 text-green-700 dark:text-green-400 border-green-500/20';
 const warning = 'bg-amber-500/10 text-amber-700 dark:text-amber-300 border-amber-500/20';
 const bad = 'bg-red-500/10 text-red-700 dark:text-red-400 border-red-500/20';
+const HEALTH_REFRESH_INTERVAL = 15_000;
 
 const UNKNOWN: StatusView = {
-  label: 'Not checked yet', icon: HelpCircle, badge: 'text-muted-foreground',
-  explanation: 'Stackweaver has not called the provider with this connection yet.',
+  label: 'No health data yet', icon: HelpCircle, badge: 'text-muted-foreground',
+  explanation: 'Stackweaver has not recorded provider health data for this connection.',
 };
 
 const STATUSES: Partial<Record<string, StatusView>> = {
@@ -85,7 +86,7 @@ export function ConnectionHealthDialog({ connection, onClose }: { connection: VC
         </DialogHeader>
         {connection && (
           <div className="min-w-0 space-y-6">
-            <HealthSummary connectionId={connection.id} />
+            <HealthSummary connection={connection} />
             <PollStates connectionId={connection.id} />
           </div>
         )}
@@ -94,9 +95,9 @@ export function ConnectionHealthDialog({ connection, onClose }: { connection: VC
   );
 }
 
-function LoadError({ children, onRetry }: { children: ReactNode; onRetry: () => void }) {
+function LoadError({ children, onRetry, refresh = false }: { children: ReactNode; onRetry: () => void; refresh?: boolean }) {
   return (
-    <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/5 px-4 py-3 text-sm text-red-700 dark:text-red-400">
+    <div role={refresh ? 'status' : 'alert'} className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/5 px-4 py-3 text-sm text-red-700 dark:text-red-400">
       <span className="flex items-center gap-2"><AlertCircle className="h-4 w-4" aria-hidden="true" /> {children}</span>
       <Button variant="outline" size="sm" onClick={onRetry}>
         <RefreshCw className="mr-1 h-4 w-4" aria-hidden="true" /> Retry
@@ -105,12 +106,13 @@ function LoadError({ children, onRetry }: { children: ReactNode; onRetry: () => 
   );
 }
 
-function HealthSummary({ connectionId }: { connectionId: string }) {
+function HealthSummary({ connection }: { connection: VCSConnection }) {
   const { data: health, isError, refetch } = useQuery({
-    queryKey: ['vcsConnectionHealth', connectionId],
-    queryFn: () => vcsConnectionsApi.getHealth(connectionId),
+    queryKey: ['vcsConnectionHealth', connection.id],
+    queryFn: () => vcsConnectionsApi.getHealth(connection.id),
+    refetchInterval: HEALTH_REFRESH_INTERVAL,
   });
-  if (isError) {
+  if (isError && !health) {
     return <LoadError onRetry={() => { void refetch(); }}>Could not load the connection&apos;s health.</LoadError>;
   }
   if (!health) {
@@ -125,8 +127,12 @@ function HealthSummary({ connectionId }: { connectionId: string }) {
   const errorClass = health['last-error-class'];
   const errorStatus = health['last-error-status'];
   const errorAt = health['last-error-at'];
+  const supportsWebhooks = connection.capabilities?.includes('webhooks') ?? false;
   return (
     <div className="space-y-5">
+      {isError && (
+        <LoadError refresh onRetry={() => { void refetch(); }}>Could not refresh the connection&apos;s health.</LoadError>
+      )}
       <div className="flex flex-wrap items-center gap-3">
         <ConnectionHealthBadge status={health.status} />
         <p className="text-sm text-muted-foreground">{(STATUSES[health.status] ?? UNKNOWN).explanation}</p>
@@ -149,7 +155,9 @@ function HealthSummary({ connectionId }: { connectionId: string }) {
       </dl>
       {!health['polling-enabled'] && (
         <p className="text-sm text-muted-foreground">
-          Polling is turned off for this installation, so changes arrive through webhooks only.
+          Polling is turned off for this installation. {supportsWebhooks
+            ? 'Changes arrive through webhooks only.'
+            : 'Automatic change detection requires polling for this connection.'}
         </p>
       )}
     </div>
@@ -202,23 +210,32 @@ function RateBudget({ health }: { health: VCSConnectionHealth }) {
 
 function PollStates({ connectionId }: { connectionId: string }) {
   const [page, setPage] = useState(1);
-  const { data, isError, refetch } = useQuery({
+  const { data, isError, isSuccess, isPlaceholderData, fetchStatus, refetch } = useQuery({
     queryKey: ['vcsPollStates', connectionId, page],
     queryFn: () => vcsConnectionsApi.listPollStates(connectionId, page),
+    refetchInterval: HEALTH_REFRESH_INTERVAL,
     placeholderData: keepPreviousData,
+    staleTime: 0,
   });
+  // A page that shrank away can exist again. Read the selected page before using its cached total.
+  if (isSuccess && !isPlaceholderData && fetchStatus === 'idle' && page > data.totalPages) {
+    setPage(data.totalPages);
+  }
   const hasComparison = data?.states.some(state => !!state['comparison-status']) ?? false;
   return (
     <section className="space-y-3">
       <h3 className="font-semibold">Followed branches</h3>
-      {isError ? (
+      {isError && data && (
+        <LoadError refresh onRetry={() => { void refetch(); }}>Could not refresh the followed branches.</LoadError>
+      )}
+      {isError && !data ? (
         <LoadError onRetry={() => { void refetch(); }}>Could not load the followed branches.</LoadError>
-      ) : !data ? (
+      ) : !data || (isPlaceholderData && data.states.length === 0) ? (
         <div className="space-y-2" aria-busy="true" aria-label="Loading the followed branches">
           <Skeleton className="h-8 w-full" />
           <Skeleton className="h-8 w-full" />
         </div>
-      ) : data.states.length === 0 ? (
+      ) : page === 1 && data.states.length === 0 ? (
         <p className="text-sm text-muted-foreground">
           No branch is followed yet. Link a workspace, playbook or inventory to a repository of this connection.
         </p>

@@ -3,7 +3,7 @@
 // Generating a token replaces the live one, so the component may offer it only when it knows
 // that there is none. A failed read is not that answer.
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -18,7 +18,7 @@ vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const renderToken = () =>
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000, refetchOnWindowFocus: false } } })}>
       <OrganizationToken orgName="acme" />
     </QueryClientProvider>,
   );
@@ -39,6 +39,53 @@ describe('OrganizationToken', () => {
     await user.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('button', { name: 'Regenerate' })).toBeInTheDocument();
     expect(organizationsApi.createToken).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [-60_000, 'Expired'],
+    [60_000, 'Active'],
+  ])('shows the status of a token expiring in %i ms', async (offset, status) => {
+    vi.mocked(organizationsApi.getToken).mockResolvedValue({
+      id: 'at-1',
+      created_at: '2026-01-01T00:00:00Z',
+      expired_at: new Date(Date.now() + offset).toISOString(),
+    });
+    renderToken();
+
+    expect(await screen.findByText(status)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Revoke' })).toBeEnabled();
+  });
+
+  it('shows Expired on the next render after the deadline without fetching again', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    onTestFinished(() => { vi.useRealTimers(); });
+    vi.setSystemTime(new Date('2026-09-01T11:50:00Z'));
+    vi.mocked(organizationsApi.getToken).mockResolvedValue({
+      id: 'at-1',
+      created_at: '2026-09-01T11:00:00Z',
+      expired_at: '2026-09-01T12:00:00Z',
+    });
+    const user = userEvent.setup();
+    renderToken();
+    expect(await screen.findByText('Active')).toBeVisible();
+
+    vi.setSystemTime(new Date('2026-09-01T12:05:00Z'));
+    await user.click(screen.getByRole('button', { name: 'Revoke' }));
+    expect(screen.getByRole('dialog')).toBeVisible();
+    expect(organizationsApi.getToken).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('Expired')).toBeVisible();
+  });
+
+  it('refreshes last used when the token card window regains focus', async () => {
+    const token = { id: 'at-1', created_at: '2026-01-01T00:00:00Z' };
+    vi.mocked(organizationsApi.getToken).mockResolvedValue(token);
+    renderToken();
+    expect(await screen.findByText('Last used: Never')).toBeVisible();
+
+    vi.mocked(organizationsApi.getToken).mockResolvedValue({ ...token, last_used_at: token.created_at });
+    act(() => { window.dispatchEvent(new Event('focus')); });
+    expect(organizationsApi.getToken).toHaveBeenCalledTimes(2);
+    expect(await screen.findByText('Last used: ' + new Date(token.created_at).toLocaleDateString())).toBeVisible();
   });
 
   it('offers Generate when there is no token', async () => {

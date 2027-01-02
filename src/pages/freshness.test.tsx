@@ -176,17 +176,30 @@ describe('page refresh', { timeout: 12_000 }, () => {
 
   it('follows the launchers of an open agent pool, and says when they did not load', async () => {
     let answer: { status?: number; body: unknown } = { status: 500, body: { errors: [{ status: '500', title: 'Error', detail: 'no database' }] } };
-    const { user } = show(AgentPools, '/app/:orgName/settings/agent-pools', '/app/acme/settings/agent-pools?pool=apool-1', {
-      'GET /organizations/acme/agent-pools': page([{ id: 'apool-1', type: 'agent-pools', attributes: { name: 'build', 'organization-scoped': true } }]),
+    let count = 0;
+    const { user, sent } = show(AgentPools, '/app/:orgName/settings/agent-pools', '/app/acme/settings/agent-pools?pool=apool-1', {
+      'GET /organizations/acme/agent-pools': () => page([{ id: 'apool-1', type: 'agent-pools', attributes: { name: 'build', 'organization-scoped': true, 'agent-count': count } }]),
       'GET /organizations/acme/runners': () => answer,
     });
     await screen.findByText('Could not load launchers in this pool');
     answer = page([]);
     await user.click(screen.getByRole('button', { name: /try again/i }));
     await waitFor(() => { expect(screen.queryByText('Could not load launchers in this pool')).not.toBeInTheDocument(); });
+    expect(screen.getByText('0 launchers')).toBeVisible();
+    count = 1;
     answer = page([{ id: 'run-1', type: 'runners', attributes: { name: 'fedora', status: 'online', labels: [] } }]);
     await pass(30_100);
     expect(await screen.findByText('fedora')).toBeInTheDocument();
+    expect(screen.getByText('1 launcher')).toBeVisible();
+    expect(screen.queryByText('0 launchers')).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Collapse build' }));
+    expect(screen.queryByText('fedora')).not.toBeInTheDocument();
+    const launcherReads = requestsTo(sent(), 'GET /organizations/acme/runners').length;
+    count = 2;
+    await pass(30_100);
+    expect(requestsTo(sent(), 'GET /organizations/acme/runners')).toHaveLength(launcherReads);
+    expect(screen.getByText('2 launchers')).toBeVisible();
   });
 
   it('reads the templates of a playbook again when one of its jobs ends', async () => {
@@ -220,6 +233,42 @@ describe('page refresh', { timeout: 12_000 }, () => {
     await pass(6000);
     expect(await screen.findByText('5', { exact: true })).toBeVisible();
     expect(counts()).toBe(2);
+  });
+
+  const dynamicInventory = (status: string) => ({ body: { data: { id: 'inv-1', type: 'ansible-inventories', attributes: {
+    name: 'cloud', 'inventory-type': 'dynamic', 'last-sync-status': status,
+  } } } });
+
+  it('follows a sync started elsewhere through an outage', async () => {
+    let answer: { status?: number; body: unknown } = dynamicInventory('syncing');
+    const { sent } = show(InventoryDetail, '/app/:orgName/ansible/inventories/:inventoryId', '/app/acme/ansible/inventories/inv-1', {
+      'GET /ansible/inventories/inv-1': () => answer,
+    });
+    const reads = () => requestsTo(sent(), 'GET /ansible/inventories/inv-1').length;
+    await screen.findByRole('heading', { name: 'cloud' });
+    answer = { status: 503, body: { errors: [{ status: '503', title: 'Error', detail: 'away' }] } };
+    await pass(4100);
+    await screen.findByText(/Could not refresh inventory/);
+    answer = dynamicInventory('successful');
+    await pass(4100);
+    await waitFor(() => { expect(screen.queryByText(/Could not refresh inventory/)).not.toBeInTheDocument(); });
+    const settled = reads();
+    await pass(9000);
+    expect(reads()).toBe(settled);
+  });
+
+  it('reads the hosts after the status of the sync that found them', async () => {
+    let hostsRead = false;
+    let sourcesSeen = false;
+    let hostsAfterSources = false;
+    show(InventoryDetail, '/app/:orgName/ansible/inventories/:inventoryId', '/app/acme/ansible/inventories/inv-1', {
+      'GET /ansible/inventories/inv-1': dynamicInventory('successful'),
+      'GET /ansible/inventories/inv-1/sources': () => { sourcesSeen = true; return page([]); },
+      'GET /ansible/inventories/inv-1/hosts': () => { hostsRead = true; hostsAfterSources = sourcesSeen; return page([]); },
+    });
+    await screen.findByRole('heading', { name: 'cloud' });
+    await waitFor(() => { expect(hostsRead).toBe(true); });
+    expect(hostsAfterSources).toBe(true);
   });
 
   it('keeps each inventory retry disabled while its own sync request is pending', async () => {

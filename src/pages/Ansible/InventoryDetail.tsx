@@ -23,6 +23,8 @@ import {
 } from '@/api/ansible';
 import { credentialsForProject } from '@/components/ansible/playbook-selection';
 import { 
+  ExactNumber,
+  parseExactNumbers,
   getAnsibleInventoryFromJsonApi,
   getAnsibleHostFromJsonApi,
   getAnsibleGroupFromJsonApi,
@@ -71,6 +73,7 @@ import {
 import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { CodeField } from '@/components/ui/code-field';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
@@ -104,6 +107,9 @@ import {
 import { vcsConnectionsApi, azureOIDCConfigApi, type VCSConnection, type AzureOIDCConfiguration } from '@/api/client';
 import { effectivePermissionsQuery, usePermissions } from '@/hooks/usePermissions';
 import { InventorySyncsCard } from '@/components/ansible/InventorySyncsCard';
+import { ConstructedCacheTimeoutField } from '@/components/ansible/CacheTimeoutField';
+import { parseExtraVars } from '@/components/ansible/launch-prompts';
+import { containsNumericExtraVars } from '@/lib/schedules/extra-vars';
 import { LevelVariables } from '@/components/ansible/LevelVariables';
 import { CREDENTIAL_OR_BINDING, InventoryCredentialField } from '@/components/ansible/InventoryCredentialField';
 import { InventoryUpdateOnLaunchFields, type InventoryUpdateOnLaunch } from '@/components/ansible/InventoryUpdateOnLaunchFields';
@@ -197,13 +203,35 @@ const AZURE_AUTH_OPTIONS: ReadonlyArray<{
   { value: 'credential', label: 'Cloud Credential', hint: 'Client ID + secret' },
 ];
 
+// Whether this browser would change numbers of these variables: a save replaces them all, including the
+// numbers left alone.
+function roundsNumbersOf(variables: unknown): boolean {
+  return !(parseExactNumbers('1.0') instanceof ExactNumber) && containsNumericExtraVars(variables);
+}
+
+// The variables in the edit dialog, as the API takes them. Throws the message the field shows.
+function parseInventoryVariables(text: string): Record<string, unknown> {
+  let variables: Record<string, unknown>;
+  try {
+    variables = parseExtraVars(text) ?? {};
+  } catch {
+    throw new Error('Enter a JSON object, such as {"ntp_server": "10.0.0.1"}.');
+  }
+  if (roundsNumbersOf(variables)) {
+    throw new Error('Use a browser that preserves exact numbers to save these variables.');
+  }
+  return variables;
+}
+
 // The edit dialog's fields as an inventory holds them.
 function editFormFor(inventory: InventoryDetailData['inventory']) {
   return {
     name: inventory.name,
     description: inventory.description || '',
+    variables_text: Object.keys(inventory.variables ?? {}).length ? inventory.variables_text ?? JSON.stringify(inventory.variables, null, 2) : '',
     source_vars: inventory.source_vars || '',
     constructed_limit: inventory.constructed_limit || '',
+    constructed_cache_timeout: inventory.constructed_cache_timeout ?? 0,
     input_inventory_ids: (inventory.input_inventories || []).map((input) => input.id),
     identity_binding_id: inventory.identity_binding_id || '',
   };
@@ -309,10 +337,11 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
   const [editRepositoryOpen, setEditRepositoryOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [editForm, setEditForm] = useState({ name: '', description: '', source_vars: '', constructed_limit: '', input_inventory_ids: [] as string[], identity_binding_id: '' });
+  const [editForm, setEditForm] = useState({ name: '', description: '', variables_text: '', source_vars: '', constructed_limit: '', constructed_cache_timeout: 0, input_inventory_ids: [] as string[], identity_binding_id: '' });
   // The values the dialog opened with: a save sends only what differs from them, so a stale tab
   // does not write back what another one replaced.
   const [openedForm, setOpenedForm] = useState(editForm);
+  const [variablesError, setVariablesError] = useState<string>();
   // Update on launch in the edit form; null while the inventory offers no such setting.
   const [updateOnLaunch, setUpdateOnLaunch] = useState<InventoryUpdateOnLaunch | null>(null);
   // The settings as they were when the edit form opened: a save sends only what the user changed.
@@ -490,7 +519,8 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
     queryKey: inventoryDetailKey,
     refetchInterval: (query) => {
       if (syncRequest.current) return 4000;
-      if (query.state.status === 'error') return false;
+      // A passing failure keeps following the sync; a refused read does not get better by itself.
+      if ([401, 403, 404].some(status => hasStatus(query.state.error, status))) return false;
       const data = query.state.data;
       if (!data) return false;
       const syncing = data.inventory.last_sync_status === 'syncing'
@@ -515,13 +545,15 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
     const inv = getAnsibleInventoryFromJsonApi(invRes.data);
 
     let sourceSupports: string[] = [];
-    const [hostsAll, groupsAll, sourcesRes, vcsConnsResult, azureOIDCResult, credsResult] = await Promise.all([
+    // A sync stores its hosts and its status together, so the status is read first: hosts read
+    // after a finished status belong to that sync.
+    const sourcesRes = await fetchAllPages(
+      (page, pageSize) => ansibleInventorySourcesApi.list(inventoryId!, { page, pageSize }),
+      (meta) => { sourceSupports = meta?.supports ?? []; },
+    );
+    const [hostsAll, groupsAll, vcsConnsResult, azureOIDCResult, credsResult] = await Promise.all([
       fetchAllPages((page, pageSize) => ansibleHostsApi.list(inventoryId!, { page, pageSize })),
       fetchAllPages((page, pageSize) => ansibleGroupsApi.list(inventoryId!, { page, pageSize })),
-      fetchAllPages(
-        (page, pageSize) => ansibleInventorySourcesApi.list(inventoryId!, { page, pageSize }),
-        (meta) => { sourceSupports = meta?.supports ?? []; },
-      ),
       vcsConnectionsApi.list(orgName ?? '', inv.project_id || 'none').catch(() => [] as VCSConnection[]),
       listAzureOIDCConfigsIfReadable(),
       fetchAllPages((page, pageSize) => ansibleCredentialsApi.list(orgName!, undefined, { page, pageSize })).catch(() => null),
@@ -758,6 +790,15 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
       toast.error('Name is required');
       return;
     }
+    let variables: Record<string, unknown> | undefined;
+    if (editForm.variables_text !== openedForm.variables_text) {
+      try {
+        variables = parseInventoryVariables(editForm.variables_text);
+      } catch (err: unknown) {
+        setVariablesError((err as Error).message);
+        return;
+      }
+    }
 
     setSaving(true);
     try {
@@ -767,12 +808,14 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
         ...(inventory.type === 'constructed' ? {
           source_vars: form.source_vars,
           constructed_limit: form.constructed_limit,
+          constructed_cache_timeout: form.constructed_cache_timeout,
           input_inventory_ids: form.input_inventory_ids,
         } : {}),
         ...(inventory.type === 'vcs' ? { identity_binding_id: form.identity_binding_id } : {}),
       });
       const changes = {
         ...changedFields(attributes(openedForm), attributes(editForm)),
+        ...(variables ? { variables, expected_variables: parseInventoryVariables(openedForm.variables_text) } : {}),
         ...(updateOnLaunch && updateOnLaunch.update_on_launch !== openedUpdateOnLaunch?.update_on_launch
           ? { update_on_launch: updateOnLaunch.update_on_launch } : {}),
         ...(updateOnLaunch && updateOnLaunch.update_cache_timeout !== openedUpdateOnLaunch?.update_cache_timeout
@@ -790,7 +833,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
       void queryClient.invalidateQueries({ queryKey: ['inventories', orgName] });
       // A refetch that fails does not throw and leaves the old page data, which the form would open with.
       const {
-        name, description, source_vars, constructed_limit,
+        name, description, variables: savedVariables, variables_display, source_vars, constructed_limit, constructed_cache_timeout,
         update_on_launch, update_cache_timeout, require_refresh, identity_binding_id, credential_id, credential_name,
       } = getAnsibleInventoryFromJsonApi(saved.data);
       queryClient.setQueryData<InventoryDetailData>(inventoryDetailKey, (data) => data && {
@@ -799,9 +842,10 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
           ...data.inventory,
           name,
           description,
+          ...(variables ? { variables: savedVariables, variables_text: editForm.variables_text, variables_display } : {}),
           ...(update_on_launch !== undefined ? { update_on_launch, update_cache_timeout, require_refresh } : {}),
           ...(credential_id !== undefined ? { identity_binding_id, credential_id, credential_name } : {}),
-          ...(inventory.type === 'constructed' ? { source_vars, constructed_limit } : {}),
+          ...(inventory.type === 'constructed' ? { source_vars, constructed_limit, constructed_cache_timeout } : {}),
           ...(inputsChanged ? {
             input_inventories: editForm.input_inventory_ids.map((id) => ({
               id,
@@ -815,6 +859,12 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
       toast.success('Inventory updated successfully');
     } catch (err: unknown) {
       console.error('Failed to update inventory:', err);
+      if (err instanceof Error && 'code' in err && err.code === 'edit_conflict') {
+        // The draft stays, to copy from; the page reads what the other person saved.
+        setVariablesError('Someone changed these variables after you opened this form. Copy your changes, close the form and open it again.');
+        void refetch();
+        return;
+      }
       const errorMessage = err instanceof Error ? err.message : 'Failed to update inventory';
       toast.error(errorMessage);
     } finally {
@@ -1646,6 +1696,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                   const form = editFormFor(inventory);
                   setEditForm(form);
                   setOpenedForm(form);
+                  setVariablesError(undefined);
                   const settings = inventory.type === 'vcs' && inventory.update_on_launch !== undefined
                     ? { update_on_launch: inventory.update_on_launch, update_cache_timeout: inventory.update_cache_timeout ?? 0 }
                     : null;
@@ -1670,7 +1721,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                 <DialogHeader>
                   <DialogTitle>Edit Inventory</DialogTitle>
                   <DialogDescription>
-                    Update the inventory name and description.
+                    Update the settings of this inventory.
                   </DialogDescription>
                 </DialogHeader>
                 <div className="space-y-4 py-4">
@@ -1690,6 +1741,27 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                       onChange={(e) => setEditForm({ ...editForm, description: e.target.value })}
                     />
                   </div>
+                  <Field
+                    label="Variables (JSON)"
+                    hint={roundsNumbersOf(inventory.variables)
+                      ? 'These variables contain numbers that this browser would change. Use a browser that preserves exact numbers to edit them.'
+                      : 'Set on every host. The same variable from a sync, a group or a host wins.'}
+                    hintSize="sm"
+                    error={variablesError}
+                  >
+                    <CodeField
+                      id="edit-variables"
+                      mono="sm"
+                      className="min-h-32"
+                      placeholder={'{"ntp_server": "10.0.0.1"}'}
+                      value={editForm.variables_text}
+                      disabled={roundsNumbersOf(inventory.variables)}
+                      onChange={(e) => {
+                        setVariablesError(undefined);
+                        setEditForm({ ...editForm, variables_text: e.target.value });
+                      }}
+                    />
+                  </Field>
                   {inventory.type === 'constructed' && (
                     <>
                       <div className="space-y-2">
@@ -1716,10 +1788,12 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                             );
                           })}
                         </div>
-                        <FieldHint size="sm">Changes apply on the next rebuild.</FieldHint>
+                        <FieldHint size="sm">
+                          Anyone who can edit one input can affect the hosts of all of them. Changes apply on the next rebuild.
+                        </FieldHint>
                       </div>
                       <Field label="Constructed rules (YAML)" hint="compose / groups / keyed_groups for ansible.builtin.constructed. Takes effect on the next rebuild." hintSize="sm">
-                        <Textarea
+                        <CodeField
                           id="edit-source-vars"
                           mono="sm"
                           className="min-h-32"
@@ -1735,6 +1809,11 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                           onChange={(e) => setEditForm({ ...editForm, constructed_limit: e.target.value })}
                         />
                       </div>
+                      <ConstructedCacheTimeoutField
+                        id="edit-constructed-cache-timeout"
+                        value={editForm.constructed_cache_timeout}
+                        onChange={(seconds) => { setEditForm({ ...editForm, constructed_cache_timeout: seconds }); }}
+                      />
                     </>
                   )}
                   {updateOnLaunch && <InventoryUpdateOnLaunchFields value={updateOnLaunch} onChange={setUpdateOnLaunch} />}

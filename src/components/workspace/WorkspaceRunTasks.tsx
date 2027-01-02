@@ -52,6 +52,8 @@ export function WorkspaceRunTasks({ workspaceId, orgName }: { workspaceId: strin
   const taskNames = new Map(orgTasks.map(t => [t.id, t.name]));
   const attachable = orgTasks.filter(t => !attachments.some(a => a.task_id === t.id));
   const inherited = attachable.filter(t => t.enabled && t.global_enabled);
+  // Detaching a task that applies to the whole organization only removes this workspace's own settings for it.
+  const detachedGlobal = orgTasks.find(t => t.id === detaching?.task_id && t.enabled && t.global_enabled);
   const planAccessKey = ['workspace-task-plan-access', workspaceId, accessTask];
   const planAccess = useQuery({
     queryKey: planAccessKey,
@@ -301,8 +303,16 @@ export function WorkspaceRunTasks({ workspaceId, orgName }: { workspaceId: strin
           <DialogHeader>
             <DialogTitle>Detach run task</DialogTitle>
             <DialogDescription>
-              "{detaching ? (taskNames.get(detaching.task_id) ?? detaching.task_id) : ''}" will stop gating new runs
-              of this workspace. In-flight runs are unaffected.
+              {detachedGlobal ? (
+                <>
+                  The organization's setting for "{detachedGlobal.name}" replaces this workspace's settings. New runs
+                  get the task at {detachedGlobal.global_stages.map(s => STAGE_LABELS[s]).join(', ')}
+                  {detachedGlobal.global_enforcement_level && `, ${detachedGlobal.global_enforcement_level}`}.
+                </>
+              ) : (
+                <>"{detaching ? (taskNames.get(detaching.task_id) ?? detaching.task_id) : ''}" will stop gating new runs of this workspace.</>
+              )}{' '}
+              In-flight runs are unaffected.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
