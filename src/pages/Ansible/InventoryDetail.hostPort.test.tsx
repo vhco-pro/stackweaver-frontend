@@ -9,7 +9,7 @@
 //   out-of-range ports are refused inline before sending.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -20,13 +20,13 @@ import {
   ansibleInventorySourcesApi,
   ansibleCredentialsApi,
 } from '@/api/ansible';
-import { vcsConnectionsApi, azureOIDCConfigApi, permissionsApi, projectsApi, type EffectivePermissions } from '@/api/client';
+import { vcsConnectionsApi, azureOIDCConfigApi, permissionsApi, organizationsApi, type EffectivePermissions } from '@/api/client';
 import InventoryDetail from './InventoryDetail';
 
 vi.mock('@/api/ansible', () => ({
   ansibleInventoriesApi: { get: vi.fn(), list: vi.fn() },
   ansibleHostsApi: { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn() },
-  ansibleGroupsApi: { list: vi.fn() },
+  ansibleGroupsApi: { list: vi.fn(), create: vi.fn() },
   ansibleInventorySourcesApi: { list: vi.fn() },
   ansibleCredentialsApi: { list: vi.fn() },
 }));
@@ -35,7 +35,7 @@ vi.mock('@/api/client', () => ({
   vcsConnectionsApi: { list: vi.fn() },
   azureOIDCConfigApi: { list: vi.fn() },
   permissionsApi: { getEffective: vi.fn() },
-  projectsApi: { get: vi.fn() },
+  organizationsApi: { get: vi.fn() },
 }));
 
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
@@ -82,7 +82,7 @@ describe('InventoryDetail optional host port', () => {
     vi.mocked(vcsConnectionsApi.list).mockResolvedValue([] as never);
     vi.mocked(azureOIDCConfigApi.list).mockResolvedValue({ data: [] });
     vi.mocked(permissionsApi.getEffective).mockResolvedValue({} as EffectivePermissions);
-    vi.mocked(projectsApi.get).mockResolvedValue({ id: 'prj-default', name: 'default' } as Awaited<ReturnType<typeof projectsApi.get>>);
+    vi.mocked(organizationsApi.get).mockResolvedValue({ id: 'acme', name: 'acme', default_project_id: 'prj-default', created_at: '', updated_at: '' });
   });
 
   it('shows no port for a host without one, and shows explicit 22 and 2222', async () => {
@@ -113,6 +113,65 @@ describe('InventoryDetail optional host port', () => {
         expect.objectContaining({ name: '10.0.0.9', hostname: '10.0.0.9', port: undefined }),
       );
     });
+  });
+
+  it('marks a long name in Add Host without submitting', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: /Add Host/i }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const name = dialog.getByLabelText('Name', { exact: true });
+    fireEvent.change(name, { target: { value: 'a'.repeat(256) } });
+    await user.type(dialog.getByLabelText(/Hostname \/ IP/i), '192.0.2.10');
+    await user.click(dialog.getByRole('button', { name: 'Add Host' }));
+
+    expect(name).toHaveAccessibleDescription(expect.stringContaining('Name must be at most 255 characters.'));
+    expect(ansibleHostsApi.create).not.toHaveBeenCalled();
+  });
+
+  it.each(['Add Host', 'Edit Host'])('marks a long hostname in %s without submitting', async (action) => {
+    const user = userEvent.setup();
+    renderPage();
+    if (action === 'Add Host') {
+      await user.click(await screen.findByRole('button', { name: /Add Host/i }));
+      await user.type(within(await screen.findByRole('dialog')).getByLabelText('Name', { exact: true }), 'web');
+    } else {
+      await user.click(await screen.findByText('web-none'));
+    }
+    const dialog = within(await screen.findByRole('dialog'));
+    const hostname = dialog.getByLabelText(/Hostname \/ IP/i);
+    const submit = dialog.getByRole('button', { name: action === 'Add Host' ? 'Add Host' : 'Save Changes' });
+
+    fireEvent.change(hostname, { target: { value: 'é'.repeat(256) } });
+
+    expect(hostname).toHaveAccessibleDescription('Hostname / IP must be at most 255 characters.');
+    expect(submit).toBeDisabled();
+    await user.click(submit);
+    expect(ansibleHostsApi.create).not.toHaveBeenCalled();
+    expect(ansibleHostsApi.update).not.toHaveBeenCalled();
+
+    fireEvent.change(hostname, { target: { value: 'é'.repeat(255) } });
+    expect(submit).toBeEnabled();
+  });
+
+  it('marks a long group name without submitting', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('tab', { name: /Groups/i }));
+    await user.click((await screen.findAllByRole('button', { name: 'Add Group' }))[0]);
+    const dialog = within(await screen.findByRole('dialog'));
+    const name = dialog.getByLabelText(/Name/);
+    const submit = dialog.getByRole('button', { name: 'Add Group' });
+
+    fireEvent.change(name, { target: { value: 'é'.repeat(256) } });
+
+    expect(name).toHaveAccessibleDescription('Name must be at most 255 characters.');
+    expect(submit).toBeDisabled();
+    await user.click(submit);
+    expect(ansibleGroupsApi.create).not.toHaveBeenCalled();
+
+    fireEvent.change(name, { target: { value: 'é'.repeat(255) } });
+    expect(submit).toBeEnabled();
   });
 
   it('refuses an out-of-range port in Add Host without calling the API', async () => {

@@ -912,3 +912,10 @@ html[data-control-style="modern"]:not(.dark) {
   --color-fuchsia-600: #c026d3;
   --color-cyan-600: #0891b2;
 }
+
+/* A page with a save bar at the bottom sets --save-bar, so that a notice stands above it on a phone. */
+@media (max-width: 640px) {
+  html [data-sonner-toaster] {
+    margin-bottom: var(--save-bar, 0px);
+  }
+}

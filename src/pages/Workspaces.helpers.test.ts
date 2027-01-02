@@ -254,6 +254,12 @@ describe('workspaceStatusCategory', () => {
   });
 });
 
+it('includes a waiting saved plan in the local Needs Attention filter and count', () => {
+  const saved = runWith({ status: 'planned_and_saved', operation: 'plan-and-apply' });
+  expect(workspaceMatchesStatus(saved, 'needs_attention')).toBe(true);
+  expect(workspaceStatusCategory(saved)).toBe('needs_attention');
+});
+
 describe('workspaceMatchesStatus', () => {
   it('matches everything under the "all" filter, including workspaces with no runs', () => {
     expect(workspaceMatchesStatus(undefined, 'all')).toBe(true);

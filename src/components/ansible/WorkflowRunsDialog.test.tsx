@@ -50,9 +50,9 @@ beforeEach(() => {
   });
 });
 
-function open(initialRunId?: string) {
+function open(initialRunId?: string, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <MemoryRouter>
         <WorkflowRunsDialog open onOpenChange={vi.fn()} workflowId="wf-1" workflowName="nightly-flow" orgName="acme" canExecute initialRunId={initialRunId} />
       </MemoryRouter>
@@ -63,6 +63,27 @@ function open(initialRunId?: string) {
 const header = async () => within(await screen.findByTestId('workflow-run'));
 
 describe('WorkflowRunsDialog', () => {
+  it.each([
+    { decision: 'Approve', conflict: false },
+    { decision: 'Deny', conflict: false },
+    { decision: 'Approve', conflict: true },
+  ])('settles the gate or names the refusal after choosing $decision with conflict=$conflict', async ({ decision, conflict }) => {
+    steps = [step('gate', 'running', { 'node-type': 'approval' })];
+    const reason = 'node is not awaiting approval';
+    http.post.mockImplementation(() => {
+      steps = [step('gate', decision === 'Approve' ? 'successful' : 'failed', { 'node-type': 'approval' })];
+      if (conflict) return Promise.reject(Object.assign(new Error(reason), { status: 409 }));
+      return Promise.resolve({});
+    });
+    const user = open(RUN);
+    await user.click(await screen.findByRole('button', { name: decision }));
+    if (conflict) {
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(reason));
+    } else {
+      await waitFor(() => { expect(screen.queryByRole('button', { name: decision })).not.toBeInTheDocument(); });
+    }
+  });
+
   it('names the launcher and the run it was relaunched from on a row', async () => {
     runs = [
       run(RUN, { status: 'pending', 'launched-by': 'avery', permissions: may(true, false) }, ORIGIN),

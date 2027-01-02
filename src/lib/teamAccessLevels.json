@@ -9,7 +9,7 @@
       },
       {
         "value": "plan",
-        "description": "View the workspace and its runs, variables, and state. Also queues plans, which can read the workspace's credentials.",
+        "description": "View the workspace and queue plans. A plan can read the workspace's variables, credentials and state.",
         "allows": ["read workspace", "read run", "read variable", "read state outputs", "download full state", "queue plan"],
         "refuses": ["read project", "read project variable set", "read Ansible inventory", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
       },
@@ -40,6 +40,18 @@
             "description": "View runs.",
             "allows": ["read run"],
             "refuses": ["read workspace", "read project", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+          },
+          {
+            "value": "plan",
+            "description": "Queue plans. A plan can read the workspace's variables, credentials and state.",
+            "allows": ["read workspace", "read run", "queue plan"],
+            "refuses": ["read project", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+          },
+          {
+            "value": "apply",
+            "description": "Queue plans and confirm applies. A plan can read the workspace's variables, credentials and state.",
+            "allows": ["read workspace", "read run", "queue plan", "confirm apply"],
+            "refuses": ["read project", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
           }
         ],
         "variables": [
@@ -176,6 +188,18 @@
             "description": "View runs.",
             "allows": ["read run"],
             "refuses": ["read workspace", "read project", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "queue plan", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+          },
+          {
+            "value": "plan",
+            "description": "Queue plans. A plan can read the workspace's variables, credentials and state.",
+            "allows": ["read workspace", "read run", "queue plan"],
+            "refuses": ["read project", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "confirm apply", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
+          },
+          {
+            "value": "apply",
+            "description": "Queue plans and confirm applies. A plan can read the workspace's variables, credentials and state.",
+            "allows": ["read workspace", "read run", "queue plan", "confirm apply"],
+            "refuses": ["read project", "read variable", "read state outputs", "download full state", "read project variable set", "read Ansible inventory", "change variable", "change project variable set", "change Ansible inventory", "change workspace settings", "attach run task", "manage workspace team access", "manage project team access", "lock workspace", "upload state"]
           }
         ],
         "variables": [

@@ -228,6 +228,8 @@ export function RecentlyDeleted({ orgName, canManageProjects = false, canManageW
         await Promise.all([
           cache.invalidateQueries({ queryKey: ['deleted-resources', orgName] }),
           cache.invalidateQueries({ queryKey: ['projects', orgName] }),
+          // A restored first project becomes the default, which the Projects page reads from here.
+          cache.invalidateQueries({ queryKey: ['orgSettings', orgName] }),
           cache.invalidateQueries({ queryKey: ['workspaces', orgName] }),
           cache.invalidateQueries({ queryKey: ['workspace-detail', orgName] }),
         ]);

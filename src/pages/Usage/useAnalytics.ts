@@ -50,10 +50,16 @@ function addDays(date: Date, days: number): Date {
   return copy;
 }
 
-function currentMinute(): Date {
+function windowEnd(range: TimeRange): Date {
   const now = new Date();
-  now.setUTCSeconds(0, 0);
-  return now;
+  const minute = new Date(now.getTime());
+  minute.setUTCSeconds(0, 0);
+  // The API requires a positive window. In the first UTC minute use elapsed time,
+  // with a one millisecond minimum at the exact month boundary.
+  if (range === 'mtd' && minute.getUTCDate() === 1 && minute.getUTCHours() === 0 && minute.getUTCMinutes() === 0) {
+    return new Date(Math.max(now.getTime(), minute.getTime() + 1));
+  }
+  return minute;
 }
 
 /**
@@ -61,12 +67,12 @@ function currentMinute(): Date {
  * a later minute loads that window. Each fetch resolves fresh bounds and returns them with its data.
  */
 export function useAnalytics(orgName: string | undefined, range: TimeRange) {
-  const initialWindow = useMemo(() => resolveWindow(range, currentMinute()), [range]);
+  const initialWindow = useMemo(() => resolveWindow(range, windowEnd(range)), [range]);
 
   const query = useQuery({
     queryKey: ['analytics', orgName, range, initialWindow.since.toISOString(), initialWindow.until.toISOString()],
     queryFn: async () => {
-      const window = resolveWindow(range, currentMinute());
+      const window = resolveWindow(range, windowEnd(range));
       const data = await analyticsApi.getForOrganization(orgName!, window.since, window.until);
       return { data, window };
     },

@@ -374,9 +374,9 @@ export default function OrganizationSettings() {
       </Card>
 
       {/* The organization's level of the level rule (#933, D0, D15). */}
-      {orgName && <OrgRunDefaults key={orgName} orgName={orgName} org={org} showCacheLimit={showLegacyStorage} />}
+      {orgName && <OrgRunDefaults key={`run-defaults-${orgName}`} orgName={orgName} org={org} showCacheLimit={showLegacyStorage} />}
       {orgName && org.registry_storage_limit !== undefined && (
-        <OrgRegistryStorage key={orgName} orgName={orgName} limit={org.registry_storage_limit}
+        <OrgRegistryStorage key={`registry-storage-${orgName}`} orgName={orgName} limit={org.registry_storage_limit}
           canEdit={isOwner && !permissionsLoading} visible={showLegacyStorage} />
       )}
 
@@ -441,7 +441,7 @@ export default function OrganizationSettings() {
           <PolicyRow
             id="user-tokens-enabled"
             label="Allow user tokens"
-            description="Let personal (user-bound) API tokens access this organization. When off, only the organization token works - organization owners stay exempt so you cannot lock yourself out."
+            description="Let personal (user-bound) API tokens access this organization. When off, team tokens, organization API keys and the organization token still work - organization owners stay exempt so you cannot lock yourself out."
             checked={org.user_tokens_enabled ?? true}
             disabled={busy}
             onToggle={(value) => { toggleFlag('user-tokens-enabled', value); }}
@@ -450,11 +450,11 @@ export default function OrganizationSettings() {
             <ShieldCheck className="h-4 w-4 shrink-0 mt-0.5" />
             <p>
               Disabling user tokens blocks non-owner members' personal tokens and <code>terraform login</code> sessions
-              against this organization. CI should use the{' '}
+              against this organization. For automation, use a team token or an organization API key for runs, and the{' '}
               <Link to={`/app/${orgName}/settings/authentication-token`} className="underline underline-offset-2">
                 organization token
               </Link>{' '}
-              instead.
+              for managing the organization.
             </p>
           </div>
         </CardContent>

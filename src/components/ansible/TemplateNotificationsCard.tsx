@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Field } from '@/components/ui/field';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
 import { ToggleChips } from '@/components/ui/toggle-chips';
 import { PageDialogContent } from '@/components/layout/Page';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
@@ -55,9 +56,10 @@ export function TemplateNotificationsCard({ templateId, orgName, canManage, atta
   const [triggers, setTriggers] = useState<Required<NotificationTriggers>>({ started: false, success: true, failure: true });
   const [busy, setBusy] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
-  const emptyChannel = { name: '', type: 'webhook' as 'webhook' | 'email' | 'teams', url: '', secret: '', username: '', from: '', to: '', port: '' };
+  const emptyChannel = { name: '', type: 'webhook' as 'webhook' | 'email' | 'teams', url: '', secret: '', username: '', from: '', to: '', port: '', useTls: true };
   const [newChannel, setNewChannel] = useState(emptyChannel);
   const typeFieldId = useId();
+  const tlsFieldId = useId();
   const channelFieldId = useId();
 
   const channelsKey = ['notificationChannels', orgName];
@@ -124,6 +126,11 @@ export function TemplateNotificationsCard({ templateId, orgName, canManage, atta
       toast.error('From and To addresses are required for email channels');
       return;
     }
+    // The API uses a password only together with a username.
+    if (newChannel.type !== 'teams' && newChannel.secret && !newChannel.username) {
+      toast.error('A password needs a username');
+      return;
+    }
     setBusy(true);
     try {
       const config: Record<string, unknown> = newChannel.type === 'email'
@@ -133,13 +140,14 @@ export function TemplateNotificationsCard({ templateId, orgName, canManage, atta
             username: newChannel.username || undefined,
             from: newChannel.from,
             to: newChannel.to.split(',').map((s) => s.trim()).filter(Boolean),
+            use_tls: newChannel.useTls,
           }
-        : { url: newChannel.url };
+        : { url: newChannel.url, username: (newChannel.type === 'webhook' && newChannel.username) || undefined };
       const res = await ansibleNotificationsApi.create(orgName, {
         name: newChannel.name,
         notification_type: newChannel.type,
         config,
-        secret: newChannel.secret || undefined,
+        secret: (newChannel.type !== 'teams' && newChannel.secret) || undefined,
       });
       toast.success('Notification channel created');
       setShowCreate(false);
@@ -273,9 +281,16 @@ export function TemplateNotificationsCard({ templateId, orgName, canManage, atta
                   <Field size="sm" label={newChannel.type === 'email' ? 'SMTP host' : 'URL'}>
                     <Input value={newChannel.url} onChange={(e) => { setNewChannel({ ...newChannel, url: e.target.value }); }} placeholder={newChannel.type === 'email' ? 'smtp.example.com' : 'https://...'} />
                   </Field>
-                  <Field size="sm" label={newChannel.type === 'email' ? 'SMTP password (optional)' : 'Secret (optional)'}>
-                    <Input type="password" value={newChannel.secret} onChange={(e) => { setNewChannel({ ...newChannel, secret: e.target.value }); }} />
-                  </Field>
+                  {newChannel.type !== 'teams' && (
+                    <>
+                      <Field size="sm" label={newChannel.type === 'email' ? 'SMTP username (optional)' : 'Username (optional)'}>
+                        <Input value={newChannel.username} onChange={(e) => { setNewChannel({ ...newChannel, username: e.target.value }); }} />
+                      </Field>
+                      <Field size="sm" label={newChannel.type === 'email' ? 'SMTP password (optional)' : 'Password (optional)'}>
+                        <Input type="password" value={newChannel.secret} onChange={(e) => { setNewChannel({ ...newChannel, secret: e.target.value }); }} />
+                      </Field>
+                    </>
+                  )}
                   {newChannel.type === 'email' && (
                     <>
                       <Field size="sm" label="From">
@@ -284,12 +299,13 @@ export function TemplateNotificationsCard({ templateId, orgName, canManage, atta
                       <Field size="sm" label="To (comma-separated)">
                         <Input value={newChannel.to} onChange={(e) => { setNewChannel({ ...newChannel, to: e.target.value }); }} placeholder="ops@example.com" />
                       </Field>
-                      <Field size="sm" label="SMTP username (optional)">
-                        <Input value={newChannel.username} onChange={(e) => { setNewChannel({ ...newChannel, username: e.target.value }); }} />
-                      </Field>
                       <Field size="sm" label="Port (default 587)">
                         <Input type="number" value={newChannel.port} onChange={(e) => { setNewChannel({ ...newChannel, port: e.target.value }); }} placeholder="587" />
                       </Field>
+                      <div className="col-span-2 flex items-center gap-2">
+                        <Switch id={tlsFieldId} checked={newChannel.useTls} onCheckedChange={(useTls) => { setNewChannel({ ...newChannel, useTls }); }} />
+                        <label htmlFor={tlsFieldId} className={textScale.label}>Use STARTTLS</label>
+                      </div>
                     </>
                   )}
                 </div>

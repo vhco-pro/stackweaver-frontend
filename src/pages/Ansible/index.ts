@@ -14,3 +14,4 @@ export { default as ScheduleDetail } from './ScheduleDetail';
 export { default as ScheduleEditor } from './ScheduleEditor';
 export { default as Collections } from './Collections';
 export { default as Workflows } from './Workflows';
+export { default as WorkflowDetail } from './WorkflowDetail';

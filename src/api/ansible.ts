@@ -182,6 +182,8 @@ export interface AnsibleCredential {
   username?: string;
   /** Absent when the API does not store a subscription for Azure credentials. */
   azure_subscription_id?: string;
+  /** The Azure cloud of an Azure credential, empty for none. */
+  azure_cloud_environment?: string;
   /** The defaults a machine credential offers a play: empty and null for none. */
   ssh_become_user?: string;
   become_method?: string;
@@ -190,6 +192,10 @@ export interface AnsibleCredential {
   has_ssh_passphrase?: boolean;
   has_password?: boolean;
   has_become_password?: boolean;
+  /** The signed certificate of a machine credential's key, empty without one. It is no secret. */
+  ssh_certificate?: string;
+  /** Whether an AWS credential holds the session token of a temporary key. */
+  has_aws_session_token?: boolean;
   applies_connection_settings?: boolean;
   /** The label of a vault credential, empty for none. Fixed at creation. */
   vault_id?: string;
@@ -215,6 +221,8 @@ export interface CreateCredentialInput {
   ssh_private_key?: string;
   /** Empty removes the stored passphrase. */
   ssh_key_passphrase?: string;
+  /** The signed certificate of the private key. Empty removes the stored one. */
+  ssh_certificate?: string;
   /** Empty and null clear the setting. */
   ssh_become_user?: string;
   become_method?: string;
@@ -226,7 +234,11 @@ export interface CreateCredentialInput {
   vault_id?: string;
   aws_access_key_id?: string;
   aws_secret_access_key?: string;
+  /** The session token of a temporary AWS key. Empty removes the stored one. */
+  aws_session_token?: string;
   azure_subscription_id?: string;
+  /** The cloud of an Azure credential. Empty leaves it unset. */
+  azure_cloud_environment?: string;
   azure_tenant_id?: string;
   azure_client_id?: string;
   azure_client_secret?: string;
@@ -253,6 +265,11 @@ export interface AnsiblePlaybook extends RepositoryIdentity {
   vcs_account_name?: string;
   playbook_path: string;
   source_mode?: string;
+  /**
+   * How old, in seconds, the snapshot may be for a fresh launch to run it; undefined when the API
+   * does not report it.
+   */
+  update_cache_timeout?: number;
   /** The published snapshot's commit subject; undefined when the API does not report it. */
   cached_commit_subject?: string;
   /** The published snapshot's commit author name; undefined when the API does not report it. */
@@ -283,6 +300,7 @@ export interface CreatePlaybookInput {
   vcs_branch?: string;
   playbook_path: string;
   source_mode?: string;
+  update_cache_timeout?: number;
 }
 
 /** How a playbook's branch head compares with its published snapshot. */
@@ -953,6 +971,7 @@ export const ansibleCredentialsApi = {
             username: data.username || '',
             'ssh-private-key': (machine && data.ssh_private_key) || undefined,
             'ssh-passphrase': (machine && data.ssh_key_passphrase) || undefined,
+            'ssh-certificate': (machine && data.ssh_certificate?.trim()) || undefined,
             'ssh-become-user': (machine && data.ssh_become_user) || undefined,
             'become-method': (machine && data.become_method) || undefined,
             'ssh-port': (machine && data.ssh_port) || undefined,
@@ -962,10 +981,12 @@ export const ansibleCredentialsApi = {
             'vault-id': (data.type === 'vault' && data.vault_id) || undefined,
             'aws-access-key-id': data.aws_access_key_id || '',
             'aws-secret-access-key': data.aws_secret_access_key || '',
+            'aws-session-token': (data.type === 'aws' && data.aws_session_token) || undefined,
             'azure-tenant-id': data.azure_tenant_id || '',
             'azure-client-id': data.azure_client_id || '',
             'azure-client-secret': data.azure_client_secret || '',
             'azure-subscription-id': (data.type === 'azure' && data.azure_subscription_id?.trim()) || '',
+            'azure-cloud-environment': (data.type === 'azure' && data.azure_cloud_environment) || undefined,
             'gcp-service-account': data.gcp_service_account || '',
             inputs: custom ? data.inputs : undefined,
             'inputs-version': custom ? data.inputs_version : undefined,
@@ -989,10 +1010,15 @@ export const ansibleCredentialsApi = {
     for (const [attribute, value] of [
       ['ssh-private-key', data.ssh_private_key],
       ['ssh-passphrase', data.ssh_key_passphrase],
+      ['ssh-certificate', data.ssh_certificate],
       ['ssh-become-user', data.ssh_become_user],
       ['become-method', data.become_method],
       ['ssh-port', data.ssh_port],
       ['become-password', data.become_password],
+      ['aws-access-key-id', data.aws_access_key_id],
+      ['aws-secret-access-key', data.aws_secret_access_key],
+      ['aws-session-token', data.aws_session_token],
+      ['azure-cloud-environment', data.azure_cloud_environment],
     ] as const) {
       if (value !== undefined) attributes[attribute] = value;
     }
@@ -1070,6 +1096,7 @@ export const ansiblePlaybooksApi = {
             'vcs-branch': data.vcs_branch || 'main',
             'playbook-path': data.playbook_path || 'site.yml',
             'source-mode': data.source_mode || 'cached',
+            'update-cache-timeout': data.update_cache_timeout,
           },
           relationships: {
             ...(data.project_id ? {
@@ -1101,6 +1128,7 @@ export const ansiblePlaybooksApi = {
             'vcs-branch': data.vcs_branch,
             'playbook-path': data.playbook_path,
             'source-mode': data.source_mode,
+            'update-cache-timeout': data.update_cache_timeout,
           },
           ...(data.vcs_connection_id !== undefined ? {
             relationships: {
@@ -2503,6 +2531,10 @@ export const ansibleWorkflowsApi = {
     apiClient.delete(`/ansible/workflows/${id}`),
 
   // Node operations
+  /** Replaces every step and link in one request. The body is the editor's `saveDocument`. */
+  replaceGraph: (id: string, graph: unknown) =>
+    apiClient.put<JsonApiResponse<JsonApiResource>>(`/ansible/workflows/${id}/graph`, graph, parseExtraVarsDocument),
+
   listNodes: (workflowId: string) =>
     apiClient.get<JsonApiListResponse<JsonApiResource>>(
       `/ansible/workflows/${workflowId}/nodes`,

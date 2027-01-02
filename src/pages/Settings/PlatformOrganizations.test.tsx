@@ -84,9 +84,10 @@ describe('PlatformOrganizations', () => {
   });
 
   it.each([
-    { otherBytes: null, otherLabel: 'Not measured' },
-    { otherBytes: 0, otherLabel: '0' },
-  ])('shows the Storage column with an unmeasured row and $otherLabel', async ({ otherBytes, otherLabel }) => {
+    { otherBytes: null, incomplete: undefined, otherLabel: 'Not measured' },
+    { otherBytes: 0, incomplete: undefined, otherLabel: '0' },
+    { otherBytes: 0, incomplete: true, otherLabel: '0 Incomplete' },
+  ])('shows the Storage column with an unmeasured row and $otherLabel', async ({ otherBytes, incomplete, otherLabel }) => {
     const api = await vi.importActual<typeof import('@/api/client')>('@/api/client');
     vi.mocked(adminOrganizationsApi.list).mockImplementation(api.adminOrganizationsApi.list);
     vi.mocked(globalThis.fetch).mockResolvedValueOnce(Response.json({
@@ -94,6 +95,7 @@ describe('PlatformOrganizations', () => {
         { id: 'demo', type: 'organizations', attributes: { name: 'demo', 'storage-total-bytes': null } },
         { id: 'other', type: 'organizations', attributes: {
           name: 'other', 'member-count': 1, 'workspace-count': 2, 'storage-total-bytes': otherBytes,
+          'storage-incomplete': incomplete,
         } },
       ],
     }));

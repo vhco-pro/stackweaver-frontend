@@ -18,7 +18,7 @@ it('shows a queued badge only before the run starts', () => {
     <MemoryRouter>
       <QueryClientProvider client={client}>
         <RunCard run={value} formatTimeAgo={() => 'now'} getRunStatusBadge={() => value.status}
-          orgName="test" workspaceName="infra" />
+          orgName="test" workspaceName="infra" listSearch="" />
       </QueryClientProvider>
     </MemoryRouter>
   );

@@ -22,10 +22,11 @@ export default function OrganizationTokenSettings() {
         title="Organization Token"
         subtitle={
           <p className="max-w-2xl">
-            A single API token for the whole organization, used by CI and automation (for example the{' '}
+            A single API token for the whole organization (the{' '}
             <code className="px-1 py-0.5 rounded-sm bg-muted text-xs">tfe_organization_token</code> resource).
-            It has organization-admin access - treat it like a password. Only one exists at a time, and
-            regenerating it revokes the previous token.
+            It manages the organization and cannot queue or act on runs. For pipelines that plan or apply,
+            use a team token or an API key. It has organization-admin access - treat it like a password.
+            Only one exists at a time, and regenerating it revokes the previous token.
           </p>
         }
         backTo={{ to: orgName ? `/app/${orgName}/settings` : '/settings', label: 'Back to Settings' }}

@@ -9,13 +9,10 @@
 
 import type { Run } from '@/api/client';
 
-export interface JsonApiResource {
+export interface JsonApiResource<Attributes extends Record<string, unknown> = Record<string, unknown>> {
   id: string;
   type: string;
-  // Interoperability boundary: a JSON:API attribute bag holds whatever each resource type
-  // defines, and its readers type the attributes they use.
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  attributes: Record<string, any>;
+  attributes: Attributes;
   relationships?: Record<string, JsonApiRelationship>;
   links?: Record<string, string>;
 }
@@ -75,7 +72,9 @@ export type JsonApiListResponse<T extends JsonApiResource = JsonApiResource> = J
 /**
  * Extract attributes from a JSON:API resource
  */
-export function getAttributes(resource: JsonApiResource): JsonApiResource['attributes'] {
+export function getAttributes<Attributes extends Record<string, unknown>>(
+  resource: JsonApiResource<Attributes>,
+): Partial<Attributes> {
   return resource.attributes || {};
 }
 

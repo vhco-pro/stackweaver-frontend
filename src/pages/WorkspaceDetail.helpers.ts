@@ -24,28 +24,40 @@ export function workspaceRunsPollInterval(runs: ReadonlyArray<Pick<Run, 'status'
 }
 
 /** The status filters of a workspace's run list. */
-export type RunStatusFilter = 'errored' | 'running' | 'on_hold' | 'success';
+export type RunStatusFilter = 'errored' | 'running' | 'on_hold' | 'success' | 'pending' | 'canceled';
 
 const EXECUTING = ['planning', 'applying', 'pre_plan_running', 'post_plan_running', 'pre_apply_running', 'post_apply_running', 'post_apply_completed'];
 const WAITING_FOR_CONFIRMATION = ['planned', 'planned_and_saved', 'post_plan_completed'];
 
 /**
- * Whether a run belongs in a run-list status filter: errored; executing; on hold (queued, or a
- * plan waiting for its confirmation); or a success (applied, or planned and finished: a plan-only
- * run or a plan with nothing to apply).
+ * The run statuses behind each filter: errored; executing; on hold (queued, or a plan waiting for
+ * its confirmation, which a plan-only run never does); a success (applied, or planned and finished:
+ * a plan-only run or a plan with nothing to apply); and the two the menu adds, which hold every run
+ * that carries that badge.
  */
-export function runMatchesStatusFilter(run: Pick<Run, 'status' | 'operation' | 'plan_only'>, filter: RunStatusFilter): boolean {
-  switch (filter) {
-    case 'errored':
-      return run.status === 'errored';
-    case 'running':
-      return EXECUTING.includes(run.status);
-    case 'on_hold':
-      return run.status === 'pending' || run.status === 'pre_plan_completed' ||
-        (WAITING_FOR_CONFIRMATION.includes(run.status) && !run.plan_only && run.operation !== 'plan-only');
-    case 'success':
-      return run.status === 'applied' || run.status === 'planned_and_finished';
-  }
+export const RUN_FILTER_STATUSES: Record<RunStatusFilter, readonly string[]> = {
+  errored: ['errored'],
+  running: EXECUTING,
+  on_hold: ['pending', 'pre_plan_completed', ...WAITING_FOR_CONFIRMATION],
+  success: ['applied', 'planned_and_finished'],
+  pending: ['pending', 'pre_plan_completed'],
+  canceled: ['canceled', 'force_canceled'],
+};
+
+/** The run list an address asks for, in the same parameters as the Workspaces page. */
+export function readRunList(params: URLSearchParams) {
+  const status = params.get('status') ?? '';
+  const page = Number(params.get('page'));
+  return {
+    q: params.get('q') ?? '',
+    status: Object.hasOwn(RUN_FILTER_STATUSES, status) ? status as RunStatusFilter : 'all' as const,
+    page: Number.isSafeInteger(page) && page >= 1 ? page : 1,
+  };
+}
+
+/** Whether a run belongs in a status filter of the run list. */
+export function runMatchesStatusFilter(run: Pick<Run, 'status'>, filter: RunStatusFilter): boolean {
+  return RUN_FILTER_STATUSES[filter].includes(run.status);
 }
 
 /** Format a millisecond duration as a compact human string (e.g. "1m 5s", "2h 3m"). */

@@ -8,6 +8,9 @@ import type { AnsibleCredential, CreateCredentialInput, CredentialType, UpdateCr
 /** The capability of the credentials list's meta that says the API has these settings. */
 export const CONNECTION_SETTINGS = 'connection-settings';
 
+/** The capability of the credentials list's meta that says the API stores a key's signed certificate. */
+export const SSH_CERTIFICATE = 'ssh-certificate';
+
 export const BECOME_METHODS = [
   'sudo', 'su', 'pbrun', 'pfexec', 'dzdo', 'pmrun', 'runas', 'enable', 'doas', 'ksu', 'machinectl',
 ] as const;
@@ -37,6 +40,7 @@ export function draftForType(form: CreateCredentialInput, type: CredentialType):
   if (isMachineType(type)) {
     draft.ssh_private_key = form.ssh_private_key;
     draft.ssh_key_passphrase = form.ssh_key_passphrase;
+    draft.ssh_certificate = form.ssh_certificate;
     draft.become_password = form.become_password;
   }
   return draft;
@@ -144,6 +148,20 @@ export function changedKey(form: KeyForm, credential: AnsibleCredential): Pick<U
     default:
       return {};
   }
+}
+
+/** The certificate an edit shows: the one typed, or else the stored one while its key is kept. */
+export function shownCertificate(typed: string | undefined, key: KeyForm, credential: AnsibleCredential): string {
+  if (key.change === 'remove-key') return '';
+  return typed ?? (key.change === 'key' ? '' : credential.ssh_certificate ?? '');
+}
+
+/** The certificate an edit sends: the one shown, when the credential holds another or none. */
+export function changedCertificate(
+  typed: string | undefined, key: KeyForm, credential: AnsibleCredential,
+): Pick<UpdateCredentialInput, 'ssh_certificate'> {
+  const shown = shownCertificate(typed, key, credential).trim();
+  return shown === (credential.ssh_certificate ?? '') ? {} : { ssh_certificate: shown };
 }
 
 /** The become password an edit sends: a new one, an empty one that removes it, or none. */

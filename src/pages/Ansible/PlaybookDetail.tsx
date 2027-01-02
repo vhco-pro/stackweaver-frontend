@@ -71,6 +71,8 @@ import { ManualVcsRepository } from '@/components/vcs/ManualVcsRepository';
 import { vcsCanBrowse } from '@/lib/vcs';
 import { VCSProviderSelector } from '@/components/vcs/VCSProviderSelector';
 import { VCSProjectSelect } from '@/components/vcs/VCSProjectSelect';
+import { LaunchTemplateDialog } from '@/components/ansible/LaunchTemplateDialog';
+import { promptsOnLaunch } from '@/components/ansible/launch-prompts';
 import { SourceCard } from '@/components/ansible/playbook-detail/SourceCard';
 import { SyncBanner } from '@/components/ansible/playbook-detail/SyncBanner';
 import { StatusTiles } from '@/components/ansible/playbook-detail/StatusTiles';
@@ -101,6 +103,7 @@ import {
 } from 'lucide-react';
 import { changedFields } from '@/lib/changedFields';
 import { toast } from '@/lib/toast';
+import { PlaybookSourceModeFields } from '@/components/ansible/PlaybookSourceModeFields';
 import { FieldHint } from '@/components/ui/field';
 import { useControlStyle } from '@/contexts/ControlStyleContext';
 import { VcsConnectionOption } from '@/components/vcs/VcsConnectionOption';
@@ -129,7 +132,8 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
 
   const [section, setSection] = useState<Section | null>(null);
   const [sourceView, setSourceView] = useState<'source' | 'outline'>('source');
-  const [launching, setLaunching] = useState<string | null>(null);
+  const [launchingIds, setLaunchingIds] = useState<string[]>([]);
+  const [templateToLaunch, setTemplateToLaunch] = useState<AnsibleJobTemplate | null>(null);
   // Shows that a sync started here is being requested or followed.
   const [syncRequested, setSyncRequested] = useState(false);
   // Set when this user started the sync, so settling it shows a toast.
@@ -174,6 +178,8 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
     vcs_repository_id: '',
     vcs_branch: '',
     playbook_path: '',
+    source_mode: 'cached',
+    update_cache_timeout: undefined as number | undefined,
   });
   const [openedForm, setOpenedForm] = useState(editForm);
   
@@ -348,20 +354,28 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
     void refetchPlaybook();
   };
 
+  const showLaunchedJob = (job: AnsibleJob) => {
+    setTemplateToLaunch(null);
+    toast.success('Job launched successfully');
+    void queryClient.invalidateQueries({ queryKey: ['playbook-jobs', selectedOrg, playbookId] });
+    void queryClient.invalidateQueries({ queryKey: ['playbook-templates', selectedOrg, playbookId] });
+    void Promise.resolve(navigate(`/app/${selectedOrg}/ansible/jobs/${job.id}`));
+  };
+
   const handleLaunch = async (template: AnsibleJobTemplate) => {
-    setLaunching(template.id);
+    if (promptsOnLaunch(template)) {
+      setTemplateToLaunch(template);
+      return;
+    }
+    setLaunchingIds((ids) => [...ids, template.id]);
     try {
       const response = await ansibleJobTemplatesApi.launch(template.id);
-      const job = getAnsibleJobFromJsonApi(response.data);
-      toast.success('Job launched successfully');
-      void queryClient.invalidateQueries({ queryKey: ['playbook-jobs', selectedOrg, playbookId] });
-      void queryClient.invalidateQueries({ queryKey: ['playbook-templates', selectedOrg, playbookId] });
-      void Promise.resolve(navigate(`/app/${selectedOrg}/ansible/jobs/${job.id}`));
+      showLaunchedJob(getAnsibleJobFromJsonApi(response.data));
     } catch (err: unknown) {
       console.error('Failed to launch job:', err);
       toast.error(err instanceof Error ? err.message : 'Failed to launch job');
     } finally {
-      setLaunching(null);
+      setLaunchingIds((ids) => ids.filter((id) => id !== template.id));
     }
   };
 
@@ -417,7 +431,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
       // Each file resource's id is its path.
       return (res.data || []).map((file) => file.id);
     },
-    enabled: vcsCanBrowse(selectedConnection, 'file-browsing') && editDialogOpen && !!editForm.vcs_connection_id && !!editForm.vcs_repository && !!editForm.vcs_branch && !!selectedOrg && !!pbOwner && !!pbRepo,
+    enabled: vcsCanBrowse(selectedConnection, 'file-browsing') && editDialogOpen && connectionAvailable && !!editForm.vcs_repository && !!editForm.vcs_branch && !!selectedOrg && !!pbOwner && !!pbRepo,
   });
 
   // Keep the playbook's current path selectable even when the candidate filter
@@ -448,6 +462,8 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
       vcs_repository_id: '',
       vcs_branch: playbook.vcs_branch || 'main',
       playbook_path: playbook.playbook_path || 'site.yml',
+      source_mode: playbook.source_mode || 'cached',
+      update_cache_timeout: playbook.update_cache_timeout,
     };
     setOpenedForm(opened);
     setEditForm(reselectRepository ? { ...opened, vcs_repository: '' } : opened);
@@ -750,7 +766,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
               schedules={schedules}
               branch={branch}
               canLaunch={canExecuteJobs}
-              launching={launching}
+              launchingIds={launchingIds}
               onLaunch={(t) => { void handleLaunch(t); }}
             />
           </TabsContent>
@@ -787,9 +803,19 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
         </p>
       </div>
 
+      {templateToLaunch && (
+        <LaunchTemplateDialog
+          template={templateToLaunch}
+          jobTypesSupported={templateToLaunch.job_type !== undefined}
+          open
+          onOpenChange={(open) => { if (!open) setTemplateToLaunch(null); }}
+          onLaunched={showLaunchedJob}
+        />
+      )}
+
       {/* Edit Dialog */}
       <Dialog open={editDialogOpen} onOpenChange={closeEditDialog}>
-        <DialogContent>
+        <DialogContent className="max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Edit Playbook</DialogTitle>
             <DialogDescription>
@@ -1103,6 +1129,13 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
                   </FieldHint>
                 )}
               </div>
+            )}
+
+            {editForm.vcs_connection_id && editForm.vcs_repository && (
+              <PlaybookSourceModeFields
+                value={{ source_mode: editForm.source_mode, update_cache_timeout: editForm.update_cache_timeout }}
+                onChange={(source) => setEditForm({ ...editForm, ...source })}
+              />
             )}
           </div>
           <DialogFooter>

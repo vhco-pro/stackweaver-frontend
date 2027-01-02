@@ -123,14 +123,15 @@ export default function Schedules() {
   };
   const [pendingDelete, setPendingDelete] = useState<AnsibleSchedule | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyIds, setBusyIds] = useState<string[]>([]);
   const [dismissed, dismiss] = useFailureDismissal(session?.user.id ?? 'anonymous', `schedules:${selectedOrg}`);
 
   const queryClient = useQueryClient();
   const refresh = (id: string) => { invalidateScheduleQueries(queryClient, selectedOrg, id); };
 
   const toggle = async (s: AnsibleSchedule) => {
-    setBusyId(s.id);
+    if (busyIds.includes(s.id)) return;
+    setBusyIds((ids) => [...ids, s.id]);
     try {
       await (s.status === 'enabled' ? ansibleSchedulesApi.disable(s.id) : ansibleSchedulesApi.enable(s.id));
       toast.success(s.status === 'enabled' ? `${s.name} disabled` : `${s.name} enabled`);
@@ -138,12 +139,13 @@ export default function Schedules() {
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to change the schedule');
     } finally {
-      setBusyId(null);
+      setBusyIds((ids) => ids.filter((id) => id !== s.id));
     }
   };
 
   const runNow = async (s: AnsibleSchedule) => {
-    setBusyId(s.id);
+    if (busyIds.includes(s.id)) return;
+    setBusyIds((ids) => [...ids, s.id]);
     try {
       const ran = getAnsibleScheduleFromJsonApi((await ansibleSchedulesApi.runNow(s.id)).data);
       if (ran.last_run_status === 'failed') toast.error(ran.last_run_error || `${s.name} ran and failed`);
@@ -153,7 +155,7 @@ export default function Schedules() {
       toast.error(err instanceof Error ? err.message : 'Failed to run the schedule');
       refresh(s.id); // the schedule records a refused launch as its last run
     } finally {
-      setBusyId(null);
+      setBusyIds((ids) => ids.filter((id) => id !== s.id));
     }
   };
 
@@ -487,7 +489,7 @@ export default function Schedules() {
                           <label className="inline-flex items-center gap-2 max-sm:min-h-11 max-sm:min-w-11 max-sm:justify-center">
                             <Switch
                               checked={s.status === 'enabled'}
-                              disabled={!canManageSchedules || busyId === s.id}
+                              disabled={!canManageSchedules || busyIds.includes(s.id)}
                               onCheckedChange={() => { void toggle(s); }}
                               aria-label={`${s.status === 'enabled' ? 'Disable' : 'Enable'} ${s.name}`}
                             />
@@ -502,7 +504,7 @@ export default function Schedules() {
                               </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
-                              <DropdownMenuItem disabled={!canManageSchedules || off || busyId === s.id} onClick={() => { void runNow(s); }}>
+                              <DropdownMenuItem disabled={!canManageSchedules || off || busyIds.includes(s.id)} onClick={() => { void runNow(s); }}>
                                 <Play className="mr-2 h-4 w-4" />Run now
                               </DropdownMenuItem>
                               <DropdownMenuItem disabled={!canManageSchedules} onClick={() => { void navigate(`/app/${selectedOrg}/ansible/schedules/${s.id}/edit`); }}>

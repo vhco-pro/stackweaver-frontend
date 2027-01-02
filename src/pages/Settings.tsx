@@ -193,7 +193,7 @@ const orgSettingsSections: SettingsSection[] = [
   },
   {
     title: 'Organization Token',
-    description: 'A single org-admin API token for CI and automation (tfe_organization_token)',
+    description: 'A single org-admin API token for managing the organization (tfe_organization_token)',
     icon: KeySquare,
     gradient: 'from-cyan-500 to-blue-500',
     path: '/app/:orgName/settings/authentication-token', // Will be replaced with actual orgName

@@ -25,16 +25,16 @@ describe('resolveProjectId', () => {
     expect(resolveProjectId('', 'p-platform', [])).toBe('p-platform');
   });
 
-  it('chooses the project named default by name, not by position', () => {
-    expect(resolveProjectId('', undefined, projects)).toBe('p-default');
+  it('chooses the organization default by ID', () => {
+    expect(resolveProjectId('', undefined, projects, 'p-default')).toBe('p-default');
   });
 
-  it('matches the default project case-insensitively', () => {
-    expect(resolveProjectId('', undefined, [{ id: 'p-1', name: 'platform' }, { id: 'p-2', name: 'Default' }])).toBe('p-2');
+  it('uses the first visible project when the default is unavailable', () => {
+    expect(resolveProjectId('', undefined, projects, 'hidden')).toBe('p-platform');
   });
 
-  it('chooses the first project when none is named default', () => {
-    expect(resolveProjectId('', undefined, [{ id: 'p-1', name: 'platform' }, { id: 'p-2', name: 'sandbox' }])).toBe('p-1');
+  it('chooses the first project when no default is specified', () => {
+    expect(resolveProjectId('', undefined, projects)).toBe('p-platform');
   });
 
   it('is empty while there are no projects', () => {
@@ -42,7 +42,7 @@ describe('resolveProjectId', () => {
   });
 
   it('drops a picked project that is not in the list, such as one from another organization', () => {
-    expect(resolveProjectId('p-elsewhere', undefined, projects)).toBe('p-default');
+    expect(resolveProjectId('p-elsewhere', undefined, projects, 'p-default')).toBe('p-default');
   });
 });
 

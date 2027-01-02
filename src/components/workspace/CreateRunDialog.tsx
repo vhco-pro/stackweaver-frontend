@@ -41,6 +41,12 @@ interface CreateRunDialogProps {
   offersEmptyApply: boolean;
   runCreateMeta?: unknown;
   canWriteRunVariables?: boolean;
+  /**
+   * The workspace's `can-queue-apply`. False means the caller can plan but not apply: the dialog
+   * offers no Destroy and no empty apply, and says the run waits for someone who can apply. An API
+   * without the flag leaves it undefined and keeps the full dialog.
+   */
+  canQueueApply?: boolean;
 }
 
 const emptyDraft: RunOptionsDraft = { targets: '', replacements: '', refreshOnly: false, skipRefresh: false, variables: [] };
@@ -74,7 +80,9 @@ export function CreateRunDialog({
   offersEmptyApply,
   runCreateMeta,
   canWriteRunVariables,
+  canQueueApply,
 }: CreateRunDialogProps) {
+  const planOnlyCaller = canQueueApply === false;
   const [confirmingDestroy, setConfirmingDestroy] = useState(false);
   const [confirmName, setConfirmName] = useState('');
   const [allowEmptyApply, setAllowEmptyApply] = useState(false);
@@ -128,7 +136,7 @@ export function CreateRunDialog({
       return;
     }
     onCreateRun(operation, {
-      allowEmptyApply: (operation === 'plan-and-apply' || operation === 'destroy') && offersEmptyApply && allowEmptyApply,
+      allowEmptyApply: (operation === 'plan-and-apply' || operation === 'destroy') && offersEmptyApply && !planOnlyCaller && allowEmptyApply,
       ...(hasPlanOptions && { planOptions }),
     });
   };
@@ -152,7 +160,7 @@ export function CreateRunDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-md">
-        {confirmingDestroy ? (
+        {confirmingDestroy && !planOnlyCaller ? (
           <>
             <DialogHeader>
               <DialogTitle>Start a new run</DialogTitle>
@@ -191,6 +199,7 @@ export function CreateRunDialog({
               <DialogTitle>Start a new run</DialogTitle>
               <DialogDescription>
                 Select the run type for this workspace.
+                {planOnlyCaller && <span className="block">This run waits for someone who can apply runs.</span>}
               </DialogDescription>
             </DialogHeader>
             {showOptions && (
@@ -238,6 +247,7 @@ export function CreateRunDialog({
               {/* Not allowed is a standing state with a reason to read, not a moment of being busy:
                   it is shown as a muted outline at full opacity, because the default disabled
                   dimming would halve the contrast of the one sentence that explains it. */}
+              {!planOnlyCaller && (
               <Button
                 className={cn(
                   'w-full h-auto py-3 px-4 justify-start text-left whitespace-normal',
@@ -259,7 +269,8 @@ export function CreateRunDialog({
                   </span>
                 </div>
               </Button>
-              {offersEmptyApply && (
+              )}
+              {offersEmptyApply && !planOnlyCaller && (
               <div className="flex items-start gap-2 pt-1">
                 <Checkbox
                   id="allow-empty-apply"

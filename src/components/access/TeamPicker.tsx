@@ -25,6 +25,7 @@ export function TeamPicker({ org, excludedIds, selected, onSelect, disabled }: {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const search = useRef<HTMLInputElement>(null);
   const results = useRef<HTMLDivElement>(null);
+  const firstResult = () => results.current?.querySelector<HTMLElement>('[role=menuitem]:not([data-disabled])');
   useMountEffect(() => () => clearTimeout(timer.current));
 
   const searching = text.trim() !== q;
@@ -60,7 +61,12 @@ export function TeamPicker({ org, excludedIds, selected, onSelect, disabled }: {
       <DropdownMenuContent
         align="start"
         className="w-[var(--radix-dropdown-menu-trigger-width)] min-w-52"
-        onFocus={event => { if (event.target === event.currentTarget) search.current?.focus(); }}
+        onFocus={event => {
+          if (event.target === event.currentTarget) {
+            event.preventDefault();
+            search.current?.focus();
+          }
+        }}
       >
         <SearchField
           ref={search}
@@ -76,7 +82,7 @@ export function TeamPicker({ org, excludedIds, selected, onSelect, disabled }: {
           onKeyDown={event => {
             if (event.key === 'ArrowDown') {
               event.preventDefault();
-              results.current?.querySelector<HTMLElement>('[role=menuitem]:not([aria-disabled=true])')?.focus();
+              firstResult()?.focus();
             }
             if (event.key !== 'Escape' && event.key !== 'Tab') event.stopPropagation();
           }}
@@ -86,6 +92,12 @@ export function TeamPicker({ org, excludedIds, selected, onSelect, disabled }: {
           role="group"
           aria-label="Team results"
           className="max-h-60 overflow-y-auto"
+          onKeyDownCapture={event => {
+            if (event.key === 'ArrowUp' && event.target === firstResult()) {
+              event.preventDefault();
+              search.current?.focus();
+            }
+          }}
           onScroll={event => {
             const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
             if (scrollHeight - scrollTop - clientHeight < 48) loadMore();

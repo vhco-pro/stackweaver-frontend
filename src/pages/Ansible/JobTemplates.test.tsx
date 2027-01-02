@@ -26,7 +26,7 @@ import {
   ansibleJobsApi,
   type AnsiblePlaybook,
 } from '@/api/ansible';
-import { agentPoolsApi, projectsApi } from '@/api/client';
+import { agentPoolsApi, organizationsApi } from '@/api/client';
 import type { PlaybookSelection } from '@/components/ansible/playbook-selection';
 import type { JsonApiResource } from '@/utils/jsonapi';
 import JobDetail from './JobDetail';
@@ -50,7 +50,11 @@ vi.mock('@/api/ansible', () => ({
   ansibleJobsApi: { listByOrganization: vi.fn(), get: vi.fn(), getEvents: vi.fn(), cancel: vi.fn(), relaunch: vi.fn() },
 }));
 
-vi.mock('@/api/client', () => ({ agentPoolsApi: { list: vi.fn() }, projectsApi: { get: vi.fn() } }));
+vi.mock('@/api/client', () => ({
+  agentPoolsApi: { list: vi.fn() },
+  organizationsApi: { get: vi.fn() },
+  projectsApi: { getById: vi.fn((id: string) => Promise.resolve({ id })) },
+}));
 
 vi.mock('@/contexts/OrganizationContext', () => ({
   useOrganization: () => ({ currentOrg: { id: 'org-1', name: 'acme' } }),
@@ -248,7 +252,7 @@ beforeEach(() => {
   vi.mocked(ansibleCredentialsApi.list).mockResolvedValue({
     data: [named('cred-1', 'ansible-credentials', 'deploy-key')],
   });
-  vi.mocked(projectsApi.get).mockResolvedValue({ id: 'prj-default', name: 'default' } as Awaited<ReturnType<typeof projectsApi.get>>);
+  vi.mocked(organizationsApi.get).mockResolvedValue({ id: 'acme', name: 'acme', default_project_id: 'prj-default', created_at: '', updated_at: '' });
   vi.mocked(agentPoolsApi.list).mockResolvedValue({
     data: [{
       id: 'pool-1', name: 'edge-pool', organization_scoped: true, agent_count: 1, created_at: '',
@@ -400,10 +404,15 @@ describe('JobTemplates: a return inside the stale window', () => {
     expect(ansibleJobTemplatesApi.listByOrganization).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps a deleted template gone and the others listed', async () => {
+  it('keeps a deleted failing template out of the list', async () => {
     const user = userEvent.setup();
     const client = cachingClient();
-    vi.mocked(ansibleJobTemplatesApi.delete).mockResolvedValue(undefined);
+    serverJobs = [job('job-1', 'tpl-1', 'failed')];
+    vi.mocked(ansibleJobTemplatesApi.delete).mockImplementation((id) => {
+      serverTemplates = serverTemplates.filter((entry) => entry.id !== id);
+      serverJobs = [];
+      return Promise.resolve();
+    });
     const view = renderPage(client);
 
     await chooseAction(user, 'deploy-web', 'Delete');
@@ -559,7 +568,7 @@ describe('JobTemplates: a return inside the stale window', () => {
 
   it('uses the project the API registered a repository file in when there is no default project', async () => {
     const user = userEvent.setup();
-    vi.mocked(projectsApi.get).mockRejectedValue(Object.assign(new Error('not found'), { status: 404 }));
+    vi.mocked(organizationsApi.get).mockRejectedValue(Object.assign(new Error('not found'), { status: 404 }));
     vi.mocked(ansiblePlaybooksApi.findOrCreate).mockResolvedValue({
       data: { ...named('pb-9', 'ansible-playbooks', 'new.yml'), relationships: { project: { data: { id: 'prj-first', type: 'projects' } } } },
     });
@@ -603,7 +612,7 @@ describe('JobTemplates: a return inside the stale window', () => {
     await dialog.findByRole('button', { name: 'site.yml' });
     const save = dialog.getByRole('button', { name: 'Create Template' });
 
-    vi.mocked(projectsApi.get).mockRejectedValueOnce(Object.assign(new Error('unavailable'), { status: 500 }));
+    vi.mocked(organizationsApi.get).mockRejectedValueOnce(Object.assign(new Error('unavailable'), { status: 500 }));
     await client.invalidateQueries({ queryKey: ['jobTemplateDefaultProject'] });
     expect(await dialog.findByRole('alert')).toHaveTextContent('could not be loaded');
     await user.click(dialog.getByRole('button', { name: 'site.yml' }));
@@ -621,12 +630,12 @@ describe('JobTemplates: a return inside the stale window', () => {
     renderPage(cachingClient());
     await user.click(await screen.findByRole('button', { name: 'New Job Template' }));
     await within(await screen.findByRole('dialog')).findByRole('button', { name: 'site.yml' });
-    const lookups = vi.mocked(projectsApi.get).mock.calls.length;
+    const lookups = vi.mocked(organizationsApi.get).mock.calls.length;
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
     await user.click(screen.getByRole('button', { name: 'New Job Template' }));
-    await waitFor(() => expect(vi.mocked(projectsApi.get).mock.calls.length).toBeGreaterThan(lookups));
+    await waitFor(() => expect(vi.mocked(organizationsApi.get).mock.calls.length).toBeGreaterThan(lookups));
   });
 
   // A repository-file draft with the default project's credential, reopened once that project is another.
@@ -647,7 +656,7 @@ describe('JobTemplates: a return inside the stale window', () => {
     await user.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 
-    vi.mocked(projectsApi.get).mockResolvedValue({ id: 'prj-new', name: 'default' } as Awaited<ReturnType<typeof projectsApi.get>>);
+    vi.mocked(organizationsApi.get).mockResolvedValue({ id: 'acme', name: 'acme', default_project_id: 'prj-new', created_at: '', updated_at: '' });
     vi.mocked(ansiblePlaybooksApi.findOrCreate).mockClear().mockResolvedValue({ data: named('pb-9', 'ansible-playbooks', 'new.yml') });
     vi.mocked(ansibleJobTemplatesApi.create).mockClear().mockResolvedValue({ data: template('tpl-3', 'rotate-certs') });
     await user.click(screen.getByRole('button', { name: 'New Job Template' }));
@@ -963,6 +972,19 @@ describe('JobTemplates: launch prompts', () => {
 
     await screen.findByRole('heading', { name: 'Job page' });
     expect(ansibleJobTemplatesApi.launch).toHaveBeenCalledWith('tpl-2');
+  });
+
+  it('keeps both launch controls disabled for a template with a pending background launch', async () => {
+    const launch = vi.mocked(ansibleJobTemplatesApi.launch);
+    launch.mockImplementation(() => new Promise(() => {}));
+    const user = userEvent.setup();
+    renderPage(cachingClient());
+    await chooseAction(user, 'deploy-web', 'Background Launch');
+    await chooseAction(user, 'patch-fleet', 'Background Launch');
+    await chooseAction(user, 'deploy-web', 'Background Launch');
+    expect(launch.mock.calls).toEqual([['tpl-1'], ['tpl-2']]);
+    await user.keyboard('{Escape}');
+    expect((await card('deploy-web')).getByRole('button', { name: 'Launch' })).toBeDisabled();
   });
 
   it.each([

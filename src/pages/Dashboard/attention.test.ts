@@ -114,7 +114,7 @@ describe('attentionItems', () => {
     expect(items[0].label).toContain('OpenTofu runs failed');
     expect(items[0].href).toBe('/app/acme/usage');
     expect(items[1].label).toContain('Ansible jobs failed');
-    expect(items[1].href).toBe('/app/acme/ansible/jobs?status=failed');
+    expect(items[1].href).toBe('/app/acme/ansible/jobs?status=failed-or-error');
   });
 
   it('orders the same kind by count, then by name, so the list does not reshuffle on refresh', () => {

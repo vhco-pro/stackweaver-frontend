@@ -316,6 +316,8 @@ function ExecutionRow({
   const time = new Date(execution.created_at).toLocaleTimeString(undefined, {
     hour: '2-digit',
     minute: '2-digit',
+    timeZone: 'UTC',
+    timeZoneName: 'short',
   });
 
   return (

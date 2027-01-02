@@ -200,7 +200,7 @@ function recapCount(stats: PlaybookStats | undefined, status: HostStatus): numbe
 /** How the page words each thing a job waits for. */
 const WAIT_LABELS: Record<AnsibleJobWait, string> = {
   'inventory-refresh': 'an inventory refresh',
-  'playbook-capture': "the playbook's capture",
+  'playbook-capture': "the playbook's update from Git",
   'template-job': 'another job of this template',
   'template-disabled': 'its template to be enabled',
   launcher: 'a launcher',
@@ -255,7 +255,7 @@ function jobCommit(job: AnsibleJob): ReactNode {
     return <span className="font-mono text-xs"><CommitCell commit={job.source_commit} url={jobCommitUrl(job)} /></span>;
   }
   if (job.status !== 'pending' || !job.waiting_for?.includes('playbook-capture')) return null;
-  return <span className="text-muted-foreground">The commit is fixed when the playbook&apos;s capture finishes</span>;
+  return <span className="text-muted-foreground">The commit is fixed when the playbook&apos;s update from Git finishes</span>;
 }
 
 /** Whether the job failed without running, because its inventory requires a successful refresh. */

@@ -53,7 +53,7 @@ import {
 } from '@/components/ansible/job-template-detail/model';
 import { LatestFailureNotice } from '@/components/ansible/playbook-detail/LatestFailureNotice';
 import { useFailureDismissal } from '@/components/ansible/playbook-detail/failureDismissal';
-import { formatDate, latestFailedJob, outcomeOf } from '@/components/ansible/playbook-detail/model';
+import { formatDate, latestFailedJob, outcomeOf, updateAtStart } from '@/components/ansible/playbook-detail/model';
 import { foot } from '@/components/ansible/playbook-detail/tableStyle';
 import { SectionSelectorBar, SectionSelectorTrigger } from '@/components/layout/SectionSelectorBar';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
@@ -723,6 +723,7 @@ function JobTemplatePage({ orgName, templateId }: { orgName?: string; templateId
           template={template}
           playbook={playbook ?? (template.playbook_id ? undefined : null)}
           runsCommit={runsFrom?.kind === 'commit' ? runsFrom.commit : null}
+          updates={playbook ? updateAtStart(playbook, 'the last sync') : undefined}
           inventory={inventory ?? (template.inventory_id ? undefined : null)}
           hostCount={hostCountQuery.data}
           credentials={attachedCredentials?.map((c) => ({ id: c.id, name: c.name, type: c.type_label }))}

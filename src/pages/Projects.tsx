@@ -3,15 +3,15 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { projectsApi, type Project } from '@/api/client';
+import { organizationsApi, projectsApi, type Project } from '@/api/client';
 import { DeletionNotice } from '@/components/settings/DeletionNotice';
-import { useDeletionRetention } from '@/hooks/useDeletionRetention';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Surface } from '@/components/ui/surface';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
+import { ReadError } from '@/components/layout/ReadError';
 import { FolderKanban, Loader2, Plus, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { dangerGhostIcon } from '@/lib/surfaces';
@@ -36,7 +36,13 @@ export default function Projects() {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const deletionRetention = useDeletionRetention(orgName, deleteDialogOpen);
+  const { data: organization, isError: organizationError, refetch: refetchOrganization } = useQuery({
+    queryKey: ['orgSettings', orgName],
+    queryFn: () => organizationsApi.get(orgName!),
+    enabled: !!orgName,
+  });
+  const defaultProjectId = organization?.default_project_id;
+  const deletionRetention = organization?.deletion_retention_days;
   const [projectToDelete, setProjectToDelete] = useState<Project | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [formData, setFormData] = useState({ name: '', description: '' });
@@ -73,6 +79,7 @@ export default function Projects() {
       setCreateDialogOpen(false);
       setFormData({ name: '', description: '' });
       void refetchProjects();
+      void queryClient.invalidateQueries({ queryKey: ['orgSettings', orgName] });
       void navigate(`/app/${orgName}/projects/by-id/${encodeURIComponent(newProject.id)}`);
     } catch (err: unknown) {
       let errorMessage = 'Failed to create project';
@@ -258,6 +265,10 @@ export default function Projects() {
         </DialogContent>
       </Dialog>
 
+      {organizationError && !organization && (
+        <ReadError message="Could not load organization settings." retry={() => { void refetchOrganization(); }} />
+      )}
+
       {/* Projects Grid */}
       {projects.length === 0 ? (
         <PageEmptyState
@@ -293,6 +304,12 @@ export default function Projects() {
                   </p>
                 )}
 
+                {project.id === defaultProjectId && (
+                  <p className="mb-4 text-sm text-muted-foreground">
+                    The organization's default project cannot be deleted.
+                  </p>
+                )}
+
                 <div className="mt-auto flex items-center justify-between text-xs text-muted-foreground">
                   <span>View Details</span>
                   <span className="opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity duration-200">
@@ -300,18 +317,20 @@ export default function Projects() {
                   </span>
                 </div>
               </Link>
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={`Delete project ${project.name}`}
-                className={cn(
-                  dangerGhostIcon,
-                  "absolute right-6 top-6 z-10 h-8 w-8 p-0 opacity-0 max-sm:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity"
-                )}
-                onClick={() => handleDeleteClick(project)}
-              >
-                <Trash2 className="h-4 w-4" />
-              </Button>
+              {defaultProjectId && project.id !== defaultProjectId && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Delete project ${project.name}`}
+                  className={cn(
+                    dangerGhostIcon,
+                    "absolute right-6 top-6 z-10 h-8 w-8 p-0 opacity-0 max-sm:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 pointer-coarse:opacity-100 transition-opacity"
+                  )}
+                  onClick={() => handleDeleteClick(project)}
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              )}
             </Surface>
           ))}
         </div>

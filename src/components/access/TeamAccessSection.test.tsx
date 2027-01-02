@@ -46,11 +46,13 @@ async function openEdit(user: ReturnType<typeof userEvent.setup>) {
   return screen.getByRole('dialog', { name: 'Edit team access' });
 }
 
-it('explains what fixed Plan can do and read as the API rolls out', async () => {
+const planWarning = "A plan can read the workspace's variables, credentials and state.";
+
+it('explains what fixed Plan can do and read', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(grants(workspaceGrant)));
   show('workspaces');
   const dialog = within(await openEdit(userEvent.setup()));
-  expect(dialog.getByText('View the workspace and its runs, variables, and state. Also queues plans, which can read the workspace\'s credentials.')).toBeVisible();
+  expect(dialog.getByText(`View the workspace and queue plans. ${planWarning}`)).toBeVisible();
 });
 
 it.each(['workspaces', 'projects'] as const)('uses the entries and patches only changed custom values for %s', async scope => {
@@ -80,8 +82,10 @@ it.each(['workspaces', 'projects'] as const)('uses the entries and patches only 
     }
   }
 
-  const rolloutLabel = "apply (whoever can plan can read the workspace's variables, credentials and state)";
-  expect(dialog.getByText(rolloutLabel)).toBeVisible();
+  const runs = within(dialog.getByRole('radiogroup', { name: 'Runs' }));
+  expect(runs.getByRole('radio', { name: 'Apply' })).toBeChecked();
+  expect(dialog.getByText(`Queue plans and confirm applies. ${planWarning}`)).toBeVisible();
+  expect(dialog.queryByText(/whoever can plan/)).toBeNull();
   const locking = within(dialog.getByRole('radiogroup', { name: 'Workspace locking' }));
   await user.click(locking.getByRole('radio', { name: 'Allowed' }));
   await user.click(dialog.getByRole('button', { name: 'Save' }));
@@ -89,24 +93,28 @@ it.each(['workspaces', 'projects'] as const)('uses the entries and patches only 
   expect(patches).toEqual([scope === 'workspaces' ? { 'workspace-locking': true } : { 'workspace-access': { locking: true } }]);
 
   const reopened = within(await openEdit(user));
-  expect(reopened.getByText(rolloutLabel)).toBeVisible();
-  await user.click(within(reopened.getByRole('radiogroup', { name: 'Runs' })).getByRole('radio', { name: 'Read' }));
+  const reopenedRuns = within(reopened.getByRole('radiogroup', { name: 'Runs' }));
+  expect(reopenedRuns.getByRole('radio', { name: 'Apply' })).toBeChecked();
+  await user.click(reopenedRuns.getByRole('radio', { name: 'Plan' }));
   await user.click(reopened.getByRole('button', { name: 'Save' }));
   await waitFor(() => { expect(refresh).toHaveBeenCalledTimes(2); });
-  expect(patches[1]).toEqual(scope === 'workspaces' ? { runs: 'read' } : { 'workspace-access': { runs: 'read' } });
+  expect(patches[1]).toEqual(scope === 'workspaces' ? { runs: 'plan' } : { 'workspace-access': { runs: 'plan' } });
+
+  const third = within(await openEdit(user));
+  expect(within(third.getByRole('radiogroup', { name: 'Runs' })).getByRole('radio', { name: 'Plan' })).toBeChecked();
 });
 
-it.each(['workspaces', 'projects'] as const)('explains stored runs Plan on %s during rollout', async scope => {
+it.each(['workspaces', 'projects'] as const)('shows a saved custom runs Plan on %s as the offered Plan', async scope => {
   const grant = scope === 'workspaces'
     ? { ...workspaceGrant, permissions: { ...workspaceGrant.permissions, runs: 'plan' } }
     : { ...projectGrant, 'workspace-access': { ...projectGrant['workspace-access'], runs: 'plan' } };
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(grants(grant)));
   show(scope);
-  const label = "plan (whoever can plan can read the workspace's variables, credentials and state)";
   const table = within(await screen.findByRole('region', { name: 'Granted here' }));
-  expect(await table.findByText(label, { exact: false })).toBeVisible();
+  expect(await table.findByText(/Runs: plan, variables/)).toBeVisible();
   const dialog = within(await openEdit(userEvent.setup()));
-  expect(dialog.getByText(label)).toBeVisible();
+  expect(within(dialog.getByRole('radiogroup', { name: 'Runs' })).getByRole('radio', { name: 'Plan' })).toBeChecked();
+  expect(dialog.getByText(`Queue plans. ${planWarning}`)).toBeVisible();
 });
 
 it.each(['workspaces', 'projects'] as const)('shows that stored variables write allows reads for %s', async scope => {
@@ -224,7 +232,13 @@ it('retains the selected team and refreshes the list when someone grants it acce
   await waitFor(() => { expect(reads).toBe(2); });
 });
 
-it('warns before removing the caller’s team grant and reloads the grant and target', async () => {
+const me = { id: 'me', type: 'users', attributes: { email: 'me@example.com' } };
+it.each([
+  ['a member of the organization', [
+    { id: 'membership', type: 'organization-memberships', relationships: { user: { data: { id: 'me', type: 'users' } } } }, me,
+  ]],
+  ['without an organization membership', [me]],
+])('warns a caller, %s, before removing their team’s grant and reloads the grant and target', async (_who, included) => {
   let removed = false;
   const fetch = vi.fn<typeof globalThis.fetch>((input, request) => {
     if (typeof input !== 'string') throw new Error('Expected a URL string');
@@ -236,9 +250,7 @@ it('warns before removing the caller’s team grant and reloads the grant and ta
     if (input.endsWith('/account/details')) {
       return Promise.resolve(json({ data: { id: 'me', type: 'users', attributes: {} } }));
     }
-    return Promise.resolve(json({ data: [
-      { id: 'membership', type: 'organization-memberships', relationships: { user: { data: { id: 'me', type: 'users' } } } },
-    ] }));
+    return Promise.resolve(json({ data: { id: 'operations', type: 'teams', attributes: {} }, included }));
   });
   vi.stubGlobal('fetch', fetch);
   const user = userEvent.setup();

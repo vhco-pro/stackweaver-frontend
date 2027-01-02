@@ -40,6 +40,35 @@ it('fetches month-to-date analytics when returning with a later window end', asy
   }
 });
 
+it.each([
+  ['2027-01-01T00:00:00.000Z', '2027-01-01T00:00:00.001Z'],
+  ['2027-01-01T00:00:30.000Z', '2027-01-01T00:00:30.000Z'],
+])('sends a positive month-to-date window at %s', async (now, until) => {
+  const since = '2027-01-01T00:00:00.000Z';
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const fetchAnalytics = vi.fn<(url: string) => Promise<Response>>(() => Promise.resolve(Response.json({
+    data: { type: 'analytics', attributes: { window: { since, until, days: 0 }, runs: { total: 0 } } },
+  })));
+  vi.stubGlobal('fetch', fetchAnalytics);
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime(new Date(now));
+    const { result } = renderHook(() => useAnalytics('acme', 'mtd'), { wrapper });
+    await waitFor(() => { expect(result.current.data?.runs.total).toBe(0); });
+    const [url] = fetchAnalytics.mock.calls[0];
+    const params = new URL(url, 'https://stackweaver.example').searchParams;
+    expect(params.get('since')).toBe(since);
+    expect(params.get('until')).toBe(until);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    client.clear();
+  }
+});
+
 it('refreshes month-to-date results with the new UTC month while the page stays mounted', async () => {
   const firstLoad = new Date('2026-12-31T23:59:00Z');
   const refresh = new Date('2027-01-01T00:02:00Z');

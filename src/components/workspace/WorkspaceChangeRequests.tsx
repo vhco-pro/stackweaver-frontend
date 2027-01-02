@@ -106,7 +106,8 @@ export function WorkspaceChangeRequests({ workspaceId, orgName }: { workspaceId:
         <div>
           <h3 className="text-lg font-semibold">Change requests</h3>
           <p className="text-sm text-muted-foreground">
-            Action items filed against this workspace. Archive one once the work is done.
+            Action items filed against this workspace.
+            {open.some(cr => cr.can_archive) && ' Archive one once the work is done.'}
           </p>
         </div>
       </div>
@@ -130,7 +131,7 @@ export function WorkspaceChangeRequests({ workspaceId, orgName }: { workspaceId:
                 <ChangeRequestCard
                   key={cr.id}
                   cr={cr}
-                  onArchive={id => { archiveMutation.mutate(id); }}
+                  onArchive={cr.can_archive ? id => { archiveMutation.mutate(id); } : undefined}
                   archiving={archiveMutation.isPending && archiveMutation.variables === cr.id}
                 />
               ))}

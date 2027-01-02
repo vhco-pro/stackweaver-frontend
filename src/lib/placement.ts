@@ -15,10 +15,15 @@ export interface Placement {
   node: string;
   /**
    * hosted_capacity_cap or no_hosted_capacity_in_group while waiting on a hosted pool,
-   * workspace_locked while a run waits for an unlock, or workspace_queue while it waits for another run.
+   * workspace_locked while a run waits for an unlock, workspace_queue while it waits for another run,
+   * or workspace_apply_ending while the apply of an ended run may still be at work.
    */
   queue_reason: string;
   blocked_by_run?: string;
+  /** For workspace_apply_ending: how the ended run in blocked_by_run holds the workspace. */
+  launcher_silent_since?: string;
+  blocked_until?: string;
+  recovery_required?: boolean;
   image_pull: string;
   queue_cap: number | null;
   queue_in_flight: number | null;
@@ -50,6 +55,9 @@ export function placementFromAttributes(raw: unknown): Placement | undefined {
     node: str(a['node']),
     queue_reason: str(a['queue-reason']),
     blocked_by_run: str(a['blocked-by-run']) || undefined,
+    launcher_silent_since: str(a['launcher-silent-since']) || undefined,
+    blocked_until: str(a['blocked-until']) || undefined,
+    recovery_required: a['recovery-required'] === true || undefined,
     image_pull: str(a['image-pull']),
     queue_cap: numOrNull(a['queue-cap']),
     queue_in_flight: numOrNull(a['queue-in-flight']),

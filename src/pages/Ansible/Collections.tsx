@@ -23,7 +23,7 @@ export default function Collections() {
     queryFn: async () => {
       const response = await ansibleCollectionsApi.listPreInstalled();
       return (response.data || []).map((item: JsonApiResource) => {
-        const attrs = (item.attributes || {}) as Record<string, unknown>;
+        const attrs = item.attributes || {};
         return {
           id: item.id,
           name: (attrs.name as string) || item.id,
@@ -110,10 +110,10 @@ export default function Collections() {
         {filteredCollections.map((collection) => (
           <Surface variant="card" interactive="border" key={collection.id}>
             <CardHeader className="pb-2">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Package className="h-5 w-5 text-primary" />
-                  <CardTitle className="text-base">{collection.name}</CardTitle>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-2">
+                  <Package className="h-5 w-5 shrink-0 text-primary" />
+                  <CardTitle className="min-w-0 break-words text-base">{collection.name}</CardTitle>
                 </div>
                 <Badge 
                   variant="outline" 

@@ -7,21 +7,27 @@
 // request bodies the page sends. The page needs no signal of what the API supports, so every body
 // must hold only what the API before the launch prompts reads.
 
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { draftOf, setDraft } from '@/components/ansible/workflow-editor/drafts';
 import { toast } from '@/lib/toast';
 import Workflows from './Workflows';
 
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn() }));
+const listProjects = vi.hoisted(() => vi.fn());
+const getOrganization = vi.hoisted(() => vi.fn());
+const permissions = vi.hoisted(() => ({ canManageAnsible: true, canManageJobTemplates: true, canExecuteJobs: true }));
 
-vi.mock('@/api/client', () => ({ apiClient: http }));
-vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ currentOrg: null }) }));
-vi.mock('@/hooks/usePermissions', () => ({
-  usePermissions: () => ({ canManageJobTemplates: true, canExecuteJobs: true }),
+vi.mock('@/api/client', () => ({
+  apiClient: http,
+  projectsApi: { listAll: listProjects, getById: vi.fn().mockResolvedValue({}) },
+  organizationsApi: { get: getOrganization },
 }));
+vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ currentOrg: null }) }));
+vi.mock('@/hooks/usePermissions', () => ({ usePermissions: () => permissions }));
 vi.mock('@/components/ansible/WorkflowRunsDialog', () => ({
   WorkflowRunsDialog: ({ workflowName }: { workflowName: string }) => <div data-testid="runs">{workflowName}</div>,
 }));
@@ -100,7 +106,10 @@ async function replace(user: ReturnType<typeof userEvent.setup>, field: HTMLElem
 
 beforeEach(() => {
   vi.clearAllMocks();
+  permissions.canManageAnsible = true;
   serve();
+  listProjects.mockResolvedValue([{ id: 'p-net', name: 'network' }, { id: 'p-default', name: 'default' }]);
+  getOrganization.mockResolvedValue({ id: 'acme', name: 'acme', default_project_id: 'p-default' });
   http.patch.mockResolvedValue({ data: workflow() });
   http.post.mockResolvedValue({ data: { id: 'run-1', type: 'ansible-workflow-jobs', attributes: {} } });
 });
@@ -115,7 +124,7 @@ describe('Workflows: Edit', () => {
   it('turns Prompt for Variables on and sends only that', async () => {
     const user = userEvent.setup();
     renderPage();
-    await choose(user, 'Edit');
+    await choose(user, 'Settings');
 
     const edit = await dialog();
     expect(edit.getByLabelText(/^Name/)).toHaveValue('nightly-flow');
@@ -136,7 +145,7 @@ describe('Workflows: Edit', () => {
   it('changes the name, description, simultaneous runs and variables with what the earlier API reads', async () => {
     const user = userEvent.setup();
     renderPage();
-    await choose(user, 'Edit');
+    await choose(user, 'Settings');
 
     const edit = await dialog();
     await replace(user, edit.getByLabelText(/^Name/), 'weekly-flow');
@@ -159,7 +168,7 @@ describe('Workflows: Edit', () => {
     const stored = '{"serial": 12345678901234567890, "ratio": 1.10, "region": "eu-west-1"}';
     serve({ 'extra-vars': stored });
     renderPage();
-    await choose(user, 'Edit');
+    await choose(user, 'Settings');
     const edit = await dialog();
     const variables = edit.getByLabelText<HTMLTextAreaElement>(/^Extra Variables/);
     expect(variables).toHaveValue(stored);
@@ -173,7 +182,7 @@ describe('Workflows: Edit', () => {
     const user = userEvent.setup();
     serve({ 'extra-vars': '{}' });
     renderPage();
-    await choose(user, 'Edit');
+    await choose(user, 'Settings');
     expect((await dialog()).getByLabelText(/^Extra Variables/)).toHaveValue('');
   });
 
@@ -181,7 +190,7 @@ describe('Workflows: Edit', () => {
     const user = userEvent.setup();
     serve({ 'extra-vars': 'null' });
     renderPage();
-    await choose(user, 'Edit');
+    await choose(user, 'Settings');
 
     const edit = await dialog();
     expect(edit.getByLabelText(/^Extra Variables/)).toHaveValue('');
@@ -196,7 +205,7 @@ describe('Workflows: Edit', () => {
     const user = userEvent.setup();
     http.patch.mockRejectedValue(refusedAt(['extra-vars', 'extra variable "x" is refused'], ['name', 'the name is taken']));
     renderPage();
-    await choose(user, 'Edit');
+    await choose(user, 'Settings');
     const edit = await dialog();
     const name = edit.getByLabelText(/^Name/);
     const variables = edit.getByLabelText(/^Extra Variables/);
@@ -223,7 +232,7 @@ describe('Workflows: Edit', () => {
   it('clears the variables with an empty object', async () => {
     const user = userEvent.setup();
     renderPage();
-    await choose(user, 'Edit');
+    await choose(user, 'Settings');
     const edit = await dialog();
     await user.clear(edit.getByLabelText(/^Extra Variables/));
     await user.click(edit.getByRole('button', { name: 'Save Changes' }));
@@ -235,7 +244,7 @@ describe('Workflows: Edit', () => {
     const user = userEvent.setup();
     http.patch.mockRejectedValue(new Error('You do not have permission to update this workflow'));
     renderPage();
-    await choose(user, 'Edit');
+    await choose(user, 'Settings');
     const edit = await dialog();
     await replace(user, edit.getByLabelText(/^Name/), 'weekly-flow');
     await user.click(edit.getByRole('button', { name: 'Save Changes' }));
@@ -245,6 +254,42 @@ describe('Workflows: Edit', () => {
 });
 
 describe('Workflows: Launch', () => {
+  it('keeps each workflow disabled while its own launch is pending', async () => {
+    http.get.mockResolvedValue({
+      data: [workflow(), { ...workflow({ name: 'second-flow' }), id: 'wf-2' }],
+    });
+    type Run = { data: { id: string; type: string; attributes: Attributes } };
+    let finishFirst!: (run: Run) => void;
+    let finishSecond!: (run: Run) => void;
+    const first = new Promise<Run>(resolve => { finishFirst = resolve; });
+    const second = new Promise<Run>(resolve => { finishSecond = resolve; });
+    http.post.mockImplementation((path: string) => path.includes('/wf-1/') ? first : second);
+    const user = userEvent.setup();
+    renderPage();
+    const openLaunch = async (name: string) => {
+      const row = await screen.findByRole('row', { name: new RegExp(name) });
+      await user.click(within(row).getByRole('button', { name: 'Workflow actions' }));
+      return screen.findByRole('menuitem', { name: 'Launch' });
+    };
+
+    await user.click(await openLaunch('nightly-flow'));
+    await user.click(await openLaunch('second-flow'));
+    await user.click(await openLaunch('nightly-flow'));
+    expect(http.post.mock.calls.map(([path]) => path)).toEqual([
+      '/ansible/workflows/wf-1/launch',
+      '/ansible/workflows/wf-2/launch',
+    ]);
+
+    await user.keyboard('{Escape}');
+    finishSecond({ data: { id: 'run-2', type: 'ansible-workflow-jobs', attributes: {} } });
+    await screen.findByText('second-flow', { selector: '[data-testid="runs"]' });
+    expect(await openLaunch('nightly-flow')).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Escape}');
+    finishFirst({ data: { id: 'run-1', type: 'ansible-workflow-jobs', attributes: {} } });
+    await screen.findByText('nightly-flow', { selector: '[data-testid="runs"]' });
+    expect(await openLaunch('nightly-flow')).not.toHaveAttribute('aria-disabled');
+  });
+
   it('launches at once, without variables, when the workflow does not prompt', async () => {
     const user = userEvent.setup();
     renderPage();
@@ -377,8 +422,126 @@ describe('Workflows: options that had no effect', () => {
   });
 });
 
-it('lists a workflow without a link to an unavailable detail route', async () => {
+describe('Workflows: the project of a new workflow', () => {
+  it('offers no new workflow without the right of the organization, which the API asks for', async () => {
+    permissions.canManageAnsible = false;
+    const user = userEvent.setup();
+    renderPage();
+    await choose(user, 'Settings');
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New Workflow', hidden: true })).toBeNull();
+  });
+
+  const openCreate = async (user: ReturnType<typeof userEvent.setup>) => {
+    renderPage();
+    await screen.findByText('nightly-flow');
+    await user.click(screen.getByRole('button', { name: 'New Workflow' }));
+    const create = await dialog();
+    await user.type(create.getByLabelText(/^Name/), 'release');
+    http.post.mockResolvedValue({ data: workflow({ name: 'release' }) });
+    return create;
+  };
+  const sentProject = () =>
+    (JSON.parse(sentBody('post', '/organizations/acme/ansible/workflows') ?? '{}') as { data?: { relationships?: unknown } }).data?.relationships;
+
+  it('starts on the default project', async () => {
+    const user = userEvent.setup();
+    const create = await openCreate(user);
+    await waitFor(() => { expect(create.getByRole('combobox', { name: /^Project/ })).toHaveTextContent('default'); });
+    await user.click(create.getByRole('button', { name: 'Create Workflow' }));
+    await waitFor(() => { expect(http.post).toHaveBeenCalled(); });
+    expect(sentProject()).toEqual({ project: { data: { id: 'p-default' } } });
+  });
+
+  it('creates it in the project that is chosen', async () => {
+    const user = userEvent.setup();
+    const create = await openCreate(user);
+    await user.click(await create.findByRole('combobox', { name: /^Project/ }));
+    await user.click(await screen.findByRole('option', { name: 'network' }));
+    await user.click(create.getByRole('button', { name: 'Create Workflow' }));
+    await waitFor(() => { expect(http.post).toHaveBeenCalled(); });
+    expect(sentProject()).toEqual({ project: { data: { id: 'p-net' } } });
+  });
+
+  it('leaves the project to the API for somebody who may view none', async () => {
+    const user = userEvent.setup();
+    listProjects.mockResolvedValue([]);
+    const create = await openCreate(user);
+    expect(await create.findByText(/It is created in the default project/)).toBeInTheDocument();
+    expect(create.queryByRole('combobox', { name: /^Project/ })).toBeNull();
+    await user.click(create.getByRole('button', { name: 'Create Workflow' }));
+    await waitFor(() => { expect(http.post).toHaveBeenCalled(); });
+    expect(sentProject()).toEqual({});
+  });
+
+  it('starts on the stored default project, whatever its name', async () => {
+    const user = userEvent.setup();
+    getOrganization.mockResolvedValue({ id: 'acme', name: 'acme', default_project_id: 'p-net' });
+    const create = await openCreate(user);
+    await waitFor(() => { expect(create.getByRole('combobox', { name: /^Project/ })).toHaveTextContent('network'); });
+    await user.click(create.getByRole('button', { name: 'Create Workflow' }));
+    await waitFor(() => { expect(http.post).toHaveBeenCalled(); });
+    expect(sentProject()).toEqual({ project: { data: { id: 'p-net' } } });
+  });
+
+  it('asks for a project when the organization has no default', async () => {
+    const user = userEvent.setup();
+    getOrganization.mockResolvedValue({ id: 'acme', name: 'acme', default_project_id: null });
+    const create = await openCreate(user);
+    await waitFor(() => { expect(create.getByRole('combobox', { name: /^Project/ })).toHaveTextContent('Choose a project'); });
+    expect(create.getByRole('button', { name: 'Create Workflow' })).toBeDisabled();
+  });
+
+  it('says that the projects could not be read, and reads them again', async () => {
+    const user = userEvent.setup();
+    listProjects.mockRejectedValueOnce(new Error('down'));
+    const create = await openCreate(user);
+    expect(await create.findByText('The projects could not be loaded.')).toBeInTheDocument();
+    expect(create.getByRole('button', { name: 'Create Workflow' })).toBeDisabled();
+    await user.click(create.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => { expect(create.getByRole('combobox', { name: /^Project/ })).toHaveTextContent('default'); });
+    expect(create.getByRole('button', { name: 'Create Workflow' })).toBeEnabled();
+  });
+});
+
+describe('Workflows: changes that are not saved', () => {
+  const stored = { graph: { steps: [], links: [] }, canUpdate: true, canLaunch: true };
+  beforeEach(() => { setDraft('wf-1', { stored, graph: stored.graph, marks: [] }); });
+  afterEach(() => { setDraft('wf-1', undefined); });
+
+  it('does not launch the stored version behind them', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Workflow actions' }));
+    const launch = await screen.findByRole('menuitem', { name: 'Launch' });
+    expect(launch).toHaveAttribute('aria-disabled', 'true');
+    expect(launch).toHaveAttribute('title', 'Save or discard the changes first');
+    fireEvent.click(launch);
+    expect(http.post).not.toHaveBeenCalled();
+  });
+
+  it('drops them with the workflow', async () => {
+    const user = userEvent.setup();
+    http.delete.mockResolvedValue(undefined);
+    renderPage();
+    await choose(user, 'Delete');
+    await user.click((await dialog()).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => { expect(draftOf('wf-1')).toBeUndefined(); });
+  });
+});
+
+it('links a workflow to its page', async () => {
   renderPage();
   const workflowName = await screen.findByText('nightly-flow');
-  expect(workflowName.closest('a')).toBeNull();
+  expect(workflowName.closest('a')).toHaveAttribute('href', '/app/acme/ansible/workflows/wf-1');
+});
+
+it('warns that deleting a workflow also removes completed run history and step results', async () => {
+  const user = userEvent.setup();
+  renderPage();
+  await choose(user, 'Delete');
+
+  const confirmation = await dialog();
+  expect(confirmation.getByText(/completed run history and step results/i)).toBeVisible();
+  expect(http.delete).not.toHaveBeenCalled();
 });

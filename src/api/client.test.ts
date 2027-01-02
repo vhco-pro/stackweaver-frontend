@@ -10,7 +10,16 @@ import {
   stateVersionsApi,
   accountApi,
   activitiesApi,
+  agentTokensApi,
+  changeRequestsApi,
+  dashboardApi,
+  hostedCapacityApi,
+  notificationsApi,
+  oidcConfigApi,
+  organizationInvitationsApi,
+  organizationMembershipsApi,
   organizationsApi,
+  preparationApi,
   registryApi,
   registryStorageApi,
   registryProvidersApi,
@@ -18,6 +27,7 @@ import {
   runsApi,
   offersRunCreateAttribute,
   settingsApi,
+  teamsApi,
   tokensApi,
   adminUsersApi,
   adminOrganizationsApi,
@@ -69,6 +79,163 @@ function stubErrorResponse(status: number, body: string, contentType = 'applicat
     vi.fn().mockResolvedValue(new Response(body, { status, headers: { 'Content-Type': contentType } })),
   );
 }
+
+describe('JSON:API attribute readers', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const tokenAttributes = { 'created-at': '2026-12-01', 'expired-at': '2026-12-02' };
+
+  it.each([
+    ['organization', () => organizationsApi.getToken('acme'), { data: { id: 'token-1', attributes: tokenAttributes } },
+      { id: 'token-1', token: undefined, created_at: '2026-12-01', expired_at: '2026-12-02' }],
+    ['team', () => teamsApi.getToken('team-1'), { data: { id: 'token-1', attributes: tokenAttributes } },
+      { id: 'token-1', token: undefined, created_at: '2026-12-01', expired_at: '2026-12-02' }],
+    ['agent', () => agentTokensApi.list('pool-1'), { data: [{ id: 'token-1', attributes: { ...tokenAttributes, description: 'Runner' } }] },
+      [{ id: 'token-1', token: undefined, description: 'Runner', created_at: '2026-12-01', expired_at: '2026-12-02' }]],
+  ] as const)('maps %s token timestamps and an omitted token', async (_name, read, response, expected) => {
+    captureRequest(response);
+    await expect(read()).resolves.toMatchObject(expected);
+  });
+
+  it('reads notification attributes and keeps disabled notifications disabled', async () => {
+    captureRequest({ data: [{ id: 'notification-1', attributes: {
+      name: 'Run status', 'destination-type': 'email', 'email-addresses': ['ops@example.test'],
+      enabled: false, triggers: ['run:completed'],
+    } }] });
+    await expect(notificationsApi.list('workspaces', 'ws-1')).resolves.toMatchObject([{
+      id: 'notification-1', name: 'Run status', destination_type: 'email',
+      email_addresses: ['ops@example.test'], enabled: false, triggers: ['run:completed'],
+    }]);
+  });
+
+  it('reads the hosted pool and its queue reason', async () => {
+    captureRequest({ data: { attributes: { 'pool-id': 'pool-1', 'placement-group': 'eu', queued: 3, 'queue-reason': 'capacity' } } });
+    await expect(hostedCapacityApi.get('acme')).resolves.toMatchObject({
+      pool_id: 'pool-1', placement_group: 'eu', queued: 3, queue_reason: 'capacity',
+    });
+  });
+
+  it('reads runner status and uses the registration time when creation time is absent', async () => {
+    captureRequest({ data: { id: 'runner-1', attributes: { name: 'Runner', status: 'online', 'registered-at': '2026-12-01' } } });
+    await expect(runnersApi.get('runner-1')).resolves.toMatchObject({
+      id: 'runner-1', name: 'Runner', status: 'online', created_at: '2026-12-01', last_heartbeat_at: null,
+    });
+  });
+
+  it('reads the change request and its workspace relationship', async () => {
+    captureRequest({ data: [{ id: 'change-1', attributes: {
+      subject: 'Update capacity', 'workspace-name': 'Production', 'archived-at': null,
+    }, relationships: { workspace: { data: { id: 'ws-1', type: 'workspaces' } } } }] });
+    await expect(changeRequestsApi.listByOrg('acme')).resolves.toMatchObject([{
+      id: 'change-1', subject: 'Update capacity', workspace_id: 'ws-1', workspace_name: 'Production', archived_at: null,
+    }]);
+  });
+
+  it('reads a workspace run from included resources and preserves false flags', async () => {
+    captureRequest({
+      data: [{
+        id: 'ws-1', type: 'workspaces', attributes: { name: 'Production' },
+        relationships: { 'current-run': { data: { id: 'run-1', type: 'runs' } } },
+      }],
+      included: [{ id: 'run-1', type: 'runs', attributes: {
+        status: 'planned', operation: 'plan', 'plan-only': true, 'has-changes': false, 'created-at': '2026-12-01',
+      } }],
+    });
+    await expect(workspacesApi.list('acme', 1)).resolves.toMatchObject({
+      data: [{ latest_run: { id: 'run-1', status: 'planned', operation: 'plan', plan_only: true, has_changes: false, created_at: '2026-12-01' } }],
+    });
+  });
+
+  it('reads provider-specific identity configuration attributes', async () => {
+    const connections = [
+      { type: 'azure-oidc-configurations', attributes: { 'client-id': 'client-1', 'subscription-id': 'sub-1', 'tenant-id': 'tenant-1' } },
+      { type: 'aws-oidc-configurations', attributes: { 'role-arn': 'arn:aws:iam::123456789012:role/runner' } },
+      { type: 'gcp-oidc-configurations', attributes: { 'project-number': '12345', 'service-account-email': 'runner@example.test' } },
+      { type: 'vault-oidc-configurations', attributes: { address: 'https://vault.example.test', role: 'runner', 'auth-path': 'jwt' } },
+    ];
+    captureRequest({ data: connections.map((connection, index) => ({ id: String(index), ...connection })) });
+    await expect(oidcConfigApi.list('acme')).resolves.toMatchObject([
+      { provider: 'azure', client_id: 'client-1', subscription_id: 'sub-1', tenant_id: 'tenant-1' },
+      { provider: 'aws', role_arn: 'arn:aws:iam::123456789012:role/runner' },
+      { provider: 'gcp', project_number: '12345', service_account_email: 'runner@example.test' },
+      { provider: 'vault', address: 'https://vault.example.test', role: 'runner', auth_path: 'jwt' },
+    ]);
+  });
+
+  it('reads workspace variables and preserves false, empty and absent values', async () => {
+    captureRequest({ data: [{ id: 'var-1', attributes: { key: 'REGION', value: '', category: 'env', hcl: false, sensitive: true } }] });
+    await expect(variablesApi.list('ws-1')).resolves.toMatchObject([{
+      id: 'var-1', workspace_id: 'ws-1', key: 'REGION', value: '', category: 'env', hcl: false, sensitive: true,
+    }]);
+  });
+
+  it('reads dashboard attributes as the statistics object', async () => {
+    captureRequest({ data: { attributes: { terraform_workspaces: 2 } } });
+    await expect(dashboardApi.getStats()).resolves.toEqual({ data: { terraform_workspaces: 2 } });
+  });
+
+  it('reads project and workspace tag bindings with an empty value', async () => {
+    const body = { data: [{ id: 'tag-1', attributes: { key: 'environment', value: '' } }] };
+    const expected = [{ key: 'environment', value: '' }];
+    captureRequest(body);
+    await expect(projectsApi.getTags('project-1')).resolves.toEqual(expected);
+    captureRequest(body);
+    await expect(workspacesApi.getTags('ws-1')).resolves.toEqual(expected);
+  });
+
+  it('reads project names for the variable set owner picker', async () => {
+    captureRequest({ data: [{ id: 'project-1', attributes: { name: 'Platform' } }] });
+    await expect(projectsApi.listVariableSetOwners('acme')).resolves.toEqual([{ id: 'project-1', name: 'Platform' }]);
+  });
+
+  it('reads the update time for a variable set inherited by a job template', async () => {
+    captureRequest({ data: [{ id: 'varset-1', attributes: { name: 'Regional', 'updated-at': '2026-12-01' } }] });
+    await expect(variableSetsApi.listByJobTemplate('template-1')).resolves.toMatchObject([
+      { id: 'varset-1', name: 'Regional', updated_at: '2026-12-01' },
+    ]);
+  });
+
+  it('reads invitation attributes', async () => {
+    captureRequest({ data: [{ id: 'invite-1', attributes: { 'organization-name': 'acme', 'created-at': '2026-12-01' } }] });
+    await expect(organizationInvitationsApi.list()).resolves.toEqual([
+      { id: 'invite-1', organizationName: 'acme', createdAt: '2026-12-01' },
+    ]);
+  });
+
+  it('reads membership attributes and joins included users on team and organization responses', async () => {
+    const membership = {
+      id: 'membership-1', type: 'organization-memberships',
+      attributes: { role: 'member', status: 'invited', 'created-at': '2026-12-01' },
+      relationships: { user: { data: { id: 'user-1', type: 'users' } } },
+    };
+    const user = { id: 'user-1', type: 'users', attributes: { email: 'member@example.test', name: 'Member' } };
+    const expected = { id: 'membership-1', role: 'member', created_at: '2026-12-01' };
+    const expectedUser = { id: 'user-1', email: 'member@example.test', name: 'Member' };
+
+    captureRequest({ data: membership });
+    await expect(organizationMembershipsApi.create('acme', { email: expectedUser.email })).resolves.toMatchObject(expected);
+    captureRequest({ data: membership, included: [user] });
+    await expect(organizationMembershipsApi.get(membership.id)).resolves.toMatchObject({ ...expected, status: 'invited', user: expectedUser });
+    captureRequest({ data: membership, included: [user] });
+    await expect(organizationMembershipsApi.update(membership.id, { role: 'member' })).resolves.toMatchObject({ ...expected, status: 'invited', user: expectedUser });
+
+    captureRequest({ data: { id: 'team-1', type: 'teams', attributes: {} }, included: [membership, user] });
+    await expect(teamsApi.listMembers('team-1')).resolves.toMatchObject({ data: [{ ...expected, user: expectedUser }], withoutMembership: [] });
+    captureRequest({ data: { id: 'team-1', attributes: { name: 'Platform' } }, included: [membership, user] });
+    await expect(teamsApi.get('team-1', true)).resolves.toMatchObject({
+      'organization-memberships': [{ ...expected, user: expectedUser }],
+    });
+  });
+
+  it('reads preparation settings, status and tool attributes', async () => {
+    captureRequest({ data: { attributes: { tool: 'cdktf', 'resolved-command': 'synth' } } });
+    await expect(preparationApi.settings('ws-1')).resolves.toMatchObject({ tool: 'cdktf', resolvedCommand: 'synth' });
+    captureRequest({ data: { id: 'prep-1', attributes: { status: 'completed', 'output-withheld': true } } });
+    await expect(preparationApi.get('prep-1')).resolves.toMatchObject({ id: 'prep-1', status: 'completed', outputWithheld: true });
+    captureRequest({ data: [{ id: 'cdktf', attributes: { name: 'CDKTF', 'needs-own-settings': true } }] });
+    await expect(preparationApi.tools()).resolves.toEqual([{ id: 'cdktf', name: 'CDKTF', needsOwnSettings: true }]);
+  });
+});
 
 it('keeps which attribute an error is about', async () => {
   stubErrorResponse(422, JSON.stringify({ errors: [{ status: '422', detail: 'refused', source: { pointer: '/data/attributes/ansible-image-collections/1' } }] }));
@@ -503,6 +670,26 @@ describe('runsApi.list', () => {
     const url = new URL((fetchMock.mock.calls[0] as [string])[0], 'http://localhost');
     expect(url.pathname).toMatch(/\/workspaces\/ws-abc\/runs$/);
     expect(url.searchParams.get('filter[operation]')).toBe('plan_only,plan_and_apply,destroy,empty_apply,save_plan');
+    expect(url.searchParams.has('filter[status]')).toBe(false);
+    expect(url.searchParams.has('search[basic]')).toBe(false);
+  });
+
+  it("filters and searches with Terraform Enterprise's parameters", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ data: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    await runsApi.list('ws-abc', 2, { statuses: ['applied', 'planned_and_finished'], search: 'fix & ship' });
+
+    const url = new URL((fetchMock.mock.calls[0] as [string])[0], 'http://localhost');
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      'filter[operation]': 'plan_only,plan_and_apply,destroy,empty_apply,save_plan',
+      'filter[status]': 'applied,planned_and_finished',
+      'search[basic]': 'fix & ship',
+      'page[number]': '2',
+      'page[size]': '20',
+    });
   });
 });
 
@@ -1734,6 +1921,33 @@ describe('variable set ownership and attachments', () => {
   it('uses the parent relationship to identify the owner when opening a set', async () => {
     captureRequest({ data: resource('varset-1', 'projects', 'prj-1') });
     expect(await variableSetsApi.get('acme', 'varset-1')).toEqual(expect.objectContaining({ project_id: 'prj-1' }));
+  });
+
+  it('reads embedded variables and accepts identifier-only attachments', async () => {
+    captureRequest({ data: {
+      id: 'varset-1', type: 'varsets',
+      attributes: { name: 'Regional', global: true, priority: true },
+      relationships: {
+        vars: { data: [{ id: 'var-1', type: 'vars', attributes: { key: 'REGION', value: 'eu', category: 'env', hcl: true } }] },
+        projects: { data: [{ id: 'prj-1', type: 'projects' }] },
+        workspaces: { data: [{ id: 'ws-1', type: 'workspaces' }] },
+      },
+    } });
+
+    await expect(variableSetsApi.get('acme', 'varset-1')).resolves.toMatchObject({
+      name: 'Regional', scope: 'organization', priority: true,
+      variables: [{ id: 'var-1', variable_set_id: 'varset-1', key: 'REGION', value: 'eu', category: 'env', hcl: true, sensitive: false }],
+      projects: [{ id: 'prj-1', name: '' }], workspaces: [{ id: 'ws-1', name: '' }],
+    });
+  });
+
+  it('reads timestamps on variable set variables and defaults absent values', async () => {
+    captureRequest({ data: [{ id: 'var-1', type: 'vars', attributes: { key: 'REGION', 'created-at': '2026-12-01', 'updated-at': '2026-12-02' } }] });
+
+    await expect(variableSetsApi.listVariables('acme', 'varset-1')).resolves.toMatchObject([{
+      id: 'var-1', variable_set_id: 'varset-1', key: 'REGION', value: '', category: 'terraform',
+      hcl: false, sensitive: false, created_at: '2026-12-01', updated_at: '2026-12-02',
+    }]);
   });
 
   it('sends the project owner, attachments, and initial variables in one create request', async () => {

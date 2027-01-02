@@ -19,6 +19,7 @@ import { refusedAttribute } from '@/lib/attributeRefusal';
 import { refreshCredentials } from '@/lib/credentialQueries';
 import {
   BecomePasswordInput,
+  CertificateInput,
   ConnectionSettingsFields,
   PassphraseInput,
   PrivateKeyInput,
@@ -30,8 +31,10 @@ import {
   KEEP_BECOME_PASSWORD,
   KEEP_KEY,
   NO_CONNECTION_SETTINGS,
+  SSH_CERTIFICATE,
   canRemoveKey,
   changedBecomePassword,
+  changedCertificate,
   changedConnection,
   changedKey,
   connectionFormOf,
@@ -40,8 +43,11 @@ import {
   isMachineType,
   normalizePrivateKey,
   refusalOf,
+  shownCertificate,
   type FieldRefusal,
 } from '@/components/ansible/credentialConnection';
+import { AzureCloudField, SessionTokenInput, StoredAWSKeyFields } from '@/components/ansible/CloudCredentialFields';
+import { AWS_SESSION_TOKEN, AZURE_CLOUD, awsKeyRefusal, changedAWSKey, type AWSKeyForm } from '@/components/ansible/cloudCredential';
 import { CustomCredentialFields } from '@/components/ansible/CustomCredentialFields';
 import {
   NO_CUSTOM_FORM,
@@ -83,7 +89,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Label } from '@/components/ui/label';
-import { Field, FieldError } from '@/components/ui/field';
+import { Field, FieldError, FieldHint } from '@/components/ui/field';
 import { Textarea } from '@/components/ui/textarea';
 import {
   Select,
@@ -125,7 +131,8 @@ const CREDENTIAL_TYPES: { value: CredentialType; label: string; description: str
 ];
 
 /** The attributes whose refusal has a field to be shown at. */
-const FORM_ATTRIBUTES = new Set(['ssh-private-key', 'ssh-passphrase', 'ssh-become-user', 'become-method', 'ssh-port', 'become-password']);
+const FORM_ATTRIBUTES = new Set(['ssh-private-key', 'ssh-passphrase', 'ssh-certificate', 'ssh-become-user', 'become-method', 'ssh-port', 'become-password']);
+const AWS_ATTRIBUTES = new Set(['aws-access-key-id', 'aws-secret-access-key', 'aws-session-token']);
 
 const WHOLE_ORGANIZATION = 'organization';
 
@@ -185,7 +192,11 @@ function canEditAzureSubscription(credential: AnsibleCredential): boolean {
   return credential.type === 'azure' && credential.azure_subscription_id !== undefined;
 }
 
-const NO_CREDENTIALS: { credentials: AnsibleCredential[]; connectionSettings: boolean } = { credentials: [], connectionSettings: false };
+const NO_CREDENTIALS: {
+  credentials: AnsibleCredential[]; connectionSettings: boolean; awsSessionToken: boolean; azureCloud: boolean; sshCertificate: boolean;
+} = {
+  credentials: [], connectionSettings: false, awsSessionToken: false, azureCloud: false, sshCertificate: false,
+};
 
 /**
  * Tells one opening of a dialog from the next, for an answer that arrives after the dialog was closed: it must
@@ -225,7 +236,7 @@ export default function Credentials() {
   const customFilter = customTypeOf(typeFilter);
   const listedType = typeFilter === 'all' ? undefined : customFilter ? 'custom' : typeFilter as CredentialType;
 
-  const { data: { credentials, connectionSettings } = NO_CREDENTIALS, isLoading: loading, isError: loadFailed } = useQuery({
+  const { data: { credentials, connectionSettings, awsSessionToken, azureCloud, sshCertificate } = NO_CREDENTIALS, isLoading: loading, isError: loadFailed } = useQuery({
     queryKey: ['credentials', selectedOrg, listedType ?? 'all'],
     queryFn: async () => {
       let capabilities: string[] | undefined;
@@ -237,6 +248,9 @@ export default function Credentials() {
         credentials: items.map(getAnsibleCredentialFromJsonApi),
         // An API without the settings would drop them, so the form leaves their fields out.
         connectionSettings: capabilities?.includes(CONNECTION_SETTINGS) ?? false,
+        awsSessionToken: capabilities?.includes(AWS_SESSION_TOKEN) ?? false,
+        azureCloud: capabilities?.includes(AZURE_CLOUD) ?? false,
+        sshCertificate: capabilities?.includes(SSH_CERTIFICATE) ?? false,
       };
     },
     enabled: !!selectedOrg,
@@ -255,10 +269,13 @@ export default function Credentials() {
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [credentialToEdit, setCredentialToEdit] = useState<AnsibleCredential | null>(null);
   const [saving, setSaving] = useState(false);
-  const [editForm, setEditForm] = useState({ name: '', description: '', username: '', azureSubscriptionId: '', newPassword: '', confirmPassword: '', projectId: undefined as string | null | undefined });
+  const [editForm, setEditForm] = useState({ name: '', description: '', username: '', azureSubscriptionId: '', azureCloud: '', newPassword: '', confirmPassword: '', projectId: undefined as string | null | undefined });
   const [showEditPassword, setShowEditPassword] = useState(false);
   const [editKey, setEditKey] = useState(KEEP_KEY);
+  // Undefined until something is typed.
+  const [editCertificate, setEditCertificate] = useState<string>();
   const [editBecomePassword, setEditBecomePassword] = useState(KEEP_BECOME_PASSWORD);
+  const [editAWSKey, setEditAWSKey] = useState<AWSKeyForm>();
   const [editConnection, setEditConnection] = useState(NO_CONNECTION_SETTINGS);
   const [editRefusal, setEditRefusal] = useState<FieldRefusal>();
 
@@ -346,7 +363,9 @@ export default function Credentials() {
       console.error('Failed to create credential:', err);
       const errorMessage = err instanceof Error ? err.message : 'Failed to create credential';
       const attribute = refusedAttribute(err);
-      const shown = withSettings ? FORM_ATTRIBUTES.has(attribute ?? '') : formData.type === 'vault' && attribute === 'vault-id';
+      const shown = withSettings ? FORM_ATTRIBUTES.has(attribute ?? '')
+        : formData.type === 'vault' ? attribute === 'vault-id'
+          : formData.type === 'aws' && awsSessionToken && attribute === 'aws-session-token';
       const input = refusedInput(attribute);
       if (typeChanged(err)) refresh();
       if (!stillOpen()) toast.error(errorMessage);
@@ -400,7 +419,8 @@ export default function Credentials() {
     }
 
     const withSettings = connectionSettings && isMachineType(credentialToEdit.type);
-    const refusal = withSettings ? refusalOf(editConnection, editKey, editBecomePassword) : undefined;
+    const withAWSKey = awsSessionToken && credentialToEdit.type === 'aws';
+    const refusal = withSettings ? refusalOf(editConnection, editKey, editBecomePassword) : awsKeyRefusal(editAWSKey);
     setEditRefusal(refusal);
     if (refusal) return;
     const missing = editType ? missingFields(editType.inputs, editDraft, credentialToEdit.secret_inputs_set) : {};
@@ -428,15 +448,20 @@ export default function Credentials() {
       if (canEditAzureSubscription(credentialToEdit) && editForm.azureSubscriptionId !== credentialToEdit.azure_subscription_id) {
         payload.azure_subscription_id = editForm.azureSubscriptionId;
       }
+      if (azureCloud && credentialToEdit.type === 'azure' && editForm.azureCloud !== (credentialToEdit.azure_cloud_environment ?? '')) {
+        payload.azure_cloud_environment = editForm.azureCloud;
+      }
       if (withSettings) {
         Object.assign(
           payload,
           changedConnection(editConnection, connectionFormOf(credentialToEdit)),
           changedKey(editKey, credentialToEdit),
+          sshCertificate && changedCertificate(editCertificate, editKey, credentialToEdit),
           changedBecomePassword(editBecomePassword),
         );
         if (payload.ssh_private_key) payload.ssh_private_key = normalizePrivateKey(payload.ssh_private_key);
       }
+      if (withAWSKey) Object.assign(payload, changedAWSKey(editAWSKey));
       if (editType) {
         payload.inputs = changedInputs(editType.inputs, editDraft, storedDraft);
         payload.inputs_version = editType.inputs_version;
@@ -450,14 +475,13 @@ export default function Credentials() {
       console.error('Failed to update credential:', err);
       const errorMessage = err instanceof Error ? err.message : 'Failed to update credential';
       const refused = refusedAttribute(err);
-      const attribute = withSettings ? refused : undefined;
       const input = refusedInput(refused);
       if (typeChanged(err)) refresh();
       if (!stillOpen()) toast.error(errorMessage);
       else if (typeChanged(err)) {
         setEditCustom({ errors: {}, outdated: true });
       } else if (input && editType?.inputs.fields?.some((field) => field.id === input)) setEditCustom((form) => ({ ...form, errors: { [input]: errorMessage } }));
-      else if (attribute && FORM_ATTRIBUTES.has(attribute)) setEditRefusal({ attribute, message: errorMessage });
+      else if (refused && ((withSettings && FORM_ATTRIBUTES.has(refused)) || (editAWSKey && AWS_ATTRIBUTES.has(refused)))) setEditRefusal({ attribute: refused, message: errorMessage });
       else toast.error(errorMessage);
     } finally {
       if (stillOpen()) setSaving(false);
@@ -471,13 +495,16 @@ export default function Credentials() {
       description: credential.description || '',
       username: credential.username ?? '',
       azureSubscriptionId: credential.azure_subscription_id ?? '',
+      azureCloud: credential.azure_cloud_environment ?? '',
       newPassword: '',
       confirmPassword: '',
       projectId: credential.project_id,
     });
     setShowEditPassword(false);
     setEditKey(KEEP_KEY);
+    setEditCertificate(undefined);
     setEditBecomePassword(KEEP_BECOME_PASSWORD);
+    setEditAWSKey(undefined);
     setEditConnection(connectionFormOf(credential));
     setEditRefusal(undefined);
     setEditCustom(NO_CUSTOM_FORM);
@@ -490,9 +517,11 @@ export default function Credentials() {
     setEditDialogOpen(false);
     setSaving(false);
     setCredentialToEdit(null);
-    setEditForm({ name: '', description: '', username: '', azureSubscriptionId: '', newPassword: '', confirmPassword: '', projectId: undefined });
+    setEditForm({ name: '', description: '', username: '', azureSubscriptionId: '', azureCloud: '', newPassword: '', confirmPassword: '', projectId: undefined });
     setEditKey(KEEP_KEY);
+    setEditCertificate(undefined);
     setEditBecomePassword(KEEP_BECOME_PASSWORD);
+    setEditAWSKey(undefined);
     setEditCustom(NO_CUSTOM_FORM);
   };
 
@@ -583,6 +612,12 @@ export default function Credentials() {
           onChange={(value) => setFormData({ ...formData, ssh_key_passphrase: value })}
           error={errorAt('ssh-passphrase')}
         />
+        {sshCertificate && (
+          <CertificateInput
+            id="ssh-certificate" value={formData.ssh_certificate || ''}
+            onChange={(value) => setFormData({ ...formData, ssh_certificate: value })} error={errorAt('ssh-certificate')}
+          />
+        )}
       </>
     );
     const settingsFields = connectionSettings && (
@@ -719,6 +754,13 @@ export default function Credentials() {
                 }
               />
             </div>
+            {awsSessionToken && (
+              <SessionTokenInput
+                id="aws-session-token" value={formData.aws_session_token || ''}
+                onChange={(value) => setFormData({ ...formData, aws_session_token: value })}
+                error={createRefusal?.attribute === 'aws-session-token' ? createRefusal.message : undefined}
+              />
+            )}
           </>
         );
       case 'azure':
@@ -733,10 +775,16 @@ export default function Credentials() {
                 onChange={(e) => setFormData({ ...formData, azure_subscription_id: e.target.value })}
                 aria-describedby="azure_subscription_id_help"
               />
-              <p id="azure_subscription_id_help" className="text-xs text-muted-foreground">
+              <FieldHint id="azure_subscription_id_help">
                 Jobs receive it as AZURE_SUBSCRIPTION_ID, so tasks can omit subscription_id.
-              </p>
+              </FieldHint>
             </div>
+            {azureCloud && (
+              <AzureCloudField
+                id="azure-cloud-environment" value={formData.azure_cloud_environment || ''}
+                onChange={(cloud) => setFormData({ ...formData, azure_cloud_environment: cloud })}
+              />
+            )}
             <div className="space-y-2">
               <Label htmlFor="azure_tenant_id">Tenant ID</Label>
               <Input
@@ -1193,10 +1241,16 @@ export default function Credentials() {
                   placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"
                   aria-describedby="edit-azure-subscription-id-help"
                 />
-                <p id="edit-azure-subscription-id-help" className="text-xs text-muted-foreground">
+                <FieldHint id="edit-azure-subscription-id-help">
                   Jobs receive it as AZURE_SUBSCRIPTION_ID, so tasks can omit subscription_id.
-                </p>
+                </FieldHint>
               </div>
+            )}
+            {credentialToEdit?.type === 'azure' && azureCloud && (
+              <AzureCloudField
+                id="edit-azure-cloud-environment" value={editForm.azureCloud}
+                onChange={(cloud) => setEditForm({ ...editForm, azureCloud: cloud })}
+              />
             )}
             {(credentialToEdit && PASSWORD_TYPES.has(credentialToEdit.type)) && (
               <>
@@ -1240,8 +1294,19 @@ export default function Credentials() {
               <>
                 <StoredKeyFields
                   credential={credentialToEdit} removable={canRemoveKey(credentialToEdit, editForm.newPassword)}
-                  form={editKey} onChange={setEditKey} refusal={editRefusal}
+                  form={editKey} refusal={editRefusal}
+                  onChange={(key) => {
+                    // A certificate belongs to one key, so none goes along from the stored key to a new one.
+                    if ((key.change === 'key') !== (editKey.change === 'key')) setEditCertificate(undefined);
+                    setEditKey(key);
+                  }}
                 />
+                {sshCertificate && (editKey.change === 'key' || (credentialToEdit.has_ssh_private_key && editKey.change !== 'remove-key')) && (
+                  <CertificateInput
+                    id="edit-ssh-certificate" value={shownCertificate(editCertificate, editKey, credentialToEdit)}
+                    onChange={setEditCertificate} error={editRefusal?.attribute === 'ssh-certificate' ? editRefusal.message : undefined}
+                  />
+                )}
                 <ConnectionSettingsFields
                   idPrefix="edit-" form={editConnection} onChange={setEditConnection} refusal={editRefusal}
                   becomePassword={
@@ -1251,6 +1316,9 @@ export default function Credentials() {
                   }
                 />
               </>
+            )}
+            {credentialToEdit?.type === 'aws' && awsSessionToken && (
+              <StoredAWSKeyFields credential={credentialToEdit} form={editAWSKey} onChange={setEditAWSKey} refusal={editRefusal} />
             )}
             {credentialToEdit?.type === 'custom' && (editType ? (
               <CustomCredentialFields

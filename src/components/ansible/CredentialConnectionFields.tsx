@@ -131,6 +131,33 @@ export function PrivateKeyInput({ id, label, value, onChange, error }: {
   );
 }
 
+/** The signed certificate of a private key, which is no secret. */
+export function CertificateInput({ id, value, onChange, error }: {
+  id: string;
+  value: string;
+  onChange: (value: string) => void;
+  error?: string;
+}) {
+  return (
+    <Field
+      label="Signed certificate (optional)" htmlFor={id} error={error}
+      hint="The line of the key's -cert.pub file, for hosts that trust a certificate authority." hintSize="sm"
+    >
+      <Textarea
+        id={id}
+        mono
+        placeholder="ssh-ed25519-cert-v01@openssh.com AAAA..."
+        rows={3}
+        spellCheck={false}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        aria-describedby={describedBy(id, true, error)}
+        aria-invalid={error ? true : undefined}
+      />
+    </Field>
+  );
+}
+
 /** What is stored, and what can be done about it. */
 export function StoredSecret({ label, state, error, children }: {
   label: string;

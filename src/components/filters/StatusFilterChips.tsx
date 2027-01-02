@@ -1,7 +1,7 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
-import type { LucideIcon } from 'lucide-react';
+import { Check, type LucideIcon } from 'lucide-react';
 import { useMountEffect } from '@/hooks/useMountEffect';
 import { cn } from '@/lib/utils';
 
@@ -99,6 +99,7 @@ export function StatusFilterChip({
       <Icon className={cn('h-4 w-4 shrink-0', iconClassName)} aria-hidden="true" />
       {!compact && <span>{label}</span>}
       {count !== undefined && <span className="tabular-nums">{count}</span>}
+      {active && <Check className="h-4 w-4 shrink-0" aria-hidden="true" />}
     </button>
   );
 }

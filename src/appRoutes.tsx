@@ -89,6 +89,7 @@ const AnsibleScheduleDetail = deferredPage(() => import('./pages/Ansible/Schedul
 const AnsibleScheduleEditor = deferredPage(() => import('./pages/Ansible/ScheduleEditor'), 'AnsibleScheduleEditor');
 const AnsibleCollections = deferredPage(() => import('./pages/Ansible/Collections'), 'AnsibleCollections');
 const AnsibleWorkflows = deferredPage(() => import('./pages/Ansible/Workflows'), 'AnsibleWorkflows');
+const AnsibleWorkflowDetail = deferredPage(() => import('./pages/Ansible/WorkflowDetail'), 'AnsibleWorkflowDetail');
 
 export const appRoutes = createRoutesFromElements(<>
 
@@ -996,6 +997,18 @@ export const appRoutes = createRoutesFromElements(<>
                   <OrganizationGuard>
                     <Layout>
                       <AnsibleWorkflows />
+                    </Layout>
+                  </OrganizationGuard>
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/app/:orgName/ansible/workflows/:workflowId"
+              element={
+                <ProtectedRoute>
+                  <OrganizationGuard>
+                    <Layout>
+                      <AnsibleWorkflowDetail />
                     </Layout>
                   </OrganizationGuard>
                 </ProtectedRoute>

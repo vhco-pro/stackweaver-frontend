@@ -52,17 +52,19 @@ import { toast } from '@/lib/toast';
 import { canRelaunchJob, relaunchRefusal } from '@/components/ansible/jobPlaybook';
 
 
-/** Job statuses the URL may deep-link into, so `?status=failed` from the dashboard lands here. */
-const URL_STATUS_FILTERS: AnsibleJobStatus[] = [
+type JobStatusFilter = AnsibleJobStatus | 'all' | 'failed-or-error';
+
+const URL_STATUS_FILTERS: JobStatusFilter[] = [
   'pending',
   'running',
   'successful',
   'failed',
   'canceled',
   'error',
+  'failed-or-error',
 ];
 
-function statusFilterFrom(requested: string | null): AnsibleJobStatus | 'all' {
+function statusFilterFrom(requested: string | null): JobStatusFilter {
   return URL_STATUS_FILTERS.find(status => status === requested) ?? 'all';
 }
 
@@ -136,14 +138,12 @@ export default function Jobs() {
   const clearTemplateFilter = () => { clearUrlFilter('template'); };
   const clearScheduleFilter = () => { clearUrlFilter('schedule'); };
   const [searchQuery, setSearchQuery] = useState('');
-  // Seeded from `?status=` so the dashboard's attention rows can deep-link into a bucket. Read once
-  // at mount: the filter is user state from then on, and re-reading it would fight the control.
-  const [statusFilter, setStatusFilter] = useState<AnsibleJobStatus | 'all'>(() => statusFilterFrom(searchParams.get('status')));
+  const statusFilter = statusFilterFrom(searchParams.get('status'));
   const [jobsPage, setJobsPage] = useState(1);
   const [cancelDialogOpen, setCancelDialogOpen] = useState(false);
   const [jobToCancel, setJobToCancel] = useState<AnsibleJob | null>(null);
   const [canceling, setCanceling] = useState(false);
-  const [relaunching, setRelaunching] = useState<string | null>(null);
+  const [relaunchingIds, setRelaunchingIds] = useState<string[]>([]);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [jobToDelete, setJobToDelete] = useState<AnsibleJob | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -153,7 +153,9 @@ export default function Jobs() {
     const matchesSearch = 
       job.name?.toLowerCase().includes(searchQuery.toLowerCase()) ||
       job.id.toLowerCase().includes(searchQuery.toLowerCase());
-    const matchesStatus = statusFilter === 'all' || job.status === statusFilter;
+    const matchesStatus = statusFilter === 'failed-or-error'
+      ? job.status === 'failed' || job.status === 'error'
+      : statusFilter === 'all' || job.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
 
@@ -184,7 +186,8 @@ export default function Jobs() {
   };
 
   const handleRelaunch = async (job: AnsibleJob) => {
-    setRelaunching(job.id);
+    if (relaunchingIds.includes(job.id)) return;
+    setRelaunchingIds((ids) => [...ids, job.id]);
     try {
       const response = await ansibleJobsApi.relaunch(job.id);
       getAnsibleJobFromJsonApi(response.data);
@@ -194,7 +197,7 @@ export default function Jobs() {
       console.error('Failed to relaunch job:', err);
       toast.error('Failed to relaunch job', { description: relaunchRefusal(err) });
     } finally {
-      setRelaunching(null);
+      setRelaunchingIds((ids) => ids.filter((id) => id !== job.id));
     }
   };
 
@@ -223,13 +226,13 @@ export default function Jobs() {
   const filtersActive = searchQuery !== '' || statusFilter !== 'all' || playbookFilter !== '' || templateFilter !== '' || scheduleFilter !== '';
   const clearFilters = () => {
     setSearchQuery('');
-    setStatusFilter('all');
-    if (playbookFilter || templateFilter || scheduleFilter) {
+    if (playbookFilter || templateFilter || scheduleFilter || searchParams.has('status')) {
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
         next.delete('playbook');
         next.delete('template');
         next.delete('schedule');
+        next.delete('status');
         return next;
       });
     }
@@ -278,7 +281,15 @@ export default function Jobs() {
         />
         <Select
           value={statusFilter}
-          onValueChange={(value) => { setStatusFilter(value as AnsibleJobStatus | 'all'); setJobsPage(1); }}
+          onValueChange={(value) => {
+            setSearchParams((prev) => {
+              const next = new URLSearchParams(prev);
+              if (value === 'all') next.delete('status');
+              else next.set('status', value);
+              return next;
+            });
+            setJobsPage(1);
+          }}
         >
           <SelectTrigger className="w-[180px]">
             <SelectValue placeholder="Filter by status" />
@@ -289,6 +300,7 @@ export default function Jobs() {
             <SelectItem value="running">Running</SelectItem>
             <SelectItem value="successful">Successful</SelectItem>
             <SelectItem value="failed">Failed</SelectItem>
+            <SelectItem value="failed-or-error">Failed or error</SelectItem>
             <SelectItem value="canceled">Canceled</SelectItem>
             <SelectItem value="error">Error</SelectItem>
           </SelectContent>
@@ -360,9 +372,9 @@ export default function Jobs() {
                   {canExecuteJobs && canRelaunchJob(job) && (job.status === 'successful' || job.status === 'failed' || job.status === 'canceled') && (
                     <DropdownMenuItem
                       onClick={() => { void handleRelaunch(job); }}
-                      disabled={relaunching === job.id}
+                      disabled={relaunchingIds.includes(job.id)}
                     >
-                      {relaunching === job.id ? (
+                      {relaunchingIds.includes(job.id) ? (
                         <Loader2 className="h-4 w-4 mr-2 animate-spin" />
                       ) : (
                         <RefreshCw className="h-4 w-4 mr-2" />

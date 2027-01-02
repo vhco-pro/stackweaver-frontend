@@ -206,7 +206,7 @@ export default function Usage() {
                 )}
               </AnalyticsCard>
 
-              <div className="grid gap-4 max-sm:grid-cols-1 lg:grid-cols-2">
+              <div className="grid gap-4 grid-cols-1 lg:grid-cols-2">
                 <AnalyticsCard
                   title="Platform split"
                   hint="Share of executions this period"
@@ -226,7 +226,7 @@ export default function Usage() {
             </TabsContent>
 
             <TabsContent value="terraform" className="space-y-4">
-              <div className="grid gap-4 max-sm:grid-cols-1 lg:grid-cols-[3fr_2fr]">
+              <div className="grid gap-4 grid-cols-1 lg:grid-cols-[3fr_2fr]">
                 <AnalyticsCard
                   title="Runs per day"
                   hint="Stacked by outcome"
@@ -246,7 +246,7 @@ export default function Usage() {
                   {isLoading || !data ? <ChartSkeleton height={168} /> : <StatusDonut outcome={data.runs} totalLabel="runs" />}
                 </AnalyticsCard>
               </div>
-              <div className="grid gap-4 max-sm:grid-cols-1 lg:grid-cols-2">
+              <div className="grid gap-4 grid-cols-1 lg:grid-cols-2">
                 <AnalyticsCard
                   title="Duration"
                   hint="Completed runs only"
@@ -265,7 +265,7 @@ export default function Usage() {
             </TabsContent>
 
             <TabsContent value="ansible" className="space-y-4">
-              <div className="grid gap-4 max-sm:grid-cols-1 lg:grid-cols-[3fr_2fr]">
+              <div className="grid gap-4 grid-cols-1 lg:grid-cols-[3fr_2fr]">
                 <AnalyticsCard
                   title="Jobs per day"
                   hint="Stacked by outcome"
@@ -285,7 +285,7 @@ export default function Usage() {
                   {isLoading || !data ? <ChartSkeleton height={168} /> : <StatusDonut outcome={data.ansible_jobs} totalLabel="jobs" />}
                 </AnalyticsCard>
               </div>
-              <div className="grid gap-4 max-sm:grid-cols-1 lg:grid-cols-2">
+              <div className="grid gap-4 grid-cols-1 lg:grid-cols-2">
                 <AnalyticsCard
                   title="Duration"
                   hint="Successful jobs only"
@@ -324,7 +324,7 @@ export default function Usage() {
               >
                 {isLoading || !data ? <ChartSkeleton height={220} /> : <ActivityTrend daily={data.daily} />}
               </AnalyticsCard>
-              <div className="grid gap-4 max-sm:grid-cols-1 lg:grid-cols-2">
+              <div className="grid gap-4 grid-cols-1 lg:grid-cols-2">
                 <AnalyticsCard title="By action" hint="What people did" icon={<Activity className="h-4 w-4 text-purple-400" />}>
                   {isLoading || !data ? (
                     <ChartSkeleton height={180} />

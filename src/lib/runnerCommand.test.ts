@@ -43,7 +43,7 @@ describe('containerLauncherCommand', () => {
       expect(cmd).toContain(part);
     }
     expect(cmd).not.toContain('RUNNER_IMAGE=');
-    expect(cmd.startsWith('docker run -d --restart unless-stopped --stop-timeout 390')).toBe(true);
+    expect(cmd.startsWith('docker run -d --restart unless-stopped --stop-timeout 480')).toBe(true);
     expect(cmd.trim().endsWith('ghcr.io/vhco-pro/stackweaver-launcher:latest')).toBe(true);
   });
 
@@ -62,7 +62,7 @@ describe('inProcessLauncherCommand', () => {
     expect(tofu).toContain('-e STACKWEAVER_SERVER=https://api.example.com');
     expect(tofu).toContain('-e RUNNER_NAME=my-tofu-launcher');
     expect(tofu).not.toContain('RUNNER_DRIVER');
-    expect(tofu.startsWith('docker run -d --restart unless-stopped --stop-timeout 390')).toBe(true);
+    expect(tofu.startsWith('docker run -d --restart unless-stopped --stop-timeout 480')).toBe(true);
     expect(tofu.trim().endsWith('ghcr.io/vhco-pro/stackweaver-opentofu-runner:latest')).toBe(true);
 
     const ansible = inProcessLauncherCommand({ ...base, engine: 'ansible' });

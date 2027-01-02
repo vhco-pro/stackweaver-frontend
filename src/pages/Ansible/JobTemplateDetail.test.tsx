@@ -5,7 +5,7 @@
 // schedule pages, and the job read boundary.
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -436,23 +436,31 @@ describe('banner', () => {
     expect(within(banner).getByRole('link')).toHaveAttribute('href', '/app/acme/ansible/playbooks/pb-1');
   });
 
-  it('says launches capture the branch until a sync succeeds when no snapshot is current', async () => {
+  it('says jobs update from Git until a sync succeeds when no snapshot is current', async () => {
     playbook = playbookResource({ 'last-sync-status': 'failed', 'snapshot-current': false });
     serve();
     renderPage();
     await loaded();
-    expect(await screen.findByTestId('template-banner')).toHaveTextContent('Launches capture the branch until a sync succeeds');
-    expect(within(await screen.findByTestId('identity-card')).getByText(/captures the branch at launch/)).toBeInTheDocument();
+    expect(await screen.findByTestId('template-banner')).toHaveTextContent('Jobs update from Git at start until a sync succeeds');
+    expect(within(await screen.findByTestId('identity-card')).getByText('jobs update from Git at start')).toBeInTheDocument();
   });
 
-  it('says launches capture the branch for a fresh-mode playbook', async () => {
+  it('says jobs update from Git for a fresh-mode playbook', async () => {
     playbook = playbookResource({ 'last-sync-status': 'failed', 'source-mode': 'fresh' });
     serve();
     renderPage();
     await loaded();
     const banner = await screen.findByTestId('template-banner');
-    expect(banner).toHaveTextContent('Launches capture the branch');
+    expect(banner).toHaveTextContent('Jobs update from Git at start');
     expect(banner).not.toHaveTextContent('until a sync succeeds');
+  });
+
+  it('says how old the last sync of a fresh playbook may be', async () => {
+    playbook = playbookResource({ 'source-mode': 'fresh', 'update-cache-timeout': 3600, 'snapshot-current': true });
+    serve();
+    renderPage();
+    await loaded();
+    expect(within(await screen.findByTestId('identity-card')).getByText('jobs update from Git at start when the last sync is older than 3600 seconds')).toBeInTheDocument();
   });
 });
 
@@ -985,7 +993,7 @@ describe('launch prompts', () => {
 
       await user.click(source);
       await user.click(await screen.findByRole('option', { name: 'Fresh from remote' }));
-      expect(source).toHaveAccessibleDescription(/joins one that is already in progress\. When the capture succeeds and no newer one replaced it, it becomes the snapshot/);
+      expect(source).toHaveAccessibleDescription(/joins an update that is already in progress\. When the update succeeds and no newer one replaced it, it becomes the snapshot/);
       await user.click(dialog.getByRole('button', { name: 'Launch Job' }));
       await waitFor(() => { expect(ansibleJobTemplatesApi.launch).toHaveBeenCalledTimes(2); });
       expect(vi.mocked(ansibleJobTemplatesApi.launch).mock.calls[1][1]).toHaveProperty('source_mode', 'fresh');
@@ -1076,6 +1084,35 @@ describe('launch prompts', () => {
     const settings = within(await screen.findByTestId('settings-section'));
     expect(PROMPTS.map((name) => settings.getByText(name).parentElement?.textContent?.replace(name, '').trim()))
       .toEqual(['no', 'yes', 'no', 'yes']);
+  });
+
+  it('marks a 503-character host list at Limit without launching', async () => {
+    const user = userEvent.setup();
+    template = templateResource(prompts(false, true, false, false));
+    renderPage();
+
+    const dialog = await openDialog(user, 'Launch');
+    const limit = dialog.getByLabelText(/^Limit/);
+    const hosts = Array.from({ length: 63 }, (_, i) => `web${String(i + 1).padStart(4, '0')}`);
+    fireEvent.change(limit, { target: { value: hosts.join(',') } });
+    await user.click(dialog.getByRole('button', { name: 'Launch Job' }));
+
+    expect(limit).toHaveAccessibleDescription('Limit must be at most 500 characters.');
+    expect(ansibleJobTemplatesApi.launch).not.toHaveBeenCalled();
+  });
+
+  it.each(['Tags', 'Skip Tags'])('marks a 501-character value at %s without launching', async (field) => {
+    const user = userEvent.setup();
+    template = templateResource(prompts(false, false, true, true));
+    renderPage();
+
+    const dialog = await openDialog(user, 'Launch');
+    const input = dialog.getByLabelText(new RegExp(`^${field}`));
+    fireEvent.change(input, { target: { value: 'x'.repeat(501) } });
+    await user.click(dialog.getByRole('button', { name: 'Launch Job' }));
+
+    expect(input).toHaveAccessibleDescription(`${field} must be at most 500 characters.`);
+    expect(ansibleJobTemplatesApi.launch).not.toHaveBeenCalled();
   });
 
   it('launches with the prompted fields only, and shows the others read-only', async () => {

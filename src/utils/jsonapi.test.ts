@@ -1,6 +1,6 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, expectTypeOf } from 'vitest';
 import {
   getAttributes,
   getAttribute,
@@ -28,6 +28,16 @@ function makeResource(overrides: Partial<JsonApiResource> = {}): JsonApiResource
 }
 
 describe('getAttributes', () => {
+  it('keeps the resource field types and leaves untyped fields unknown', () => {
+    const resource: JsonApiResource<{ name: string; 'auto-apply': boolean }> = {
+      id: 'res-1', type: 'workspaces', attributes: { name: 'my-workspace', 'auto-apply': false },
+    };
+
+    expectTypeOf(getAttributes(resource)).toEqualTypeOf<{ name?: string; 'auto-apply'?: boolean }>();
+    expectTypeOf(makeResource().attributes.name).toBeUnknown();
+    expect(getAttributes(resource)).toEqual({ name: 'my-workspace', 'auto-apply': false });
+  });
+
   it('returns attributes object', () => {
     const res = makeResource();
     expect(getAttributes(res)).toEqual({ name: 'my-workspace', 'auto-apply': true });

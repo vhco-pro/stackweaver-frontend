@@ -97,10 +97,16 @@ describe('form primitives', () => {
       const trigger = screen.getByRole('combobox', { name: 'Job template' });
       expect(trigger).toHaveTextContent('Pick a template');
       expect(classes(trigger)).toEqual(expect.arrayContaining(['h-9', 'rounded-[10px]', 'border-slate-300']));
-      await user.click(trigger);
+      trigger.focus();
+      await user.keyboard('{Enter}');
       const search = await screen.findByRole('textbox', { name: 'Search job templates' });
-      await user.type(search, 'tls');
+      expect(search).toHaveFocus();
+      await user.keyboard('tls');
       expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual(['Rotate TLS certificates']);
+      await user.keyboard('{ArrowDown}');
+      expect(screen.getByRole('option', { name: 'Rotate TLS certificates' })).toHaveFocus();
+      await user.keyboard('{ArrowUp}');
+      expect(search).toHaveFocus();
       await user.keyboard('{ArrowDown}{Enter}');
       expect(onChange).toHaveBeenCalledWith('certs');
       expect(trigger).toHaveTextContent('Rotate TLS certificates');

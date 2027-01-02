@@ -25,6 +25,7 @@ import {
 } from '@/api/ansible';
 import { ExactNumber, getAnsibleInventorySourceFromJsonApi, getAnsibleScheduleFromJsonApi, parseExactNumbers } from '@/utils/ansible-jsonapi';
 import { Page } from '@/components/layout/Page';
+import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -350,11 +351,18 @@ export default function ScheduleEditor() {
   });
   const catalogue = useTargetCatalogue(orgName);
 
-  if (sourceId && loaded.isLoading) {
+  if (sourceId && !loaded.data) {
+    const missing = loaded.error && 'status' in loaded.error && loaded.error.status === 404;
     return (
       <Page>
         <PageHeader title={editing ? 'Edit schedule' : 'New schedule'} backTo={{ to: `/app/${orgName}/ansible/schedules`, label: 'Back to schedules' }} />
-        <Skeleton className="h-96 rounded-xl" aria-busy="true" />
+        {loaded.isError ? (
+          <PageEmptyState
+            icon={CalendarRange}
+            title={missing ? 'Schedule not found' : 'Could not load the schedule'}
+            action={missing ? undefined : <Button variant="outline" onClick={() => { void loaded.refetch(); }}>Retry</Button>}
+          />
+        ) : <Skeleton className="h-96 rounded-xl" aria-busy="true" />}
       </Page>
     );
   }
@@ -443,6 +451,7 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
   const [grace, setGrace] = useState(initial?.misfire_grace ?? DEFAULT_GRACE);
 
   const cron = cronOf(builder);
+  const cronLengthError = [...cron].length > 100 ? 'Cron expression must be at most 100 characters.' : undefined;
   const windowEditable = !editing || patchesWindow;
   const setB = (patch: Partial<Builder>) => { setBuilder((b) => ({ ...b, ...patch })); };
 
@@ -460,7 +469,7 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
   };
   const preview = useQuery<Upcoming | null>({
     queryKey: ['schedule-preview', orgName, previewInput],
-    enabled: !!orgName && cron.split(' ').length === 5,
+    enabled: !!orgName && !cronLengthError && cron.split(' ').length === 5,
     retry: false,
     placeholderData: (prev) => prev,
     queryFn: async ({ signal }) => {
@@ -750,7 +759,7 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
                 </Field>
               )}
               {builder.mode === 'cron' && (
-                <Field label="Cron expression" htmlFor={idOf('cron')} error={errors.cron} hint={describeRecurrence(builder.cron)}>
+                <Field label="Cron expression" error={cronLengthError ?? errors.cron} hint={describeRecurrence(builder.cron)}>
                   <Input id={idOf('cron')} mono value={builder.cron} onChange={(e) => { setB({ cron: e.target.value }); }} aria-invalid={!!errors.cron} spellCheck={false} />
                 </Field>
               )}
@@ -814,7 +823,7 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
             <Button asChild variant="outline">
               <Link to={editing && initial ? `/app/${orgName}/ansible/schedules/${initial.id}` : `/app/${orgName}/ansible/schedules`}>Cancel</Link>
             </Button>
-            <GradientButton ramp="app" disabled={saving} onClick={() => { void save(); }} className="w-auto px-4 py-2">
+            <GradientButton ramp="app" disabled={saving || !!cronLengthError} onClick={() => { void save(); }} className="w-auto px-4 py-2">
               {editing ? 'Save schedule' : 'Create schedule'}
             </GradientButton>
           </div>
@@ -823,9 +832,9 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
         <Card className="p-0 lg:sticky lg:top-4" aria-label="Preview" data-testid="schedule-preview">
           <div className="border-b border-slate-200 px-[18px] py-3.5 dark:border-white/10">
             <div className={cn('font-[650]', textScale.value)}>{cron ? `${describeRecurrence(cron)}, ${timezone}` : 'Enter a recurrence to preview it.'}</div>
-            {cron && <div className={cn('text-muted-foreground', textScale.meta)}>{perPeriod ? `${perPeriod} · next five below` : 'Next five below'}</div>}
+            {cron && !cronLengthError && <div className={cn('text-muted-foreground', textScale.meta)}>{perPeriod ? `${perPeriod} · next five below` : 'Next five below'}</div>}
           </div>
-          {!cron ? null : preview.isError ? (
+          {!cron || cronLengthError ? null : preview.isError ? (
             <div className={cn('px-[18px] py-4', textScale.control)}>
               <span className="text-red-600 dark:text-red-400">{preview.error instanceof Error ? preview.error.message : 'The preview could not be computed.'}</span>
             </div>

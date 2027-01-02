@@ -114,3 +114,23 @@ it('sends both blocks for custom project creates and only edited fields on a pat
     data: { type: 'team-projects', id: 'grant', attributes: { 'workspace-access': { locking: false } } },
   });
 });
+
+it('reads both custom project access blocks and preserves false permissions', async () => {
+  mockResponses({
+    data: [{
+      id: 'grant', type: 'team-projects',
+      attributes: {
+        access: 'custom',
+        'project-access': { settings: 'read', 'variable-sets': 'write' },
+        'workspace-access': { runs: 'apply', locking: false, 'run-tasks': true },
+      },
+    }],
+  });
+
+  await expect(teamProjectAccessApi.list('target')).resolves.toMatchObject({
+    data: [{
+      id: 'grant', access: 'custom', project_settings: 'read', project_variable_sets: 'write',
+      workspace_runs: 'apply', workspace_locking: false, workspace_run_tasks: true,
+    }],
+  });
+});

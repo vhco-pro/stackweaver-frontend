@@ -8,15 +8,17 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { organizationMembershipsApi, teamsApi, type Team } from '@/api/client';
+import { toast } from '@/lib/toast';
 import UsersSettings from './Users';
 
 vi.mock('@/api/client', () => ({
   organizationMembershipsApi: { list: vi.fn(), create: vi.fn(), delete: vi.fn() },
   teamsApi: {
     list: vi.fn(),
-    listOrganizationMemberships: vi.fn(),
+    listMembers: vi.fn(),
     addOrganizationMemberships: vi.fn(),
     removeOrganizationMemberships: vi.fn(),
+    removeUsers: vi.fn(),
   },
 }));
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
@@ -55,8 +57,8 @@ beforeEach(() => {
 
 describe('Users: the team members dialog', () => {
   it('shows an error, and nothing to save, when the members of the second team do not load', async () => {
-    vi.mocked(teamsApi.listOrganizationMemberships).mockImplementation((id) =>
-      id === 'alpha' ? Promise.resolve({ data: [membership('ann')] }) : Promise.reject(new Error('unavailable')));
+    vi.mocked(teamsApi.listMembers).mockImplementation((id) =>
+      id === 'alpha' ? Promise.resolve({ data: [membership('ann')], withoutMembership: [] }) : Promise.reject(new Error('unavailable')));
     const user = await openTeams();
 
     const alpha = await openMembers(user, 'alpha');
@@ -71,9 +73,71 @@ describe('Users: the team members dialog', () => {
     expect(beta.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
   });
 
+  describe('with a member who has no organization membership', () => {
+    const cleo = { id: 'cleo', email: 'cleo@example.com', name: 'Cleo' };
+    const withCleo = { data: [membership('ann')], withoutMembership: [cleo] };
+
+    it('lists them as a current member', async () => {
+      vi.mocked(teamsApi.listMembers).mockResolvedValue(withCleo);
+      const dialog = await openMembers(await openTeams(), 'alpha');
+
+      expect(await dialog.findByText(/Cleo • no organization membership/)).toBeInTheDocument();
+      expect(dialog.getAllByText('Current Member')).toHaveLength(2);
+      expect(dialog.getByRole('checkbox', { name: 'Select cleo@example.com' })).toBeChecked();
+    });
+
+    it('removes them by their address, and does not offer them again', async () => {
+      let answer = withCleo;
+      vi.mocked(teamsApi.listMembers).mockImplementation(() => Promise.resolve(answer));
+      vi.mocked(teamsApi.removeUsers).mockImplementation(() => {
+        answer = { ...withCleo, withoutMembership: [] };
+        return Promise.resolve({} as Awaited<ReturnType<typeof teamsApi.removeUsers>>);
+      });
+      const user = await openTeams();
+      const dialog = await openMembers(user, 'alpha');
+      await user.click(await dialog.findByRole('checkbox', { name: 'Select cleo@example.com' }));
+      await user.click(dialog.getByRole('button', { name: 'Save Changes' }));
+
+      await waitFor(() => { expect(dialog.queryByText('cleo@example.com')).not.toBeInTheDocument(); });
+      expect(teamsApi.removeUsers).toHaveBeenCalledExactlyOnceWith('alpha', ['cleo@example.com']);
+      expect(teamsApi.addOrganizationMemberships).not.toHaveBeenCalled();
+      expect(teamsApi.removeOrganizationMemberships).not.toHaveBeenCalled();
+      expect(dialog.getByRole('checkbox', { name: 'Select ann@example.com' })).toBeChecked();
+    });
+
+    it('writes nothing for them when they are unticked and ticked again', async () => {
+      vi.mocked(teamsApi.listMembers).mockResolvedValue(withCleo);
+      const user = await openTeams();
+      const dialog = await openMembers(user, 'alpha');
+      const box = await dialog.findByRole('checkbox', { name: 'Select cleo@example.com' });
+      await user.click(box);
+      await user.click(box);
+      await user.click(dialog.getByRole('button', { name: 'Save Changes' }));
+
+      expect(teamsApi.removeUsers).not.toHaveBeenCalled();
+      expect(teamsApi.addOrganizationMemberships).not.toHaveBeenCalled();
+    });
+
+    // The API counts them as an owner too, so removing the members first could leave only them.
+    it('removes them before the members, and keeps them when the API refuses', async () => {
+      vi.mocked(teamsApi.listMembers).mockResolvedValue(withCleo);
+      vi.mocked(teamsApi.removeUsers).mockRejectedValue(new Error("The 'owners' team must keep at least one member."));
+      const user = await openTeams();
+      const dialog = await openMembers(user, 'alpha');
+      await user.click(await dialog.findByRole('checkbox', { name: 'Select cleo@example.com' }));
+      await user.click(dialog.getByRole('checkbox', { name: 'Select ann@example.com' }));
+      await user.click(dialog.getByRole('button', { name: 'Save Changes' }));
+
+      await waitFor(() => { expect(toast.error).toHaveBeenCalledWith("The 'owners' team must keep at least one member."); });
+      expect(teamsApi.removeUsers).toHaveBeenCalledWith('alpha', ['cleo@example.com']);
+      expect(teamsApi.removeOrganizationMemberships).not.toHaveBeenCalled();
+      expect(dialog.getByText('cleo@example.com')).toBeInTheDocument();
+    });
+  });
+
   it('adds and removes against the open team, from its own members', async () => {
     let members = [membership('ann')];
-    vi.mocked(teamsApi.listOrganizationMemberships).mockImplementation(() => Promise.resolve({ data: members }));
+    vi.mocked(teamsApi.listMembers).mockImplementation(() => Promise.resolve({ data: members, withoutMembership: [] }));
     vi.mocked(teamsApi.addOrganizationMemberships).mockImplementation(() => {
       members = [membership('ann'), membership('bob')];
       return Promise.resolve({} as Awaited<ReturnType<typeof teamsApi.addOrganizationMemberships>>);
@@ -98,7 +162,7 @@ describe('Users: the team members dialog', () => {
   });
 
   it('keeps the selection for retry when the first write is refused', async () => {
-    vi.mocked(teamsApi.listOrganizationMemberships).mockResolvedValue({ data: [membership('ann')] });
+    vi.mocked(teamsApi.listMembers).mockResolvedValue({ data: [membership('ann')], withoutMembership: [] });
     vi.mocked(teamsApi.addOrganizationMemberships).mockRejectedValue(new Error('Addition refused'));
     const user = await openTeams();
     const dialog = await openMembers(user, 'beta');
@@ -122,7 +186,7 @@ describe('Users: the team members dialog', () => {
 
   it('refreshes the saved roster after the addition succeeds and the removal is refused', async () => {
     const members = [membership('ann')];
-    vi.mocked(teamsApi.listOrganizationMemberships).mockImplementation(() => Promise.resolve({ data: [...members] }));
+    vi.mocked(teamsApi.listMembers).mockImplementation(() => Promise.resolve({ data: [...members], withoutMembership: [] }));
     vi.mocked(teamsApi.addOrganizationMemberships).mockImplementation(() => {
       members.push(membership('bob'));
       return Promise.resolve({} as Awaited<ReturnType<typeof teamsApi.addOrganizationMemberships>>);
@@ -158,9 +222,9 @@ describe('Users: the teams table', () => {
 
 describe('Users: retrying the team members dialog', () => {
   it('repeats both failed reads in one retry', async () => {
-    vi.mocked(teamsApi.listOrganizationMemberships)
+    vi.mocked(teamsApi.listMembers)
       .mockRejectedValueOnce(new Error('unavailable'))
-      .mockResolvedValue({ data: [membership('ann')] });
+      .mockResolvedValue({ data: [membership('ann')], withoutMembership: [] });
     const list = vi.mocked(organizationMembershipsApi.list);
     const answer = await list('acme');
     list.mockReset();

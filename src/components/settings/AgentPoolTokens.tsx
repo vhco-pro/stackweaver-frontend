@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { ReadError } from '@/components/layout/ReadError';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { agentTokensApi, type AgentToken } from '@/api/client';
@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { PageDialogContent } from '@/components/layout/Page';
+import { FieldError } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -47,6 +48,8 @@ export function AgentPoolTokens({ poolId }: { poolId: string }) {
   const queryClient = useQueryClient();
   const [revealed, setRevealed] = useState<RevealedToken | null>(null);
   const [description, setDescription] = useState('');
+  const descriptionError = [...description.trim()].length > 255 ? 'Description must be at most 255 characters.' : undefined;
+  const descriptionErrorId = useId();
   const [rotating, setRotating] = useState<AgentToken | null>(null);
   // The token waiting on the revoke confirmation dialog.
   const [revoking, setRevoking] = useState<AgentToken | null>(null);
@@ -103,6 +106,7 @@ export function AgentPoolTokens({ poolId }: { poolId: string }) {
   };
 
   const create = () => {
+    if (descriptionError) return;
     const desc = description.trim();
     if (!desc) {
       toast.error('A description is required');
@@ -178,13 +182,17 @@ export function AgentPoolTokens({ poolId }: { poolId: string }) {
           placeholder="Token description (e.g. production agents)"
           size="sm"
           aria-label="Agent token description"
+          aria-invalid={!!descriptionError}
+          aria-describedby={descriptionError ? descriptionErrorId : undefined}
         />
-        <GradientButton ramp="app" emphasis="secondary" size="sm" onClick={create} disabled={createMutation.isPending}
+        <GradientButton ramp="app" emphasis="secondary" size="sm" onClick={create} disabled={createMutation.isPending || !!descriptionError}
           className="w-auto px-3 py-1.5 text-sm gap-2">
           {createMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
           New token
         </GradientButton>
       </div>
+
+      {descriptionError && <FieldError id={descriptionErrorId}>{descriptionError}</FieldError>}
 
       {/* Token list */}
       {isError && (

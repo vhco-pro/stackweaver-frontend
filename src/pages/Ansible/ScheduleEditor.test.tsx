@@ -9,7 +9,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   ansibleSchedulesApi, ansibleJobTemplatesApi, ansiblePlaybooksApi, ansibleWorkflowsApi, ansibleInventoriesApi, ansibleInventorySourcesApi,
 } from '@/api/ansible';
@@ -84,6 +84,62 @@ beforeEach(() => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe('Schedule editor', () => {
+  it('keeps unsaved edits when reopening a cached schedule and its refresh fails', async () => {
+    const path = '/app/acme/ansible/schedules/sched-1/edit';
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: 30_000, retry: 1, retryDelay: 0 } } });
+    const user = userEvent.setup();
+    const { unmount } = renderAt(path, client);
+    expect(await screen.findByDisplayValue('audit')).toBeVisible();
+    unmount();
+    vi.setSystemTime(Date.now() + 31_000);
+
+    const error = new Error('Schedule temporarily unavailable');
+    let rejectRefresh!: (error: Error) => void;
+    const refresh = new Promise<ReturnType<typeof schedule>>((_, reject) => { rejectRefresh = reject; });
+    vi.mocked(ansibleSchedulesApi.get).mockReturnValueOnce(refresh).mockRejectedValueOnce(error);
+    renderAt(path, client);
+    expect(ansibleSchedulesApi.get).toHaveBeenCalledTimes(2);
+    await user.type(screen.getByLabelText('Description'), ' draft');
+    rejectRefresh(error);
+    await waitFor(() => {
+      expect(client.getQueryState(['schedule', 'sched-1'])?.error).toBe(error);
+    });
+
+    expect(ansibleSchedulesApi.get).toHaveBeenCalledTimes(3);
+    expect(screen.getByLabelText('Description')).toHaveValue('audit draft');
+  });
+
+  it.each([
+    '/app/acme/ansible/schedules/sched-1/edit',
+    '/app/acme/ansible/schedules/new?duplicate=sched-1',
+  ])('waits for the source before opening the form at %s while offline', async (path) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    onlineManager.setOnline(false);
+    try {
+      renderAt(path, client);
+      expect(client.getQueryState(['schedule', 'sched-1'])?.fetchStatus).toBe('paused');
+      expect(ansibleSchedulesApi.get).not.toHaveBeenCalled();
+      expect(screen.queryByRole('button', { name: /save schedule|create schedule/i })).not.toBeInTheDocument();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+    expect(await screen.findByDisplayValue('audit')).toBeVisible();
+  });
+
+  it.each([
+    '/app/acme/ansible/schedules/sched-1/edit',
+    '/app/acme/ansible/schedules/new?duplicate=sched-1',
+  ])('shows a way back when the source schedule is gone at %s', async (path) => {
+    vi.mocked(ansibleSchedulesApi.get).mockRejectedValue(Object.assign(new Error('Schedule not found'), { status: 404 }));
+    renderAt(path);
+
+    expect(await screen.findByText('Schedule not found')).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Back to schedules' })).toHaveAttribute('href', '/app/acme/ansible/schedules');
+    expect(screen.queryByRole('button', { name: /save schedule|create schedule/i })).not.toBeInTheDocument();
+    expect(ansibleSchedulesApi.create).not.toHaveBeenCalled();
+    expect(ansibleSchedulesApi.update).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['Ends', 'Enter the date and time as YYYY-MM-DD HH:MM.'],
     ['Run time', 'Enter the time as HH:MM.'],
@@ -314,6 +370,21 @@ describe('Schedule editor', () => {
     expect(ansibleSchedulesApi.create).toHaveBeenCalledWith('acme', expect.objectContaining({
       type: 'inventory_source', inventory_source_id: 'src-101',
     }));
+  });
+
+  it('marks a long cron expression at the field and keeps it from saving', async () => {
+    const user = userEvent.setup();
+    renderAt('/app/acme/ansible/schedules/new?type=job_template&target=tpl-1');
+    await user.type(await screen.findByLabelText(/Name/), 'new-one');
+    await user.click(screen.getByRole('button', { name: 'Edit as cron' }));
+    const cron = screen.getByLabelText('Cron expression');
+    fireEvent.change(cron, { target: {
+      value: '0 6,8,10,12,14,16,18,20,22 1,3,5,7,9,11,13,15,17,19,21,23,25,27,29,31 1,2,3,4,5,6,7,8,9,10,11,12 1,2,3,4,5',
+    } });
+    await user.click(screen.getByRole('button', { name: 'Create schedule' }));
+
+    expect(cron).toHaveAccessibleDescription(expect.stringContaining('Cron expression must be at most 100 characters.'));
+    expect(ansibleSchedulesApi.create).not.toHaveBeenCalled();
   });
 
   it('creates a schedule from the builder, defaulting to the browser zone, and previews its runs', async () => {

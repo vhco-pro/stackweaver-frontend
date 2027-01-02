@@ -202,12 +202,12 @@ export function WorkflowRunsDialog({ open, onOpenChange, workflowId, workflowNam
         await ansibleWorkflowsApi.denyNode(nodeJobId);
       }
       toast.success(approve ? 'Step approved' : 'Step denied');
-      void queryClient.invalidateQueries({ queryKey: nodesKey });
-      void queryClient.invalidateQueries({ queryKey: runsKey });
     } catch (err: unknown) {
       console.error('Approval decision failed:', err);
       toast.error(err instanceof Error ? err.message : 'Decision failed');
     } finally {
+      void queryClient.invalidateQueries({ queryKey: nodesKey });
+      void queryClient.invalidateQueries({ queryKey: runsKey });
       setDeciding(false);
     }
   };

@@ -3,7 +3,7 @@
 import { fetchAllPages } from '@/lib/pagination';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { usePermissions } from '@/hooks/usePermissions';
 import {
@@ -11,11 +11,16 @@ import {
   isWorkflowRunQueued,
   type AnsibleWorkflow,
 } from '@/api/ansible';
+import { projectsApi } from '@/api/client';
+import { defaultProjectId } from '@/components/ansible/playbook-selection';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
+import { ReadError } from '@/components/layout/ReadError';
+import { Field } from '@/components/ui/field';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { SearchField } from '@/components/ui/search-field';
 import {
   Card,
@@ -61,42 +66,9 @@ import {
 import { toast } from '@/lib/toast';
 import { EditWorkflowDialog, LaunchWorkflowDialog, WorkflowSettingsFields, type WorkflowSettings } from '@/components/ansible/WorkflowDialogs';
 import { WorkflowRunsDialog } from '@/components/ansible/WorkflowRunsDialog';
-import { parseExtraVars } from '@/components/ansible/launch-prompts';
+import { setDraft, useDraft } from '@/components/ansible/workflow-editor/drafts';
+import { readWorkflow } from '@/components/ansible/workflow-editor/readWorkflow';
 import type { JsonApiResource } from '@/utils/jsonapi';
-
-// Parse workflow from JSON:API response
-function getWorkflowFromJsonApi(resource: JsonApiResource): AnsibleWorkflow {
-  const attrs = (resource.attributes || {}) as Record<string, unknown>;
-  const rels = resource.relationships || {};
-  // Existing workflow rows can contain JSON null, which the API returns as text.
-  const extraVars = attrs['extra-vars'] === 'null' ? undefined : attrs['extra-vars'];
-  
-  const getRelationshipId = (rel: { data?: { id: string } | Array<{ id: string }> } | undefined): string | undefined => {
-    if (!rel?.data) return undefined;
-    return Array.isArray(rel.data) ? rel.data[0]?.id : rel.data.id;
-  };
-  
-  return {
-    id: resource.id,
-    organization_id: getRelationshipId(rels.organization) || '',
-    project_id: getRelationshipId(rels.project),
-    inventory_id: getRelationshipId(rels.inventory),
-    name: (typeof attrs.name === 'string' ? attrs.name : '') || '',
-    description: (typeof attrs.description === 'string' ? attrs.description : '') || '',
-    allow_simultaneous: (typeof attrs['allow-simultaneous'] === 'boolean' ? attrs['allow-simultaneous'] : false) || false,
-    ask_variables_on_launch: (typeof attrs['ask-variables-on-launch'] === 'boolean' ? attrs['ask-variables-on-launch'] : false) || false,
-    ask_inventory_on_launch: (typeof attrs['ask-inventory-on-launch'] === 'boolean' ? attrs['ask-inventory-on-launch'] : false) || false,
-    ask_limit_on_launch: (typeof attrs['ask-limit-on-launch'] === 'boolean' ? attrs['ask-limit-on-launch'] : false) || false,
-    extra_vars: typeof extraVars === 'string' ? parseExtraVars(extraVars)
-      : extraVars && typeof extraVars === 'object' ? extraVars as Record<string, unknown> : undefined,
-    extra_vars_text: typeof extraVars === 'string' ? extraVars : undefined,
-    limit: (typeof attrs.limit === 'string' ? attrs.limit : '') || '',
-    survey_enabled: (typeof attrs['survey-enabled'] === 'boolean' ? attrs['survey-enabled'] : false) || false,
-    survey_spec: (typeof attrs['survey-spec'] === 'object' ? attrs['survey-spec'] as Record<string, unknown> : undefined),
-    created_at: (typeof attrs['created-at'] === 'string' ? attrs['created-at'] : '') || '',
-    updated_at: (typeof attrs['updated-at'] === 'string' ? attrs['updated-at'] : '') || '',
-  };
-}
 
 // Simple relative time formatter
 function formatRelativeTime(dateString: string): string {
@@ -122,18 +94,36 @@ const NEW_WORKFLOW: WorkflowSettings = {
   ask_variables_on_launch: false,
 };
 
+/** Launch runs the stored version, so it waits until this tab has no other one. */
+function LaunchItem({ workflowId, launching, onLaunch }: { workflowId: string; launching: boolean; onLaunch: () => void }) {
+  const unsaved = !!useDraft(workflowId);
+  return (
+    <DropdownMenuItem
+      // A disabled item takes no pointer, and its title would never show.
+      className={unsaved ? 'data-[disabled]:pointer-events-auto' : undefined}
+      disabled={launching || unsaved}
+      title={unsaved ? 'Save or discard the changes first' : undefined}
+      onSelect={onLaunch}
+    >
+      <Play className="h-4 w-4 mr-2" />
+      Launch
+    </DropdownMenuItem>
+  );
+}
+
 export default function Workflows() {
   const { orgName } = useParams<{ orgName: string }>();
   const { currentOrg } = useOrganization();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const selectedOrg = orgName || currentOrg?.name || '';
-  const { canManageJobTemplates, canExecuteJobs } = usePermissions(selectedOrg);
+  const { canManageAnsible, canManageJobTemplates, canExecuteJobs } = usePermissions(selectedOrg);
 
   const { data: workflows = [], isLoading: loading, isError: loadFailed, refetch: refetchWorkflows } = useQuery({
     queryKey: ['workflows', selectedOrg],
     queryFn: async () => {
       const { items } = await fetchAllPages((page, pageSize) => ansibleWorkflowsApi.list(selectedOrg, { page, pageSize }));
-      return items.map(getWorkflowFromJsonApi);
+      return items.map(readWorkflow);
     },
     enabled: !!selectedOrg,
   });
@@ -157,7 +147,7 @@ export default function Workflows() {
       return params;
     }, { replace: true });
   };
-  const [launchingId, setLaunchingId] = useState<string | null>(null);
+  const [launchingIds, setLaunchingIds] = useState<string[]>([]);
 
   // The workflow whose edit or launch dialog is open. The last one stays while the dialog closes.
   const [workflowToEdit, setWorkflowToEdit] = useState<AnsibleWorkflow | null>(null);
@@ -177,12 +167,13 @@ export default function Workflows() {
 
   // Launches at once, or through the dialog when the workflow prompts for variables.
   const handleLaunchWorkflow = async (workflow: AnsibleWorkflow) => {
+    if (launchingIds.includes(workflow.id)) return;
     if (workflow.ask_variables_on_launch) {
       setWorkflowToLaunch(workflow);
       setLaunchDialogOpen(true);
       return;
     }
-    setLaunchingId(workflow.id);
+    setLaunchingIds((ids) => [...ids, workflow.id]);
     try {
       const { data: run } = await ansibleWorkflowsApi.launch(workflow.id);
       showLaunchedWorkflow(workflow, run);
@@ -190,7 +181,7 @@ export default function Workflows() {
       console.error('Failed to launch workflow:', err);
       toast.error(err instanceof Error ? err.message : 'Failed to launch workflow');
     } finally {
-      setLaunchingId(null);
+      setLaunchingIds((ids) => ids.filter((id) => id !== workflow.id));
     }
   };
   const [workflowToDelete, setWorkflowToDelete] = useState<AnsibleWorkflow | null>(null);
@@ -200,6 +191,22 @@ export default function Workflows() {
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createForm, setCreateForm] = useState<WorkflowSettings>(NEW_WORKFLOW);
+  // Whoever may create a workflow may do so in every project, and need not be able to view one. Without a
+  // project in the request the API takes the default one.
+  const projects = useQuery({
+    queryKey: ['workflowProjects', selectedOrg],
+    queryFn: () => projectsApi.listAll(selectedOrg),
+    enabled: !!selectedOrg && createDialogOpen,
+  });
+  // The organization's stored default project starts chosen, whatever its name: it is the one the API takes.
+  const defaultProject = useQuery({
+    queryKey: ['defaultProject', selectedOrg],
+    queryFn: () => defaultProjectId(selectedOrg),
+    enabled: !!selectedOrg && createDialogOpen,
+  });
+  const [chosenProject, setChosenProject] = useState<string>();
+  const createProject = (projects.data?.find((project) => project.id === chosenProject)
+    ?? projects.data?.find((project) => project.id === defaultProject.data))?.id;
 
   // Filter workflows
   const filteredWorkflows = workflows.filter((wf) =>
@@ -215,15 +222,13 @@ export default function Workflows() {
 
     setCreating(true);
     try {
-      const res = await ansibleWorkflowsApi.create(selectedOrg, createForm);
-      const newWorkflow = getWorkflowFromJsonApi(res.data);
+      const res = await ansibleWorkflowsApi.create(selectedOrg, { ...createForm, project_id: createProject });
       void refetchWorkflows();
       setCreateDialogOpen(false);
       setCreateForm(NEW_WORKFLOW);
+      setChosenProject(undefined);
       toast.success('Workflow template created successfully');
-      // Stay on the list (there is no dedicated builder page yet; nodes and
-      // edges are managed via the API).
-      void newWorkflow;
+      void navigate(`/app/${selectedOrg}/ansible/workflows/${res.data.id}`);
     } catch (err) {
       console.error('Failed to create workflow:', err);
       toast.error('Failed to create workflow template');
@@ -238,6 +243,7 @@ export default function Workflows() {
     setDeleting(true);
     try {
       await ansibleWorkflowsApi.delete(workflowToDelete.id);
+      setDraft(workflowToDelete.id, undefined);
       void refetchWorkflows();
       toast.success('Workflow template deleted');
     } catch (err: unknown) {
@@ -265,7 +271,8 @@ export default function Workflows() {
 
   // Defined once and handed to both the header and the empty-state card: the header does not
   // render it while there is nothing to list, so the action never appears twice.
-  const createAction = canManageJobTemplates ? (
+  // The API creates a workflow only for somebody who manages Ansible in the whole organization.
+  const createAction = canManageAnsible ? (
     <GradientButton ramp="app" onClick={() => setCreateDialogOpen(true)} className="w-auto px-4 py-2">
       <Plus className="h-4 w-4 mr-2" />
       New Workflow
@@ -343,7 +350,9 @@ export default function Workflows() {
                   <TableRow key={workflow.id}>
                     <TableCell>
                       <div className="flex flex-col">
-                        <span className="font-medium">{workflow.name}</span>
+                        <Link to={`/app/${selectedOrg}/ansible/workflows/${workflow.id}`} className="font-medium underline-offset-4 hover:underline focus-visible:underline">
+                          {workflow.name}
+                        </Link>
                         {workflow.description && (
                           <span className="text-sm text-muted-foreground line-clamp-1">
                             {workflow.description}
@@ -379,13 +388,11 @@ export default function Workflows() {
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">
                           {canExecuteJobs && (
-                            <DropdownMenuItem
-                              disabled={launchingId === workflow.id}
-                              onClick={() => { void handleLaunchWorkflow(workflow); }}
-                            >
-                              <Play className="h-4 w-4 mr-2" />
-                              Launch
-                            </DropdownMenuItem>
+                            <LaunchItem
+                              workflowId={workflow.id}
+                              launching={launchingIds.includes(workflow.id)}
+                              onLaunch={() => { void handleLaunchWorkflow(workflow); }}
+                            />
                           )}
                           <DropdownMenuItem onClick={() => { setRunsWorkflow({ id: workflow.id, name: workflow.name }); }}>
                             <History className="h-4 w-4 mr-2" />
@@ -400,7 +407,7 @@ export default function Workflows() {
                                 }}
                               >
                                 <Edit className="h-4 w-4 mr-2" />
-                                Edit
+                                Settings
                               </DropdownMenuItem>
                               <DropdownMenuSeparator />
                               <DropdownMenuItem
@@ -437,12 +444,28 @@ export default function Workflows() {
           </DialogHeader>
           <div className="space-y-4 py-4">
             <WorkflowSettingsFields idPrefix="create_workflow" value={createForm} onChange={setCreateForm} />
+            {projects.isError && !projects.data ? (
+              <ReadError message="The projects could not be loaded." retry={() => { void projects.refetch(); }} fetching={projects.isFetching} />
+            ) : projects.data?.length === 0 ? (
+              <p className="text-sm text-muted-foreground">It is created in the default project, because you may not view any project.</p>
+            ) : (
+              <Field label="Project" required htmlFor="create_workflow_project" hint="It decides who may see and change the workflow." hintSize="sm">
+                <Select value={createProject ?? ''} onValueChange={setChosenProject} disabled={!projects.data}>
+                  <SelectTrigger id="create_workflow_project" aria-describedby="create_workflow_project-hint">
+                    <SelectValue placeholder={projects.data ? 'Choose a project' : 'Loading projects'} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {projects.data?.map((project) => <SelectItem key={project.id} value={project.id}>{project.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </Field>
+            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setCreateDialogOpen(false)}>
               Cancel
             </Button>
-            <GradientButton ramp="app" onClick={() => { void handleCreate(); }} disabled={creating} className="w-auto px-4 py-2">
+            <GradientButton ramp="app" onClick={() => { void handleCreate(); }} disabled={creating || (!createProject && projects.data?.length !== 0)} className="w-auto px-4 py-2">
               {creating && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
               Create Workflow
             </GradientButton>
@@ -481,7 +504,7 @@ export default function Workflows() {
           <DialogHeader>
             <DialogTitle>Delete Workflow Template</DialogTitle>
             <DialogDescription>
-              Are you sure you want to delete "{workflowToDelete?.name}"? This will also delete all nodes and edges in the workflow. This action cannot be undone.
+              Are you sure you want to delete "{workflowToDelete?.name}"? This will also delete the workflow’s nodes and edges, completed run history and step results. This action cannot be undone.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

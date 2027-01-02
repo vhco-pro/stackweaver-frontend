@@ -29,7 +29,7 @@ function accessSummary(grant: EffectiveTeamAccess) {
   if (grant.access === 'custom') {
     const projectAccess = grant['project-access'];
     const permissions = grant.permissions ?? grant['workspace-access'];
-    const runs = permissions?.runs === 'apply' || permissions?.runs === 'plan' ? storedPermissionLabel('runs', permissions.runs) : permissions?.runs;
+    const runs = permissions?.runs;
     const variables = permissions?.variables === 'write' ? storedPermissionLabel('variables', permissions.variables) : permissions?.variables;
     const locking = grant.permissions?.['workspace-locking'] ?? grant['workspace-access']?.locking;
     return [
@@ -245,12 +245,14 @@ function RemoveTeamAccess({ grant, close, confirm, loading, error, onCloseAutoFo
     retry: false,
   });
   const members = useQuery({
-    queryKey: ['team-memberships', grant['team-id']],
-    queryFn: () => teamsApi.listOrganizationMemberships(grant['team-id']),
+    queryKey: ['team-members', grant['team-id']],
+    queryFn: () => teamsApi.listMembers(grant['team-id']),
     retry: false,
   });
   const userId = account.data?.id;
-  const ownTeam = userId && members.data?.data.some(member => member.user_id === userId);
+  const ownTeam = userId && members.data && (
+    members.data.data.some(member => member.user_id === userId) || members.data.withoutMembership.some(user => user.id === userId)
+  );
   const warning = ownTeam
     ? ' You belong to this team. Removing its grant may remove your access.'
     : !userId || !members.data ? ' If you belong to this team, removing its grant may remove your access.' : '';

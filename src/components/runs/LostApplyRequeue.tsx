@@ -10,9 +10,10 @@ import { Button } from '@/components/ui/button';
  * The person's re-queue of a lost apply (#933, decision 16): the apply is never re-run on its
  * own, because running it twice could change infrastructure twice. Re-queuing applies the run's
  * saved plan as a new attempt. When the state changed since the plan was made, the API refuses it
- * and only a new plan can finish the work, so the notice says that instead.
+ * and only a new plan can finish the work, so the notice says that instead. Only a caller who may
+ * apply the run is offered the re-queue; others see the notice without it.
  */
-export function LostApplyRequeue({ runId, onRequeued }: { runId: string; onRequeued: () => void }) {
+export function LostApplyRequeue({ runId, canApply = true, onRequeued }: { runId: string; canApply?: boolean; onRequeued: () => void }) {
   const [pending, setPending] = useState(false);
   const [stale, setStale] = useState(false);
   const requeue = () => {
@@ -36,9 +37,11 @@ export function LostApplyRequeue({ runId, onRequeued }: { runId: string; onReque
       <p role="status" className="text-sm text-amber-800 dark:text-amber-200">
         {stale
           ? 'The launcher running this apply was lost, and the workspace state changed after this plan was made. The saved plan can no longer be applied. Start a new plan to continue from the current state.'
-          : 'The launcher running this apply was lost, so the apply was not retried. Re-queue it to apply the saved plan as a new attempt.'}
+          : canApply
+            ? 'The launcher running this apply was lost, so the apply was not retried. Re-queue it to apply the saved plan as a new attempt.'
+            : 'The launcher running this apply was lost, so the apply was not retried. Someone who can apply runs can re-queue it.'}
       </p>
-      {!stale && (
+      {!stale && canApply && (
         <Button variant="outline" size="sm" onClick={requeue} disabled={pending} className="shrink-0">
           {pending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <RotateCcw className="mr-2 h-4 w-4" />}
           Re-queue apply

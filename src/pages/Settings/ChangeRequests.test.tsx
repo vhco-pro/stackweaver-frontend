@@ -5,12 +5,12 @@ import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
+import { pagedRoute, stubJsonApiFetch } from '@/test/jsonapi-fetch';
 import ChangeRequests from './ChangeRequests';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
-function renderPage() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/app/acme/settings/change-requests']}>
@@ -21,6 +21,25 @@ function renderPage() {
     </QueryClientProvider>,
   );
 }
+
+it('shows the empty backlog after archiving the last request', async () => {
+  const request = {
+    id: 'cr-1', type: 'workspace_change_requests',
+    attributes: { subject: 'Upgrade the module', 'workspace-name': 'production' },
+  };
+  let open = true;
+  stubJsonApiFetch({
+    'GET /organizations/acme/change-requests': (body, query) => pagedRoute(open ? [request] : [])(body, query),
+    'PATCH /workspaces/change-requests/cr-1': () => {
+      open = false;
+      return { body: { data: request } };
+    },
+  });
+  renderPage();
+
+  await userEvent.setup().click(await screen.findByRole('button', { name: 'Archive change request: Upgrade the module' }));
+  expect(await screen.findByText('No open change requests')).toBeVisible();
+});
 
 it('shows a read error and recovers the open requests on retry', async () => {
   const fetchRequests = vi.fn()

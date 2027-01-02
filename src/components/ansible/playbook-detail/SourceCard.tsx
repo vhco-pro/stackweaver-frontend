@@ -16,7 +16,7 @@ import { LFSPointerNotice, SubmoduleList } from '@/components/vcs/CaptureContent
 import type { CaptureContent } from '@/lib/captureContent';
 import { currentRepository, linkedRepository, getVcsBranchUrl, getVcsCommitUrl, getVcsFileUrl, getVcsProviderIcon, getVcsRepoUrl } from '@/lib/vcs';
 import { cn } from '@/lib/utils';
-import { commitRunText, formatBytes, formatRelativeTime, isFreshMode, shortSha } from './model';
+import { commitRunText, formatBytes, formatRelativeTime, isFreshMode, shortSha, updateAtStart } from './model';
 import { pillBase, pillPlain, pillTone } from './pillStyle';
 import { pageText } from './pageText';
 
@@ -65,7 +65,7 @@ function SnapshotPill({ playbook }: { playbook: AnsiblePlaybook }) {
   return (
     <span
       className={cn(pillBase, pillPlain, metaTall)}
-      title={fresh ? 'Each job clones the branch when it launches' : 'Jobs run a snapshot stored at sync time, not a fresh clone'}
+      title={fresh ? 'Jobs get the latest version from Git before they run' : 'Jobs run a snapshot stored at sync time, not a fresh clone'}
     >
       {fresh ? 'Fresh at launch' : size ? `Cached · ${size}` : 'Cached'}
     </span>
@@ -216,8 +216,8 @@ export function SourceCard({ playbook, syncing, snapshotMissing, content, organi
               <span data-testid="commit-run-text">
                 {author && '· '}
                 {runText.kind === 'runs-this' && `jobs run this, synced ${formatRelativeTime(playbook.cached_at)}`}
-                {runText.kind === 'captured-before-change' && 'captured before the source changed'}
-                {runText.kind === 'fresh-capture' && `jobs capture the branch at launch; last captured ${formatRelativeTime(playbook.cached_at)}`}
+                {runText.kind === 'synced-before-change' && 'synced before the source changed'}
+                {runText.kind === 'fresh' && `jobs ${updateAtStart(playbook)}; last updated ${formatRelativeTime(playbook.cached_at)}`}
               </span>
             </span>
           </div>

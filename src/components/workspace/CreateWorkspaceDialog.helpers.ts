@@ -5,7 +5,7 @@ import type { Project } from '@/api/client';
 /**
  * The project the workspace is created in: the one the user picked while it is still one of the
  * organization's projects, otherwise the project of the page the dialog was opened from,
- * otherwise the project named `default`, otherwise the first; `''` while there is none.
+ * otherwise the organization's default project if visible, otherwise the first; `''` while there is none.
  *
  * Derived during render and never stored. The Project select sits in a form, so Radix keeps a
  * hidden native select beside it, and when the selected value changes in the same render that
@@ -16,12 +16,13 @@ import type { Project } from '@/api/client';
 export function resolveProjectId(
   selectedProjectId: string,
   pageProjectId: string | undefined,
-  projects: Pick<Project, 'id' | 'name'>[],
+  projects: Pick<Project, 'id'>[],
+  defaultProjectId?: string,
 ): string {
   if (selectedProjectId && projects.some((p) => p.id === selectedProjectId)) return selectedProjectId;
   if (pageProjectId) return pageProjectId;
-  const named = projects.find((p) => p.name.toLowerCase() === 'default');
-  return named?.id ?? projects[0]?.id ?? '';
+  if (defaultProjectId && projects.some((p) => p.id === defaultProjectId)) return defaultProjectId;
+  return projects[0]?.id ?? '';
 }
 
 /**

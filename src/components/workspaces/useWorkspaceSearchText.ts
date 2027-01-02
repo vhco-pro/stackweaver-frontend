@@ -5,9 +5,9 @@ import { useMountEffect } from '@/hooks/useMountEffect';
 
 export const workspaceSearchDelay = 300;
 
-export function useWorkspaceSearchText() {
-  const [text, setText] = useState('');
-  const [q, setQuery] = useState('');
+export function useWorkspaceSearchText(initial = '') {
+  const [text, setText] = useState(initial);
+  const [q, setQuery] = useState(initial);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useMountEffect(() => () => clearTimeout(timer.current));
 

@@ -114,6 +114,7 @@ export function NotificationBell() {
         <Button
           variant="ghost"
           size="sm"
+          aria-label={unseenCount > 0 ? `Notifications, ${unseenCount} new` : 'Notifications'}
           className="relative p-2 hover:bg-white/10 dark:hover:bg-black/10 transition-colors"
         >
           <Bell className="h-5 w-5" />

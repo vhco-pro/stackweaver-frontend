@@ -36,7 +36,7 @@ function registration(poolId: string, server: string, name: string): string[] {
 
 // A stopping launcher drains its jobs for up to 5 minutes, then stops what is left within 60 s;
 // Docker's default stop timeout of 10 s would kill it first.
-const DOCKER_RUN = 'docker run -d --restart unless-stopped --stop-timeout 390';
+const DOCKER_RUN = 'docker run -d --restart unless-stopped --stop-timeout 480';
 
 /**
  * The `docker run` command that starts a container-driver launcher for a pool from the launcher

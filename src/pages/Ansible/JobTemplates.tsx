@@ -178,7 +178,7 @@ export default function JobTemplates() {
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [templateToDelete, setTemplateToDelete] = useState<AnsibleJobTemplate | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [launching, setLaunching] = useState<string | null>(null);
+  const [launchingIds, setLaunchingIds] = useState<string[]>([]);
   // The template whose launch dialog is open. The last one stays while the dialog closes.
   const [launchDialogOpen, setLaunchDialogOpen] = useState(false);
   const [templateToLaunch, setTemplateToLaunch] = useState<AnsibleJobTemplate | null>(null);
@@ -476,12 +476,13 @@ export default function JobTemplates() {
 
   // Launch and navigate to the job, through the dialog when the template prompts for a value
   const handleLaunch = async (template: AnsibleJobTemplate) => {
+    if (launchingIds.includes(template.id)) return;
     if (promptsOnLaunch(template)) {
       setTemplateToLaunch(template);
       setLaunchDialogOpen(true);
       return;
     }
-    setLaunching(template.id);
+    setLaunchingIds((ids) => [...ids, template.id]);
     try {
       const response = await ansibleJobTemplatesApi.launch(template.id);
       showLaunchedJob(template, getAnsibleJobFromJsonApi(response.data));
@@ -490,13 +491,14 @@ export default function JobTemplates() {
       const errorMessage = err instanceof Error ? err.message : 'Failed to launch job';
       toast.error(errorMessage);
     } finally {
-      setLaunching(null);
+      setLaunchingIds((ids) => ids.filter((id) => id !== template.id));
     }
   };
 
   // Launch in background (no navigation), always with the template's own values
   const handleBackgroundLaunch = async (template: AnsibleJobTemplate) => {
-    setLaunching(template.id);
+    if (launchingIds.includes(template.id)) return;
+    setLaunchingIds((ids) => [...ids, template.id]);
     try {
       await ansibleJobTemplatesApi.launch(template.id);
       toast.success('Job launched in background');
@@ -507,7 +509,7 @@ export default function JobTemplates() {
       const errorMessage = err instanceof Error ? err.message : 'Failed to launch job';
       toast.error(errorMessage);
     } finally {
-      setLaunching(null);
+      setLaunchingIds((ids) => ids.filter((id) => id !== template.id));
     }
   };
 
@@ -580,7 +582,7 @@ export default function JobTemplates() {
         />
       ) : (
         <>
-        <div className="grid gap-4 max-sm:grid-cols-1">
+        <div className="grid gap-4 grid-cols-1">
           {paginatedTemplates.map((template) => (
             <Surface
               variant="card"
@@ -621,11 +623,11 @@ export default function JobTemplates() {
                         emphasis="secondary"
                         size="sm"
                         onClick={() => { void handleLaunch(template); }}
-                        disabled={launching === template.id || !template.enabled}
+                        disabled={launchingIds.includes(template.id) || !template.enabled}
                         title={!template.enabled ? 'This template is disabled' : undefined}
                         className="w-auto px-3 py-1"
                       >
-                        {launching === template.id ? (
+                        {launchingIds.includes(template.id) ? (
                           <Loader2 className="h-4 w-4 mr-2 animate-spin" />
                         ) : (
                           <Play className="h-4 w-4 mr-2" />
@@ -657,7 +659,7 @@ export default function JobTemplates() {
                         {canExecuteJobs && (
                           <DropdownMenuItem
                             onClick={() => { void handleBackgroundLaunch(template); }}
-                            disabled={launching === template.id || !template.enabled}
+                            disabled={launchingIds.includes(template.id) || !template.enabled}
                           >
                             <PlayCircle className="h-4 w-4 mr-2" />
                             Background Launch

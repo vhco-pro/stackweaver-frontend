@@ -24,7 +24,7 @@ export function UsedBySection({
   schedules,
   branch,
   canLaunch,
-  launching,
+  launchingIds,
   onLaunch,
 }: {
   orgName: string;
@@ -33,7 +33,7 @@ export function UsedBySection({
   schedules: AnsibleSchedule[];
   branch: string;
   canLaunch: boolean;
-  launching: string | null;
+  launchingIds: readonly string[];
   onLaunch: (template: AnsibleJobTemplate) => void;
 }) {
   if (templates.length === 0) {
@@ -142,11 +142,11 @@ export function UsedBySection({
                       size="sm"
                       className="min-h-11 min-w-11 w-auto px-3 sm:min-h-8"
                       onClick={() => { onLaunch(t); }}
-                      disabled={launching === t.id || !t.enabled}
+                      disabled={launchingIds.includes(t.id) || !t.enabled}
                       title={!t.enabled ? 'This template is disabled' : undefined}
                       aria-label={`Launch ${t.name}`}
                     >
-                      {launching === t.id ? (
+                      {launchingIds.includes(t.id) ? (
                         <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin sm:mr-2" />
                       ) : (
                         <Play aria-hidden="true" className="h-4 w-4 sm:mr-2" />

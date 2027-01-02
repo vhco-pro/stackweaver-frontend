@@ -11,7 +11,7 @@ const ACTIVE_RUN_STATUSES = [
   'pre_apply_running', 'post_apply_running', 'post_apply_completed',
 ];
 // Statuses in which a run waits for someone to confirm its plan.
-const CONFIRMABLE_RUN_STATUSES = ['planned', 'post_plan_completed'];
+const CONFIRMABLE_RUN_STATUSES = ['planned', 'planned_and_saved', 'post_plan_completed'];
 // Statuses in which a run is executing.
 const EXECUTING_RUN_STATUSES = ['planning', 'applying', 'pre_plan_running', 'post_plan_running', 'pre_apply_running', 'post_apply_running', 'post_apply_completed'];
 // Statuses in which a run ended well: applied, or planned with nothing (or nothing allowed) to apply.

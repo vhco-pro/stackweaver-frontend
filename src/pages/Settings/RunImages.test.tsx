@@ -122,6 +122,16 @@ describe('Run Images', () => {
     await waitFor(() => { expect(dialog.getByRole('combobox', { name: 'Registry credential' })).toBeEnabled(); });
   });
 
+  it('explains that custom preparation needs a replacement before the image can be deleted', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Delete run image tofu-aws-tools' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Delete run image' }));
+    expect(dialog.getByText(/choose a replacement image for any custom workspace preparation/i)).toBeVisible();
+    expect(dialog.getByText(/recently deleted/i)).toBeVisible();
+    expect(runImagesApi.delete).not.toHaveBeenCalled();
+  });
+
   it('offers to add the first image when there is none', async () => {
     vi.mocked(runImagesApi.list).mockResolvedValue([]);
     renderPage();

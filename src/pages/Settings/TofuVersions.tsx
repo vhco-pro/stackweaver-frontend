@@ -225,7 +225,7 @@ export default function TofuVersions() {
         )
       ) : (
         <>
-          <div className="rounded-lg border bg-card max-sm:overflow-x-auto">
+          <div className="rounded-lg border bg-card overflow-x-auto">
             <table className="w-full">
               <thead>
                 <tr className="border-b text-left text-sm text-muted-foreground">
@@ -239,8 +239,9 @@ export default function TofuVersions() {
                 {versions.map((v) => (
                   <tr key={v.id} className="border-b last:border-0 hover:bg-muted/50">
                     <td className="px-4 py-3">
-                      <div className="flex items-center gap-2">
-                        <span className="font-mono font-medium">{v.attributes.version}</span>
+                      {/* The badges wrap so that Delete stays in view on a tablet. */}
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-mono font-medium wrap-anywhere">{v.attributes.version}</span>
                         {v.attributes.beta && (
                           <span className="rounded-full bg-amber-500/10 px-2 py-0.5 text-xs font-medium text-amber-600 dark:text-amber-400">
                             Beta
@@ -259,7 +260,7 @@ export default function TofuVersions() {
                       </div>
                     </td>
                     <td className="px-4 py-3">
-                      <div className="flex items-center gap-3">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                         {v.attributes.version === installationDefault ? (
                           <TooltipProvider delayDuration={150}>
                             <Tooltip>

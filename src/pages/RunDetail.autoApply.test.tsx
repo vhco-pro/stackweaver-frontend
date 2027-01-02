@@ -1,11 +1,11 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
-import { apiClient } from '@/api/client';
+import { apiClient, runsApi } from '@/api/client';
 import { RunDisplayPreferencesProvider } from '@/contexts/RunDisplayPreferencesContext';
 import { useRunPolling } from '@/hooks/useRunPolling';
 import { toast } from '@/lib/toast';
@@ -16,7 +16,10 @@ vi.mock('@/hooks/useRunPolling', () => ({ useRunPolling: vi.fn() }));
 
 const idle = { isError: false, isLoading: false, isFetching: false, refetch: vi.fn() } as never;
 
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 function showRun(attributes: Record<string, unknown>, refetch = vi.fn()) {
   vi.spyOn(apiClient, 'get').mockResolvedValue({ data: { id: 'ws-one', type: 'workspaces', attributes: { name: 'sample' } } });
@@ -57,9 +60,11 @@ function showRun(attributes: Record<string, unknown>, refetch = vi.fn()) {
   }, { client });
 }
 
-it('marks the workspace page stale when the run changes status', () => {
+it.each([
+  ['page', ['workspace-detail', 'acme', 'sample']],
+  ['filtered run lists', ['workspace-runs', 'ws-one', 'on_hold ', 1]],
+])("marks the workspace's %s stale when the run changes status", (_what, key) => {
   const { client } = showRun({});
-  const key = ['workspace-detail', 'acme', 'sample'];
   client.setQueryData(key, { runs: [{ id: 'run-one', status: 'planned' }] });
   expect(client.getQueryState(key)?.isInvalidated).toBe(false);
   const options = vi.mocked(useRunPolling).mock.lastCall?.[0];
@@ -112,17 +117,62 @@ it('shows the deadline and Discard for a saved plan the API does not let you con
   expect(screen.queryByRole('button', { name: 'Confirm & apply' })).not.toBeInTheDocument();
 });
 
-it('links to the run blocking confirmation of a saved plan', async () => {
+it('shows a saved plan as failed when a pre-apply task stops it', async () => {
+  vi.spyOn(apiClient, 'post').mockResolvedValue({
+    data: { id: 'run-one', type: 'runs', attributes: { status: 'pre_apply_running' } },
+  });
+  const refetch = vi.fn();
+  const refresh = showRun(savedPlan, refetch);
+  const user = userEvent.setup();
+
+  await user.click(screen.getByRole('button', { name: 'Confirm & apply' }));
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm & apply' }));
+  expect(refetch).toHaveBeenCalledOnce();
+  refresh({ status: 'pre_apply_running', actions: { 'is-confirmable': false } });
+  refresh({ status: 'errored', actions: { 'is-confirmable': false } });
+
+  expect(screen.queryByText('Applying')).not.toBeInTheDocument();
+  expect(screen.getByText('Errored')).toBeInTheDocument();
+});
+
+it.each([
+  { firstStatus: 'planned', nextStatus: 'discarded', keepsLink: false },
+  { firstStatus: 'pre_apply_running', nextStatus: 'errored', keepsLink: false },
+  { firstStatus: 'errored', nextStatus: 'errored', keepsLink: true },
+  { firstStatus: 'applying', nextStatus: 'applied', applyStarted: true, keepsLink: false },
+  { firstStatus: 'applying', nextStatus: 'canceled', applyStarted: true, keepsLink: true },
+  { firstStatus: 'applying', nextStatus: 'force_canceled', applyStarted: true, keepsLink: true },
+  { firstStatus: 'applying', nextStatus: 'errored', reason: 'launcher lost during apply', applyStarted: true, keepsLink: true },
+  { firstStatus: 'applying', nextStatus: 'errored', reason: 'Error: provider rejected the update', applyStarted: true, keepsLink: true },
+  { firstStatus: 'pre_apply_running', nextStatus: 'errored', applyStarted: true, keepsLink: true },
+])('blocker link on $firstStatus to $nextStatus (apply started: $applyStarted, reason: $reason)', async ({ firstStatus, nextStatus, reason, applyStarted, keepsLink }) => {
+  vi.useFakeTimers();
   vi.spyOn(apiClient, 'post').mockRejectedValue(Object.assign(new Error('Another run has started.'), {
     status: 409, errorMeta: { 'blocking-run-id': 'run-blocker' },
   }));
   vi.spyOn(toast, 'error').mockReturnValue('confirmation-refused');
-  const user = userEvent.setup();
   showRun(savedPlan);
-
-  await user.click(screen.getByRole('button', { name: 'Confirm & apply' }));
-  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm & apply' }));
-  expect(await screen.findByRole('link', { name: 'run-blocker' })).toHaveAttribute('href', '/app/acme/workspaces/sample/runs/run-blocker');
+  const blocker = vi.spyOn(runsApi, 'get').mockResolvedValue({
+    data: { id: 'run-blocker', type: 'runs', attributes: { status: firstStatus } },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Confirm & apply' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Confirm & apply' }));
+  await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+  expect(blocker).toHaveBeenCalledOnce();
+  expect(screen.getByRole('link', { name: 'run-blocker' })).toHaveAttribute('href', '/app/acme/workspaces/sample/runs/run-blocker');
+  blocker.mockResolvedValue({
+    data: {
+      id: 'run-blocker', type: 'runs', attributes: {
+        status: nextStatus,
+        'error-message': reason,
+        'status-timestamps': applyStarted ? { 'applying-at': '2026-12-27T09:05:00Z' } : undefined,
+      },
+    },
+  });
+  await act(async () => { await vi.advanceTimersByTimeAsync(2001); });
+  expect(blocker).toHaveBeenCalledTimes(firstStatus === 'errored' ? 1 : 2);
+  expect(screen.queryByRole('link', { name: 'run-blocker' }) !== null).toBe(keepsLink);
+  expect(screen.getByRole('button', { name: 'Confirm & apply' })).toBeVisible();
 });
 
 it('shows why confirmation was refused and refreshes the run', async () => {

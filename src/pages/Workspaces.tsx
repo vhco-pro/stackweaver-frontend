@@ -80,6 +80,7 @@ import { toast } from '@/lib/toast';
 
 type StatusFilter = WorkspaceStatusFilter;
 const emptyOrganizations: Organization[] = [];
+const changeRequestSubjectLimit = 255;
 
 interface WorkspaceWithStats extends Workspace {
   project?: Pick<Project, 'id' | 'name'>;
@@ -116,7 +117,13 @@ function WorkspaceTagFilter({ org, tag, onChange }: {
       <DropdownMenuContent
         align="start"
         className="w-64"
-        onFocus={event => { if (event.target === event.currentTarget) search.current?.focus(); }}
+        onFocus={event => {
+          if (event.target === event.currentTarget) {
+            // Keep the menu's roving focus from moving to the first item on entry.
+            event.preventDefault();
+            search.current?.focus();
+          }
+        }}
       >
         <SearchField
           ref={search}
@@ -133,7 +140,17 @@ function WorkspaceTagFilter({ org, tag, onChange }: {
           }}
         />
         <div ref={options} className="max-h-60 overflow-y-auto">
-          <DropdownMenuItem onSelect={() => onChange()}>All Tags</DropdownMenuItem>
+          <DropdownMenuItem
+            onSelect={() => onChange()}
+            onKeyDown={event => {
+              if (event.key === 'ArrowUp') {
+                event.preventDefault();
+                search.current?.focus();
+              }
+            }}
+          >
+            All Tags
+          </DropdownMenuItem>
           {(searching || values.isLoading) && <Skeleton className="m-2 h-8" aria-label="Loading tags" />}
           {!searching && values.isError && (
             <DropdownMenuItem onSelect={event => { event.preventDefault(); void values.refetch(); }}>
@@ -223,6 +240,15 @@ function WorkspaceList({ selectedOrg, orgName }: { selectedOrg: string; orgName?
   };
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const rowActionButtons = useRef(new Map<string, HTMLButtonElement>());
+  const dialogWorkspaceId = useRef<string>(null);
+  const restoreRowActionsFocus = (event: Event) => {
+    const opener = rowActionButtons.current.get(dialogWorkspaceId.current ?? '');
+    if (opener?.isConnected) {
+      event.preventDefault();
+      opener.focus();
+    }
+  };
   const deletionRetention = useDeletionRetention(selectedOrg, deleteDialogOpen);
   const [workspaceToDelete, setWorkspaceToDelete] = useState<WorkspaceWithStats | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -433,15 +459,22 @@ function WorkspaceList({ selectedOrg, orgName }: { selectedOrg: string; orgName?
   const legacyTags = new Map(workspaces.flatMap(workspace => (workspace.tags ?? [])
     .map(tag => [JSON.stringify([tag.key, tag.value]), tag] as const)));
 
+  const subject = crSubject.trim();
+  const subjectTooLong = [...subject].length > changeRequestSubjectLimit;
+
+  const closeFileDialog = () => {
+    setFileDialogOpen(false);
+    setCrSubject('');
+    setCrMessage('');
+    setWorkspaceToFileAgainst(null);
+  };
+
   const fileChangeRequest = useMutation({
     mutationFn: () =>
-      changeRequestsApi.file(selectedOrg, [workspaceToFileAgainst?.id ?? ''], crSubject.trim(), crMessage.trim()),
+      changeRequestsApi.file(selectedOrg, [workspaceToFileAgainst?.id ?? ''], subject, crMessage.trim()),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['changeRequests'] });
-      setFileDialogOpen(false);
-      setCrSubject('');
-      setCrMessage('');
-      setWorkspaceToFileAgainst(null);
+      closeFileDialog();
       toast.success('Change request filed');
     },
     onError: (e: unknown) => { toast.error(e instanceof Error ? e.message : 'Failed to file change request'); },
@@ -657,7 +690,13 @@ function WorkspaceList({ selectedOrg, orgName }: { selectedOrg: string; orgName?
                       <div className="flex justify-end">
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild>
-                            <Button variant="ghost" size="icon" aria-label="Workspace actions" className="h-8 w-8">
+                            <Button
+                              ref={button => {
+                                if (button) rowActionButtons.current.set(workspace.id, button);
+                                else rowActionButtons.current.delete(workspace.id);
+                              }}
+                              variant="ghost" size="icon" aria-label={`Workspace actions for ${workspace.name}`} className="h-8 w-8"
+                            >
                               <MoreVertical className="h-4 w-4" />
                             </Button>
                           </DropdownMenuTrigger>
@@ -679,6 +718,7 @@ function WorkspaceList({ selectedOrg, orgName }: { selectedOrg: string; orgName?
                             {canManageWorkspaces && (
                               <DropdownMenuItem
                                 onClick={() => {
+                                  dialogWorkspaceId.current = workspace.id;
                                   setWorkspaceToFileAgainst(workspace);
                                   setFileDialogOpen(true);
                                 }}
@@ -690,6 +730,7 @@ function WorkspaceList({ selectedOrg, orgName }: { selectedOrg: string; orgName?
                             <DropdownMenuItem
                               className="text-destructive"
                               onClick={() => {
+                                dialogWorkspaceId.current = workspace.id;
                                 setWorkspaceToDelete(workspace);
                                 setDeleteDialogOpen(true);
                               }}
@@ -813,12 +854,9 @@ function WorkspaceList({ selectedOrg, orgName }: { selectedOrg: string; orgName?
       {/* File Change Request Dialog - records an action item on the workspace chosen from its row menu. */}
       <Dialog
         open={fileDialogOpen}
-        onOpenChange={(open) => {
-          setFileDialogOpen(open);
-          if (!open) setWorkspaceToFileAgainst(null);
-        }}
+        onOpenChange={(open) => { if (!open && !fileChangeRequest.isPending) closeFileDialog(); }}
       >
-        <DialogContent>
+        <DialogContent onCloseAutoFocus={restoreRowActionsFocus} hideCloseButton={fileChangeRequest.isPending}>
           <DialogHeader>
             <DialogTitle>File a change request</DialogTitle>
             <DialogDescription>
@@ -833,8 +871,15 @@ function WorkspaceList({ selectedOrg, orgName }: { selectedOrg: string; orgName?
                 id="cr-subject"
                 value={crSubject}
                 onChange={e => { setCrSubject(e.target.value); }}
+                aria-describedby="cr-subject-limit"
+                aria-invalid={subjectTooLong}
                 placeholder="e.g. Upgrade the deprecated network module"
               />
+              <p id="cr-subject-limit" className={subjectTooLong ? 'text-sm text-destructive' : 'text-sm text-muted-foreground'}>
+                {subjectTooLong
+                  ? `Subject must be ${changeRequestSubjectLimit} characters or fewer.`
+                  : `Maximum ${changeRequestSubjectLimit} characters.`}
+              </p>
             </div>
             <div className="space-y-2">
               <Label htmlFor="cr-message">Message</Label>
@@ -848,11 +893,11 @@ function WorkspaceList({ selectedOrg, orgName }: { selectedOrg: string; orgName?
             </div>
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => { setFileDialogOpen(false); }}>Cancel</Button>
+            <Button variant="outline" onClick={closeFileDialog} disabled={fileChangeRequest.isPending}>Cancel</Button>
             <GradientButton
               ramp="app"
               className="w-auto px-4 py-2 gap-1.5"
-              disabled={!crSubject.trim() || !workspaceToFileAgainst || fileChangeRequest.isPending}
+              disabled={!subject || subjectTooLong || !workspaceToFileAgainst || fileChangeRequest.isPending}
               onClick={() => { fileChangeRequest.mutate(); }}
             >
               {fileChangeRequest.isPending
@@ -873,7 +918,7 @@ function WorkspaceList({ selectedOrg, orgName }: { selectedOrg: string; orgName?
           setDeleteConfirmName('');
         }
       }}>
-        <DialogContent hideCloseButton={deleting}>
+        <DialogContent hideCloseButton={deleting} onCloseAutoFocus={restoreRowActionsFocus}>
           <DialogHeader>
             <DialogTitle>{forceDeleteMode ? 'Force Delete Workspace' : 'Delete Workspace'}</DialogTitle>
             <DialogDescription>

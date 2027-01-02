@@ -97,8 +97,11 @@ export function Combobox({
         align="start"
         className="w-[var(--radix-dropdown-menu-trigger-width)] min-w-[14rem] p-1"
         onFocus={(event) => {
-          // Open on the search box rather than the first choice.
-          if (event.target === event.currentTarget) searchRef.current?.focus()
+          if (event.target === event.currentTarget) {
+            // Keep the menu's roving focus from moving to the first option on entry.
+            event.preventDefault()
+            searchRef.current?.focus()
+          }
         }}
       >
         <div className={cn(r.adorned, "mb-1 h-9 max-sm:h-11")}>
@@ -125,12 +128,18 @@ export function Combobox({
           {shown.length === 0 ? (
             <p className={cn(r.hint, "px-2 py-3 text-center")}>{emptyMessage}</p>
           ) : (
-            shown.map((option) => (
+            shown.map((option, index) => (
               <DropdownMenuItem
                 key={option.value}
                 role="option"
                 aria-selected={option.value === value}
                 onSelect={() => { onValueChange(option.value) }}
+                onKeyDown={(event) => {
+                  if (index === 0 && event.key === "ArrowUp") {
+                    event.preventDefault()
+                    searchRef.current?.focus()
+                  }
+                }}
                 className="items-start gap-2 pl-8"
               >
                 <span className="absolute left-2 mt-0.5 flex h-4 w-4 items-center justify-center">

@@ -1,7 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { ansiblePlaybooksApi, type AnsibleCredential, type AnsiblePlaybook } from '@/api/ansible';
-import { projectsApi } from '@/api/client';
+import { organizationsApi, projectsApi } from '@/api/client';
 import { getAnsiblePlaybookFromJsonApi } from '@/utils/ansible-jsonapi';
 
 /**
@@ -67,10 +67,17 @@ export function credentialsForProject(credentials: AnsibleCredential[], projectI
  * registered from a repository file, a command on an organization-wide inventory. Null when the
  * organization has none, or the caller may not read it; any other failure is the caller's to handle.
  */
-export function defaultProjectId(organizationName: string): Promise<string | null> {
-  return projectsApi.get(organizationName, 'default').then((project) => project.id, (err: unknown) => {
-    const status = (err as { status?: number } | null)?.status;
-    if (status === 404 || status === 403) return null;
+export async function defaultProjectId(organizationName: string): Promise<string | null> {
+  try {
+    const { default_project_id: projectId } = await organizationsApi.get(organizationName);
+    if (!projectId) return null;
+
+    await projectsApi.getById(projectId);
+    return projectId;
+  } catch (err: unknown) {
+    if (typeof err === 'object' && err !== null && 'status' in err && (err.status === 403 || err.status === 404)) {
+      return null;
+    }
     throw err;
-  });
+  }
 }

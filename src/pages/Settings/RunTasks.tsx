@@ -75,12 +75,11 @@ export default function RunTasks() {
     retry: false,
   });
 
-  const { data, isLoading, error, refetch } = useQuery({
+  const { data: tasks = [], isLoading, error, refetch } = useQuery({
     queryKey: ['runTasks', orgName],
-    queryFn: () => runTasksApi.list(orgName ?? '', { pageSize: 100 }),
+    queryFn: () => runTasksApi.listAll(orgName ?? ''),
     enabled: !!orgName,
   });
-  const tasks = data?.data ?? [];
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['runTasks', orgName] });
 
@@ -165,7 +164,8 @@ export default function RunTasks() {
     });
   };
 
-  const formValid = form.name.trim() !== '' && /^https?:\/\/.+/.test(form.url) &&
+  const nameError = [...form.name].length > 255 ? 'Name must be at most 255 characters.' : undefined;
+  const formValid = !nameError && form.name.trim() !== '' && /^https?:\/\/.+/.test(form.url) &&
     (!form.global_enabled || form.global_stages.length > 0);
 
   // Defined once and handed to both the header and the empty-state card: the header does not
@@ -255,10 +255,9 @@ export default function RunTasks() {
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="rt-name">Name</Label>
+            <Field label="Name" error={nameError}>
               <Input id="rt-name" value={form.name} onChange={e => { setForm(f => ({ ...f, name: e.target.value })); }} placeholder="security-scan" />
-            </div>
+            </Field>
             <div className="space-y-2">
               <Label htmlFor="rt-url">Endpoint URL</Label>
               <Input id="rt-url" value={form.url} onChange={e => { setForm(f => ({ ...f, url: e.target.value })); }} placeholder="https://tasks.example.com/hook" />

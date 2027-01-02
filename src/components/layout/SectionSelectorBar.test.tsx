@@ -55,7 +55,7 @@ describe('SectionSelectorBar', () => {
   it('keeps the inventory page classes unless a page opts into the phone grid', () => {
     const { unmount } = render(<Harness />);
     const list = screen.getByRole('tablist');
-    expect(list.className.endsWith(' h-auto gap-1 bg-transparent p-0')).toBe(true);
+    expect(list.className.endsWith(' h-auto max-w-full flex-wrap justify-start gap-1 bg-transparent p-0')).toBe(true);
     expect(list.className).not.toContain('grid');
     // The phone-only 44px of every tab is fine; an unconditional min-h-11 is the opted-in grid.
     expect(screen.getByRole('tab', { name: /Alpha/ }).className).not.toMatch(/(^|\s)min-h-11/);

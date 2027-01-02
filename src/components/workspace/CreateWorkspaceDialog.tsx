@@ -29,7 +29,7 @@ import { apiErrorDetail } from '@/lib/apiError';
 import { toast } from '@/lib/toast';
 import { Loader2, GitBranch, Plus } from 'lucide-react';
 import { getVcsManageUrl } from '@/lib/vcs';
-import { workspacesApi, vcsConnectionsApi, projectsApi, agentPoolsApi, terraformVersionsApi } from '@/api/client';
+import { workspacesApi, vcsConnectionsApi, projectsApi, organizationsApi, agentPoolsApi, terraformVersionsApi } from '@/api/client';
 import { ManualVcsRepository } from '@/components/vcs/ManualVcsRepository';
 import { vcsCanBrowse } from '@/lib/vcs';
 import { VCSProviderSelector } from '@/components/vcs/VCSProviderSelector';
@@ -72,6 +72,7 @@ export function CreateWorkspaceDialog({
   const [pickedRepositoryId, setPickedRepositoryId] = useState<string>();
   const [selectedBranch, setSelectedBranch] = useState<string>('');
   const [workingDirectory, setWorkingDirectory] = useState('');
+  const workingDirectoryError = [...workingDirectory.trim()].length > 500 ? 'Working Directory must be at most 500 characters.' : undefined;
   const [versionChoice, setVersionChoice] = useState<WorkspaceVersionChoice>({ kind: 'version', value: '' });
   const [autoQueueRuns, setAutoQueueRuns] = useState(false);
   const [ingressSubmodules, setIngressSubmodules] = useState(false);
@@ -92,8 +93,7 @@ export function CreateWorkspaceDialog({
   const repositorySearchInputRef = useRef<HTMLInputElement>(null);
 
   // Projects, VCS connections, agent pools and OpenTofu versions, loaded when the dialog opens.
-  // All three queries return what they loaded and the lists are read from the query result: a
-  // query function that stored them in state would leave them empty whenever the cache answers.
+  // Read the lists from the query result so cache hits populate them too.
   const { data: dialogData, isLoading: loadingDialog } = useQuery({
     queryKey: ['workspace-dialog-data', orgName],
     queryFn: async () => {
@@ -110,10 +110,15 @@ export function CreateWorkspaceDialog({
         agentPoolsApi.list(orgName),
       ]);
 
+      const projects = projectsRes?.data ?? [];
+      const organization = projects.length > 1
+        ? await organizationsApi.get(orgName).catch(() => undefined)
+        : undefined;
       return {
+        defaultProjectId: organization?.default_project_id,
         tfVersions: Array.isArray(tfRes?.data) ? tfRes.data : [],
         versionConstraints: tfRes?.meta?.['workspace-version-constraints'] === true,
-        projects: projectsRes?.data || [],
+        projects,
         agentPools: Array.isArray(poolsRes?.data) ? poolsRes.data : [],
       };
     },
@@ -122,7 +127,7 @@ export function CreateWorkspaceDialog({
   const availableTfVersions = dialogData?.tfVersions ?? [];
   const projects = dialogData?.projects ?? [];
   const agentPools = dialogData?.agentPools ?? [];
-  const effectiveProjectId = resolveProjectId(selectedProjectId, projectId, projects);
+  const effectiveProjectId = resolveProjectId(selectedProjectId, projectId, projects, dialogData?.defaultProjectId);
   const projectFilter = effectiveProjectId || 'none';
   const { data: vcsConnections = [], isLoading: loadingConnections, isError: vcsError, refetch: refetchVCS } = useQuery({
     queryKey: ['vcsConnections', orgName, projectFilter],
@@ -194,6 +199,7 @@ export function CreateWorkspaceDialog({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (workingDirectoryError) return;
     
     if (!name.trim()) {
       toast.error('Workspace name is required');
@@ -522,8 +528,8 @@ export function CreateWorkspaceDialog({
           )}
 
           {/* Working Directory */}
-          {selectedConnection && (
-            <Field label="Working Directory" hint="Leave empty for repository root, or specify path like /terraform" hintSize="sm">
+          {(selectedConnection || workingDirectoryError) && (
+            <Field label="Working Directory" error={workingDirectoryError} hint="Leave empty for repository root, or specify path like /terraform" hintSize="sm">
               <Input
                 id="working-directory"
                 value={workingDirectory}
@@ -658,7 +664,7 @@ export function CreateWorkspaceDialog({
             >
               Cancel
             </Button>
-            <GradientButton ramp="app" type="submit" disabled={creating || (!!vcsConnectionId && !selectedConnection)} className="w-auto px-4 py-2">
+            <GradientButton ramp="app" type="submit" disabled={creating || !!workingDirectoryError || (!!vcsConnectionId && !selectedConnection)} className="w-auto px-4 py-2">
               {creating && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
               Create Workspace
             </GradientButton>

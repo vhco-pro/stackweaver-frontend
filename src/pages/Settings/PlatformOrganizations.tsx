@@ -213,6 +213,7 @@ export default function PlatformOrganizations() {
                           {showStorage && (
                             <td className="px-4 py-3 text-right tabular-nums whitespace-nowrap">
                               {org.storage_total_bytes == null ? 'Not measured' : formatBytes(org.storage_total_bytes)}
+                              {org.storage_incomplete && <span className="block text-xs text-muted-foreground">Incomplete</span>}
                               {org.storage_over_quota && <span className="block text-xs font-medium text-destructive">Over quota</span>}
                             </td>
                           )}

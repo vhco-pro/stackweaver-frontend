@@ -7,7 +7,7 @@
 // uses to enable its Destroy choice). Saving sends the box's state when it changes.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -372,6 +372,16 @@ describe('EditWorkspaceDialog: OpenTofu version select (AC23)', () => {
 // leaving it out would keep the old value.
 describe('EditWorkspaceDialog: clearing description and working directory (#1089)', () => {
   const described = { ...baseWorkspace, description: 'Production network', working_directory: 'envs/prod' };
+
+  it('marks a long working directory without submitting', async () => {
+    const { user } = setup(described);
+    const dir = dialog().getByLabelText('Working Directory');
+    fireEvent.change(dir, { target: { value: 'a/'.repeat(250) + 'b' } });
+    await user.click(dialog().getByRole('button', { name: 'Update Workspace' }));
+
+    expect(dir).toHaveAccessibleDescription(expect.stringContaining('Working Directory must be at most 500 characters.'));
+    expect(workspacesApi.update).not.toHaveBeenCalled();
+  });
 
   it('sends an empty description and working directory after both fields are cleared', async () => {
     const { user } = setup(described);

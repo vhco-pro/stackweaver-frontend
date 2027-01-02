@@ -146,7 +146,7 @@ function itemsForOrg(org: DashboardOrgStats, failureWindowDays: number): Attenti
     'recent_job_failures',
     org.recent_job_failures,
     `Ansible ${plural(org.recent_job_failures, 'job', 'jobs')} failed in the last ${failureWindowDays} days`,
-    `/app/${org.name}/ansible/jobs?status=failed`,
+    `/app/${org.name}/ansible/jobs?status=failed-or-error`,
     'red',
   );
 

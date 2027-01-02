@@ -6,13 +6,14 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Link, MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { workspacesApi, projectsApi, organizationsApi, type Workspace } from '@/api/client';
+import { changeRequestsApi, workspacesApi, projectsApi, organizationsApi, type Workspace } from '@/api/client';
 import Workspaces from './Workspaces';
 
 vi.mock('@/api/client', () => ({
   workspacesApi: { list: vi.fn(), search: vi.fn(), tagValues: vi.fn(), safeDeleteById: vi.fn() },
   projectsApi: { list: vi.fn() },
   organizationsApi: { list: vi.fn() },
+  changeRequestsApi: { file: vi.fn() },
 }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ currentOrg: null }) }));
 vi.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ canManageWorkspaces: true }) }));
@@ -84,6 +85,7 @@ function renderPage(query = '', suspendFor?: string) {
       </MemoryRouter>
     </QueryClientProvider>,
   );
+  return client;
 }
 
 function currentParams() {
@@ -91,6 +93,7 @@ function currentParams() {
 }
 
 beforeEach(() => {
+  vi.mocked(changeRequestsApi.file).mockReset();
   vi.mocked(organizationsApi.list).mockResolvedValue({ data: [], total: 0 });
   vi.mocked(projectsApi.list).mockResolvedValue({ data: [], meta: { pagination: pagination(1, 0) } });
   vi.mocked(workspacesApi.list).mockResolvedValue({
@@ -104,6 +107,90 @@ beforeEach(() => {
   vi.mocked(workspacesApi.tagValues).mockResolvedValue({
     data: [{ id: 'team%3Dname=blue%3Dgreen', key: 'team=name', value: 'blue=green', workspaceCount: 7 }],
     meta: { pagination: pagination(1, 1) },
+  });
+});
+
+describe('filing a change request', () => {
+  it.each(['Escape', 'outside click', 'Cancel'] as const)('keeps the filing form open during a request after %s', async dismissal => {
+    const user = userEvent.setup();
+    let rejectRequest!: (error: Error) => void;
+    vi.mocked(changeRequestsApi.file).mockReturnValue(new Promise((_, reject) => { rejectRequest = reject; }));
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: /^Workspace actions for / }));
+    await user.click(screen.getByRole('menuitem', { name: 'File change request' }));
+    await user.type(screen.getByRole('textbox', { name: 'Subject' }), 'Update the module');
+    await user.click(screen.getByRole('button', { name: 'File request' }));
+    await waitFor(() => { expect(changeRequestsApi.file).toHaveBeenCalledTimes(1); });
+
+    const dismiss = async () => {
+      if (dismissal === 'Escape') {
+        await user.keyboard('{Escape}');
+      } else if (dismissal === 'outside click') {
+        const overlay = screen.getByRole('dialog').previousElementSibling;
+        expect(overlay).toBeInstanceOf(HTMLElement);
+        await user.click(overlay as HTMLElement);
+      } else {
+        await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      }
+    };
+
+    await dismiss();
+    expect(screen.getByRole('dialog')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'Subject' })).toHaveValue('Update the module');
+    rejectRequest(new Error('Service unavailable'));
+    await waitFor(() => { expect(screen.getByRole('button', { name: 'File request' })).toBeEnabled(); });
+    expect(screen.getByRole('textbox', { name: 'Subject' })).toHaveValue('Update the module');
+    await dismiss();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('discards the cancelled draft before filing against another workspace', async () => {
+    vi.mocked(workspacesApi.search).mockResolvedValue(fleet([workspace('production'), workspace('staging')]));
+    const user = userEvent.setup();
+    renderPage();
+    const rowActions = await screen.findAllByRole('button', { name: /^Workspace actions for / });
+    const openForm = async (target: HTMLElement) => {
+      await user.click(target);
+      await user.click(screen.getByRole('menuitem', { name: 'File change request' }));
+    };
+
+    await openForm(rowActions[0]);
+    await user.type(screen.getByRole('textbox', { name: 'Subject' }), 'Rotate production keys');
+    await user.type(screen.getByRole('textbox', { name: 'Message' }), 'Follow the production runbook.');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    await openForm(rowActions[1]);
+    expect(screen.getByRole('dialog')).toHaveAccessibleDescription(/action item on staging/);
+    expect(screen.getByRole('textbox', { name: 'Subject' })).toHaveValue('');
+    expect(screen.getByRole('textbox', { name: 'Message' })).toHaveValue('');
+    expect(screen.getByRole('button', { name: 'File request' })).toBeDisabled();
+    expect(changeRequestsApi.file).not.toHaveBeenCalled();
+
+    await user.type(screen.getByRole('textbox', { name: 'Subject' }), 'Update staging');
+    await user.click(screen.getByRole('button', { name: 'File request' }));
+    await waitFor(() => { expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); });
+    expect(changeRequestsApi.file).toHaveBeenCalledExactlyOnceWith('acme', ['staging'], 'Update staging', '');
+  });
+
+  it('shows the subject limit and blocks filing when it is exceeded', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: /^Workspace actions for / }));
+    await user.click(screen.getByRole('menuitem', { name: 'File change request' }));
+
+    const subject = screen.getByRole('textbox', { name: 'Subject' });
+    const submit = screen.getByRole('button', { name: 'File request' });
+    fireEvent.change(subject, { target: { value: 'x'.repeat(256) } });
+    expect(submit).toBeDisabled();
+    expect(subject).toHaveAccessibleDescription(/255 characters/);
+    expect(subject).toBeInvalid();
+    await user.click(submit);
+    expect(changeRequestsApi.file).not.toHaveBeenCalled();
+
+    fireEvent.change(subject, { target: { value: 'é'.repeat(255) } });
+    expect(subject).toBeValid();
+    expect(submit).toBeEnabled();
   });
 });
 
@@ -251,16 +338,58 @@ describe('workspace fleet page', () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByRole('link', { name: /fleet-page-1/ });
-    await user.click(screen.getByRole('button', { name: 'Filter by tag' }));
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Search tags' }), { target: { value: 'blue=' } });
+    const trigger = screen.getByRole('button', { name: 'Filter by tag' });
+    trigger.focus();
+    await user.keyboard('{Enter}');
+    const search = await screen.findByRole('textbox', { name: 'Search tags' });
+    expect(search).toHaveFocus();
+    await user.keyboard('blue=');
     await waitFor(() => {
       expect(vi.mocked(workspacesApi.tagValues).mock.calls).toContainEqual(['acme', { q: 'blue=', page: 1 }]);
     });
-    await user.click(await screen.findByText('team=name: blue=green'));
+    const result = await screen.findByRole('menuitem', { name: /team=name: blue=green/ });
+    await user.keyboard('{ArrowDown}{ArrowDown}');
+    await waitFor(() => { expect(result).toHaveFocus(); });
+    await user.keyboard('{ArrowUp}');
+    await waitFor(() => { expect(screen.getByRole('menuitem', { name: 'All Tags' })).toHaveFocus(); });
+    await user.keyboard('{ArrowUp}');
+    expect(search).toHaveFocus();
+    await user.keyboard('{ArrowDown}{ArrowDown}');
+    await waitFor(() => { expect(result).toHaveFocus(); });
+    await user.keyboard('{Enter}');
     await waitFor(() => {
       expect(currentParams().get('tag-key')).toBe('team=name');
       expect(currentParams().get('tag-value')).toBe('blue=green');
       expect(vi.mocked(workspacesApi.search).mock.calls.at(-1)?.[1]?.tag).toEqual({ key: 'team=name', value: 'blue=green' });
+    });
+  });
+
+  it('names row actions by workspace so the buttons can be identified without row context', async () => {
+    vi.mocked(workspacesApi.search).mockResolvedValue(fleet([workspace('network'), workspace('storage')]));
+    renderPage();
+    expect(await screen.findByRole('button', { name: 'Workspace actions for network' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Workspace actions for storage' })).toBeVisible();
+  });
+
+  it.each([
+    { action: 'File change request', name: 'File a change request' },
+    { action: 'Delete', name: 'Delete Workspace' },
+  ])('returns focus to the row actions after dismissing $name', async ({ action, name }) => {
+    vi.mocked(workspacesApi.search).mockResolvedValue(fleet([workspace('network'), workspace('storage')]));
+    renderPage();
+    const user = userEvent.setup();
+    const opener = await screen.findByRole('button', { name: 'Workspace actions for storage' });
+    opener.focus();
+    await user.keyboard('{Enter}{End}');
+    if (action === 'File change request') await user.keyboard('{ArrowUp}');
+    const item = screen.getByRole('menuitem', { name: action });
+    await waitFor(() => { expect(item).toHaveFocus(); });
+    await user.keyboard('{Enter}');
+    const dialog = screen.getByRole('dialog', { name });
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(dialog).not.toBeInTheDocument();
+      expect(opener).toHaveFocus();
     });
   });
 
@@ -280,7 +409,7 @@ describe('workspace fleet page', () => {
     expect(await screen.findByText('Loading workspaces...')).toBeVisible();
     act(() => { nextPage.resolve(fleet([workspace('acme-late')], 2, 21)); });
     expect(screen.queryByRole('link', { name: /acme-only|acme-late/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Workspace actions' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Workspace actions for / })).not.toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Filter by status' })).not.toBeInTheDocument();
 
     act(() => { otherOrg.resolve(fleet([workspace('other-only')])); });
@@ -296,7 +425,7 @@ describe('workspace fleet page', () => {
     });
     renderPage('?page=2');
     await screen.findByRole('link', { name: /last-row/ });
-    await user.click(screen.getByRole('button', { name: 'Workspace actions' }));
+    await user.click(screen.getByRole('button', { name: 'Workspace actions for last-row' }));
     await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
     await user.click(await screen.findByRole('button', { name: 'Delete' }));
     expect(await screen.findByRole('link', { name: /first-page-row/ })).toBeVisible();
