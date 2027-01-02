@@ -336,7 +336,7 @@ export function CreateModuleDialog({
                         <SelectTrigger id="createmoduledialog-repository">
                           <SelectValue placeholder="Select repository" />
                         </SelectTrigger>
-                        <SelectContent className="max-h-[300px]">
+                        <SelectContent className="max-h-[min(300px,var(--radix-select-content-available-height,300px))]">
                           <div className="p-2 border-b sticky top-0 bg-background z-10">
                             <Input
                               ref={repositorySearchInputRef}

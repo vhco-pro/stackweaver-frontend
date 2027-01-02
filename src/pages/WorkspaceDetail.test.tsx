@@ -10,11 +10,15 @@ import WorkspaceDetail from './WorkspaceDetail';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
-function renderWorkspace({ seedWorkspace = true, search = '', permissions = {} }: { seedWorkspace?: boolean; search?: string; permissions?: Record<string, boolean> } = {}) {
+function renderWorkspace({ seedWorkspace = true, search = '', permissions = {} }: {
+  seedWorkspace?: boolean;
+  search?: string;
+  permissions?: Record<string, boolean>;
+} = {}) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   if (seedWorkspace) {
     client.setQueryData(['workspace-detail', 'acme', 'sample'], {
-      workspace: { id: 'ws-one', name: 'sample', auto_apply: true, permissions },
+      workspace: { id: 'ws-one', name: 'sample', auto_apply: true, auto_apply_policy: 'all-changes', allow_destroy_plan: true, permissions },
       runs: [], variables: [], variableSets: [], stateVersions: [], platformVariableKeys: [],
     });
   }
@@ -31,18 +35,19 @@ function renderWorkspace({ seedWorkspace = true, search = '', permissions = {} }
   return client;
 }
 
-it('lets the workspace policy decide auto-apply for a new run', async () => {
-  vi.spyOn(apiClient, 'get').mockResolvedValue({ data: [] });
+it('warns that a replacement can apply automatically under the workspace policy', async () => {
+  vi.spyOn(apiClient, 'get').mockResolvedValue({ data: [], meta: { 'run-create-attributes': ['replace-addrs'] } });
   const post = vi.spyOn(apiClient, 'post').mockResolvedValue({ data: { id: 'run-one', type: 'runs' } });
-  renderWorkspace();
+  renderWorkspace({ permissions: { 'can-queue-run': true, 'can-queue-apply': true } });
   const user = userEvent.setup();
   await user.click(await screen.findByRole('button', { name: 'New run' }));
-  await user.click(screen.getByRole('button', { name: /^Plan & Apply/ }));
+  await user.type(await screen.findByLabelText('Replace addresses'), 'terraform_data.example');
+  await user.click(screen.getByRole('button', { name: /Plan & Apply.*can apply automatically/i }));
   await waitFor(() => {
     expect(post).toHaveBeenCalledWith('/runs', {
       data: {
         type: 'runs',
-        attributes: {},
+        attributes: { 'replace-addrs': ['terraform_data.example'] },
         relationships: { workspace: { data: { type: 'workspaces', id: 'ws-one' } } },
       },
     });
@@ -135,7 +140,10 @@ it('shows empty tabs for a workspace without state', async () => {
   expect(screen.getByText('No state versions found.')).toBeInTheDocument();
 });
 
-it('shows the first state version when a run poll sees the apply finish', async () => {
+it.each([
+  ['finish', 'applied', 'Applied'],
+  ['fail after it saved its state', 'errored', 'Errored'],
+])('shows the first state version when a run poll sees the apply %s', async (_end, status, badge) => {
   const version = {
     id: 'sv-one', type: 'state-versions', attributes: { 'state-version': 1, 'created-at': '2026-01-01T00:00:00Z' },
   };
@@ -147,7 +155,7 @@ it('shows the first state version when a run poll sees the apply finish', async 
     if (path.startsWith('/workspaces/ws-one/runs?')) {
       return Promise.resolve({ data: [{
         id: 'run-one', type: 'runs',
-        attributes: { status: applied ? 'applied' : 'applying', operation: 'plan-and-apply', 'created-at': '2026-01-01T00:00:00Z' },
+        attributes: { status: applied ? status : 'applying', operation: 'plan-and-apply', 'created-at': '2026-01-01T00:00:00Z' },
       }] });
     }
     if (path.startsWith('/workspaces/ws-one/state-versions?')) return Promise.resolve({ data: applied ? [version] : [] });
@@ -166,7 +174,7 @@ it('shows the first state version when a run poll sees the apply finish', async 
     applied = true;
     await act(() => vi.advanceTimersByTimeAsync(5010));
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Runs' }), { button: 0 });
-    expect(screen.getByText('Applied')).toBeVisible();
+    expect(screen.getAllByText(badge)[0]).toBeVisible();
     fireEvent.mouseDown(statesTab, { button: 0 });
     expect(screen.getByRole('link', { name: /State version #1/ })).toBeVisible();
   } finally {
@@ -304,6 +312,27 @@ it('shows managed resources, data sources and outputs on the first read', async 
   expect(screen.getByText('two')).toBeInTheDocument();
   await userEvent.click(await screen.findByRole('tab', { name: 'Outputs (1)' }));
   expect(screen.getByText('region')).toBeInTheDocument();
+});
+
+it('removes a resource from the state version that the list showed when the dialog was opened', async () => {
+  let current = 'sv-1';
+  // The history is not read here: the version comes with the resource.
+  vi.spyOn(apiClient, 'get').mockImplementation(path => Promise.resolve({ data: path.endsWith('resources')
+    ? [{ id: 'res', attributes: { mode: 'managed', address: 'terraform_data.one', name: 'one', type: 'terraform_data', 'state-version-id': current } }]
+    : [] }));
+  const post = vi.spyOn(apiClient, 'post').mockRejectedValue(Object.assign(new Error('The state has changed'), { status: 409 }));
+  const client = renderWorkspace();
+
+  await userEvent.click(await screen.findByRole('button', { name: 'Remove terraform_data.one from state' }));
+  current = 'sv-2';
+  await act(() => client.invalidateQueries({ queryKey: ['current-state-resources'] }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Remove from State' }));
+
+  expect(post).toHaveBeenCalledWith('/workspaces/ws-one/state-versions/remove-resource', {
+    data: { type: 'state-versions', attributes: { address: 'terraform_data.one', 'state-version-id': 'sv-1' } },
+  });
+  // The refusal closes the dialog, so the next attempt starts from the current state.
+  await waitFor(() => { expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); });
 });
 
 it.each([
@@ -568,10 +597,19 @@ it.each([
   }
 });
 
+it('says who can confirm a saved plan when the caller cannot', async () => {
+  vi.spyOn(apiClient, 'get').mockResolvedValue({ data: [], meta: { 'run-create-attributes': ['save-plan'] } });
+  renderWorkspace({ permissions: { 'can-queue-run': true, 'can-queue-apply': false } });
+  await userEvent.click(await screen.findByRole('button', { name: 'New run' }));
+  expect(await screen.findByRole('button', { name: /^Save the plan for later/ })).toHaveTextContent('until someone with Apply permission confirms');
+});
+
 it('disables New run for a caller who cannot queue runs', async () => {
   vi.spyOn(apiClient, 'get').mockResolvedValue({ data: [] });
   renderWorkspace({ permissions: { 'can-queue-run': false, 'can-queue-apply': false } });
-  expect(await screen.findByRole('button', { name: 'New run' })).toBeDisabled();
+  const start = await screen.findByRole('button', { name: 'New run' });
+  expect(start).toBeDisabled();
+  expect(start).toHaveAccessibleDescription('Starting a run requires Plan permission on this workspace.');
 });
 
 it('tells a caller who can plan but not apply that the run waits, without Destroy', async () => {

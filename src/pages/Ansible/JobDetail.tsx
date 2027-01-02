@@ -1,6 +1,6 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
-import { hasStatus } from '@/lib/apiError';
+import { apiErrorDetail, hasStatus } from '@/lib/apiError';
 import { ReadError } from '@/components/layout/ReadError';
 import { useState, useMemo, type ReactNode } from 'react';
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
@@ -73,6 +73,7 @@ import { SOURCE_MODE_NAMES } from '@/components/ansible/launch-prompts';
 import { canRelaunchJob, jobPlaybookState, relaunchRefusal } from '@/components/ansible/jobPlaybook';
 import { PlacementRecord, QueueReasonNotice } from '@/components/runners/PlacementRecord';
 import { hasPlacement } from '@/lib/placement';
+import { formatBytes } from '@/lib/runPlacement';
 import { ANSIBLE_HOST_STATUSES, type HostStatus } from '@/components/ansible/hostStatus';
 import { CodeBlock } from '@/components/code/CodeBlock';
 
@@ -459,7 +460,11 @@ export default function JobDetail() {
       toast.success('Job canceled successfully');
     } catch (err) {
       console.error('Failed to cancel job:', err);
-      toast.error('Failed to cancel job');
+      if (hasStatus(err, 400)) {
+        void jobDetailQuery.refetch();
+        refreshRelatedJobs(job.job_template_id);
+      }
+      toast.error(apiErrorDetail(err, 'Could not cancel job'));
     } finally {
       setCanceling(false);
     }
@@ -1312,7 +1317,7 @@ export default function JobDetail() {
                                   {mount.mount}
                                 </span>
                                 <span className="text-right shrink-0">
-                                  {mount.size_total ? `${Math.round(mount.size_total / 1024 / 1024 / 1024)} GB` : ''} 
+                                  {mount.size_total ? formatBytes(mount.size_total) : ''} 
                                   <span className="text-muted-foreground ml-1">{mount.fstype}</span>
                                 </span>
                               </div>

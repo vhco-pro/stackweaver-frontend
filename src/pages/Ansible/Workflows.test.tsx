@@ -545,3 +545,34 @@ it('warns that deleting a workflow also removes completed run history and step r
   expect(confirmation.getByText(/completed run history and step results/i)).toBeVisible();
   expect(http.delete).not.toHaveBeenCalled();
 });
+
+it.each([true, false])('hides New Workflow for template managers (existing workflows: %s)', async (hasWorkflows) => {
+  permissions.canManageAnsible = false;
+  http.get.mockResolvedValue({ data: hasWorkflows ? [workflow()] : [] });
+  renderPage();
+
+  if (hasWorkflows) {
+    await screen.findByText('nightly-flow');
+    expect(screen.queryByRole('button', { name: 'New Workflow' })).not.toBeInTheDocument();
+    await choose(userEvent.setup(), 'Settings');
+    expect(await screen.findByRole('dialog')).toBeVisible();
+  } else {
+    await screen.findByText('No workflow templates found');
+    expect(screen.queryByRole('button', { name: 'New Workflow' })).not.toBeInTheDocument();
+  }
+});
+
+it('shows the server refusal if workflow creation permission is revoked', async () => {
+  const refusal = 'You do not have permission to create workflows in this organization';
+  const user = userEvent.setup();
+  renderPage();
+  await user.click(await screen.findByRole('button', { name: 'New Workflow' }));
+  const create = await dialog();
+  await user.type(create.getByLabelText(/^Name/), 'nightly');
+  http.post.mockRejectedValueOnce(Object.assign(new Error(refusal), { status: 403 }));
+  await user.click(create.getByRole('button', { name: 'Create Workflow' }));
+
+  expect(sent('post', '/organizations/acme/ansible/workflows')).toMatchObject({ name: 'nightly' });
+  await waitFor(() => { expect(toast.error).toHaveBeenCalledWith(refusal); });
+  expect(create.getByLabelText(/^Name/)).toHaveValue('nightly');
+});

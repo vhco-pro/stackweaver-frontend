@@ -3,18 +3,22 @@
 // After a verified email, a user who has no way to sign in yet (the auth proxy answers with
 // `authenticatorSetupRequired`) goes on to set one up; everyone else goes to the success page.
 
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import type { ReactNode } from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { finalizeAuthRequest } from '@/api/auth-client';
+import { finalizeAuthRequest, getLoginSettings, getSession, getUserAuthMethods } from '@/api/auth-client';
 import { startSignIn } from '@/contexts/authSession';
 import { handOverToken, takeHandedOverToken } from './handedOverToken';
 import Verify from './Verify';
 
 vi.mock('@/api/auth-client', () => ({
   finalizeAuthRequest: vi.fn(),
+  getLoginSettings: vi.fn(),
+  getSession: vi.fn(),
+  getUser: vi.fn().mockResolvedValue({ user: { human: { email: { email: 'ada@example.com' } } } }),
+  getUserAuthMethods: vi.fn(),
 }));
 
 vi.mock('@/contexts/authSession', () => ({ startSignIn: vi.fn() }));
@@ -49,6 +53,13 @@ async function verify() {
 }
 
 describe('Verify', () => {
+  beforeEach(() => {
+    vi.mocked(finalizeAuthRequest).mockClear();
+    vi.mocked(getSession).mockResolvedValue({ session: { factors: { user: { id: 'u1' }, password: {} } } });
+    vi.mocked(getLoginSettings).mockResolvedValue({});
+    vi.mocked(getUserAuthMethods).mockResolvedValue({ authMethodTypes: [] });
+  });
+
   afterEach(() => {
     vi.unstubAllGlobals();
   });
@@ -104,6 +115,29 @@ describe('Verify', () => {
     await vi.waitFor(() => { expect(window.location.hash).toBe('#signed-in'); });
     expect(finalizeAuthRequest).toHaveBeenLastCalledWith({ authRequestId: 'req1', sessionId: 's1', sessionToken: 't-2' });
     window.location.hash = '';
+  });
+
+  // The user record can still say that the address is not verified; that must not ask for a code again.
+  it('asks for the second factor before it finishes the sign-in', async () => {
+    answerVerify({ details: {} });
+    vi.mocked(getUserAuthMethods).mockResolvedValue({ authMethodTypes: ['AUTHENTICATION_METHOD_TYPE_TOTP'] } as never);
+    handOverToken('s1', 't-2');
+    render(
+      <MemoryRouter initialEntries={['/login/verify?forced=true&userId=u1&sessionId=s1&authRequest=req1']}>
+        <Routes>
+          <Route path="/login/verify" element={<Verify />} />
+          <Route path="*" element={<Where />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText('Code'), '123456');
+    await user.click(screen.getByRole('button', { name: /verify/i }));
+
+    expect(await screen.findByTestId('where')).toHaveTextContent('/login/otp/totp?authRequest=req1&sessionId=s1');
+    expect(finalizeAuthRequest).not.toHaveBeenCalled();
+    // The check of the second factor returns a newer one.
+    expect(takeHandedOverToken('s1')).toBeUndefined();
   });
 
   // The code is spent by then, so entering it again cannot help: the way on is a new sign-in.

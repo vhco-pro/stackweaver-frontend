@@ -11,6 +11,7 @@ import { WorkflowNodeArtifacts } from '@/components/ansible/WorkflowNodeArtifact
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
+import { Pager } from '@/components/ui/pager';
 import {
   Dialog,
   DialogContent,
@@ -66,6 +67,12 @@ interface WorkflowNodeRun {
   node_type: string;
   identifier: string;
   job_id?: string;
+  /** What the approver is asked to check. */
+  approvalMessage?: string;
+  /** The inventory whose sync history holds the output of a sync step. */
+  inventoryId?: string;
+  /** The sync of a running step still waits for a launcher. */
+  syncQueued: boolean;
   denied: boolean;
   artifacts?: NodeArtifactNames;
 }
@@ -106,6 +113,14 @@ function statusBadge(status: string, labeled: boolean, canceling = false) {
     default:
       return <StatusPill tone="idle" icon={Clock}>{label}</StatusPill>;
   }
+}
+
+function stepBadge(node: WorkflowNodeRun, labeled: boolean) {
+  if (labeled && node.status === 'running') {
+    if (node.node_type === 'approval') return <StatusPill tone="warn" icon={Clock}>Awaiting approval</StatusPill>;
+    if (node.syncQueued) return statusBadge('pending', labeled);
+  }
+  return statusBadge(node.status, labeled);
 }
 
 const runBadge = (run: WorkflowRun) =>
@@ -152,16 +167,22 @@ export function WorkflowRunsDialog({ open, onOpenChange, workflowId, workflowNam
   const [selectedRun, setSelectedRun] = useState<string | null>(initialRunId ?? null);
   const [deciding, setDeciding] = useState(false);
 
+  const [page, setPage] = useState(1);
   const runsKey = ['workflowRuns', workflowId];
-  const { data: runs = [], isLoading } = useQuery({
-    queryKey: runsKey,
+  const { data: runsPage, isLoading, isLoadingError, refetch: refetchRuns } = useQuery({
+    queryKey: [...runsKey, page],
     queryFn: async () => {
-      const res = await ansibleWorkflowsApi.listJobs(workflowId);
-      return (res.data || []).map(workflowRunFromJsonApi);
+      const res = await ansibleWorkflowsApi.listJobs(workflowId, page);
+      return {
+        runs: (res.data ?? []).map(workflowRunFromJsonApi),
+        totalPages: res.meta?.pagination?.['total-pages'] ?? 1,
+      };
     },
     enabled: open && !!workflowId,
     refetchInterval: open ? 5000 : false,
   });
+
+  const runs = runsPage?.runs ?? [];
 
   const nodesKey = ['workflowRunNodes', selectedRun];
   const { data: runDetail, isLoading: runLoading, refetch: refetchRun } = useQuery({
@@ -178,6 +199,9 @@ export function WorkflowRunsDialog({ open, onOpenChange, workflowId, workflowNam
           node_type: (n.attributes?.['node-type'] as string) || '',
           identifier: (n.attributes?.identifier as string) || '',
           job_id: rel?.data?.id,
+          approvalMessage: n.attributes?.['approval-message'] as string | undefined,
+          inventoryId: getRelationship(n, 'inventory')?.id,
+          syncQueued: n.attributes?.['sync-status'] === 'pending',
           denied: Boolean(n.attributes?.denied),
           artifacts: nodeArtifactNames(n),
         };
@@ -247,6 +271,7 @@ export function WorkflowRunsDialog({ open, onOpenChange, workflowId, workflowNam
         toast.success('Run relaunched');
       }
       setSelectedRun(run.id);
+      setPage(1);
       void queryClient.invalidateQueries({ queryKey: runsKey });
     } catch (err: unknown) {
       console.error('Failed to relaunch the workflow run:', err);
@@ -262,6 +287,7 @@ export function WorkflowRunsDialog({ open, onOpenChange, workflowId, workflowNam
   };
 
   const shown = runDetail?.run;
+  const canDecide = shown?.permissions?.['can-approve'] ?? canExecute;
 
   return (
     <>
@@ -282,11 +308,17 @@ export function WorkflowRunsDialog({ open, onOpenChange, workflowId, workflowNam
             {selectedRun ? 'The steps of this run.' : 'Recent runs of this workflow.'}
           </DialogDescription>
         </DialogHeader>
+        {!selectedRun && <Pager page={page} totalPages={Math.max(page, runsPage?.totalPages ?? 1)} onPageChange={setPage} />}
 
         {!selectedRun ? (
           isLoading ? (
             <div className="flex items-center gap-2 text-sm text-muted-foreground py-4">
               <Loader2 className="h-4 w-4 animate-spin" /> Loading runs...
+            </div>
+          ) : isLoadingError ? (
+            <div role="alert" className="flex items-center justify-between gap-3 py-4 text-sm">
+              <span>Could not load workflow runs</span>
+              <Button size="sm" variant="outline" onClick={() => { void refetchRuns(); }}>Retry</Button>
             </div>
           ) : runs.length === 0 ? (
             <p className="text-sm text-muted-foreground py-4">No runs yet.</p>
@@ -390,8 +422,13 @@ export function WorkflowRunsDialog({ open, onOpenChange, workflowId, workflowNam
                         job output
                       </Link>
                     )}
-                    {statusBadge(node.status, shown.permissions !== undefined)}
-                    {canExecute && node.node_type === 'approval' && node.status === 'running' && (
+                    {node.inventoryId && (
+                      <Link to={`/app/${orgName}/ansible/inventories/${node.inventoryId}?tab=syncs`} className="text-xs underline text-muted-foreground max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">
+                        sync history
+                      </Link>
+                    )}
+                    {stepBadge(node, shown.permissions !== undefined)}
+                    {canDecide && node.node_type === 'approval' && node.status === 'running' && (
                       <>
                         <Button size="sm" variant="outline" disabled={deciding} onClick={() => { void decide(node.id, true); }}>
                           <ThumbsUp className="h-3 w-3 mr-1" />
@@ -405,6 +442,9 @@ export function WorkflowRunsDialog({ open, onOpenChange, workflowId, workflowNam
                     )}
                   </div>
                 </div>
+                {node.approvalMessage && (
+                  <p className="mt-1 whitespace-pre-line wrap-anywhere text-sm">{node.approvalMessage}</p>
+                )}
                 {node.statusReason && (
                   <p className="mt-1 wrap-anywhere text-xs text-muted-foreground">{node.statusReason}</p>
                 )}

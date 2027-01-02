@@ -73,14 +73,17 @@ export default function PlatformOrganizations() {
     enabled: !!data,
     retry: retryUnlessNotFound,
   });
-  const showUsage = usageProbe.isFetched && !isNotFound(usageProbe.error);
+  const usageMissing = isNotFound(usageProbe.error);
+  const showUsage = usageProbe.isFetched && !usageMissing;
   const recordedName = searchQuery.trim();
   const recorded = useQuery({
     queryKey: ['usage-organizations', recordedName],
     queryFn: () => adminUsageApi.organizations(recordedName),
-    enabled: !!data,
+    enabled: usageProbe.isSuccess,
     retry: retryUnlessNotFound,
   });
+  // The names are searched once the route is known to exist, so until then the probe speaks for both.
+  const recordedLookup = usageProbe.isSuccess ? recorded : usageProbe;
   const recordedOrganizations = (recorded.data ?? []).filter(({ organizationId, name }) =>
     !organizations.some((org) => org.external_id === organizationId && org.name === name),
   );
@@ -156,10 +159,10 @@ export default function PlatformOrganizations() {
             Retry
           </Button>
         </Surface>
-      ) : filtered && organizations.length === 0 && recorded.isPending ? (
+      ) : filtered && organizations.length === 0 && recordedLookup.isPending ? (
         <UsageLoading />
       ) : organizations.length === 0 ? (
-        filtered ? (recorded.isSuccess || hasRecordedMatches) && (
+        filtered ? (recordedLookup.isSuccess || usageMissing || hasRecordedMatches) && (
           <PageEmptyState
             icon={Building2}
             title={hasRecordedMatches ? 'No matching current organizations' : 'No organizations'}
@@ -287,8 +290,8 @@ export default function PlatformOrganizations() {
           )}
         </>
       )}
-      {filtered && recorded.isError && !isNotFound(recorded.error) && (
-        <UsageLoadError retry={() => { void recorded.refetch(); }} />
+      {filtered && recordedLookup.isError && !usageMissing && (
+        <UsageLoadError retry={() => { void recordedLookup.refetch(); }} />
       )}
       {hasRecordedMatches && (
         <section aria-labelledby="recorded-usage-heading" className="space-y-3">

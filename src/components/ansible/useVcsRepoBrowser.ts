@@ -60,7 +60,7 @@ export function useVcsRepoBrowser(
     queryKey: ['vcsRepoBrowserBranches', connectionId, repository, repositoryId],
     queryFn: async () => {
       const [owner, repo] = repository.split('/');
-      const res = await vcsConnectionsApi.listBranches(connectionId, owner, repo, undefined, undefined, repositoryId);
+      const res = await vcsConnectionsApi.listBranches(connectionId, owner, repo, repositoryId);
       return res || [];
     },
     enabled: enabled && options?.branches !== false && !!connection && vcsCanBrowse(connection, 'repository-listing') && repository.includes('/'),

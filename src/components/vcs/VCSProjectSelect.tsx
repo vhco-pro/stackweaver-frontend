@@ -92,7 +92,7 @@ export function VCSProjectSelect({
         <SelectTrigger id="vcs-project">
           <SelectValue placeholder="All projects" />
         </SelectTrigger>
-        <SelectContent className="max-h-[300px]">
+        <SelectContent className="max-h-[min(300px,var(--radix-select-content-available-height,300px))]">
           <SelectItem value={ALL_PROJECTS_VALUE}>All projects</SelectItem>
           {projects.map((project) => (
             <SelectItem key={project.id} value={project.name}>

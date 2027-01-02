@@ -1281,17 +1281,37 @@ describe('platform documents (Phase 3)', () => {
     stubResponses(
       {
         body: {
-          data: [{ id: 'main', type: 'vcs-branches', attributes: { protected: true, 'commit-sha': 'abc', 'commit-url': 'https://c/abc' } }],
-          meta: providerBlock(1, 30, null),
+          data: [{ id: 'aaa', type: 'vcs-branches', attributes: { protected: false, 'commit-sha': 'def', 'commit-url': '' } }],
+          meta: providerBlock(1, 1, 2),
         },
       },
-      { body: { data: [{ id: 'p-1', type: 'vcs-projects', attributes: { name: 'Platform' } }], meta: providerBlock(1, 30, null) } },
+      {
+        body: {
+          data: [{ id: 'main', type: 'vcs-branches', attributes: { protected: true, 'commit-sha': 'abc', 'commit-url': 'https://c/abc' } }],
+          meta: providerBlock(2, 1, null),
+        },
+      },
+      { body: { data: [{ id: 'p-1', type: 'vcs-projects', attributes: { name: 'Platform' } }], meta: providerBlock(1, 1, 2) } },
+      { body: { data: [{ id: 'p-2', type: 'vcs-projects', attributes: { name: 'Shared' } }], meta: providerBlock(2, 1, null) } },
     );
 
     await expect(vcsConnectionsApi.listBranches('vc-1', 'acme', 'infra')).resolves.toEqual([
+      { name: 'aaa', protected: false, commit: { sha: 'def', url: '' } },
       { name: 'main', protected: true, commit: { sha: 'abc', url: 'https://c/abc' } },
     ]);
-    await expect(vcsConnectionsApi.listProjects('vc-1')).resolves.toEqual([{ id: 'p-1', name: 'Platform' }]);
+    await expect(vcsConnectionsApi.listProjects('vc-1')).resolves.toEqual([{ id: 'p-1', name: 'Platform' }, { id: 'p-2', name: 'Shared' }]);
+  });
+
+  it('listGitBranches reads every page of the branches of a typed repository', async () => {
+    const branch = (id: string) => ({ id, type: 'vcs-branches', attributes: { protected: false, 'commit-sha': id, 'commit-url': '' } });
+    const sent = stubResponses(
+      { body: { data: [branch('aaa')], meta: providerBlock(1, 1, 2) } },
+      { body: { data: [branch('main')], meta: providerBlock(2, 1, null) } },
+    );
+
+    const branches = await vcsConnectionsApi.listGitBranches('vc-1', 'team/infra.git');
+    expect(branches.map(({ name }) => name)).toEqual(['aaa', 'main']);
+    expect(sent().every(({ url }) => url.includes('repository=team%2Finfra.git'))).toBe(true);
   });
 
   it('getFileContent reads one vcs-files resource and listInventoryFiles reads the paths', async () => {
@@ -1656,8 +1676,8 @@ describe('state versions (Phase 5)', () => {
 
   it('removes a resource with a state-versions document and reads the version it wrote', async () => {
     const sent = stubResponses({ status: 201, body: { data: resource } });
-    const v = await stateVersionsApi.removeResource('ws-1', 'null_resource.a');
-    expect(sent()[0].body).toEqual({ data: { type: 'state-versions', attributes: { address: 'null_resource.a' } } });
+    const v = await stateVersionsApi.removeResource('ws-1', 'null_resource.a', 'sv-0');
+    expect(sent()[0].body).toEqual({ data: { type: 'state-versions', attributes: { address: 'null_resource.a', 'state-version-id': 'sv-0' } } });
     expect(v.id).toBe('sv-1');
   });
 });

@@ -11,6 +11,7 @@ import { useCodePaste } from '@/hooks/useCodePaste';
 import { finalizeAuthRequest } from '@/api/auth-client';
 import { startSignIn } from '@/contexts/authSession';
 import LoginLayout from './LoginLayout';
+import { checkForcedFlows } from './forcedFlows';
 import { takeHandedOverToken } from './handedOverToken';
 import ReturnCodePanel from './ReturnCodePanel';
 import { GradientButton } from '@/components/ui/gradient-button';
@@ -116,8 +117,15 @@ export default function Verify() {
       // session we were already in. Zitadel now issues tokens because
       // the email is verified.
       if (isForced && authRequestId && sessionId) {
+        const sessionToken = takeHandedOverToken(sessionId);
         try {
-          const finalize = await finalizeAuthRequest({ authRequestId, sessionId, sessionToken: takeHandedOverToken(sessionId) });
+          // A second factor can still stand between this and the end. Its check returns a newer token.
+          const nextStep = await checkForcedFlows(sessionId, authRequestId, { emailVerified: true });
+          if (nextStep) {
+            void navigate(nextStep);
+            return;
+          }
+          const finalize = await finalizeAuthRequest({ authRequestId, sessionId, sessionToken });
           window.location.href = finalize.callbackUrl;
         } catch (err: unknown) {
           // The code is spent, so this form cannot be sent again; the session may have ended or

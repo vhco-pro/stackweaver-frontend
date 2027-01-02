@@ -26,7 +26,7 @@ import { toast } from '@/lib/toast';
 import InventoryDetail from './InventoryDetail';
 
 vi.mock('@/api/ansible', () => ({
-  ansibleInventoriesApi: { get: vi.fn(), list: vi.fn(), update: vi.fn() },
+  ansibleInventoriesApi: { get: vi.fn(), list: vi.fn(), update: vi.fn(), delete: vi.fn() },
   ansibleHostsApi: { list: vi.fn() },
   ansibleGroupsApi: { list: vi.fn() },
   ansibleInventorySourcesApi: { list: vi.fn() },
@@ -112,10 +112,10 @@ function EditorProbe() {
   return <div>schedule editor {search}</div>;
 }
 
-function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+function renderPage(client = new QueryClient({ defaultOptions: { queries: { retry: false } } }), search = '') {
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/app/acme/ansible/inventories/inv-1']}>
+      <MemoryRouter initialEntries={[`/app/acme/ansible/inventories/inv-1${search}`]}>
         <Routes>
           <Route path="/app/:orgName/ansible/inventories/:inventoryId" element={<InventoryDetail />} />
           <Route path="/app/:orgName/ansible/schedules/new" element={<EditorProbe />} />
@@ -138,6 +138,33 @@ describe('InventoryDetail add controls', () => {
     vi.mocked(vcsConnectionsApi.list).mockResolvedValue([] as never);
     vi.mocked(azureOIDCConfigApi.list).mockResolvedValue({ data: [] });
     vi.mocked(permissionsApi.getEffective).mockResolvedValue({} as EffectivePermissions);
+  });
+
+  it('explains the inventory deletion conflict with only the inventory grant', async () => {
+    const detail = 'cannot delete inventory: it is referenced by 1 job template(s). Remove the inventory from those resources first';
+    mockInventory('static', false);
+    vi.mocked(permissionsApi.getEffective).mockResolvedValue({ 'ansible:inventory:write': true } as EffectivePermissions);
+    vi.mocked(ansibleInventoriesApi.delete).mockRejectedValueOnce(Object.assign(new Error(detail), { status: 409 }));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: /^Delete$/ }));
+    const confirm = within(screen.getByRole('dialog', { name: 'Delete Inventory' }));
+    await user.type(confirm.getByRole('textbox', { name: 'Inventory Name' }), 'static-inventory');
+    await user.click(confirm.getByRole('button', { name: 'Delete Inventory' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Inventory Is Still in Use' }));
+    expect(ansibleInventoriesApi.delete).toHaveBeenCalledWith('inv-1', { force: false });
+    expect(dialog.getByText(detail)).toBeVisible();
+    expect(dialog.queryByRole('button', { name: 'Force Delete Everything' })).not.toBeInTheDocument();
+  });
+
+  it('opens the sync history of a static inventory from a link, and keeps its tab', async () => {
+    mockInventory('static', true);
+    const user = userEvent.setup();
+    renderPage(undefined, '?tab=syncs');
+
+    expect(await screen.findByRole('tab', { name: /Syncs/ })).toHaveAttribute('aria-selected', 'true');
+    await openGroupsTab(user);
+    expect(screen.getByRole('tab', { name: /Syncs/ })).toBeVisible();
   });
 
   it('clears only the description of a constructed inventory', async () => {
@@ -489,7 +516,22 @@ describe('InventoryDetail source schedules', () => {
     expect(screen.queryByText('Sync Schedule')).not.toBeInTheDocument();
   });
 
+  it('hides the schedule shortcut with only inventory management', async () => {
+    vi.mocked(permissionsApi.getEffective).mockResolvedValue({
+      'ansible:inventory:write': true,
+    } as unknown as EffectivePermissions);
+    const user = userEvent.setup();
+    renderPage();
+    await openSources(user);
+    const first = (await screen.findByText('aws-eu')).closest('[data-source-row]') as HTMLElement;
+    await user.click(within(first).getByRole('button', { name: 'Source actions' }));
+    expect(screen.queryByRole('menuitem', { name: 'Schedule syncs' })).not.toBeInTheDocument();
+  });
+
   it('opens the editor for the source from its row menu', async () => {
+    vi.mocked(permissionsApi.getEffective).mockResolvedValue({
+      'org:manage-ansible': true,
+    } as unknown as EffectivePermissions);
     const user = userEvent.setup();
     renderPage();
     await openSources(user);

@@ -11,6 +11,7 @@ import { RecentJobsTable } from '@/components/ansible/RecentJobsTable';
 import { Card } from '@/components/ui/card';
 import { FilterChip } from '@/components/ui/filter-chip';
 import { fetchAllPages } from '@/lib/pagination';
+import { apiErrorDetail, hasStatus } from '@/lib/apiError';
 import { Pager } from '@/components/ui/pager';
 import { Button } from '@/components/ui/button';
 import { Page } from '@/components/layout/Page';
@@ -179,7 +180,12 @@ export default function Jobs() {
       toast.success('Job canceled successfully');
     } catch (err) {
       console.error('Failed to cancel job:', err);
-      toast.error('Failed to cancel job');
+      if (hasStatus(err, 400)) {
+        void refetchJobs();
+        setCancelDialogOpen(false);
+        setJobToCancel(null);
+      }
+      toast.error(apiErrorDetail(err, 'Could not cancel job'));
     } finally {
       setCanceling(false);
     }

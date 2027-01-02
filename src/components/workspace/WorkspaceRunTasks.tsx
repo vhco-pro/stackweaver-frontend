@@ -44,7 +44,7 @@ export function WorkspaceRunTasks({ workspaceId, orgName }: { workspaceId: strin
     queryFn: () => runTasksApi.listForWorkspace(workspaceId),
     enabled: !!workspaceId,
   });
-  const { data: orgTasks = [] } = useQuery({
+  const { data: orgTasks = [], isError: orgTasksError, refetch: refetchOrgTasks } = useQuery({
     queryKey: ['runTasks', orgName],
     queryFn: () => runTasksApi.listAll(orgName),
     enabled: !!orgName,
@@ -136,6 +136,13 @@ export function WorkspaceRunTasks({ workspaceId, orgName }: { workspaceId: strin
           Attach task
         </GradientButton>
       </div>
+
+      {orgTasksError && (
+        <div role="alert" className="flex items-center justify-between gap-3 text-sm text-destructive">
+          <span>Could not load organization run tasks</span>
+          <Button variant="outline" size="sm" onClick={() => { void refetchOrgTasks(); }}>Retry</Button>
+        </div>
+      )}
 
       {attachments.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-gray-300 dark:border-white/10 p-8 text-center text-muted-foreground">

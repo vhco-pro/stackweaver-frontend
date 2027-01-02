@@ -40,7 +40,7 @@ beforeEach(() => {
   schedule = () => Promise.resolve({ data: { id: 'sched-1', type: 'schedules', attributes: { name: 'nightly', timezone: 'Europe/Brussels' } } });
   http.get.mockImplementation((url: string) => {
     if (url.startsWith('/organizations/acme/ansible/workflows')) return Promise.resolve({ data: [{ id: 'wf-1', type: 'ansible-workflows', attributes: { name: 'nightly-flow' } }] });
-    if (url === '/ansible/workflows/wf-1/jobs') return Promise.resolve({ data: Object.values(runs) });
+    if (/^\/ansible\/workflows\/wf-1\/jobs(\?|$)/.test(url)) return Promise.resolve({ data: Object.values(runs) });
     if (url === '/ansible/schedules/sched-1') return schedule();
     const id = /^\/ansible\/workflow-jobs\/(.+)$/.exec(url)?.[1];
     if (id && id in runs) {
@@ -101,6 +101,13 @@ describe('Workflows: a link to one run', () => {
     const { dialog } = await follow('run-1');
     await dialog.findByRole('link', { name: 'nightly' });
     expect(dialog.getByText(/^Started by schedule/)).toHaveTextContent('Started by schedule nightly · Run now');
+  });
+
+  it('still opens the run list when returning from a linked run', async () => {
+    const { user, dialog } = await follow('run-1');
+    await dialog.findByText('patch-run-1');
+    await user.click(dialog.getByRole('button', { name: 'Runs of nightly-flow' }));
+    expect(await dialog.findByRole('button', { name: /^nightly-flow run-2\b/ })).toBeVisible();
   });
 
   it('names no schedule for a direct launch', async () => {

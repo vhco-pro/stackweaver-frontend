@@ -65,16 +65,16 @@ vi.mock('@/hooks/useRunPlacement', () => ({
 
 // The credential, notification and access cards fetch their own data and keep their own tests.
 vi.mock('@/components/ansible/TemplateCredentialsCard', () => ({ TemplateCredentialsCard: () => <div>credentials card</div> }));
-vi.mock('@/components/ansible/TemplateNotificationsCard', () => ({ TemplateNotificationsCard: () => <div>notifications card</div> }));
+const notificationsCard = vi.hoisted(() => vi.fn<(props: { canManage: boolean }) => null>(() => null));
+vi.mock('@/components/ansible/TemplateNotificationsCard', () => ({ TemplateNotificationsCard: notificationsCard }));
 vi.mock('@/components/ansible/TemplateAccessCard', () => ({ TemplateAccessCard: () => <div>access card</div> }));
 
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ currentOrg: null }) }));
 vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({ session: { id: 'session-1', user: { id: 'user-1', email: 'user@example.com' } } }),
 }));
-vi.mock('@/hooks/usePermissions', () => ({
-  usePermissions: () => ({ canExecuteJobs: true, canManageJobTemplates: true }),
-}));
+const permissions = vi.hoisted(() => vi.fn(() => ({ canExecuteJobs: true, canManageJobTemplates: true, canManageAnsible: true })));
+vi.mock('@/hooks/usePermissions', () => ({ usePermissions: permissions }));
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const SHA = '4f2c9e1a7b3d5e8f0a1b2c3d4e5f6a7b8c9d0e1f';
@@ -618,6 +618,31 @@ describe('job read boundary and sliced launches', () => {
     const row = within(await screen.findByTestId('recent-job-job-1'));
     expect(row.getByRole('link', { name: SHA.slice(0, 7) })).toHaveAttribute('href', `https://github.com/acme/infra/commit/${SHA}`);
   });
+});
+
+it('keeps notifications read-only with only template management', async () => {
+  permissions.mockReturnValue({ canExecuteJobs: false, canManageJobTemplates: true, canManageAnsible: false });
+  try {
+    renderPage();
+    await loaded();
+    await userEvent.click(screen.getByRole('tab', { name: /Notifications/ }));
+    expect.soft(screen.queryByRole('button', { name: 'Attach' })).not.toBeInTheDocument();
+    expect(notificationsCard.mock.lastCall?.[0].canManage).toBe(false);
+  } finally {
+    permissions.mockReturnValue({ canExecuteJobs: true, canManageJobTemplates: true, canManageAnsible: true });
+  }
+});
+
+it('hides the schedule shortcut with only template management', async () => {
+  permissions.mockReturnValue({ canExecuteJobs: true, canManageJobTemplates: true, canManageAnsible: false });
+  try {
+    renderPage();
+    await loaded();
+    await userEvent.click(screen.getByRole('tab', { name: /Schedules/ }));
+    expect(screen.queryByRole('link', { name: 'New schedule' })).not.toBeInTheDocument();
+  } finally {
+    permissions.mockReturnValue({ canExecuteJobs: true, canManageJobTemplates: true, canManageAnsible: true });
+  }
 });
 
 describe('schedules against an API that ignores the filter (AC-09)', () => {

@@ -11,6 +11,7 @@ import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge, badgeVariants } from '@/components/ui/badge';
 import { registryApi, type ModuleVersion } from '@/api/client';
+import { formatDate, localDay, readDateFormat } from '@/lib/timeFormat';
 import { toast } from '@/lib/toast';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -521,7 +522,7 @@ function ModulePage({ orgName, moduleName, provider }: { orgName?: string; modul
                     {selectedVersion && (
                       <div className="flex items-center gap-1">
                         <Clock className="h-4 w-4" />
-                        <span>Published {new Date(selectedVersion.published_at).toLocaleDateString()}</span>
+                        <span>Published {formatDate(localDay(selectedVersion.published_at), readDateFormat())}</span>
                       </div>
                     )}
                   </>
@@ -903,7 +904,7 @@ function ModulePage({ orgName, moduleName, provider }: { orgName?: string; modul
                             <span className="flex items-center gap-4 text-sm text-muted-foreground">
                               <span className="flex items-center gap-1">
                                 <Clock className="h-4 w-4" />
-                                <span>{new Date(v.published_at).toLocaleDateString()}</span>
+                                <span>{formatDate(localDay(v.published_at), readDateFormat())}</span>
                               </span>
                               <span className="flex items-center gap-1">
                                 <Download className="h-4 w-4" />

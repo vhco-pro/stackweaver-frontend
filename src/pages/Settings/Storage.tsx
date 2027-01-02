@@ -102,6 +102,12 @@ function StorageUsage({ usage }: { usage: OrganizationStorageUsage }) {
   );
 }
 
+function measureError(error: Error & { retryAfter?: number }) {
+  if (!error.retryAfter) return error.message;
+  const minutes = Math.ceil(error.retryAfter / 60);
+  return `${error.message}. Try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`;
+}
+
 function OrganizationStorage({ orgName }: { orgName: string }) {
   const client = useQueryClient();
   const query = storageQuery(orgName);
@@ -117,7 +123,10 @@ function OrganizationStorage({ orgName }: { orgName: string }) {
   const measure = useMutation({
     mutationFn: () => storageApi.measure(orgName),
     onMutate: async () => { await client.cancelQueries({ queryKey: query.queryKey }); },
-    onSuccess: (usage) => { client.setQueryData(query.queryKey, usage); },
+    onSuccess: (usage) => {
+      client.setQueryData(query.queryKey, usage);
+      void client.invalidateQueries({ queryKey: ['registry-storage', orgName] });
+    },
   });
 
   if (isNotFound(storage.error)) return null;
@@ -138,7 +147,7 @@ function OrganizationStorage({ orgName }: { orgName: string }) {
           </GradientButton>
         ) : undefined}
       />
-      {measure.error && <FieldError>{measure.error.message}</FieldError>}
+      {measure.error && <FieldError>{measureError(measure.error)}</FieldError>}
       {storage.data && (
         <>
           <StorageUsage usage={storage.data} />

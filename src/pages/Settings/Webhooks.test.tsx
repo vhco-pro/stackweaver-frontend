@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { pagedRoute } from '@/test/jsonapi-fetch';
 import Webhooks from './Webhooks';
 
 const { get } = vi.hoisted(() => ({ get: vi.fn() }));
@@ -66,6 +67,23 @@ describe('Webhooks deliveries', () => {
     get.mockResolvedValueOnce({ data });
     fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     await waitFor(() => { expect(screen.queryByRole('alert')).not.toBeInTheDocument(); });
+  });
+
+  it('pages to the 21st delivery and refreshes the selected page', async () => {
+    const deliveries = Array.from({ length: 21 }, (_, index) => event(`acme/delivery-${index + 1}`));
+    const page = pagedRoute(deliveries, 50);
+    get.mockImplementation((path: string) => Promise.resolve(page(undefined, new URL(path, 'https://test.invalid').searchParams).body));
+    renderPage();
+    expect(await screen.findByText('acme/delivery-1')).toBeVisible();
+    expect(screen.queryByText('acme/delivery-21')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(await screen.findByText('acme/delivery-21')).toBeVisible();
+    await waitFor(() => { expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled(); });
+    fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+    expect(new URL(String(get.mock.lastCall?.[0]), 'https://test.invalid').searchParams.get('page[number]')).toBe('2');
+    fireEvent.click(screen.getByRole('button', { name: 'Previous' }));
+    expect(await screen.findByText('acme/delivery-1')).toBeVisible();
   });
 
   // #1382, AC-13. A webhook delivery, and an event from an API that does not say, carry no mark.

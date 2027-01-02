@@ -143,7 +143,11 @@ export default function OrganizationSettings() {
     if (!orgName) return;
     setSavingGeneral(true);
     try {
-      await patchOrg({ email, 'collaborator-auth-policy': authPolicy });
+      // Only what this form changed: another owner may have saved the other field since it loaded.
+      await patchOrg({
+        ...(email !== (org?.email ?? '') && { email }),
+        ...(authPolicy !== (org?.collaborator_auth_policy ?? 'password') && { 'collaborator-auth-policy': authPolicy }),
+      });
       toast.success('Organization settings saved');
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Failed to save organization settings');

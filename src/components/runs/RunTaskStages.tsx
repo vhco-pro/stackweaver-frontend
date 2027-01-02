@@ -2,10 +2,12 @@
 
 import { useRef, useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { runTasksApi, type TaskStage, type TaskResult, type TaskStageName } from '@/api/client';
+import { runTasksApi, type TaskStage, type TaskResult, type TaskResultOutcome, type TaskStageName } from '@/api/client';
+import { ReadError } from '@/components/layout/ReadError';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Badge } from '@/components/ui/badge';
+import { Surface } from '@/components/ui/surface';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
@@ -52,16 +54,38 @@ const LEVEL_STYLES: Record<string, string> = {
   none: 'bg-gray-500/10 text-gray-600 dark:text-gray-400',
 };
 
+/** What a read of a result's findings answered: the findings, or that the reader may not see them. */
+type FindingsRead = { refused: boolean; outcomes: TaskResultOutcome[] };
+
 function ResultRow({ result }: { result: TaskResult }) {
   const [expanded, setExpanded] = useState(false);
-  const { data: outcomes = [], isLoading } = useQuery({
-    queryKey: ['taskResultOutcomes', result.id],
-    queryFn: () => runTasksApi.listOutcomes(result.id),
+  const queryClient = useQueryClient();
+  const findingsKey = ['taskResultOutcomes', result.id];
+  const { data, error, isFetching, refetch } = useQuery({
+    // The final verdict can share a whole-second timestamp with the last progress update.
+    queryKey: [...findingsKey, result.updated_at, result.status],
+    queryFn: async (): Promise<FindingsRead> => {
+      try {
+        return { refused: false, outcomes: await runTasksApi.listOutcomes(result.id) };
+      } catch (e: unknown) {
+        if (!(e instanceof Error && 'status' in e && [401, 403, 404].includes(e.status as number))) throw e;
+        // A refusal is kept as the last answer, so a read that fails after it cannot bring findings back.
+        queryClient.removeQueries({ queryKey: findingsKey, type: 'inactive' });
+        return { refused: true, outcomes: [] };
+      }
+    },
     enabled: expanded,
+    refetchInterval: expanded && result.status === 'running' ? 3000 : false,
   });
+  // A failed refresh keeps what the last answered read returned, also when that was for an earlier status.
+  const lastRead = data ?? queryClient.getQueryCache().findAll({ queryKey: findingsKey })
+    .filter(query => query.state.data !== undefined)
+    .sort((a, b) => a.state.dataUpdatedAt - b.state.dataUpdatedAt).at(-1)?.state.data as FindingsRead | undefined;
+  const unreadable = error !== null || lastRead?.refused === true;
+  const outcomes = lastRead?.refused ? undefined : lastRead?.outcomes;
 
   return (
-    <div className="rounded-lg border border-white/10 bg-white/5 dark:bg-black/10 p-3">
+    <Surface variant="frosted" className="p-3">
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="flex items-center gap-2 min-w-0">
           <button
@@ -92,13 +116,16 @@ function ResultRow({ result }: { result: TaskResult }) {
       )}
       {expanded && (
         <div className="mt-3 space-y-2">
-          {isLoading ? (
-            <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
+          {unreadable && (
+            <ReadError message="Could not load detailed findings." retry={() => { void refetch(); }} fetching={isFetching} />
+          )}
+          {!outcomes ? (
+            !unreadable && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" />
           ) : outcomes.length === 0 ? (
             <p className="text-xs text-muted-foreground">No detailed findings reported.</p>
           ) : (
             outcomes.map(o => (
-              <div key={o.id} className="rounded-md border border-white/10 p-3">
+              <Surface key={o.id} variant="frosted" className="p-3">
                 <div className="flex items-center gap-2 flex-wrap">
                   {o.outcome_id && <span className="text-xs font-mono text-muted-foreground">{o.outcome_id}</span>}
                   <span className="text-sm font-medium">{o.description}</span>
@@ -110,10 +137,10 @@ function ResultRow({ result }: { result: TaskResult }) {
                 </div>
                 <div className="flex flex-wrap gap-1 mt-1">
                   {Object.entries(o.tags).flatMap(([group, tags]) =>
-                    (tags ?? []).map((tag, i) => (
+                    (Array.isArray(tags) ? tags : []).map((tag, i) => typeof tag?.label === 'string' && (
                       <span
                         key={`${group}-${i}`}
-                        className={cn('text-xs px-2 py-0.5 rounded-full', LEVEL_STYLES[tag.level ?? 'none'])}
+                        className={cn('text-xs px-2 py-0.5 rounded-full', LEVEL_STYLES[typeof tag.level === 'string' ? tag.level : 'none'])}
                       >
                         {tag.label}
                       </span>
@@ -125,12 +152,12 @@ function ResultRow({ result }: { result: TaskResult }) {
                     {o.body}
                   </pre>
                 )}
-              </div>
+              </Surface>
             ))
           )}
         </div>
       )}
-    </div>
+    </Surface>
   );
 }
 
@@ -174,7 +201,7 @@ export function RunTaskStages({ runId, runStatus }: { runId: string; runStatus: 
   return (
     <div className="space-y-4">
       {stages.map(stage => (
-        <div key={stage.id} className="rounded-2xl border border-white/10 bg-white/5 dark:bg-black/10 backdrop-blur-sm p-5">
+        <Surface key={stage.id} variant="glass" className="p-5">
           <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
             <div className="flex items-center gap-2">
               <Zap className="h-4 w-4 text-amber-500" />
@@ -194,7 +221,7 @@ export function RunTaskStages({ runId, runStatus }: { runId: string; runStatus: 
           <div className="space-y-2">
             {stage.results.map(r => <ResultRow key={r.id} result={r} />)}
           </div>
-        </div>
+        </Surface>
       ))}
 
       <Dialog open={overriding !== null} onOpenChange={open => { if (!open) setOverriding(null); }}>

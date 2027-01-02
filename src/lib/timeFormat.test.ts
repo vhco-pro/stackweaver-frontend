@@ -1,7 +1,7 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { describe, it, expect, beforeEach } from 'vitest';
-import { formatClock, parseClock, readTimeFormat, GENERAL_PREFERENCES_STORAGE_KEY } from '@/lib/timeFormat';
+import { formatClock, localDay, parseClock, readTimeFormat, GENERAL_PREFERENCES_STORAGE_KEY } from '@/lib/timeFormat';
 
 describe('time format', () => {
   beforeEach(() => { localStorage.clear(); });
@@ -67,4 +67,11 @@ describe('date format', () => {
     expect(parseDateTime('2026-12-24', 'YYYY-MM-DD')).toBe('2026-12-24T00:00');
     expect(parseDateTime('2026-12-24 25:00', 'YYYY-MM-DD')).toBeNull();
   });
+});
+
+it('gives the calendar day of an instant in the browser zone', () => {
+  const late = new Date(2026, 11, 31, 23, 30);
+  const early = new Date(2027, 0, 1, 0, 30);
+  expect(localDay(late.toISOString())).toBe('2026-12-31');
+  expect(localDay(early.toISOString())).toBe('2027-01-01');
 });

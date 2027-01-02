@@ -74,13 +74,17 @@ const rowCls = cn(
   "max-sm:[grid-template-areas:'name_name_name_name'_'rec_rec_sw_act'_'next_last_last_last'_'lane_lane_lane_lane']",
 );
 
+function typeChipFrom(requested: string | null): TypeChip {
+  return requested !== null && Object.hasOwn(CHIP_TYPES, requested) ? (requested as TypeChip) : 'all';
+}
+
 export default function Schedules() {
   const { orgName } = useParams<{ orgName: string }>();
   const { currentOrg } = useOrganization();
   const selectedOrg = orgName || currentOrg?.name || '';
   const navigate = useNavigate();
   const { session } = useAuth();
-  const { canManageSchedules } = usePermissions(selectedOrg);
+  const { canManageAnsible } = usePermissions(selectedOrg);
 
   const list = useQuery({
     queryKey: ['schedules', selectedOrg],
@@ -108,18 +112,39 @@ export default function Schedules() {
   });
   const upcoming: Record<string, Upcoming> | null | undefined = upcomingQuery.data;
 
-  const [search, setSearch] = useState('');
-  const [typeChip, setTypeChip] = useState<TypeChip>('all');
-  // Enabled only lives in the URL (`?enabled=true`), so a link or a reload keeps it.
+  // Search, type and Enabled only live in the URL (`?q=web&type=job_template&enabled=true`), so a
+  // link or a reload keeps them.
   const [searchParams, setSearchParams] = useSearchParams();
+  const query = searchParams.get('q') ?? '';
+  const [search, setSearchText] = useState(query);
+  // Another link to this page changes the address while the page stays. What is typed can only differ
+  // from its own address by the spaces around it.
+  const [shownQuery, setShownQuery] = useState(query);
+  if (query !== shownQuery) {
+    setShownQuery(query);
+    if (query !== search.trim()) setSearchText(query);
+  }
+  const typeChip = typeChipFrom(searchParams.get('type'));
   const enabledOnly = searchParams.get('enabled') === 'true';
-  const setEnabledOnly = (on: boolean) => {
+  const setUrlFilters = (filters: Record<string, string>) => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
-      if (on) next.set('enabled', 'true');
-      else next.delete('enabled');
+      for (const [name, value] of Object.entries(filters)) {
+        if (value) next.set(name, value);
+        else next.delete(name);
+      }
       return next;
     }, { replace: true });
+  };
+  const setSearch = (text: string) => {
+    setSearchText(text);
+    setUrlFilters({ q: text.trim() });
+  };
+  const setTypeChip = (chip: TypeChip) => { setUrlFilters({ type: chip === 'all' ? '' : chip }); };
+  const setEnabledOnly = (on: boolean) => { setUrlFilters({ enabled: on ? 'true' : '' }); };
+  const clearFilters = () => {
+    setSearchText('');
+    setUrlFilters({ q: '', type: '', enabled: '' });
   };
   const [pendingDelete, setPendingDelete] = useState<AnsibleSchedule | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
@@ -254,7 +279,7 @@ export default function Schedules() {
   const failureHref = failure?.run && scheduleRunHref(selectedOrg, failure.s, failure.run);
   const showFailure = failure && dismissed !== failure.id;
 
-  const createAction = canManageSchedules ? (
+  const createAction = canManageAnsible ? (
     <GradientButton ramp="app" onClick={() => { void navigate(`/app/${selectedOrg}/ansible/schedules/new`); }} className="w-auto px-4 py-2">
       <Plus className="mr-2 h-4 w-4" />
       New schedule
@@ -437,7 +462,7 @@ export default function Schedules() {
                 title="No schedules match"
                 description="Clear the search, choose another type or show disabled schedules too."
                 filtered
-                onClearFilters={() => { setSearch(''); setTypeChip('all'); setEnabledOnly(false); }}
+                onClearFilters={clearFilters}
               />
             ) : (
               <Table>
@@ -489,7 +514,7 @@ export default function Schedules() {
                           <label className="inline-flex items-center gap-2 max-sm:min-h-11 max-sm:min-w-11 max-sm:justify-center">
                             <Switch
                               checked={s.status === 'enabled'}
-                              disabled={!canManageSchedules || busyIds.includes(s.id)}
+                              disabled={!canManageAnsible || busyIds.includes(s.id)}
                               onCheckedChange={() => { void toggle(s); }}
                               aria-label={`${s.status === 'enabled' ? 'Disable' : 'Enable'} ${s.name}`}
                             />
@@ -504,22 +529,22 @@ export default function Schedules() {
                               </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
-                              <DropdownMenuItem disabled={!canManageSchedules || off || busyIds.includes(s.id)} onClick={() => { void runNow(s); }}>
+                              <DropdownMenuItem disabled={!canManageAnsible || off || busyIds.includes(s.id)} onClick={() => { void runNow(s); }}>
                                 <Play className="mr-2 h-4 w-4" />Run now
                               </DropdownMenuItem>
-                              <DropdownMenuItem disabled={!canManageSchedules} onClick={() => { void navigate(`/app/${selectedOrg}/ansible/schedules/${s.id}/edit`); }}>
+                              <DropdownMenuItem disabled={!canManageAnsible} onClick={() => { void navigate(`/app/${selectedOrg}/ansible/schedules/${s.id}/edit`); }}>
                                 <Pencil className="mr-2 h-4 w-4" />Edit
                               </DropdownMenuItem>
                               <DropdownMenuItem
                                 // An older API returns a workflow schedule without its workflow, so a copy would have no target.
-                                disabled={!canManageSchedules || (s.type === 'workflow' && !s.workflow_id)}
+                                disabled={!canManageAnsible || (s.type === 'workflow' && !s.workflow_id)}
                                 onClick={() => { void navigate(`/app/${selectedOrg}/ansible/schedules/new?duplicate=${s.id}`); }}
                               >
                                 <Copy className="mr-2 h-4 w-4" />Duplicate
                               </DropdownMenuItem>
                               <DropdownMenuSeparator />
                               <DropdownMenuItem
-                                disabled={!canManageSchedules}
+                                disabled={!canManageAnsible}
                                 className="text-red-600 dark:text-red-400"
                                 onClick={() => { setPendingDelete(s); setConfirmingDelete(true); }}
                               >

@@ -1191,3 +1191,23 @@ it.each(['cancel', 'relaunch'] as const)('refreshes warm job, template and playb
   expect(keys.map(key => client.getQueryState(key)?.isInvalidated)).toEqual(keys.map(() => true));
   expect(client.getQueryState(['jobs', 'other'])?.isInvalidated).toBe(false);
 });
+
+it('shows the latest outcome when a job finishes before it can be canceled on the detail page', async () => {
+  const refusal = 'job cannot be canceled in status: successful';
+  vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: finishedJob({ 'job-type': 'adhoc', status: 'running' }) });
+  vi.mocked(ansibleJobsApi.getEvents).mockResolvedValue({ data: [] });
+  vi.mocked(ansibleJobsApi.cancel).mockRejectedValueOnce(Object.assign(new Error(refusal), { status: 400 }));
+  renderPage();
+  const cancel = await screen.findByRole('button', { name: 'Cancel job' });
+  const readsBeforeCancel = vi.mocked(ansibleJobsApi.get).mock.calls.length;
+
+  vi.mocked(ansibleJobsApi.get).mockResolvedValue({ data: finishedJob({ 'job-type': 'adhoc', status: 'successful' }) });
+  await userEvent.click(cancel);
+
+  expect(ansibleJobsApi.cancel).toHaveBeenCalledWith('job-1');
+  await waitFor(() => { expect(toast.error).toHaveBeenCalledWith(refusal); });
+  expect(vi.mocked(ansibleJobsApi.get).mock.calls.length).toBeGreaterThan(readsBeforeCancel);
+  await waitFor(() => {
+    expect(screen.queryByRole('button', { name: 'Cancel job' })).not.toBeInTheDocument();
+  });
+});

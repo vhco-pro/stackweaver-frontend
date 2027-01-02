@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useMountEffect } from '@/hooks/useMountEffect';
-import { User, Save, Camera } from 'lucide-react';
+import { User, Save } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { Page } from '@/components/layout/Page';
@@ -39,7 +39,8 @@ export default function ProfileSettings() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
-  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
+  const [savedPendingEmail, setSavedPendingEmail] = useState<string>();
+  const pendingEmail = storedProfile?.unconfirmed_email ?? savedPendingEmail;
 
   const loadProfile = async () => {
     try {
@@ -77,7 +78,7 @@ export default function ProfileSettings() {
       setSuccess(false);
       
       const updated = await accountApi.update(updatePayload);
-      setPendingEmail(updated.unconfirmed_email ?? null);
+      setSavedPendingEmail(updated.unconfirmed_email);
       setSuccess(true);
       // Reload profile to get updated data
       await loadProfile();
@@ -122,33 +123,6 @@ export default function ProfileSettings() {
         {/* Main Form */}
         <div className="lg:col-span-2 space-y-6">
           <form onSubmit={(e) => { void handleSubmit(e); }} className="space-y-6">
-            {/* Profile Picture */}
-            <Surface variant="panel" glow="blue" className="p-6">
-              <div className="flex items-center gap-6">
-                <div className="relative">
-                  <div className="h-24 w-24 rounded-full bg-gradient-to-br from-blue-500 to-cyan-500 flex items-center justify-center text-white text-2xl font-bold">
-                    {formData.name ? formData.name.charAt(0).toUpperCase() : '?'}
-                  </div>
-                  <button
-                    type="button"
-                    aria-label="Change profile picture"
-                    className="absolute bottom-0 right-0 h-8 w-8 rounded-full max-sm:after:absolute max-sm:after:-inset-1.5 max-sm:after:content-[''] bg-gradient-to-br from-blue-500 to-cyan-500 flex items-center justify-center text-white shadow-lg transition-[opacity,transform] hover:opacity-90 active:opacity-80 motion-safe:active:scale-[0.97]"
-                  >
-                    <Camera className="h-4 w-4" />
-                  </button>
-                </div>
-                <div>
-                  <h3 className="font-semibold mb-1">Profile Picture</h3>
-                  <p className="text-sm text-muted-foreground mb-3">
-                    Upload a new profile picture. JPG, PNG or GIF. Max size 2MB.
-                  </p>
-                  <Button type="button" variant="outline" size="sm">
-                    Change Photo
-                  </Button>
-                </div>
-              </div>
-            </Surface>
-
             {/* Basic Information */}
             <Surface variant="panel" glow="blue" className="p-6 space-y-4">
               <h3 className="text-lg font-semibold mb-4 flex items-center gap-2">
@@ -173,7 +147,13 @@ export default function ProfileSettings() {
                     placeholder="johndoe"
                   />
                 </Field>
-                <Field label="Email Address" className="md:col-span-2">
+                <Field
+                  label="Email Address"
+                  className="md:col-span-2"
+                  hint={pendingEmail && !success
+                    ? `Confirm ${pendingEmail} from the message the identity provider sent; your account keeps its current address until then.`
+                    : undefined}
+                >
                   <Input
                     id="email"
                     type="email"

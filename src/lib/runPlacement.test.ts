@@ -1,7 +1,7 @@
 // Copyright (c) 2026 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { describe, expect, it } from 'vitest';
-import { annotationProblem, bindingLabel, bindingOptions, formatAnnotations, formatBytes, formatSeconds, parseAnnotations, parseGiB, runImageLabel } from './runPlacement';
+import { annotationProblem, bindingLabel, bindingOptions, cacheLimitText, formatAnnotations, formatBytes, formatSeconds, parseAnnotations, parseGiB, runImageLabel } from './runPlacement';
 import type { IdentityBinding } from '@/api/runPlacement';
 
 describe('run placement helpers', () => {
@@ -35,6 +35,13 @@ describe('parseGiB', () => {
   it('refuses a negative size and text that is not a number', () => {
     expect(parseGiB('-1').error).toMatch(/negative/);
     expect(parseGiB('lots').error).toBeDefined();
+  });
+});
+
+describe('cacheLimitText', () => {
+  it.each([1, 50 * 1024 ** 2, 1.04 * 1024 ** 3])('shows a limit of %s bytes so that it reads back the same', (limit) => {
+    const bytes = Math.round(limit);
+    expect(parseGiB(cacheLimitText(bytes)).bytes).toBe(bytes);
   });
 });
 

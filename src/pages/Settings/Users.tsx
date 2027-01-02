@@ -13,10 +13,11 @@ import { ReadError } from '@/components/layout/ReadError';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { InviteUserDialog } from '@/components/settings/InviteUserDialog';
 import { Badge } from '@/components/ui/badge';
-import { organizationMembershipsApi, teamsApi, type OrganizationMembership, type Team, type TeamUser } from '@/api/client';
+import { organizationMembershipsApi, teamsApi, type Organization, type OrganizationMembership, type Team, type TeamUser } from '@/api/client';
 import { apiErrorDetail } from '@/lib/apiError';
 import { toast } from '@/lib/toast';
 import { usePermissions } from '@/hooks/usePermissions';
+import { useAuth } from '@/contexts/AuthContext';
 import { Loader2 } from 'lucide-react';
 import {
   Table,
@@ -62,7 +63,12 @@ const teamsQueryOptions = (orgName: string) => ({
 export default function UsersSettings() {
   const { orgName } = useParams<{ orgName: string }>();
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState('users');
+  const queryClient = useQueryClient();
+  const { canManageTeams, permissions, isOrganizationOwner } = usePermissions(orgName);
+  // Until the permissions are known the control stays, and the API decides.
+  const mayRemoveOwners = !permissions || isOrganizationOwner;
+  const { session } = useAuth();
+  const [chosenTab, setActiveTab] = useState('users');
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [showCreateTeamDialog, setShowCreateTeamDialog] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
@@ -78,8 +84,6 @@ export default function UsersSettings() {
       } catch (err) {
         const errorWithStatus = err as Error & { status?: number };
         if (errorWithStatus?.status === 403) {
-          toast.error('Only members of the "owners" team can manage users and teams');
-          void Promise.resolve(navigate(`/app/${orgName}/settings`));
           return { memberships: [] as OrganizationMembership[], hasManageAccess: false as boolean | null, error: null as string | null };
         }
         const errorMessage = err instanceof Error ? err.message : 'Failed to load organization members';
@@ -94,6 +98,7 @@ export default function UsersSettings() {
   const memberships = membershipData?.memberships ?? [];
   const hasManageAccess = membershipData?.hasManageAccess ?? null;
   const error = membershipData?.error ?? null;
+  const activeTab = hasManageAccess === false ? 'teams' : chosenTab;
 
   // Only read while the Teams tab is open, which is when the tab itself fetches the list.
   const { data: teams = [], isLoading: teamsLoading, isError: teamsFailed } = useQuery({
@@ -110,6 +115,18 @@ export default function UsersSettings() {
       toast.success(selectedMembership.status === 'invited' ? 'Invitation withdrawn' : 'User removed successfully');
       setShowDeleteDialog(false);
       setSelectedMembership(null);
+      // The session names the signed-in person by email alone: its id is the browser session's. Their
+      // organization leaves the list here, so that it stays away when the list cannot be read again.
+      const ownEmail = session?.user.email.toLowerCase();
+      if (ownEmail && selectedMembership.user?.email.toLowerCase() === ownEmail) {
+        queryClient.setQueryData<Organization[]>(['organizations'], (known) => known?.filter((org) => org.name !== orgName));
+      }
+      await queryClient.invalidateQueries({ queryKey: ['organizations'] });
+      const organizations = queryClient.getQueryData<Organization[]>(['organizations']);
+      if (organizations && !organizations.some((org) => org.name === orgName)) {
+        await navigate('/organizations', { replace: true });
+        return;
+      }
       await refetchMemberships();
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Failed to remove user';
@@ -141,7 +158,10 @@ export default function UsersSettings() {
   // One action that follows the open tab. It is defined once and handed to the header and to the
   // open tab's empty-state card: the header does not render it while that tab has nothing to
   // list, so the action never appears twice.
-  const primaryAction = (
+  const showPrimaryAction = activeTab === 'users'
+    ? hasManageAccess === true
+    : canManageTeams || isOrganizationOwner || (hasManageAccess === true && !permissions);
+  const primaryAction = showPrimaryAction ? (
     <GradientButton
       ramp="app"
       onClick={() => {
@@ -156,7 +176,7 @@ export default function UsersSettings() {
       <Plus className="h-4 w-4 mr-2" />
       {activeTab === 'users' ? 'Invite User' : 'Create Team'}
     </GradientButton>
-  );
+  ) : undefined;
   const usersListState: PageListState = loading ? 'loading' : error ? 'error' : memberships.length === 0 ? 'empty' : 'ready';
   const teamsListState: PageListState = teamsLoading ? 'loading' : teamsFailed ? 'error' : teams.length === 0 ? 'empty' : 'ready';
   const listState = activeTab === 'users' ? usersListState : teamsListState;
@@ -180,30 +200,12 @@ export default function UsersSettings() {
     );
   }
 
-  // Show access denied if user doesn't have manage-membership permission
-  if (hasManageAccess === false) {
-    return (
-      <Page ramp="app" className="space-y-8">
-        <PageHeader
-          icon={UsersIcon}
-          title="Users & Teams"
-          subtitle="Manage organization members and teams"
-          backTo={backTo}
-        />
-        <div className="text-center py-12">
-          <p className="text-destructive font-semibold mb-2">Access Denied</p>
-          <p className="text-muted-foreground">Only members of the "owners" team can manage users and teams.</p>
-        </div>
-      </Page>
-    );
-  }
-
   return (
     <Page ramp="app" className="space-y-8">
       <PageHeader
         icon={UsersIcon}
         title="Users & Teams"
-        subtitle="Manage organization members and teams"
+        subtitle={hasManageAccess === false ? 'Browse organization teams and their members' : 'Manage organization members and teams'}
         backTo={backTo}
         action={primaryAction}
         listState={listState}
@@ -211,7 +213,7 @@ export default function UsersSettings() {
 
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
         <TabsList>
-          <TabsTrigger value="users">Users</TabsTrigger>
+          {hasManageAccess !== false && <TabsTrigger value="users">Users</TabsTrigger>}
           <TabsTrigger value="teams">Teams</TabsTrigger>
         </TabsList>
 
@@ -288,6 +290,7 @@ export default function UsersSettings() {
                               ? `Withdraw invitation for ${membership.user?.email || 'user'}`
                               : `Remove ${membership.user?.email || 'user'}`}
                             title={membership.status === 'invited' ? 'Withdraw invitation' : undefined}
+                            disabled={!mayRemoveOwners && membership.teams?.some((team) => team.name === 'owners')}
                             onClick={() => openDeleteDialog(membership)}
                             className={dangerGhostIcon}
                           >
@@ -374,6 +377,11 @@ function accessGroup(name: string): string {
 // The teams every organization is created with. The API refuses to rename or delete them.
 const isSystemTeam = (name: string | undefined) => name === 'owners' || name === 'viewers';
 
+// Whether the API reports that the caller may not do this to the team.
+const mayNot = (team: Team | null, permission: string) => team?.permissions?.[permission] === false;
+
+const accessHint = "Changing a team's organization access needs the Manage organization access permission.";
+
 // Whether the API has the SSO provider ID: it returns the key on every team, null when unset, and
 // an API from before the attribute returns no such key. An organization always has its owners
 // team, so an empty list says nothing and counts as an API without it.
@@ -382,28 +390,33 @@ const apiHasSSOProvider = (teams: Team[]) => teams.some((team) => 'sso-provider-
 // The owners team takes no SSO mapping; its members are managed by hand.
 const takesSSOMapping = (name: string | undefined) => name !== 'owners';
 
+const canUpdateTeamMembership = (team: Team | null) => team?.permissions?.['can-update-membership'] === true;
+
 // Teams Tab Component (extracted from Teams.tsx)
 function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction }: {
   orgName: string;
   showCreateDialog: boolean;
   setShowCreateDialog: (open: boolean) => void;
   /** The page's primary action, shown in the empty-state card while there are no teams. */
-  createAction: ReactNode;
+  createAction?: ReactNode;
 }) {
   const queryClient = useQueryClient();
   const { data: teams = [], isLoading: loading, isError: loadFailed, refetch: refetchTeams } = useQuery(teamsQueryOptions(orgName));
 
+  const [showEditDialog, setShowEditDialog] = useState(false);
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [showMembersDialog, setShowMembersDialog] = useState(false);
+  const [selectedTeam, setSelectedTeam] = useState<Team | null>(null);
+  const canManageMembers = canUpdateTeamMembership(selectedTeam);
   const membershipList = useQuery({
     queryKey: ['allMemberships', orgName],
     queryFn: async () => {
       const response = await organizationMembershipsApi.list(orgName);
       return response.data || [];
     },
+    enabled: showMembersDialog && canManageMembers,
+    staleTime: 0, // someone may have joined the organization since the page was opened
   });
-  const [showEditDialog, setShowEditDialog] = useState(false);
-  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
-  const [showMembersDialog, setShowMembersDialog] = useState(false);
-  const [selectedTeam, setSelectedTeam] = useState<Team | null>(null);
   
   // Form state
   const [newTeamName, setNewTeamName] = useState('');
@@ -412,8 +425,9 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
   // what the user may create, and keeps a choice once the user makes one.
   // Until the permissions are known the dialog offers no visibility to submit: a guess of
   // Organization would show a team to more people than its creator may have meant.
-  const { permissions, loading: permissionsLoading, error: permissionsError, refresh: retryPermissions } = usePermissions(orgName);
+  const { permissions, isOrganizationOwner, loading: permissionsLoading, error: permissionsError, refresh: retryPermissions } = usePermissions(orgName);
   const permissionsKnown = permissions !== null;
+  const mayGrantAccess = !permissions || isOrganizationOwner || permissions['org:manage-organization-access'];
   const mayCreateSecretTeams = Boolean(
     permissions?.['org:access-secret-teams'] &&
     (permissions['org:manage-teams'] || permissions['org:manage-membership'] || permissions['org:manage-organization-access']),
@@ -424,7 +438,6 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
   const [newTeamSSOProvider, setNewTeamSSOProvider] = useState<string>('');
   const [createError, setCreateError] = useState('');
   const hasSSOProvider = apiHasSSOProvider(teams);
-  const [newTeamAllowTokenMgmt, setNewTeamAllowTokenMgmt] = useState<boolean>(true);
   const [newTeamOrgAccess, setNewTeamOrgAccess] = useState<Record<string, boolean>>({
     'manage-policies': false,
     'manage-policy-overrides': false,
@@ -452,7 +465,6 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
   // Set after a create whose answer came from an API without the provider attribute: the team
   // exists, and saving sends the provider alone.
   const [providerOnly, setProviderOnly] = useState(false);
-  const [editingTeamAllowTokenMgmt, setEditingTeamAllowTokenMgmt] = useState<boolean>(true);
   
   // Organization access structured like TFE
   const [editingProjectPermission, setEditingProjectPermission] = useState<'none' | 'read' | 'manage'>('none');
@@ -504,7 +516,6 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
       const created = await teamsApi.create(orgName, {
         name: newTeamName.trim(),
         visibility: newTeamVisibility,
-        'allow-member-token-management': newTeamAllowTokenMgmt,
         'sso-team-id': newTeamSSOID.trim() || null,
         ...(provider && { 'sso-provider-id': provider }),
         'organization-access': orgAccess,
@@ -526,7 +537,6 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
       setChosenTeamVisibility(null);
       setNewTeamSSOID('');
       setNewTeamSSOProvider('');
-      setNewTeamAllowTokenMgmt(true);
       setNewTeamOrgAccess({
         'manage-policies': false,
         'manage-policy-overrides': false,
@@ -637,7 +647,6 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
       const updated = await teamsApi.update(selectedTeam.id, providerOnly ? { 'sso-provider-id': provider } : {
         name: editingTeamName,
         visibility: editingTeamVisibility,
-        'allow-member-token-management': editingTeamAllowTokenMgmt,
         ...sso,
         'organization-access': changedOrgAccess(),
       });
@@ -730,7 +739,6 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
     setEditingTeamSSOProvider(team['sso-provider-id'] || '');
     setEditError('');
     setProviderOnly(false);
-    setEditingTeamAllowTokenMgmt(team['allow-member-token-management'] ?? true);
     
     // Initialize organization access permissions from team data - convert to TFE-style structure
     const orgAccess = team['organization-access'] || {};
@@ -823,7 +831,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
         <PageEmptyState
           icon={UsersIcon}
           title="No teams found"
-          description="Create a team to get started"
+          description={createAction ? 'Create a team to get started' : undefined}
           action={loadFailed ? undefined : createAction}
         />
       ) : (
@@ -864,12 +872,12 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                         variant="ghost"
                         size="icon"
                         onClick={() => { openMembersDialog(team); }}
-                        title="Manage Members"
-                        aria-label={`Manage members of ${team.name}`}
+                        title={canUpdateTeamMembership(team) ? 'Manage Members' : 'View Members'}
+                        aria-label={`${canUpdateTeamMembership(team) ? 'Manage' : 'View'} members of ${team.name}`}
                       >
                         <UsersIcon className="h-4 w-4" />
                       </Button>
-                      <Button
+                      {team.permissions?.['can-update-visibility'] && <Button
                         variant="ghost"
                         size="icon"
                         onClick={() => { void openEditDialog(team); }}
@@ -877,8 +885,8 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                         aria-label={`Edit team ${team.name}`}
                       >
                         <Edit className="h-4 w-4" />
-                      </Button>
-                      <Button
+                      </Button>}
+                      {(team.permissions?.['can-destroy'] || (isSystemTeam(team.name) && team.permissions?.['can-update-visibility'])) && <Button
                         variant="ghost"
                         size="icon"
                         onClick={() => openDeleteDialog(team)}
@@ -888,7 +896,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                         disabled={isSystemTeam(team.name)}
                       >
                         <Trash2 className="h-4 w-4" />
-                      </Button>
+                      </Button>}
                     </div>
                   </TableCell>
                 </TableRow>
@@ -967,27 +975,15 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                 </Field>
               )}
               {createError && <p role="alert" className="text-sm text-destructive">{createError}</p>}
-              <div className="flex items-center space-x-2">
-                <Checkbox
-                  id="team-allow-token-mgmt"
-                  checked={newTeamAllowTokenMgmt}
-                  onCheckedChange={(checked) => setNewTeamAllowTokenMgmt(checked === true)}
-                />
-                <Label
-                  variant="choice"
-                  htmlFor="team-allow-token-mgmt"
-                >
-                  Allow Member Token Management
-                </Label>
-              </div>
             </div>
 
-            <div className="space-y-4 border-t pt-4">
+            <fieldset disabled={!mayGrantAccess} className="min-w-0 space-y-4 border-t pt-4">
               <div>
                 <p className="text-base font-semibold leading-none">Organization Access Permissions</p>
                 <p className="text-sm text-muted-foreground mt-1">
                   Grant organization-level permissions to this team
                 </p>
+                {!mayGrantAccess && <FieldHint>{accessHint}</FieldHint>}
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="flex items-center space-x-2">
@@ -1141,7 +1137,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                   </Label>
                 </div>
               </div>
-            </div>
+            </fieldset>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowCreateDialog(false)}>
@@ -1207,28 +1203,18 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                 </Field>
               )}
               {editError && <p role="alert" className="text-sm text-destructive">{editError}</p>}
-              <div className="flex items-center space-x-2">
-                <Checkbox
-                  id="edit-team-allow-token-mgmt"
-                  checked={editingTeamAllowTokenMgmt}
-                  onCheckedChange={(checked) => setEditingTeamAllowTokenMgmt(checked === true)}
-                />
-                <Label
-                  variant="choice"
-                  htmlFor="edit-team-allow-token-mgmt"
-                >
-                  Allow Member Token Management
-                </Label>
-              </div>
             </div>
 
             {/* Organization Access - TFE-style structure */}
-            <div className="space-y-6 border-t pt-6">
+            <fieldset disabled={mayNot(selectedTeam, 'can-update-organization-access')} className="min-w-0 space-y-6 border-t pt-6">
               <div>
                 <h3 className="text-lg font-semibold mb-1">Organization Access</h3>
                 <p className="text-sm text-muted-foreground">
                   Grant organization-level permissions to this team. Org-level permissions apply to all resources unless overridden at the project level.
                 </p>
+                {mayNot(selectedTeam, 'can-update-organization-access') && (
+                  <FieldHint>{selectedTeam?.name === 'owners' ? 'The owners team always has every permission.' : accessHint}</FieldHint>
+                )}
               </div>
 
               {/* Project Permissions - Radio Buttons */}
@@ -1547,7 +1533,7 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
                   )}
                 </div>
               </div>
-            </div>
+            </fieldset>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setShowEditDialog(false)}>
@@ -1608,14 +1594,15 @@ function TeamsTab({ orgName, showCreateDialog, setShowCreateDialog, createAction
       <Dialog open={showMembersDialog} onOpenChange={setShowMembersDialog}>
         <PageDialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>Manage Team Members</DialogTitle>
+            <DialogTitle>{canManageMembers ? 'Manage Team Members' : 'Team Members'}</DialogTitle>
             <DialogDescription>
-              Add or remove members from {selectedTeam?.name}
+              {canManageMembers ? `Add or remove members from ${selectedTeam?.name}` : `Members of ${selectedTeam?.name}`}
             </DialogDescription>
           </DialogHeader>
           <TeamMembersManager
             key={selectedTeam?.id}
             team={selectedTeam}
+            editable={canManageMembers}
             membershipList={membershipList}
             teamMembers={membersQuery.data?.data}
             withoutMembership={membersQuery.data?.withoutMembership}
@@ -1640,7 +1627,8 @@ function TeamMemberRow({ label, email, detail, current, selected, disabled, onSe
   current: boolean;
   selected: boolean;
   disabled: boolean;
-  onSelect: (selected: boolean) => void;
+  /** Left out for a reader who may not change the team, who gets the row without a checkbox. */
+  onSelect?: (selected: boolean) => void;
 }) {
   return (
     <div
@@ -1650,12 +1638,12 @@ function TeamMemberRow({ label, email, detail, current, selected, disabled, onSe
       )}
     >
       <div className="flex items-center gap-3">
-        <Checkbox classicLook="native-16"
+        {onSelect && <Checkbox classicLook="native-16"
           checked={selected}
           disabled={disabled}
           onCheckedChange={(checked) => { onSelect(checked === true); }}
           aria-label={`Select ${label}`}
-        />
+        />}
         <div>
           <div className="font-medium">{email || 'N/A'}</div>
           <div className="text-sm text-muted-foreground">{detail}</div>
@@ -1669,6 +1657,7 @@ function TeamMemberRow({ label, email, detail, current, selected, disabled, onSe
 // Team Members Manager Component
 interface TeamMembersManagerProps {
   team: Team | null;
+  editable: boolean;
   membershipList: UseQueryResult<OrganizationMembership[]>;
   teamMembers?: OrganizationMembership[];
   withoutMembership?: TeamUser[];
@@ -1682,6 +1671,7 @@ interface TeamMembersManagerProps {
 
 function TeamMembersManager({
   team,
+  editable,
   membershipList,
   teamMembers,
   withoutMembership = [],
@@ -1697,9 +1687,10 @@ function TeamMembersManager({
   const currentMemberIds = new Set(teamMembers?.map((member) => member.id));
   const outsiders = new Set(withoutMembership.map((member) => member.id));
   const choose = (id: string, selected: boolean) => { setChoices(previous => ({ ...previous, [id]: selected })); };
+  const listedMembers = editable ? allMemberships : teamMembers ?? [];
 
   const handleSave = async () => {
-    if (!team || !teamMembers || membersFailed || fetchingMembers || !membershipList.isSuccess) return;
+    if (!editable || !team || !teamMembers || membersFailed || fetchingMembers || !membershipList.isSuccess) return;
 
     const edits = Object.entries(choices);
     const toAdd = edits.filter(([id, selected]) => selected && !currentMemberIds.has(id) && !outsiders.has(id)).map(([id]) => id);
@@ -1719,33 +1710,38 @@ function TeamMembersManager({
   // The dialog shows one error at a time, so its retry repeats every read that failed.
   const retryReads = () => {
     if (membersFailed) onRetry();
-    if (membershipsFailed) void refetch();
+    if (editable && membershipsFailed) void refetch();
   };
 
   return (
     <div className="space-y-4">
       {membersFailed ? (
         <ReadError message="Could not load the team members" fetching={fetchingMembers || isFetching} retry={retryReads} />
-      ) : membershipsFailed ? (
+      ) : editable && membershipsFailed ? (
         <ReadError message="Could not load organization members." retry={retryReads} fetching={fetchingMembers || isFetching} />
-      ) : loadingMembers || membershipsPending ? (
+      ) : loadingMembers || (editable && membershipsPending) ? (
         <div className="flex items-center justify-center py-8">
           <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
         </div>
+      ) : !editable && listedMembers.length === 0 && withoutMembership.length === 0 ? (
+        <p className="text-sm text-muted-foreground">No team members</p>
       ) : (
         <div className="space-y-4 max-h-[400px] overflow-y-auto">
-          {allMemberships.map((membership) => {
+          {listedMembers.map((membership) => {
             const isCurrentMember = currentMemberIds.has(membership.id);
+            // An account and an invitation can share an address, so the invitation says what it is.
+            const invited = membership.status === 'invited';
+            const label = membership.user?.email || membership.id;
             return (
               <TeamMemberRow
                 key={membership.id}
-                label={membership.user?.email || membership.id}
+                label={invited ? `the pending invitation of ${label}` : label}
                 email={membership.user?.email}
-                detail={`${membership.user?.name || '-'} • ${membership.role}`}
-                current={isCurrentMember}
-                selected={choices[membership.id] ?? isCurrentMember}
+                detail={`${membership.user?.name || '-'}${invited ? ' • pending invitation' : ''}`}
+                current={editable && isCurrentMember}
+                selected={editable && (choices[membership.id] ?? isCurrentMember)}
                 disabled={updatingMembers}
-                onSelect={(selected) => { choose(membership.id, selected); }}
+                onSelect={editable ? (selected) => { choose(membership.id, selected); } : undefined}
               />
             );
           })}
@@ -1756,32 +1752,38 @@ function TeamMembersManager({
               label={member.email || member.id}
               email={member.email}
               detail={`${member.name || '-'} • no organization membership`}
-              current
-              selected={choices[member.id] ?? true}
+              current={editable}
+              selected={editable && (choices[member.id] ?? true)}
               // The API removes them by address, so without one there is nothing to send.
               disabled={updatingMembers || !member.email}
-              onSelect={(selected) => { choose(member.id, selected); }}
+              onSelect={editable ? (selected) => { choose(member.id, selected); } : undefined}
             />
           ))}
         </div>
       )}
-      <DialogFooter>
-        <GradientButton
-          ramp="app"
-          className="w-auto px-4 py-2"
-          onClick={() => { void handleSave(); }}
-          disabled={updatingMembers || fetchingMembers || membersFailed || !teamMembers || !membershipList.isSuccess}
-        >
-          {updatingMembers ? (
-            <>
-              <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-              Saving...
-            </>
-          ) : (
-            'Save Changes'
-          )}
-        </GradientButton>
-      </DialogFooter>
+      {!editable ? (
+        <p className="text-sm text-muted-foreground">
+          {team.name === 'owners' ? 'Only owners can change the members of this team.' : 'You cannot change the members of this team.'}
+        </p>
+      ) : (
+        <DialogFooter>
+          <GradientButton
+            ramp="app"
+            className="w-auto px-4 py-2"
+            onClick={() => { void handleSave(); }}
+            disabled={updatingMembers || fetchingMembers || membersFailed || !teamMembers || !membershipList.isSuccess}
+          >
+            {updatingMembers ? (
+              <>
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                Saving...
+              </>
+            ) : (
+              'Save Changes'
+            )}
+          </GradientButton>
+        </DialogFooter>
+      )}
     </div>
   );
 }

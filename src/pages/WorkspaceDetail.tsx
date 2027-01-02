@@ -207,7 +207,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
   const [reselectRepository, setReselectRepository] = useState(false);
   const [resourceFilter, setResourceFilter] = useState('');
   const [deleteResourceDialogOpen, setDeleteResourceDialogOpen] = useState(false);
-  const [resourceToDelete, setResourceToDelete] = useState<string | null>(null);
+  const [resourceToDelete, setResourceToDelete] = useState<{ address: string; stateVersionId: string } | null>(null);
   const [deletingResource, setDeletingResource] = useState(false);
   const [variableForm, setVariableForm] = useState({
     key: '',
@@ -379,14 +379,11 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
       const uniqueRuns = listedRuns(Array.isArray(runsRes?.data) ? runsRes.data : []);
       const previousRuns = queryClient.getQueryData<{ runs: Run[] }>(queryKey)?.runs;
       if (previousRuns?.some(previous => isRunActive(previous) &&
-        uniqueRuns.some(run => run.id === previous.id && ['applied', 'errored', 'canceled', 'force_canceled'].includes(run.status)))) {
-        // The apply publishes its state before it reports completion, and one that was ended from outside
-        // can keep the workspace busy. Refresh the state list
-        // through the workspace query even when this is the last run poll.
-        void queryClient.invalidateQueries({ queryKey: workspaceDetailKey, exact: true });
-      }
-      if (previousRuns?.some(previous => isRunActive(previous) &&
         uniqueRuns.some(run => run.id === previous.id && !isRunActive(run)))) {
+        // An apply publishes its state before it reports its end, also one that failed or was
+        // canceled. Refresh the state list through the workspace query even when this is the last
+        // run poll.
+        void queryClient.invalidateQueries({ queryKey: workspaceDetailKey, exact: true });
         // A filtered list may gain or lose the run that just came to rest, after its last poll.
         void queryClient.invalidateQueries({ queryKey: ['workspace-runs', workspace.id] });
       }
@@ -701,8 +698,8 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
 
     try {
       setDeletingResource(true);
-      await stateVersionsApi.removeResource(workspace.id, resourceToDelete);
-      toast.success(`Resource ${resourceToDelete} removed from state`);
+      await stateVersionsApi.removeResource(workspace.id, resourceToDelete.address, resourceToDelete.stateVersionId);
+      toast.success(`Resource ${resourceToDelete.address} removed from state`);
       setDeleteResourceDialogOpen(false);
       setResourceToDelete(null);
       // Reload data to refresh the resources view
@@ -710,6 +707,11 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : 'Failed to remove resource from state';
       toast.error(errorMessage);
+      if (err instanceof Error && 'status' in err && err.status === 409) {
+        setDeleteResourceDialogOpen(false);
+        setResourceToDelete(null);
+        void refetchData();
+      }
     } finally {
       setDeletingResource(false);
     }
@@ -918,6 +920,9 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
       </div>
     );
   }
+
+  const mayStartRun = workspace.permissions?.['can-queue-run'] !== false;
+  const startRunRefusal = 'Starting a run requires Plan permission on this workspace.';
 
   return (
     <Page>
@@ -1154,15 +1159,20 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
           </>
         }
         action={
-          <GradientButton
-            ramp="app"
-            className="w-auto px-4 py-2"
-            onClick={() => { setCreateRunDialogOpen(true); }}
-            disabled={workspace.permissions?.['can-queue-run'] === false}
-          >
-            <Plus className="mr-2 h-4 w-4" />
-            New run
-          </GradientButton>
+          // The title sits on the span because a disabled button takes no pointer events.
+          <span title={mayStartRun ? undefined : startRunRefusal}>
+            <GradientButton
+              ramp="app"
+              className="w-auto px-4 py-2"
+              disabled={!mayStartRun}
+              aria-describedby={mayStartRun ? undefined : 'start-run-refusal'}
+              onClick={() => { setCreateRunDialogOpen(true); }}
+            >
+              <Plus className="mr-2 h-4 w-4" />
+              New run
+            </GradientButton>
+            {!mayStartRun && <span id="start-run-refusal" className="sr-only">{startRunRefusal}</span>}
+          </span>
         }
       />
       <RepositoryStatusNotice
@@ -1397,11 +1407,11 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
                                   </td>
                                   <td className="px-4 py-3 text-right">
                                     <Button
-                                      variant="ghost"
-                                      size="icon"
+                                      variant="ghost" size="icon"
+                                      disabled={!resource.stateVersionId}
                                       aria-label={`Remove ${resource.address} from state`}
                                       onClick={() => {
-                                        setResourceToDelete(resource.address);
+                                        setResourceToDelete({ address: resource.address, stateVersionId: resource.stateVersionId ?? '' });
                                         setDeleteResourceDialogOpen(true);
                                       }}
                                       className={dangerGhostIcon}
@@ -2189,7 +2199,7 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
 
         {/* Notifications Tab */}
         <TabsContent value="notifications" className="space-y-6 mt-6">
-          {workspace.id && <WorkspaceNotifications scope="workspaces" id={workspace.id} />}
+          {workspace.id && <WorkspaceNotifications scope="workspaces" id={workspace.id} canManage={workspace.permissions?.['can-update'] !== false} />}
         </TabsContent>
 
         {/* Change Requests Tab */}
@@ -2441,10 +2451,10 @@ function WorkspacePage({ orgName, workspaceName }: { orgName?: string; workspace
           <DialogHeader>
             <DialogTitle>Remove Resource from State</DialogTitle>
             <DialogDescription>
-              Are you sure you want to remove <span className="font-mono font-semibold">{resourceToDelete}</span> from Terraform state?
+              Are you sure you want to remove <span className="font-mono font-semibold">{resourceToDelete?.address}</span> from Terraform state?
               <br />
               <br />
-              <strong>Warning:</strong> This action is equivalent to <code className="text-xs bg-muted px-1 py-0.5 rounded-sm">terraform state rm {resourceToDelete}</code>.
+              <strong>Warning:</strong> This action is equivalent to <code className="text-xs bg-muted px-1 py-0.5 rounded-sm">terraform state rm {resourceToDelete?.address}</code>.
               The resource will be removed from state but will NOT be destroyed in the actual infrastructure.
               <br />
               <br />

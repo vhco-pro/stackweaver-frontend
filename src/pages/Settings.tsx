@@ -15,11 +15,11 @@ import { cn } from '@/lib/utils';
 import { usageSummaryQuery } from '@/lib/usageQueries';
 import { storageQuery } from '@/lib/storageQueries';
 import { useAuth } from '@/contexts/AuthContext';
-import { agentPoolsApi, organizationMembershipsApi } from '@/api/client';
+import { agentPoolsApi } from '@/api/client';
 
 interface SettingsSection {
   /** A stable identifier for the cards whose access is checked: never the display title. */
-  key?: 'users-teams' | 'agent-pools' | 'launchers' | 'change-requests' | 'run-tasks' | 'git-credentials' | 'credential-types' | 'usage' | 'storage';
+  key?: 'agent-pools' | 'launchers' | 'change-requests' | 'run-tasks' | 'git-credentials' | 'credential-types' | 'usage' | 'storage';
   title: string;
   description: string;
   icon: LucideIcon;
@@ -126,7 +126,6 @@ const orgSettingsSections: SettingsSection[] = [
     path: '/app/:orgName/settings/usage',
   },
   {
-    key: 'users-teams',
     title: 'Users & Teams',
     description: 'Manage organization members and teams',
     icon: Users,
@@ -309,22 +308,6 @@ export default function Settings() {
   const { isSiteAdmin } = usePlatformAdmin();
   const showPlatformSettings = !isOrgSettings && isSiteAdmin;
 
-  // Check permissions via React Query
-  const { data: hasManageMembershipAccess = null } = useQuery<boolean | null>({
-    queryKey: ['perm-membership', orgName, session?.user?.email],
-    queryFn: async () => {
-      try {
-        await organizationMembershipsApi.list(orgName!);
-        return true;
-      } catch (err: unknown) {
-        const s = (err as Error & { status?: number })?.status;
-        return s === 403 ? false : null;
-      }
-    },
-    enabled: isOrgSettings && !!orgName && !!session?.user?.email,
-    retry: false,
-  });
-
   const { data: hasManageAgentPoolsAccess = null } = useQuery<boolean | null>({
     queryKey: ['perm-agent-pools', orgName, session?.user?.email],
     queryFn: async () => {
@@ -345,7 +328,6 @@ export default function Settings() {
     ? orgSettingsSections
         .filter((section: SettingsSection) => {
           switch (section.key) {
-            case 'users-teams': return hasManageMembershipAccess !== false;
             case 'agent-pools':
             case 'launchers': return hasManageAgentPoolsAccess !== false;
             case 'change-requests': return canManageWorkspaces;

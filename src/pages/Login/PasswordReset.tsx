@@ -83,15 +83,14 @@ export default function PasswordReset() {
             <ReturnCodePanel code={resetCode} label="reset code" />
           ) : (
             <p className="text-sm text-muted-foreground text-center">
-              If an account exists for that email, a reset code has been sent.
+              If an account exists for that email, we sent it a message. Open the link in the email to set a new password.
             </p>
           )}
-          {userId && (
+          {userId && resetCode && (
             <Button
               className="w-full"
               onClick={() => {
-                const params = new URLSearchParams({ authRequest: authRequestId, userId });
-                if (resetCode) params.set('code', resetCode);
+                const params = new URLSearchParams({ authRequest: authRequestId, userId, code: resetCode });
                 void navigate(`/login/password/set?${params.toString()}`);
               }}
             >

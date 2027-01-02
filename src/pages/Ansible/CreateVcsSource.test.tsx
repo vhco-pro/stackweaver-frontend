@@ -16,17 +16,71 @@ vi.mock('@/api/client', () => ({
   vcsConnectionsApi: { list: vi.fn(), listAllRepositories: vi.fn(), listBranches: vi.fn(), listInventoryFiles: vi.fn() },
 }));
 vi.mock('@/api/ansible', () => ({
-  ansibleInventoriesApi: { list: vi.fn() },
-  ansiblePlaybooksApi: { listByOrganization: vi.fn(), listVcsFiles: vi.fn() },
+  ansibleInventoriesApi: { list: vi.fn(), delete: vi.fn() },
+  ansiblePlaybooksApi: { listByOrganization: vi.fn(), listVcsFiles: vi.fn(), delete: vi.fn() },
 }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ currentOrg: { name: 'acme' } }) }));
-vi.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ canManageInventories: true, canManagePlaybooks: true }) }));
+const permissions = vi.hoisted(() => vi.fn(() => ({
+  canManageAnsible: true, canManageInventories: true, canManagePlaybooks: true,
+})));
+vi.mock('@/hooks/usePermissions', () => ({ usePermissions: permissions }));
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture = () => false;
   Element.prototype.setPointerCapture = () => undefined;
   Element.prototype.releasePointerCapture = () => undefined;
   Element.prototype.scrollIntoView = () => undefined;
+});
+
+it.each([
+  { Page: Playbooks, empty: 'No playbooks found', buttons: ['New Playbook', 'Import from repository'], playbooks: true },
+  { Page: Inventories, empty: 'No inventories found', buttons: ['New Inventory'], playbooks: false },
+])('requires organization management for creation on $empty', async ({ Page, empty, buttons, playbooks }) => {
+  vi.mocked(ansibleInventoriesApi.list).mockResolvedValue({ data: [] });
+  vi.mocked(ansiblePlaybooksApi.listByOrganization).mockResolvedValue({ data: [] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // Keep the grant in effect through the rerender when the list loads.
+  permissions.mockReturnValue({ canManageAnsible: false, canManagePlaybooks: playbooks, canManageInventories: !playbooks });
+  try {
+    render(<QueryClientProvider client={client}><MemoryRouter><Page /></MemoryRouter></QueryClientProvider>);
+    await screen.findByText(empty);
+    for (const name of buttons) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
+  } finally {
+    permissions.mockReturnValue({ canManageAnsible: true, canManagePlaybooks: true, canManageInventories: true });
+  }
+});
+
+it.each([
+  { Page: Playbooks, resource: 'Playbook', playbooks: true },
+  { Page: Inventories, resource: 'Inventory', playbooks: false },
+])('explains the $resource deletion conflict with only the resource grant', async ({ Page, resource, playbooks }) => {
+  const name = resource.toLowerCase();
+  const detail = `${playbooks ? 'Cannot' : 'cannot'} delete ${name}: it is referenced by 1 job template(s). Remove the ${name} from those resources first`;
+  const deletion = playbooks ? ansiblePlaybooksApi.delete : ansibleInventoriesApi.delete;
+  vi.mocked(ansiblePlaybooksApi.listByOrganization).mockResolvedValue({
+    data: playbooks ? [{ id: 'resource-1', type: 'ansible-playbooks', attributes: { name: 'Site' } }] : [],
+  });
+  vi.mocked(ansibleInventoriesApi.list).mockResolvedValue({
+    data: playbooks ? [] : [{ id: 'resource-1', type: 'ansible-inventories', attributes: { name: 'Site', 'inventory-type': 'static' } }],
+  });
+  vi.mocked(deletion).mockRejectedValueOnce(Object.assign(new Error(detail), { status: 409 }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const user = userEvent.setup();
+  permissions.mockReturnValue({ canManageAnsible: false, canManagePlaybooks: playbooks, canManageInventories: !playbooks });
+  try {
+    render(<QueryClientProvider client={client}><MemoryRouter><Page /></MemoryRouter></QueryClientProvider>);
+    await user.click(await screen.findByRole('button', { name: `${resource} actions` }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete' }));
+    const dialog = within(await screen.findByRole('dialog', { name: `${resource} Is Still in Use` }));
+    expect(deletion).toHaveBeenCalledWith('resource-1', { force: false });
+    expect(dialog.getByText(detail)).toBeVisible();
+    expect(dialog.queryByRole('button', { name: 'Force Delete Everything' })).not.toBeInTheDocument();
+  } finally {
+    permissions.mockReturnValue({ canManageAnsible: true, canManagePlaybooks: true, canManageInventories: true });
+  }
 });
 
 it.each([

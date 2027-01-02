@@ -192,3 +192,20 @@ it('reports rejected rows after leaving the page without exposing their values',
   expect(toast.error).toHaveBeenCalledExactlyOnceWith('Could not import 1 variable into the set A you left');
   expect(toast.success).not.toHaveBeenCalled();
 });
+
+it('imports nothing while two selected rows share a key after a rename', async () => {
+  const user = userEvent.setup();
+  const write = vi.fn<(target: string, variable: ImportedVariable) => Promise<void>>(() => Promise.resolve());
+  render(<Page write={write} />);
+  openFor('A');
+  fireEvent.change(source(), { target: { value: 'ONE=1\nTWO=2' } });
+  fireEvent.change(screen.getByDisplayValue('TWO'), { target: { value: 'ONE ' } });
+  expect(screen.getAllByText('Repeated key')).toHaveLength(2);
+  expect(screen.getByRole('button', { name: 'Import 2 variables' })).toBeDisabled();
+
+  await user.click(screen.getAllByRole('checkbox', { name: /^Import ONE/ })[0]);
+  expect(screen.queryByText('Repeated key')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Import 1 variable' }));
+  expect(await screen.findByText('1 created')).toBeInTheDocument();
+  expect(write).toHaveBeenCalledExactlyOnceWith('A', { key: 'ONE', value: '2', category: 'env', sensitive: false });
+});

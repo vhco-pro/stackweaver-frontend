@@ -6,7 +6,7 @@
 // on the page and the Add a launcher dialog (one-launcher spec, B4, B5, AC26, AC29).
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -17,6 +17,7 @@ import Runners from './Runners';
 vi.mock('@/api/client', () => ({
   runnersApi: {
     list: vi.fn(),
+    get: vi.fn(),
     getStats: vi.fn(),
     update: vi.fn(),
     delete: vi.fn(),
@@ -56,9 +57,9 @@ function renderPage() {
 describe('Runners bulk operations', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(runnersApi.list).mockResolvedValue({
-      data: [runner('r1', 'alpha', ['gpu']), runner('r2', 'beta'), runner('r3', 'gamma')],
-    } as never);
+    const launchers = [runner('r1', 'alpha', ['gpu']), runner('r2', 'beta'), runner('r3', 'gamma')];
+    vi.mocked(runnersApi.list).mockResolvedValue({ data: launchers } as never);
+    vi.mocked(runnersApi.get).mockImplementation((id) => Promise.resolve(launchers.find((r) => r.id === id)!));
     vi.mocked(runnersApi.getStats).mockResolvedValue({ total: 3, online: 0, offline: 3 });
     vi.mocked(agentPoolsApi.list).mockResolvedValue({ data: [] } as never);
     vi.mocked(runnersApi.delete).mockResolvedValue(undefined);
@@ -133,6 +134,83 @@ describe('Runners bulk operations', () => {
     // alpha already has "gpu", so only beta is patched, keeping its other labels.
     expect(runnersApi.update).toHaveBeenCalledTimes(1);
     expect(runnersApi.update).toHaveBeenCalledWith('r2', { labels: ['gpu'] });
+  });
+
+  it('checks a launcher whose listed labels are out of date before it says nothing changed', async () => {
+    vi.mocked(runnersApi.get).mockImplementation((id) => Promise.resolve(runner(id, id, id === 'r2' ? ['gpu'] : [])));
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('alpha');
+    await user.click(screen.getByRole('checkbox', { name: 'Select launcher alpha' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Select launcher beta' }));
+    await user.click(screen.getByRole('button', { name: /add label/i }));
+    await user.type(screen.getByLabelText('Label'), 'gpu');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /add label/i }));
+
+    await waitFor(() => { expect(toast.success).toHaveBeenCalledWith('Added "gpu" to 1 launcher'); });
+    expect(vi.mocked(runnersApi.update).mock.calls).toEqual([['r1', { labels: ['gpu'] }]]);
+
+    vi.mocked(runnersApi.get).mockImplementation((id) => Promise.resolve(runner(id, id, ['gpu'])));
+    await user.click(screen.getByRole('button', { name: /add label/i }));
+    await user.type(screen.getByLabelText('Label'), 'gpu');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /add label/i }));
+    await waitFor(() => { expect(toast.success).toHaveBeenCalledWith('Every selected launcher already has "gpu"'); });
+    expect(runnersApi.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('lists the launchers while their counts and the pools are still loading', async () => {
+    vi.mocked(runnersApi.getStats).mockReturnValue(new Promise(() => {}));
+    vi.mocked(agentPoolsApi.list).mockReturnValue(new Promise(() => {}));
+    renderPage();
+    expect(await screen.findByText('alpha')).toBeInTheDocument();
+  });
+
+  it('keeps a label somebody else added since the page loaded', async () => {
+    vi.mocked(runnersApi.get).mockImplementation((id) => Promise.resolve(runner(id, id, id === 'r1' ? ['gpu', 'theirs'] : ['gpu'])));
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('alpha');
+    await user.click(screen.getByRole('checkbox', { name: 'Select all launchers' }));
+    await user.click(screen.getByRole('button', { name: /add label/i }));
+    await user.type(screen.getByLabelText('Label'), 'edge');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /add label/i }));
+
+    expect(runnersApi.update).toHaveBeenCalledWith('r1', { labels: ['gpu', 'theirs', 'edge'] });
+    expect(runnersApi.update).toHaveBeenCalledWith('r2', { labels: ['gpu', 'edge'] });
+  });
+
+  it('keeps a label somebody else added while the edit dialog was open', async () => {
+    vi.mocked(runnersApi.get).mockResolvedValue(runner('r1', 'alpha', ['gpu', 'theirs']));
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('alpha');
+    await user.click(screen.getAllByRole('button', { name: 'Edit' })[0]);
+    const dialog = within(screen.getByRole('dialog', { name: 'Edit launcher' }));
+    await user.type(dialog.getByPlaceholderText(/label/i), 'edge{Enter}');
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+
+    expect(runnersApi.update).toHaveBeenCalledWith('r1', { labels: ['gpu', 'theirs', 'edge'] });
+  });
+
+  it('lists the launchers when their counts or the pools cannot be read', async () => {
+    vi.mocked(runnersApi.getStats).mockRejectedValue(new Error('unavailable'));
+    vi.mocked(agentPoolsApi.list).mockRejectedValue(new Error('unavailable'));
+    const user = userEvent.setup();
+    renderPage();
+    expect(await screen.findByText('alpha')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Add a launcher/ }));
+    expect(screen.getByText('The agent pools could not be loaded.')).toBeInTheDocument();
+    expect(screen.queryByText(/No pools found/)).not.toBeInTheDocument();
+  });
+
+  it('says that the list failed to load, and loads it again', async () => {
+    vi.mocked(runnersApi.list).mockRejectedValueOnce(new Error('unavailable'));
+    const user = userEvent.setup();
+    renderPage();
+    expect(await screen.findByRole('alert')).toHaveTextContent('The launchers could not be loaded.');
+    expect(screen.queryByText('No launchers registered yet')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('alpha')).toBeInTheDocument();
   });
 
   it('leaves stored labels alone when the operator edits only the description', async () => {

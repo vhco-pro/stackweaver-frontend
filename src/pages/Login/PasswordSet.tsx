@@ -66,7 +66,9 @@ export default function PasswordSet() {
         newPassword: { password, changeRequired: false },
         verificationCode: code || undefined,
       });
-      void navigate(`/login/loginname?authRequest=${authRequestId}`);
+      // An emailed link carries no sign-in to go on with, and a password entered without one gives
+      // the browser no session, so that case starts a fresh one.
+      void navigate(authRequestId ? `/login/loginname?authRequest=${authRequestId}` : '/auth/login');
     } catch (err: unknown) {
       setError(toFriendlyError(err, 'Failed to set password'));
     } finally {

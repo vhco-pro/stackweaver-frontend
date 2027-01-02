@@ -102,7 +102,7 @@ import {
   Ban,
 } from 'lucide-react';
 import { vcsConnectionsApi, azureOIDCConfigApi, type VCSConnection, type AzureOIDCConfiguration } from '@/api/client';
-import { effectivePermissionsQuery } from '@/hooks/usePermissions';
+import { effectivePermissionsQuery, usePermissions } from '@/hooks/usePermissions';
 import { InventorySyncsCard } from '@/components/ansible/InventorySyncsCard';
 import { LevelVariables } from '@/components/ansible/LevelVariables';
 import { CREDENTIAL_OR_BINDING, InventoryCredentialField } from '@/components/ansible/InventoryCredentialField';
@@ -282,6 +282,7 @@ export default function InventoryDetail() {
 }
 
 function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId?: string }) {
+  const { canManageAnsible } = usePermissions(orgName);
   const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
 
@@ -717,7 +718,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
     setEditForm(form);
     setOpenedForm(form);
     setInlineDescription(inventory.description || '');
-    if (inventory.type !== 'static' && searchParams.get('tab') === 'syncs') {
+    if (searchParams.get('tab') === 'syncs') {
       setActiveTab('syncs'); // a job links to the sync history that explains it
     } else if (inventory.type === 'dynamic') {
       setActiveTab('sources');
@@ -1829,7 +1830,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                     )}
                   </DialogDescription>
                 </DialogHeader>
-                {forceDeleteDetail ? (
+                {forceDeleteDetail && canManageAnsible && (
                   <div className="rounded-md border border-red-500/20 bg-red-500/5 p-3 text-sm text-muted-foreground">
                     Force delete removes the inventory <span className="font-medium text-foreground">and everything built on it</span>:
                     its job templates (with their jobs, schedules, and notification attachments),
@@ -1837,7 +1838,8 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                     run those templates. Constructed inventories using it as an input lose that
                     input. This cannot be undone.
                   </div>
-                ) : (
+                )}
+                {!forceDeleteDetail && (
                   <div className="grid gap-4 py-4">
                     <div className="grid gap-2">
                       <Label htmlFor="confirm-name">Inventory Name</Label>
@@ -1864,7 +1866,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                   >
                     Cancel
                   </Button>
-                  {forceDeleteDetail ? (
+                  {forceDeleteDetail && canManageAnsible && (
                     <Button
                       variant="destructive"
                       onClick={() => { void handleDelete(true); }}
@@ -1873,7 +1875,8 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                       {deleting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                       Force Delete Everything
                     </Button>
-                  ) : (
+                  )}
+                  {!forceDeleteDetail && (
                     <Button
                       variant="destructive"
                       onClick={() => { void handleDelete(); }}
@@ -2044,7 +2047,7 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
               Sources
             </SectionSelectorTrigger>
           )}
-          {inventory.type !== 'static' && (
+          {(inventory.type !== 'static' || searchParams.get('tab') === 'syncs') && (
             <SectionSelectorTrigger value="syncs" icon={<RefreshCw className="h-4 w-4 text-amber-500" />}>
               Syncs
             </SectionSelectorTrigger>
@@ -2839,8 +2842,8 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
           </TabsContent>
         )}
 
-        {/* Syncs Tab (sync run history - VCS and dynamic inventories) */}
-        {inventory.type !== 'static' && (
+        {/* Syncs Tab (sync run history). A static inventory has it when a link opens it, for a source added through the API. */}
+        {(inventory.type !== 'static' || searchParams.get('tab') === 'syncs') && (
           <TabsContent value="syncs" className="space-y-4">
             {/* Stderr warnings from the latest successful sync(s) */}
             {inventory.type === 'vcs' && inventory.last_sync_status === 'successful' && inventory.last_sync_log && (
@@ -3198,12 +3201,14 @@ function InventoryPage({ orgName, inventoryId }: { orgName?: string; inventoryId
                               <Edit className="h-4 w-4 mr-2" />
                               Edit
                             </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={() => { void navigate(`/app/${orgName}/ansible/schedules/new?type=inventory_source&target=${source.id}`); }}
-                            >
-                              <CalendarClock className="h-4 w-4 mr-2" />
-                              Schedule syncs
-                            </DropdownMenuItem>
+                            {canManageAnsible && (
+                              <DropdownMenuItem
+                                onClick={() => { void navigate(`/app/${orgName}/ansible/schedules/new?type=inventory_source&target=${source.id}`); }}
+                              >
+                                <CalendarClock className="h-4 w-4 mr-2" />
+                                Schedule syncs
+                              </DropdownMenuItem>
+                            )}
                             <DropdownMenuItem
                               className="text-destructive"
                               onClick={() => { void handleDeleteSource(source.id); }}

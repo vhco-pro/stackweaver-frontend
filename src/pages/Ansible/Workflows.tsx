@@ -1,6 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { fetchAllPages } from '@/lib/pagination';
+import { apiErrorDetail } from '@/lib/apiError';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -231,7 +232,7 @@ export default function Workflows() {
       void navigate(`/app/${selectedOrg}/ansible/workflows/${res.data.id}`);
     } catch (err) {
       console.error('Failed to create workflow:', err);
-      toast.error('Failed to create workflow template');
+      toast.error(apiErrorDetail(err, 'Could not create workflow template'));
     } finally {
       setCreating(false);
     }

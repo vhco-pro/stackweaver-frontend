@@ -13,6 +13,7 @@ import UsersSettings from './Users';
 
 vi.mock('@/api/client', () => ({
   organizationMembershipsApi: { list: vi.fn(), create: vi.fn(), delete: vi.fn() },
+  permissionsApi: { getEffective: vi.fn().mockResolvedValue({ 'org:manage-membership': true }) },
   teamsApi: {
     list: vi.fn(),
     listMembers: vi.fn(),
@@ -27,7 +28,10 @@ vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 type Membership = Awaited<ReturnType<typeof organizationMembershipsApi.list>>['data'][number];
 const membership = (id: string) =>
   ({ id, role: 'member', user: { id, email: `${id}@example.com`, name: id } }) as unknown as Membership;
-const team = (id: string) => ({ id, name: id, visibility: 'organization', 'users-count': 1 }) as unknown as Team;
+const team = (id: string) => ({
+  id, name: id, visibility: 'organization', 'users-count': 1,
+  permissions: { 'can-update-membership': true },
+}) as unknown as Team;
 
 async function openTeams() {
   const user = userEvent.setup();
@@ -71,6 +75,29 @@ describe('Users: the team members dialog', () => {
     expect(beta.queryByText('Current Member')).not.toBeInTheDocument();
     expect(beta.queryByRole('checkbox')).not.toBeInTheDocument();
     expect(beta.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
+  });
+
+  it('lists a member who joined the organization after the page was opened', async () => {
+    const user = await openTeams();
+    await waitFor(() => { expect(organizationMembershipsApi.list).toHaveBeenCalled(); });
+    const all = ['ann', 'bob', 'dana'].map(membership);
+    vi.mocked(organizationMembershipsApi.list).mockResolvedValue({ data: all, meta: undefined });
+    vi.mocked(teamsApi.listMembers).mockResolvedValue({ data: [membership('dana')], withoutMembership: [] });
+
+    const dialog = await openMembers(user, 'alpha');
+    expect(await dialog.findByRole('checkbox', { name: 'Select dana@example.com' })).toBeChecked();
+  });
+
+  it('tells a pending invitation from the signed-in account with the same address', async () => {
+    const sam = membership('sam');
+    const invited = { ...sam, id: 'sam-invited', status: 'invited' as const };
+    vi.mocked(organizationMembershipsApi.list).mockResolvedValue({ data: [{ ...sam, status: 'active' }, invited], meta: undefined });
+    vi.mocked(teamsApi.listMembers).mockResolvedValue({ data: [], withoutMembership: [] });
+    const dialog = await openMembers(await openTeams(), 'alpha');
+
+    expect(await dialog.findByRole('checkbox', { name: 'Select sam@example.com' })).toBeInTheDocument();
+    expect(dialog.getByRole('checkbox', { name: 'Select the pending invitation of sam@example.com' })).toBeInTheDocument();
+    expect(dialog.getByText('sam • pending invitation')).toBeInTheDocument();
   });
 
   describe('with a member who has no organization membership', () => {

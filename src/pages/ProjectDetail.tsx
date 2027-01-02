@@ -29,6 +29,7 @@ import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Skeleton } from '@/components/ui/skeleton';
 import { CreateWorkspaceDialog } from '@/components/workspace/CreateWorkspaceDialog';
+import { usePermissions } from '@/hooks/usePermissions';
 import { EditProjectDialog } from '@/components/project/EditProjectDialog';
 import { ProjectTags } from '@/components/project/ProjectTags';
 import { WorkspaceNotifications } from '@/components/workspace/WorkspaceNotifications';
@@ -97,6 +98,8 @@ function ProjectPage({ orgName, projectName, projectId }: { orgName?: string; pr
     },
     enabled: !!orgName && !!(projectId || projectName),
   });
+
+  const { permissions, canManageProjects } = usePermissions(orgName);
 
   const project = projectData?.project ?? null;
   const inventories = projectData?.inventories ?? [];
@@ -250,7 +253,7 @@ function ProjectPage({ orgName, projectName, projectId }: { orgName?: string; pr
 
       {/* Tags */}
       {project.id && orgName && <ProjectTags projectId={project.id} orgName={orgName} />}
-      {project.id && <WorkspaceNotifications scope="projects" id={project.id} />}
+      {project.id && <WorkspaceNotifications scope="projects" id={project.id} canManage={!permissions || canManageProjects} />}
       {project.id && orgName && (
         <div id="team-access" ref={teamAccessAnchor} className="scroll-mt-4">
           <TeamAccessSection

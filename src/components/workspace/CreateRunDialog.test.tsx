@@ -283,6 +283,20 @@ describe('CreateRunDialog: allow empty apply (#1076)', () => {
     ]);
   });
 
+  it.each([
+    ['confirms every apply', manual],
+    ['holds destroys for confirmation', { ...autoApply, auto_apply_policy: 'creates-only' as const }],
+  ])('is repeated in the destroy confirmation of a workspace that %s', async (_label, workspace) => {
+    const { user } = setup(workspace);
+    const warning = /still applies without a confirmation and writes a new state version/;
+    await user.click(destroyChoice());
+    expect(dialog().queryByText(warning)).toBeNull();
+    await user.click(dialog().getByRole('button', { name: 'Back' }));
+    await user.click(option());
+    await user.click(destroyChoice());
+    expect(dialog().getByText(warning)).toBeInTheDocument();
+  });
+
   it('is hidden, and never sent, when the API does not honour it', async () => {
     const { user, onCreateRun } = setup(manual, false, false);
 

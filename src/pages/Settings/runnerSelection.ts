@@ -42,6 +42,13 @@ export function withoutLabel(labels: readonly string[], label: string): string[]
   return labels.filter((l) => l !== label);
 }
 
+// editedLabels applies what an edit changed to the labels the launcher has now. A save replaces the
+// whole set, so sending the edited one would drop a label somebody else added meanwhile.
+export function editedLabels(current: readonly string[], original: readonly string[], edited: readonly string[]): string[] {
+  const kept = current.filter((l) => edited.includes(l) || !original.includes(l));
+  return [...kept, ...edited.filter((l) => !original.includes(l) && !kept.includes(l))];
+}
+
 export interface BulkResult {
   succeeded: string[];
   failed: { id: string; error: string }[];

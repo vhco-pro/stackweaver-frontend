@@ -362,3 +362,27 @@ describe('Jobs job type', () => {
     expect(await badgeOf('Ping all')).toBeNull();
   });
 });
+
+it('shows the latest outcome when a job finishes before cancel is confirmed', async () => {
+  const refusal = 'job cannot be canceled in status: successful';
+  let status = 'running';
+  vi.mocked(ansibleJobsApi.listByOrganization).mockImplementation(() =>
+    Promise.resolve({ data: [job('job-1', 'Deploy web', 'pb-1', status)] }));
+  vi.mocked(ansibleJobsApi.cancel).mockRejectedValueOnce(Object.assign(new Error(refusal), { status: 400 }));
+  renderAt('/app/acme/ansible/jobs');
+  const user = userEvent.setup();
+  const row = await screen.findByTestId('recent-job-job-1');
+  await user.click(within(row).getByRole('button', { name: /actions/i }));
+  await user.click(await screen.findByRole('menuitem', { name: 'Cancel' }));
+  const dialog = await screen.findByRole('dialog', { name: 'Cancel Job' });
+
+  status = 'successful';
+  await user.click(within(dialog).getByRole('button', { name: 'Cancel Job' }));
+
+  expect(ansibleJobsApi.cancel).toHaveBeenCalledWith('job-1');
+  await waitFor(() => {
+    expect(toast.error).toHaveBeenCalledWith(refusal);
+    expect(screen.queryByRole('dialog', { name: 'Cancel Job' })).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('recent-job-job-1')).getByText(/^successful$/i)).toBeVisible();
+  });
+});

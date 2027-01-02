@@ -4,11 +4,12 @@
 // and a runner whose drain was requested shows the draining badge with the action disabled.
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { runnersApi, type Runner } from '@/api/client';
+import { toast } from '@/lib/toast';
 import RunnerDetail from './RunnerDetail';
 
 vi.mock('@/api/client', () => ({
@@ -150,6 +151,22 @@ describe('RunnerDetail edit form', () => {
 
     expect(runnersApi.update).toHaveBeenCalledWith('runner-1', { description: 'Edge workloads' });
   });
+
+  it('keeps a label somebody else added while the dialog was open', async () => {
+    vi.mocked(runnersApi.get)
+      .mockResolvedValueOnce(runner({ labels: ['edge'] }))
+      .mockResolvedValue(runner({ labels: ['edge', 'theirs'] }));
+    vi.mocked(runnersApi.update).mockResolvedValue(runner({}));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Edit' }));
+    const dialog = within(screen.getByRole('dialog', { name: 'Edit launcher' }));
+    await user.clear(dialog.getByLabelText('Labels'));
+    await user.type(dialog.getByLabelText('Labels'), 'mine');
+    await user.click(dialog.getByRole('button', { name: 'Save' }));
+
+    expect(runnersApi.update).toHaveBeenCalledWith('runner-1', { labels: ['theirs', 'mine'] });
+  });
 });
 
 describe('RunnerDetail drain', () => {
@@ -228,4 +245,33 @@ describe('RunnerDetail standard names', () => {
     expect(await screen.findByText('Launcher not found')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Back to Launchers' })).toBeInTheDocument();
   });
+});
+
+it('shows how to drain a busy launcher when deletion is refused', async () => {
+  const refusal = 'The launcher is running work. Drain it, or wait until its runs, jobs and syncs have finished, then delete it.';
+  vi.mocked(runnersApi.get).mockResolvedValue(runner({ runner_type: 'ansible', current_jobs: 1, status: 'busy' }));
+  vi.mocked(runnersApi.delete).mockRejectedValueOnce(Object.assign(new Error(refusal), { status: 409 }));
+  renderPage();
+  const user = userEvent.setup();
+
+  await user.click(await screen.findByRole('button', { name: /^delete$/i }));
+  const dialog = await screen.findByRole('dialog', { name: 'Delete launcher' });
+  await user.click(within(dialog).getByRole('button', { name: /^delete$/i }));
+
+  expect(runnersApi.delete).toHaveBeenCalledWith('runner-1');
+  await waitFor(() => { expect(toast.error).toHaveBeenCalledWith(refusal); });
+  expect(screen.getByRole('button', { name: /^drain$/i })).toBeVisible();
+});
+
+it('shows the API reason when the launcher disappears while editing', async () => {
+  vi.mocked(runnersApi.get).mockResolvedValue(runner());
+  vi.mocked(runnersApi.update).mockRejectedValueOnce(Object.assign(new Error('Launcher not found'), { status: 404 }));
+  renderPage();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole('button', { name: 'Edit' }));
+  const edit = within(screen.getByRole('dialog', { name: 'Edit launcher' }));
+  await user.type(edit.getByLabelText('Description'), 'New description');
+  await user.click(edit.getByRole('button', { name: 'Save' }));
+  await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('Launcher not found'); });
+  expect(edit.getByLabelText('Description')).toHaveValue('New description');
 });

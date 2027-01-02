@@ -9,7 +9,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { ReactNode } from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { changePassword } from '@/api/auth-client';
 import PasswordSet from './PasswordSet';
 
@@ -22,6 +22,11 @@ vi.mock('./LoginLayout', () => ({
     <div><h1>{title}</h1>{children}</div>
   ),
 }));
+
+function Where() {
+  const { pathname, search } = useLocation();
+  return <p data-testid="where">{pathname + search}</p>;
+}
 
 describe('PasswordSet', () => {
   beforeEach(() => {
@@ -57,5 +62,24 @@ describe('PasswordSet', () => {
       newPassword: { password: 'hunter2hunter2', changeRequired: false },
       verificationCode: 'c1',
     });
+  });
+
+  it.each([
+    ['the sign-in it came from', '&authRequest=req', '/login/loginname?authRequest=req'],
+    ['a fresh sign-in from an emailed link', '', '/auth/login'],
+  ])('continues with %s', async (_name, query, want) => {
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter initialEntries={[`/login/password/set?userId=u1&code=c1${query}`]}>
+        <Routes>
+          <Route path="/login/password/set" element={<PasswordSet />} />
+          <Route path="*" element={<Where />} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await user.type(screen.getByLabelText('New password'), 'hunter2hunter2');
+    await user.type(screen.getByLabelText('Confirm password'), 'hunter2hunter2');
+    await user.click(screen.getByRole('button', { name: /save password/i }));
+    expect(await screen.findByTestId('where')).toHaveTextContent(want);
   });
 });

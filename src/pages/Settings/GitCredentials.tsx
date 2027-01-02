@@ -165,7 +165,7 @@ function GrantPicker({ label, hint, choices, selected, onChange, emptyMessage, d
             )}
           </PickerBox>
         </DropdownMenuTrigger>
-        <DropdownMenuContent aria-labelledby={`${id}-label`} emptyMessage={emptyMessage} className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
+        <DropdownMenuContent aria-labelledby={`${id}-label`} emptyMessage={emptyMessage} className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[min(300px,var(--radix-dropdown-menu-content-available-height))]">
           {choices.map(choice => (
             <DropdownMenuCheckboxItem
               key={choice.id}

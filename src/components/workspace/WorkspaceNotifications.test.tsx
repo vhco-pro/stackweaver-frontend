@@ -264,3 +264,17 @@ it('waits for the saved delivery state before letting the user toggle it again',
   await screen.findByRole('button', { name: 'Disable' });
   expect(writes).toEqual([false, true]);
 });
+
+it('lists the notifications without controls for a reader', async () => {
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(Response.json({ data: [{
+    id: 'nc-1', type: 'notification-configurations',
+    attributes: { name: 'Ops', enabled: true, 'destination-type': 'slack', url: 'https://hooks.example.com', triggers: [] },
+  }] }))));
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <WorkspaceNotifications scope="teams" id="team-1" canManage={false} />
+    </QueryClientProvider>,
+  );
+  expect(await screen.findByText('Ops')).toBeInTheDocument();
+  expect(screen.queryByRole('button')).not.toBeInTheDocument();
+});

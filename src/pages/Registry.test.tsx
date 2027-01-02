@@ -3,12 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, Outlet, RouterProvider, useLocation, useNavigate } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { organizationsApi, registryApi, type Module, type Organization } from '@/api/client';
+import { organizationsApi, registryApi, type Module, type Organization, type Provider } from '@/api/client';
 import Registry from './Registry';
+import ProviderList from './Registry/ProviderList';
 
 vi.mock('@/api/client', () => ({
   organizationsApi: { list: vi.fn() },
-  registryApi: { modules: { list: vi.fn() } },
+  registryApi: { modules: { list: vi.fn() }, providers: { list: vi.fn() } },
 }));
 
 // Keep the test at the page boundary: opening the real publishing dialog would
@@ -58,6 +59,7 @@ function renderRegistry(client: QueryClient, initialEntries = ['/registry']) {
       { path: '/before', element: <p>Before Registry</p> },
       { path: '/registry', element: <Registry /> },
       { path: '/app/:orgName/registry', element: <Registry /> },
+      { path: '/app/:orgName/registry/providers', element: <ProviderList /> },
     ],
   }], { initialEntries, initialIndex: initialEntries.length - 1 });
   render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>);
@@ -114,6 +116,19 @@ describe('Registry organization cache', () => {
     expect(screen.getByRole('heading', { name: 'alpha-module' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add New Module' }));
     expect(screen.getByRole('dialog', { name: 'Create module' })).toHaveTextContent('Create for alpha');
+  });
+
+  it('carries the search to Providers', async () => {
+    vi.mocked(registryApi.providers.list).mockResolvedValue(
+      ['corp-network', 'corp-storage'].map(name => ({ id: name, name, namespace: 'alpha', registry_name: 'private' })) as Provider[],
+    );
+    renderRegistry(newClient(true), ['/app/alpha/registry']);
+    await screen.findByRole('heading', { name: 'alpha-module' });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Filter providers and modules' }), { target: { value: 'corp-network' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Providers' }));
+    expect(await screen.findByText('corp-network')).toBeInTheDocument();
+    expect(screen.queryByText('corp-storage')).not.toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Search providers' })).toHaveValue('corp-network');
   });
 
   it('uses the URL organization after same-component changes with fresh cached organization results', async () => {

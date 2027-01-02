@@ -160,7 +160,7 @@ export function CreateWorkspaceDialog({
       const [owner, repo] = selectedRepository.split('/');
       if (!owner || repo === undefined) return [];
 
-      const brs = await vcsConnectionsApi.listBranches(vcsConnectionId, owner, repo, undefined, undefined, pickedRepositoryId);
+      const brs = await vcsConnectionsApi.listBranches(vcsConnectionId, owner, repo, pickedRepositoryId);
       return brs || [];
     },
     enabled: !!selectedRepository && repositoriesEnabled,
@@ -445,7 +445,7 @@ export function CreateWorkspaceDialog({
                   <SelectTrigger id="repository">
                     <SelectValue placeholder="Select a repository" />
                   </SelectTrigger>
-                  <SelectContent className="max-h-[300px]">
+                  <SelectContent className="max-h-[min(300px,var(--radix-select-content-available-height,300px))]">
                     <div className="p-2 border-b sticky top-0 bg-background z-10">
                       <Input
                         ref={repositorySearchInputRef}

@@ -64,7 +64,7 @@ export function OrganizationSelector({ className }: OrganizationSelectorProps) {
     return null;
   }
 
-  const { currentOrg, organizations, loading, switchOrganization } = context;
+  const { currentOrg, organizations, loading, switchOrganization, refreshOrganizations } = context;
 
   const handleOrgSelect = (orgName: string) => {
     switchOrganization(orgName);
@@ -97,7 +97,9 @@ export function OrganizationSelector({ className }: OrganizationSelectorProps) {
   }
 
   return (
-    <DropdownMenu>
+    <DropdownMenu onOpenChange={(open) => {
+      if (open) void refreshOrganizations();
+    }}>
       <DropdownMenuTrigger asChild>
         <Button
           variant="outline"

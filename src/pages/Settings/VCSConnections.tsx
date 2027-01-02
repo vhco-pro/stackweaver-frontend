@@ -9,6 +9,7 @@ import { getVcsProviderIcon, getVcsProviderLabel, getVcsManageUrl } from '@/lib/
 import { Button } from '@/components/ui/button';
 import { Surface } from '@/components/ui/surface';
 import { Page, PageDialogContent } from '@/components/layout/Page';
+import { ReadError } from '@/components/layout/ReadError';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
 import { Badge } from '@/components/ui/badge';
@@ -334,6 +335,8 @@ export default function VCSConnections() {
               Loading connections...
             </div>
           </div>
+        ) : loadFailed && connections.length === 0 ? (
+          <ReadError message="Could not load the VCS connections" retry={() => { void refetchConnections(); }} />
         ) : connections.length === 0 ? (
           // The card sits inside the "Connected Providers" box, which already has a border.
           <PageEmptyState

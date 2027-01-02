@@ -8,7 +8,7 @@
 // permission from the account resource alone and never asks /platform/settings.
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -25,9 +25,8 @@ vi.mock('@/api/client', async (importOriginal) => ({
   platformSettingsApi: { get: vi.fn() },
 }));
 
-const { refreshOrganizations } = vi.hoisted(() => ({ refreshOrganizations: vi.fn() }));
 vi.mock('@/contexts/OrganizationContext', () => ({
-  useOrganization: () => ({ refreshOrganizations, switchOrganization: vi.fn() }),
+  useOrganization: () => ({ switchOrganization: vi.fn() }),
 }));
 vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({ session: { user: { id: 'ada' } } }),
@@ -56,9 +55,10 @@ const acme: Organization = { id: 'acme', name: 'acme', created_at: '', updated_a
 let client: QueryClient;
 const welcomeRead = () => client.getQueryData(WELCOME_QUERY_KEY);
 
-function renderPage() {
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function renderPage(cachedOrganizations?: Organization[]) {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } });
   client.setQueryData(WELCOME_QUERY_KEY, { active: true });
+  if (cachedOrganizations) client.setQueryData(['organizations'], cachedOrganizations);
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={['/organizations']}>
@@ -89,6 +89,26 @@ describe('Organizations: creation follows the account permission', () => {
     expect(screen.queryByText('No Organizations Found')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByRole('link', { name: /acme/ })).toBeVisible();
+  });
+
+  it('updates the directory when the switcher refreshes the shared organization list', async () => {
+    vi.mocked(accountApi.details).mockResolvedValue(profile(false));
+    vi.mocked(organizationsApi.list).mockResolvedValue({ data: [acme], total: 1 });
+    renderPage();
+
+    expect(await screen.findByRole('link', { name: /^acme\b/ })).toBeVisible();
+    act(() => { client.setQueryData(['organizations'], [{ ...acme, name: 'renamed-acme' }]); });
+
+    expect(await screen.findByRole('link', { name: /^renamed-acme\b/ })).toHaveAttribute('href', '/app/renamed-acme/workspaces');
+    expect(screen.queryByRole('link', { name: /^acme\b/ })).not.toBeInTheDocument();
+  });
+
+  it('fetches current organizations on entry even when the shared list is fresh', async () => {
+    vi.mocked(accountApi.details).mockResolvedValue(profile(false));
+    vi.mocked(organizationsApi.list).mockResolvedValue({ data: [acme], total: 1 });
+    renderPage([]);
+
+    expect(await screen.findByRole('link', { name: /^acme\b/ })).toBeVisible();
   });
 
   it('hides creation in the empty state and says who creates organizations when it is not allowed', async () => {
@@ -243,7 +263,7 @@ describe('organization invitations', () => {
     expect(within(section).getByText('globex')).toBeInTheDocument();
     await user.click(within(section).getAllByRole('button', { name: 'Accept' })[0]);
     expect(await screen.findByRole('link', { name: /acme/ })).toBeInTheDocument();
-    expect(refreshOrganizations).toHaveBeenCalledOnce();
+    expect(organizationsApi.list).toHaveBeenCalledTimes(2);
     expect(welcomeRead()).toBeUndefined();
     await user.click(within(section).getByRole('button', { name: 'Decline' }));
     await waitFor(() => {
@@ -272,7 +292,7 @@ describe('organization invitations', () => {
       expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/invitation not found/i));
       expect(screen.queryByRole('region', { name: 'Invitations' })).not.toBeInTheDocument();
     });
-    expect(refreshOrganizations).not.toHaveBeenCalled();
+    expect(organizationsApi.list).toHaveBeenCalledTimes(1);
   });
 
   it.each([200, 404])('keeps the existing page when the invitation list returns %s with no invitations', async (status) => {

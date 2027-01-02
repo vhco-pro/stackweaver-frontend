@@ -125,7 +125,7 @@ export default function Playbooks() {
   const selectedOrg = orgName || currentOrg?.name || '';
   const vcsConnectionsHref = useHref(`/app/${selectedOrg}/settings/vcs-connections`);
   const queryClient = useQueryClient();
-  const { canManagePlaybooks } = usePermissions(selectedOrg);
+  const { canManageAnsible, canManagePlaybooks } = usePermissions(selectedOrg);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<PbSortKey>('name');
@@ -229,7 +229,7 @@ export default function Playbooks() {
 
   const { data: branches = [], isLoading: loadingBranches, error: branchesError } = useQuery({
     queryKey: ['pb-create-branches', createForm.vcs_connection_id, createForm.vcs_repository, createForm.vcs_repository_id],
-    queryFn: () => vcsConnectionsApi.listBranches(createForm.vcs_connection_id, pbOwner, pbRepo, undefined, undefined, createForm.vcs_repository_id || undefined),
+    queryFn: () => vcsConnectionsApi.listBranches(createForm.vcs_connection_id, pbOwner, pbRepo, createForm.vcs_repository_id || undefined),
     enabled: createDialogOpen && connectionAvailable && !manualRepository && !!pbOwner && !!pbRepo,
   });
 
@@ -406,7 +406,7 @@ export default function Playbooks() {
         vcs_repository: createForm.vcs_repository,
         vcs_branch: createForm.vcs_branch,
         playbook_path: createForm.playbook_path || 'site.yml',
-        source_mode: createForm.source_mode || 'cached',
+        source_mode: createForm.source_mode,
       });
       const newPlaybook = getAnsiblePlaybookFromJsonApi(response.data);
       queryClient.setQueryData<AnsiblePlaybook[]>(playbooksQueryKey, (old) =>
@@ -491,7 +491,7 @@ export default function Playbooks() {
 
   // Defined once and handed to both the header and the empty-state card: the header does not
   // render it while there is nothing to list, so the action never appears twice.
-  const createAction = canManagePlaybooks ? (
+  const createAction = canManageAnsible ? (
     <GradientButton
       ramp="app"
       onClick={() => setCreateDialogOpen(true)}
@@ -503,7 +503,7 @@ export default function Playbooks() {
   ) : undefined;
   // The second way to add a playbook. It follows the primary action: in the header once
   // something is listed, in the empty-state card while nothing is.
-  const importAction = canManagePlaybooks ? (
+  const importAction = canManageAnsible ? (
     <GradientButton
       ramp="app"
       emphasis="secondary"
@@ -936,7 +936,7 @@ export default function Playbooks() {
                     <SelectTrigger id="playbooks-repository">
                       <SelectValue placeholder="Select a repository" />
                     </SelectTrigger>
-                    <SelectContent className="max-h-[300px]">
+                    <SelectContent className="max-h-[min(300px,var(--radix-select-content-available-height,300px))]">
                       <div className="p-2 border-b sticky top-0 bg-background z-10">
                         <Input
                           ref={repositorySearchInputRef}
@@ -1037,7 +1037,7 @@ export default function Playbooks() {
                     <SelectTrigger id="playbook_path">
                       <SelectValue placeholder="Select a playbook file" />
                     </SelectTrigger>
-                    <SelectContent className="max-h-[300px]">
+                    <SelectContent className="max-h-[min(300px,var(--radix-select-content-available-height,300px))]">
                       <div className="p-2 border-b sticky top-0 bg-background z-10">
                         <Input
                           ref={playbookPathSearchInputRef}
@@ -1128,7 +1128,7 @@ export default function Playbooks() {
               )}
             </DialogDescription>
           </DialogHeader>
-          {forceDeleteDetail && (
+          {forceDeleteDetail && canManageAnsible && (
             <div className="rounded-md border border-red-500/20 bg-red-500/5 p-3 text-sm text-muted-foreground">
               Force delete removes the playbook <span className="font-medium text-foreground">and everything built on it</span>:
               its job templates (with their jobs, schedules, and notification attachments),
@@ -1148,12 +1148,13 @@ export default function Playbooks() {
             >
               Cancel
             </Button>
-            {forceDeleteDetail ? (
+            {forceDeleteDetail && canManageAnsible && (
               <Button variant="destructive" onClick={() => { void handleDelete(true); }} disabled={deleting}>
                 {deleting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                 Force Delete Everything
               </Button>
-            ) : (
+            )}
+            {!forceDeleteDetail && (
               <Button variant="destructive" onClick={() => { void handleDelete(); }} disabled={deleting}>
                 {deleting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                 Delete

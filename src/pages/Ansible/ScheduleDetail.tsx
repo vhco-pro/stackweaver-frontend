@@ -86,7 +86,7 @@ export default function ScheduleDetail() {
 function SchedulePage({ orgName, scheduleId }: { orgName: string; scheduleId: string }) {
   const navigate = useNavigate();
   const { session } = useAuth();
-  const { canManageSchedules } = usePermissions(orgName);
+  const { canManageAnsible } = usePermissions(orgName);
   const now = useNow(true, 30_000);
   const [section, setSection] = useState<Section>('upcoming');
   const [busy, setBusy] = useState(false);
@@ -240,23 +240,23 @@ function SchedulePage({ orgName, scheduleId }: { orgName: string; scheduleId: st
             <label className="inline-flex min-h-11 items-center gap-2 sm:min-h-0">
               <Switch
                 checked={enabled}
-                disabled={!canManageSchedules || busy}
+                disabled={!canManageAnsible || busy}
                 onCheckedChange={() => { void toggle(); }}
                 aria-label={`${enabled ? 'Disable' : 'Enable'} this schedule`}
               />
               <span className={cn('text-muted-foreground', textScale.bodySm)}>{enabled ? 'Enabled' : 'Disabled'}</span>
             </label>
-            <Button variant="outline" disabled={!canManageSchedules} onClick={() => { void navigate(`/app/${orgName}/ansible/schedules/${schedule.id}/edit`); }}>
+            <Button variant="outline" disabled={!canManageAnsible} onClick={() => { void navigate(`/app/${orgName}/ansible/schedules/${schedule.id}/edit`); }}>
               <Pencil className="h-4 w-4" />
               <span className="max-sm:sr-only">Edit</span>
             </Button>
-            <Button variant="ghost" size="icon" className={dangerQuietIcon} aria-label="Delete schedule" title="Delete schedule" disabled={!canManageSchedules} onClick={() => { setConfirmingDelete(true); }}>
+            <Button variant="ghost" size="icon" className={dangerQuietIcon} aria-label="Delete schedule" title="Delete schedule" disabled={!canManageAnsible} onClick={() => { setConfirmingDelete(true); }}>
               <Trash2 className="h-4 w-4" />
             </Button>
           </>
         }
         action={
-          <GradientButton ramp="app" disabled={!canManageSchedules || !active || busy} onClick={() => { void runNow(); }} className="w-auto px-4 py-2">
+          <GradientButton ramp="app" disabled={!canManageAnsible || !active || busy} onClick={() => { void runNow(); }} className="w-auto px-4 py-2">
             <Play className="mr-2 h-4 w-4" />
             Run now
           </GradientButton>
@@ -418,7 +418,7 @@ function SchedulePage({ orgName, scheduleId }: { orgName: string; scheduleId: st
                 <Button asChild variant="outline" size="sm">
                   <Link to={`/app/${orgName}/ansible/jobs?schedule=${schedule.id}`}>All jobs from this schedule<ArrowRight className="h-3.5 w-3.5" /></Link>
                 </Button>
-              ) : section === 'values' && isTemplate && canManageSchedules ? (
+              ) : section === 'values' && isTemplate && canManageAnsible ? (
                 <Button variant="outline" size="sm" onClick={() => { void navigate(`/app/${orgName}/ansible/schedules/${schedule.id}/edit`); }}>
                   <Pencil className="h-3.5 w-3.5" />Edit
                 </Button>
@@ -576,6 +576,7 @@ function SchedulePage({ orgName, scheduleId }: { orgName: string; scheduleId: st
                   <TableBody>
                     {recent.map((r) => {
                       if (r.kind === 'skipped') return <SkippedRow key={r.id} skip={r} timezone={schedule.timezone} now={now} between={0} />;
+                      const startedAt = r.startedAt === undefined ? r.createdAt : r.startedAt;
                       const href = isWorkflow ? scheduleRunHref(orgName, schedule, r) : target.href;
                       return (
                         <TableRow key={r.id} className={labRow}>
@@ -584,9 +585,9 @@ function SchedulePage({ orgName, scheduleId }: { orgName: string; scheduleId: st
                             <div className={cellSub}>{r.scheduledFor ? `scheduled ${showClock(zonedParts(r.scheduledFor, schedule.timezone).time)} ${zoneAbbreviation(r.scheduledFor, schedule.timezone)}` : 'Run now'}</div>
                           </TableCell>
                           <TableCell className={tdCls}><RunPill outcome={outcomeOf(r.status)} /></TableCell>
-                          <TableCell className={cn(tdCls, 'text-right text-muted-foreground max-sm:text-left')}>{distance(r.createdAt, now)}</TableCell>
+                          <TableCell className={cn(tdCls, 'text-right text-muted-foreground max-sm:text-left')}>{startedAt ? distance(startedAt, now) : r.status === 'pending' ? 'Queued' : 'Not started'}</TableCell>
                           <TableCell className={cn(tdCls, 'text-right tabular-nums text-muted-foreground')}>
-                            {r.finishedAt ? `${Math.max(1, Math.round((Date.parse(r.finishedAt) - Date.parse(r.createdAt)) / 1000))} s` : '…'}
+                            {r.finishedAt ? startedAt ? `${Math.max(1, Math.round((Date.parse(r.finishedAt) - Date.parse(startedAt)) / 1000))} s` : '-' : '…'}
                           </TableCell>
                         </TableRow>
                       );

@@ -171,7 +171,7 @@ export function PlaybookSourcePicker({ organizationName, projectId, playbooks, o
                   <SelectTrigger id="playbooksourcepicker-playbook-file">
                     <SelectValue placeholder="Select a playbook file" />
                   </SelectTrigger>
-                  <SelectContent className="max-h-[300px]">
+                  <SelectContent className="max-h-[min(300px,var(--radix-select-content-available-height,300px))]">
                     <div className="p-2 border-b sticky top-0 bg-background z-10">
                       <Input
                         ref={fileSearchInputRef}

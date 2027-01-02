@@ -4,7 +4,7 @@ import { useState, useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { Server, Activity, Clock, Cpu, Tag, Trash2, Edit2, Loader2, BarChart3, PauseCircle } from 'lucide-react';
-import { hasStatus } from '@/lib/apiError';
+import { apiErrorDetail, hasStatus } from '@/lib/apiError';
 import { ReadError } from '@/components/layout/ReadError';
 import { Button } from '@/components/ui/button';
 import { GradientButton } from '@/components/ui/gradient-button';
@@ -24,7 +24,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { runnersApi, type Runner } from '@/api/client';
-import { deleteTreatingNotFoundAsDone } from './runnerSelection';
+import { deleteTreatingNotFoundAsDone, editedLabels } from './runnerSelection';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { engineLabel } from '@/lib/launcherEngines';
@@ -88,6 +88,7 @@ function RunnerPage({ orgName, runnerId }: { orgName?: string; runnerId?: string
     }
     try {
       setSaving(true);
+      if (changes.labels) changes.labels = editedLabels((await runnersApi.get(runner.id)).labels ?? [], originalLabels, changes.labels);
       await runnersApi.update(runner.id, changes);
 
       toast.success('Launcher updated');
@@ -96,7 +97,7 @@ function RunnerPage({ orgName, runnerId }: { orgName?: string; runnerId?: string
       void queryClient.invalidateQueries({ queryKey: ['runners', orgName] });
     } catch (err) {
       console.error('Failed to update launcher:', err);
-      toast.error('Failed to update launcher');
+      toast.error(apiErrorDetail(err, 'Could not update launcher'));
     } finally {
       setSaving(false);
     }
@@ -124,7 +125,7 @@ function RunnerPage({ orgName, runnerId }: { orgName?: string; runnerId?: string
       void navigate(`/app/${orgName}/settings/runners`);
     } catch (err) {
       console.error('Failed to delete launcher:', err);
-      toast.error('Failed to delete launcher');
+      toast.error(apiErrorDetail(err, 'Could not delete launcher'));
     } finally {
       setDeleting(false);
       setDeleteDialogOpen(false);

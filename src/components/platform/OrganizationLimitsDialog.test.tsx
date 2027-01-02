@@ -84,6 +84,22 @@ describe('Organization limits dialog', () => {
     });
   });
 
+  it.each([
+    ['storage-quota', 'Storage quota (GiB)'],
+    ['cache-size-limit', 'Cache size limit (GiB)'],
+  ])('shows a fractional %s exactly and accepts the round value beside it', async (attribute, label) => {
+    const { writes } = setup({ ...settings, [attribute]: gib + 512 * 1024 });
+    const { user, dialog } = await openDialog();
+    const field = dialog.getByLabelText(label);
+    expect(field).toHaveValue('1.00048828125');
+    await user.clear(field);
+    await user.type(field, '1');
+    await user.click(dialog.getByRole('button', { name: 'Save limits' }));
+    await waitFor(() => {
+      expect(writes).toEqual([{ data: { type: 'organizations', attributes: { [attribute]: gib } } }]);
+    });
+  });
+
   it('shows the reason the API refused an edit', async () => {
     const refusal = 'The placement group is reserved.';
     setup(settings, undefined, refusal);

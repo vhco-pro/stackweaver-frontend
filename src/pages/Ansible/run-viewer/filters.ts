@@ -30,7 +30,7 @@ export function isFiltering(filters: RunFilters): boolean {
 /**
  * Search covers the whole module result, not just the fields we chose to
  * render, so "timed out" finds the host whose message only appears deep in a
- * module's return value. Serializing is not free, so each result's text is
+ * module's return value. Building the text is not free, so each result's text is
  * built once and kept for as long as the result object lives.
  */
 const searchTextCache = new WeakMap<object, string>();
@@ -48,12 +48,24 @@ function cachedText(key: object, build: () => string): string {
   return text;
 }
 
+/**
+ * The names and values of a JSON value, one per line. The values are the plain strings a reader
+ * sees: JSON text would double every backslash and escape every quote.
+ */
+function plainText(value: unknown): string {
+  if (Array.isArray(value)) return value.map(plainText).join('\n');
+  if (value !== null && typeof value === 'object') {
+    return Object.entries(value).map(([key, item]) => `${key}: ${plainText(item)}`).join('\n');
+  }
+  return String(value);
+}
+
 export function resultSearchText(result: ModuleResult): string {
-  return cachedText(result, () => JSON.stringify(result) ?? '');
+  return cachedText(result, () => plainText(result));
 }
 
 export function streamLineSearchText(line: StreamLine): string {
-  return cachedText(line, () => `${line.label} ${line.host} ${line.message} ${JSON.stringify(line.event.event_data) ?? ''}`);
+  return cachedText(line, () => `${line.label} ${line.host} ${line.message} ${plainText(line.event.event_data)}`);
 }
 
 /** Does this matrix cell survive the current filters? */

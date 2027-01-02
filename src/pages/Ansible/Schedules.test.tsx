@@ -34,7 +34,8 @@ const get = vi.hoisted(() => vi.fn());
 vi.mock('@/api/client', () => ({ apiClient: { get: (url: string) => get(url) as unknown } }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ currentOrg: { id: 'org-1', name: 'acme' } }) }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ session: { user: { id: 'user-1' } } }) }));
-vi.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ canManageSchedules: true }) }));
+const permissions = vi.hoisted(() => vi.fn(() => ({ canManageSchedules: true, canManageAnsible: true })));
+vi.mock('@/hooks/usePermissions', () => ({ usePermissions: permissions }));
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 // 2027-03-27 09:46 UTC: 10:46 CET in Brussels, the day before the clocks go forward.
@@ -101,6 +102,7 @@ function renderPage(url = '/app/acme/ansible/schedules', cache: number | QueryCl
 }
 
 beforeEach(() => {
+  permissions.mockReturnValue({ canManageSchedules: true, canManageAnsible: true });
   vi.clearAllMocks();
   localStorage.clear();
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -398,6 +400,57 @@ describe('Schedules list', () => {
     expect(screen.queryByRole('link', { name: 'web-on' })).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'db-on' })).toBeInTheDocument();
     await user.click(within(status).getByRole('button', { name: /Enabled only/ }));
+    expect(screen.getByTestId('location').textContent).toBe('?q=db');
+  });
+
+  it('keeps search, type and Enabled only in the address, so a copied link shows the same rows', async () => {
+    const user = userEvent.setup();
+    schedules = [
+      schedule('web-patch', {}),
+      schedule('db-patch', {}),
+      schedule('web-playbooks', { 'schedule-type': 'playbook_sync' }, { playbook: 'pb-1' }),
+    ];
+    const first = renderPage();
+    await screen.findByRole('link', { name: 'web-patch' });
+    await user.click(screen.getByRole('button', { name: /Enabled only/ }));
+    await user.click(screen.getByRole('button', { name: /Job templates/ }));
+    await user.type(screen.getByLabelText('Search schedules'), 'web-p');
+    const address = screen.getByTestId('location').textContent ?? '';
+    first.unmount();
+
+    renderPage(`/app/acme/ansible/schedules${address}`);
+    expect(await screen.findByRole('link', { name: 'web-patch' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'db-patch' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'web-playbooks' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Search schedules')).toHaveValue('web-p');
+  });
+
+  it('follows the search of a link opened on the same page', async () => {
+    const user = userEvent.setup();
+    schedules = [schedule('web-patch', {}), schedule('db-patch', {})];
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/app/acme/ansible/schedules?q=web']}>
+          <Link to="/app/acme/ansible/schedules?q=db">Database schedules</Link>
+          <Routes><Route path="/app/:orgName/ansible/schedules" element={<Schedules />} /></Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole('link', { name: 'web-patch' })).toBeInTheDocument();
+    // A space at the end stays while typing, although the address leaves it out.
+    await user.type(screen.getByLabelText('Search schedules'), ' ');
+    expect(screen.getByLabelText('Search schedules')).toHaveValue('web ');
+    await user.click(screen.getByRole('link', { name: 'Database schedules' }));
+    expect(screen.getByLabelText('Search schedules')).toHaveValue('db');
+    expect(screen.getByRole('link', { name: 'db-patch' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'web-patch' })).not.toBeInTheDocument();
+  });
+
+  it('clears all three filters and the address together', async () => {
+    const user = userEvent.setup();
+    renderPage('/app/acme/ansible/schedules?enabled=true&type=playbook_sync&q=nothing');
+    await user.click(await screen.findByRole('button', { name: /clear/i }));
+    expect(await screen.findByRole('link', { name: 'web-baseline-check' })).toBeInTheDocument();
     expect(screen.getByTestId('location').textContent).toBe('');
   });
 
@@ -631,4 +684,16 @@ describe('Schedules list', () => {
       expect(tiles.getByText('12:00')).toBeInTheDocument();
     });
   });
+});
+
+it('withholds schedule writes from a member with only the schedule grant', async () => {
+  permissions.mockReturnValue({ canManageSchedules: true, canManageAnsible: false });
+  renderPage();
+  const user = userEvent.setup();
+  expect(await screen.findByRole('switch', { name: 'Disable web-baseline-check' })).toBeDisabled();
+  expect(screen.queryByRole('button', { name: 'New schedule' })).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: 'Actions for web-baseline-check' }));
+  for (const name of ['Run now', 'Edit', 'Duplicate', 'Delete']) {
+    expect(screen.getByRole('menuitem', { name })).toHaveAttribute('aria-disabled', 'true');
+  }
 });
