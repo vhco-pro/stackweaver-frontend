@@ -1,7 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { useMemo, useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
 import { Server, Trash2, Loader2, Settings2, Copy, Check, Terminal, Tag, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -9,11 +9,13 @@ import { GradientButton } from '@/components/ui/gradient-button';
 import { Page, PageDialogContent } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { PageEmptyState } from '@/components/layout/PageEmptyState';
+import { ReadError } from '@/components/layout/ReadError';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
   deleteTreatingNotFoundAsDone,
+  editedLabels,
   headerState,
   normalizeLabel,
   runBulk,
@@ -63,6 +65,12 @@ const COMMAND_LABELS: Record<LauncherCommandKind, string> = {
   ansible: 'Ansible in-process launcher command',
 };
 
+// A list with a launcher that is online, or with none yet, is read again sooner.
+function refreshInterval(runners: Runner[] = []) {
+  const active = runners.some((r) => r.status === 'online' || r.status === 'busy');
+  return active || runners.length === 0 ? 10_000 : 30_000;
+}
+
 export default function Runners() {
   const { orgName } = useParams<{ orgName: string }>();
   const [addOpen, setAddOpen] = useState(false);
@@ -73,31 +81,28 @@ export default function Runners() {
   const [selectedPool, setSelectedPool] = useState<string>('');
   const [copiedCmd, setCopiedCmd] = useState<LauncherCommandKind | null>(null);
 
-  const { data: runnersData, isLoading: loading, isError: loadFailed, refetch: refetchRunners } = useQuery({
+  const { data: runnersData, isLoading: loading, isError: loadFailed, isFetching, refetch: refetchList } = useQuery({
     queryKey: ['runners', orgName],
-    queryFn: async () => {
-      const [runnersRes, poolsRes, statsRes] = await Promise.all([
-        runnersApi.list(orgName!),
-        agentPoolsApi.list(orgName!),
-        runnersApi.getStats(orgName!),
-      ]);
-      return {
-        runners: runnersRes.data || [],
-        pools: poolsRes.data || [],
-        stats: statsRes,
-      };
-    },
+    queryFn: async () => (await runnersApi.list(orgName!)).data || [],
     enabled: !!orgName,
-    refetchInterval: (query) => {
-      const runners = query.state.data?.runners ?? [];
-      const hasActive = runners.some((r: Runner) => r.status === 'online' || r.status === 'busy');
-      return hasActive || runners.length === 0 ? 10_000 : 30_000;
-    },
+    refetchInterval: (query) => refreshInterval(query.state.data),
   });
+  const runners = useMemo(() => runnersData ?? [], [runnersData]);
 
-  const runners = useMemo(() => runnersData?.runners ?? [], [runnersData]);
-  const pools = runnersData?.pools ?? [];
-  const stats = runnersData?.stats ?? null;
+  // The counts and the pools have their own reads, so the list waits for neither.
+  const { data: stats } = useQuery({
+    queryKey: ['runners', orgName, 'stats'],
+    queryFn: () => runnersApi.getStats(orgName!),
+    enabled: !!orgName,
+    refetchInterval: refreshInterval(runnersData),
+  });
+  const { data: pools, isError: poolsFailed } = useQuery({
+    queryKey: ['runners', orgName, 'pools'],
+    queryFn: async () => (await agentPoolsApi.list(orgName!)).data || [],
+    enabled: !!orgName,
+  });
+  const queryClient = useQueryClient();
+  const refetchRunners = () => queryClient.invalidateQueries({ queryKey: ['runners', orgName] });
 
   // Bulk selection. The list polls, so the selection is intersected with the runners currently
   // shown: a runner deleted elsewhere drops out of the selection instead of being acted on.
@@ -151,20 +156,23 @@ export default function Runners() {
     const label = normalizeLabel(bulkLabel);
     if (!label) return;
     const adding = bulkAction === 'add-label';
-    // Only runners whose label set actually changes are patched.
-    const targets = selectedRunners.filter((r) => r.labels.includes(label) !== adding);
-    if (targets.length === 0) {
-      toast.success(adding ? `Every selected launcher already has "${label}"` : `No selected launcher has "${label}"`);
-      setBulkAction(null);
-      return;
-    }
     setBulkBusy(true);
     try {
-      const byId = new Map(targets.map((r) => [r.id, r]));
-      const result = await runBulk(targets.map((r) => r.id), (id) => {
-        const current = byId.get(id)?.labels ?? [];
-        return runnersApi.update(id, { labels: adding ? withLabel(current, label) : withoutLabel(current, label) });
+      const unchanged = new Set<string>();
+      const result = await runBulk(selectedRunners.map((r) => r.id), async (id) => {
+        // A save replaces the whole set, so it starts from the labels the launcher has now. Only a
+        // launcher whose set changes is patched.
+        const current = (await runnersApi.get(id)).labels ?? [];
+        if (current.includes(label) === adding) {
+          unchanged.add(id);
+          return;
+        }
+        await runnersApi.update(id, { labels: adding ? withLabel(current, label) : withoutLabel(current, label) });
       });
+      if (unchanged.size === selectedRunners.length) {
+        toast.success(adding ? `Every selected launcher already has "${label}"` : `No selected launcher has "${label}"`);
+      }
+      result.succeeded = result.succeeded.filter((id) => !unchanged.has(id));
       reportBulk(result, adding ? `Added "${label}" to` : `Removed "${label}" from`);
       setBulkAction(null);
       void refetchRunners();
@@ -203,6 +211,7 @@ export default function Runners() {
     }
     setSaving(true);
     try {
+      if (changes.labels) changes.labels = editedLabels((await runnersApi.get(editRunner.id)).labels ?? [], originalLabels, changes.labels);
       await runnersApi.update(editRunner.id, changes);
       toast.success('Launcher updated');
       setEditRunner(null);
@@ -381,12 +390,14 @@ export default function Runners() {
         </div>
       ) : (
         <div className="space-y-4">
-          {runners.length === 0 ? (
+          {runners.length === 0 && loadFailed ? (
+            <ReadError message="The launchers could not be loaded." retry={() => { void refetchList(); }} fetching={isFetching} />
+          ) : runners.length === 0 ? (
             <PageEmptyState
               icon={Server}
               title="No launchers registered yet"
               description="Start a launcher on your own infrastructure to run an agent pool's jobs."
-              action={loadFailed ? undefined : addRunnerAction}
+              action={addRunnerAction}
             />
           ) : (
             <>
@@ -537,14 +548,15 @@ export default function Runners() {
                   <SelectValue placeholder="Select a pool..." />
                 </SelectTrigger>
                 <SelectContent>
-                  {pools.map((pool) => (
+                  {pools?.map((pool) => (
                     <SelectItem key={pool.id} value={pool.id}>
                       {pool.name}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-              {pools.length === 0 && (
+              {poolsFailed && !pools && <FieldHint>The agent pools could not be loaded.</FieldHint>}
+              {pools?.length === 0 && (
                 <FieldHint>
                   No pools found. <Link to={`/app/${orgName}/settings/agent-pools`} className="text-primary hover:underline">Create an agent pool</Link> first.
                 </FieldHint>

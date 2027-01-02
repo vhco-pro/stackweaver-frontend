@@ -51,7 +51,7 @@ function setup(read: () => Response, measure = () => snapshot({})) {
     const path = new URL(input, 'https://stackweaver.test').pathname;
     if (path.endsWith('/storage/actions/measure')) return Promise.resolve(requestMeasurement());
     if (path.endsWith('/registry/storage')) return Promise.resolve(Response.json({
-      data: { attributes: { 'used-bytes': 32768, 'limit-bytes': 3 * 1024 ** 3, 'limit-level': 'organization' } },
+      data: { attributes: { 'used-bytes': requestMeasurement.mock.calls.length === 0 ? 32768 : 5 * 1024 ** 2, 'limit-bytes': 3 * 1024 ** 3, 'limit-level': 'organization' } },
     }));
     if (path.endsWith('/organizations/acme/storage')) return Promise.resolve(read());
     if (path.endsWith('/organizations/acme')) return Promise.resolve(Response.json({
@@ -159,6 +159,27 @@ describe('Organization storage', () => {
     expect(measuredStorage.getByText('32 KiB', { selector: 'dd' })).toBeVisible();
     expect(measuredStorage.getByText('Measured', { exact: false, selector: 'p' }).querySelector('time')).toHaveAttribute('datetime', refreshedAt);
     expect(requestMeasurement).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    { retryAfter: '60', wait: 'Try again in 1 minute.' },
+    { retryAfter: '541', wait: 'Try again in 10 minutes.' },
+  ])('says how long to wait when the API answers Retry-After $retryAfter', async ({ retryAfter, wait }) => {
+    setup(() => snapshot({}), () => Response.json(
+      { errors: [{ detail: 'An owner can request a storage measurement once every ten minutes' }] },
+      { status: 429, headers: { 'Retry-After': retryAfter } },
+    ));
+    await userEvent.click(await screen.findByRole('button', { name: 'Measure now' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(`once every ten minutes. ${wait}`);
+  });
+
+  it('refreshes the registry card with a new measurement', async () => {
+    const { fetch } = setup(() => snapshot({}));
+    const registryReads = () => fetch.mock.calls.filter(([input]) => input.endsWith('/registry/storage')).length;
+    await vi.waitFor(() => { expect(registryReads()).toBe(1); });
+    await userEvent.click(await screen.findByRole('button', { name: 'Measure now' }));
+    await vi.waitFor(() => { expect(registryReads()).toBe(2); });
+    expect(await screen.findByText(/5(\.0+)? MiB/)).toBeVisible();
   });
 
   it('shows no storage page when the API lacks the route', async () => {

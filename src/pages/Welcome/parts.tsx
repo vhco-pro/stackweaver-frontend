@@ -25,6 +25,7 @@ import { defaultLogo } from '@/lib/brandAssets';
 import { modernLight } from '@/lib/controlStyles';
 import { RAMPS } from '@/lib/ramps';
 import { formatDate, readDateFormat } from '@/lib/timeFormat';
+import { hasStatus } from '@/lib/apiError';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
 import { getVcsProviderIcon, getVcsProviderLabel } from '@/lib/vcs';
@@ -153,7 +154,7 @@ export function Invitations({ welcome, focus }: { welcome: Welcome; focus?: bool
           </li>
         </Surface>
       ))}
-      {(accept.isError || decline.isError) && (
+      {((accept.isError && !hasStatus(accept.error, 404)) || decline.isError) && (
         <li><InlineError>That did not work. Your invitation is still there, try again.</InlineError></li>
       )}
     </ul>

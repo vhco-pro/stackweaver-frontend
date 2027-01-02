@@ -60,8 +60,10 @@ vi.mock('@/contexts/OrganizationContext', () => ({
   useOrganization: () => ({ currentOrg: { id: 'org-1', name: 'acme' } }),
 }));
 
+const permissions = vi.hoisted(() => ({ canManageJobTemplates: true, canManageAnsible: true, canExecuteJobs: true }));
+
 vi.mock('@/hooks/usePermissions', () => ({
-  usePermissions: () => ({ canManageJobTemplates: true, canExecuteJobs: true }),
+  usePermissions: () => permissions,
 }));
 
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
@@ -1155,4 +1157,17 @@ it('uses the combined run status and links to the failed slice', async () => {
   const templateCard = await card('deploy-web');
   expect(templateCard.queryByText('successful')).not.toBeInTheDocument();
   expect(templateCard.getByRole('link', { name: /failed/i })).toHaveAttribute('href', '/app/acme/ansible/jobs/job-2');
+});
+
+it('hides New Job Template for template managers without organization Ansible management', async () => {
+  permissions.canManageAnsible = false;
+  try {
+    renderPage(cachingClient());
+    const templateCard = await card('deploy-web');
+    expect(screen.queryByRole('button', { name: 'New Job Template' })).not.toBeInTheDocument();
+    await userEvent.click(templateCard.getByRole('button', { name: 'Job template actions' }));
+    expect(await screen.findByRole('menuitem', { name: 'Edit' })).toBeVisible();
+  } finally {
+    permissions.canManageAnsible = true;
+  }
 });

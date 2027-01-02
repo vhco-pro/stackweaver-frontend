@@ -15,6 +15,7 @@ import { useMountEffect } from '@/hooks/useMountEffect';
 import { useOrganizationInvitations } from '@/hooks/useOrganizationInvitations';
 import { usePlatformAdmin } from '@/hooks/usePlatformAdmin';
 import { hasStatus } from '@/lib/apiError';
+import { toast } from '@/lib/toast';
 import { WELCOME_QUERY_KEY } from '@/hooks/useWelcomeState';
 import { firstActions, type PictureState } from './model';
 
@@ -81,6 +82,14 @@ export function useWelcome(state: WelcomeState) {
       ]);
       // Last, because it takes this page away.
       await queryClient.invalidateQueries({ queryKey: WELCOME_QUERY_KEY, exact: true });
+    },
+    onError: async (error, { id }) => {
+      if (!hasStatus(error, 404)) return;
+      toast.error('This invitation is no longer available.');
+      // The answer is enough to take it away, also when the list cannot be read again.
+      queryClient.setQueriesData<typeof invitations>({ queryKey: ['organization-invitations'] },
+        (current) => current?.filter((invitation) => invitation.id !== id));
+      await invitationQuery.refetch();
     },
   });
   // The first look at a presentation. The API answers the same one to a second tab.

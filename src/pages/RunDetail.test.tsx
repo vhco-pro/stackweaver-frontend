@@ -441,6 +441,25 @@ it.each([
   }
 });
 
+it('shows Planned while a run whose plan changes only an output waits for confirmation', async () => {
+  vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
+    status: 'planned', operation: 'plan-and-apply', 'has-changes': true,
+    'status-timestamps': { 'planned-at': '2026-12-27T09:00:00Z' },
+    actions: { 'is-confirmable': true }, permissions: { 'can-apply': true },
+  } } });
+  vi.mocked(runsApi.getPlanLogs).mockResolvedValue({ bytes: 0, text: '', done: true });
+  vi.mocked(runsApi.getPlacement).mockResolvedValue(null as never);
+  vi.mocked(runsApi.getPlanDocument).mockResolvedValue({
+    output: { output_changes: { region: { actions: ['update'] } } }, protectedPlan: false, canReadValues: true,
+  });
+  renderRun();
+  await screen.findByRole('button', { name: 'Apply Plan' });
+  await waitFor(() => { expect(runsApi.getPlanDocument).toHaveBeenCalled(); });
+  await act(async () => { await Promise.resolve(); });
+  expect(screen.getAllByText('Planned')).not.toHaveLength(0);
+  expect(screen.queryByText('Finished')).not.toBeInTheDocument();
+});
+
 it('offers a Plan user no Apply or Discard on a planned run that waits for confirmation', async () => {
   vi.mocked(runsApi.get).mockResolvedValue({ data: { id: 'run-1', type: 'runs', attributes: {
     status: 'planned', operation: 'plan-and-apply',

@@ -194,6 +194,19 @@ describe('Organization settings: default OpenTofu version', () => {
     });
   });
 
+  it('saves only the general field that changed, so another owner\'s newer value stays', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('combobox', { name: 'Collaborator authentication policy' }));
+    await user.click(await screen.findByRole('option', { name: 'Two-factor mandatory' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(organizationsApi.update).toHaveBeenCalledWith('acme', {
+        data: { type: 'organizations', attributes: { 'collaborator-auth-policy': 'two_factor_mandatory' } },
+      });
+    });
+  });
+
   it('offers the enabled, non-deprecated versions newest first, sets one and clears it', async () => {
     const user = userEvent.setup();
     renderPage();

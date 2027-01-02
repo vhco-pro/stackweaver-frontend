@@ -171,7 +171,7 @@ export default function JobTemplates() {
   const queryClient = useQueryClient();
   const { currentOrg } = useOrganization();
   const selectedOrg = orgName || currentOrg?.name || '';
-  const { canManageJobTemplates, canExecuteJobs } = usePermissions(selectedOrg);
+  const { canManageAnsible, canManageJobTemplates, canExecuteJobs } = usePermissions(selectedOrg);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [tplPage, setTplPage] = useState(1);
@@ -515,7 +515,7 @@ export default function JobTemplates() {
 
   // Defined once and handed to both the header and the empty-state card: the header does not
   // render it while there is nothing to list, so the action never appears twice.
-  const createAction = canManageJobTemplates ? (
+  const createAction = canManageAnsible ? (
     <GradientButton
       ramp="app"
       onClick={() => setCreateDialogOpen(true)}

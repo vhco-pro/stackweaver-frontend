@@ -9,6 +9,7 @@ import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiClient, vcsConnectionsApi } from '@/api/client';
+import { toast } from '@/lib/toast';
 import type { WelcomeVariant } from '@/api/welcome';
 import WelcomeGate from '@/components/routes/WelcomeGate';
 import { serveWelcome, type WelcomeServer } from '@/test/welcomeApi';
@@ -384,6 +385,36 @@ describe('joining an organization', () => {
     expect(refreshOrganizations).toHaveBeenCalled();
     // The page never tried to start, so this person is in no comparison.
     expect(server.writes.map(({ route }) => route)).toEqual(['POST /account/organization-invitations/inv-1/actions/accept']);
+  });
+
+  it('takes away an invitation that was withdrawn, and says so', async () => {
+    const error = vi.spyOn(toast, 'error');
+    const server = serveWelcome({
+      invitations: [{ id: 'inv-1', organization: 'Harbor-Logistics' }, { id: 'inv-2', organization: 'Globex' }],
+      failing: { 'POST /account/organization-invitations/inv-1/actions/accept': 404 },
+    });
+    open();
+    await button('Join Harbor-Logistics');
+    server.invitations.shift();
+    await press('Join Harbor-Logistics');
+    await waitFor(() => { expect(screen.queryByText('Harbor-Logistics')).not.toBeInTheDocument(); });
+    expect(await button('Join Globex')).toBeInTheDocument();
+    expect(screen.queryByText(/still there/)).not.toBeInTheDocument();
+    expect(error).toHaveBeenCalledWith('This invitation is no longer available.');
+  });
+
+  it('takes away a withdrawn invitation also when the list cannot be read again', async () => {
+    const failing: Record<string, number> = { 'POST /account/organization-invitations/inv-1/actions/accept': 404 };
+    serveWelcome({
+      invitations: [{ id: 'inv-1', organization: 'Harbor-Logistics' }, { id: 'inv-2', organization: 'Globex' }],
+      failing,
+    });
+    open();
+    await button('Join Harbor-Logistics');
+    failing['GET /account/organization-invitations'] = 500;
+    await press('Join Harbor-Logistics');
+    await waitFor(() => { expect(screen.queryByText('Harbor-Logistics')).not.toBeInTheDocument(); });
+    expect(await button('Join Globex')).toBeInTheDocument();
   });
 
   it('starts the page after the last invitation is declined', async () => {

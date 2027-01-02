@@ -256,7 +256,7 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
   // append), live during planning and persisted on reload, so there's no separate poll here.
   const displayPlanLogs = planLogs || '';
 
-  // Check if plan has changes (add/change/destroy/outputs) - used for apply button and "No changes" message
+  // Check if plan has changes (add/change/destroy/outputs) - used for the badge, apply button and "No changes" message
   const planHasChanges = useMemo(() => {
     if (!planOutput) return false;
     // The plan resource's own answer, the API's change predicate, when it rode along.
@@ -363,38 +363,14 @@ function RunPage({ runId, orgName, workspaceName }: { runId?: string; orgName?: 
       return 'applying';
     }
 
-    // Compute has-changes from plan output (source of truth)
-    let hasChanges: boolean | undefined;
-    if (planOutput) {
-      if ('has-changes' in planOutput) {
-        hasChanges = planOutput['has-changes'] as boolean;
-      } else {
-        // Summary counts (destroy plans have resource-destructions / DestroyCount)
-        const add = (planOutput['resource-additions'] as number) ?? (planOutput.AddCount as number) ?? 0;
-        const change = (planOutput['resource-changes'] as number) ?? (planOutput.ChangeCount as number) ?? 0;
-        const destroy = (planOutput['resource-destructions'] as number) ?? (planOutput.DestroyCount as number) ?? 0;
-        if (add > 0 || change > 0 || destroy > 0) {
-          hasChanges = true;
-        } else {
-          const resourceChanges = (planOutput.resource_changes as Array<{ change?: { actions?: string[] } }>) ?? [];
-          hasChanges = resourceChanges.some(resource => {
-            const actions = resource.change?.actions ?? [];
-            return actions.length > 0 && !actions.every(a => a === 'no-op');
-          });
-        }
-      }
-    } else {
-      hasChanges = run['has-changes'];
-    }
-
     return computeDisplayStatus({
       status: run.status,
       operation: run.operation,
       planOnly: run.plan_only,
-      hasChanges,
+      hasChanges: planOutput ? planHasChanges : run['has-changes'],
       isConfirmable: run.actions?.['is-confirmable'],
     });
-  }, [run, planOutput, isApplyStarting]);
+  }, [run, planOutput, planHasChanges, isApplyStarting]);
 
   const formatTimeAgo = (dateString: string): string => {
     const date = new Date(dateString);

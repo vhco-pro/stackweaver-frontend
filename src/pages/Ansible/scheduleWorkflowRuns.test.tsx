@@ -18,7 +18,7 @@ const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), de
 vi.mock('@/api/client', () => ({ apiClient: http }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ currentOrg: { id: 'org-1', name: 'acme' } }) }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ session: { user: { id: 'user-1' } } }) }));
-vi.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ canManageSchedules: true }) }));
+vi.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ canManageAnsible: true }) }));
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const NOW = Date.parse('2027-03-27T09:46:00Z');

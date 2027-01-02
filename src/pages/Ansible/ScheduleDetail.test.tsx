@@ -28,7 +28,8 @@ vi.mock('@/api/ansible', () => ({
 const get = vi.hoisted(() => vi.fn());
 vi.mock('@/api/client', () => ({ apiClient: { get: (url: string) => get(url) as unknown } }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ session: { user: { id: 'user-1' } } }) }));
-vi.mock('@/hooks/usePermissions', () => ({ usePermissions: () => ({ canManageSchedules: true }) }));
+const permissions = vi.hoisted(() => vi.fn(() => ({ canManageSchedules: true, canManageAnsible: true })));
+vi.mock('@/hooks/usePermissions', () => ({ usePermissions: permissions }));
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
 const NOW = Date.parse('2027-03-27T20:10:00Z');
@@ -80,6 +81,7 @@ function renderPage(client = new QueryClient({ defaultOptions: { queries: { retr
 }
 
 beforeEach(() => {
+  permissions.mockReturnValue({ canManageSchedules: true, canManageAnsible: true });
   vi.clearAllMocks();
   localStorage.clear();
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -231,6 +233,25 @@ describe('Schedule detail', () => {
     expect(unknown.getByText('reached 1 h 30 min later')).toBeInTheDocument();
     expect(unknown.queryByText(/a_later_reason/)).toBeNull();
     expect(table.getAllByText('Successful')).toHaveLength(1);
+  });
+
+  it.each([
+    { name: 'counts from the start of a sync that waited in the queue', started: '2027-03-27T19:58:55Z', at: '11 min ago', took: '5 s' },
+    { name: 'says that a sync is still queued', started: null, at: 'Queued', took: '…' },
+    { name: 'counts from the creation on an API without a start', started: undefined, at: '1 h 10 min ago', took: '3540 s' },
+  ])('$name', async ({ started, at, took }) => {
+    vi.mocked(ansibleSchedulesApi.get).mockResolvedValue(scheduleDoc({
+      'schedule-type': 'playbook_sync',
+      'recent-runs': [{
+        ...ran, kind: 'playbook-sync', id: 'sync-1', status: started === null ? 'pending' : 'successful',
+        'finished-at': started === null ? null : '2027-03-27T19:59:00Z', ...(started === undefined ? {} : { 'started-at': started }),
+      }],
+    }));
+    renderPage();
+    await openRuns();
+    const row = within((await within(screen.getByTestId('schedule-runs')).findByText('sync-1')).closest('tr')!);
+    expect(row.getByText(at)).toBeInTheDocument();
+    expect(row.getByText(took)).toBeInTheDocument();
   });
 
   it('shows no skipped occurrence without last-skipped-at', async () => {
@@ -449,4 +470,13 @@ describe('Schedule detail', () => {
     expect(screen.queryByText(/No run left/)).not.toBeInTheDocument();
     expect(nextTile.queryByText('Not running')).not.toBeInTheDocument();
   });
+});
+
+it('disables schedule writes for a member with only the schedule grant', async () => {
+  permissions.mockReturnValue({ canManageSchedules: true, canManageAnsible: false });
+  renderPage();
+  expect(await screen.findByRole('button', { name: 'Run now' })).toBeDisabled();
+  expect(screen.getByRole('switch', { name: 'Disable this schedule' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Edit' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Delete schedule' })).toBeDisabled();
 });

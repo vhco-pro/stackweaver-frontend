@@ -886,7 +886,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                               )}
                             </PickerBox>
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent aria-labelledby="variable-set-create-projects-label" emptyMessage="No projects available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
+                          <DropdownMenuContent aria-labelledby="variable-set-create-projects-label" emptyMessage="No projects available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[min(300px,var(--radix-dropdown-menu-content-available-height))]">
                             {(showSelectedProjects && variableSetForm.selectedProjects.length > 0
                               ? projects.filter(p => variableSetForm.selectedProjects.includes(p.id))
                               : projects
@@ -984,7 +984,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                                 )}
                               </PickerBox>
                             </DropdownMenuTrigger>
-                            <DropdownMenuContent aria-labelledby="variable-set-create-workspaces-label" emptyMessage="No workspaces available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
+                            <DropdownMenuContent aria-labelledby="variable-set-create-workspaces-label" emptyMessage="No workspaces available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[min(300px,var(--radix-dropdown-menu-content-available-height))]">
                               {(showSelectedWorkspaces && variableSetForm.selectedWorkspaces.length > 0
                                 ? workspaces.filter(w => variableSetForm.selectedWorkspaces.includes(w.id))
                                 : workspaces
@@ -1546,7 +1546,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                             )}
                           </PickerBox>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent aria-labelledby="variable-set-edit-projects-label" emptyMessage="No projects available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
+                        <DropdownMenuContent aria-labelledby="variable-set-edit-projects-label" emptyMessage="No projects available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[min(300px,var(--radix-dropdown-menu-content-available-height))]">
                           {(showSelectedProjects && assignedProjects.length > 0
                             ? projects.filter(p => assignedProjects.includes(p.id))
                             : projects
@@ -1634,7 +1634,7 @@ function OrganizationVariableSets({ orgName }: { orgName: string | undefined }) 
                               )}
                             </PickerBox>
                           </DropdownMenuTrigger>
-                          <DropdownMenuContent aria-labelledby="variable-set-edit-workspaces-label" emptyMessage="No workspaces available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[300px] overflow-y-auto">
+                          <DropdownMenuContent aria-labelledby="variable-set-edit-workspaces-label" emptyMessage="No workspaces available" className="w-[var(--radix-dropdown-menu-trigger-width)] max-h-[min(300px,var(--radix-dropdown-menu-content-available-height))]">
                             {(showSelectedWorkspaces && assignedWorkspaces.length > 0
                               ? workspaces.filter(w => assignedWorkspaces.includes(w.id))
                               : workspaces

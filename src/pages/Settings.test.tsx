@@ -129,6 +129,16 @@ describe('Settings hub: the usage card', () => {
   });
 });
 
+it('keeps Users & Teams available to an organization member who cannot list users', async () => {
+  auth.session = { user: { email: 'member@example.com' } };
+  probes.memberships.mockRejectedValue(Object.assign(new Error('Forbidden'), { status: 403 }));
+  probes.agentPools.mockResolvedValue({ data: [] });
+  renderAt('/app/acme/settings');
+
+  await waitFor(() => { expect(client.isFetching()).toBe(0); });
+  expect(screen.getByRole('link', { name: /Users & Teams/ })).toHaveAttribute('href', '/app/acme/settings/users');
+});
+
 // Access to the launchers card is decided by a stable key, not by its title, so the card keeps
 // following the manage-agent-pools probe under the glossary's name (one-launcher spec, AC39).
 describe('Settings hub: the launchers card', () => {

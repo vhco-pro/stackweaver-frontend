@@ -9,6 +9,8 @@ import { changePassword, updateSession, finalizeAuthRequest } from '@/api/auth-c
 import LoginLayout from './LoginLayout';
 import { GradientButton } from '@/components/ui/gradient-button';
 import { validatePasswordChangeInput } from './passwordChange.helpers';
+import { checkForcedFlows } from './forcedFlows';
+import { handOverToken } from './handedOverToken';
 import { toFriendlyError } from '@/lib/auth-errors';
 
 /**
@@ -78,6 +80,13 @@ export default function PasswordChange() {
                 const reverified = await updateSession(sessionId, {
                     checks: { password: { password: newPassword } },
                 });
+                // A second factor or an unverified email still stands between this and the end.
+                const nextStep = await checkForcedFlows(sessionId, authRequestId, { passwordChanged: true });
+                if (nextStep) {
+                    if (nextStep.startsWith('/login/verify?')) handOverToken(sessionId, reverified.sessionToken);
+                    void navigate(nextStep);
+                    return;
+                }
                 const finalize = await finalizeAuthRequest({
                     authRequestId,
                     sessionId,
@@ -87,9 +96,9 @@ export default function PasswordChange() {
                 return;
             }
             // No authRequest context (direct nav to the page, e.g. via
-            // a deep link) - fall back to the loginname page so the
-            // user can re-enter the auth flow with their new password.
-            void navigate('/login/loginname');
+            // a deep link) - start a fresh sign-in, since a password entered
+            // without one gives the browser no session.
+            void navigate('/auth/login');
         } catch (err: unknown) {
             // The proxy answers a rejected current password with exactly
             // {"code":3,"message":"Password is invalid","details":[]}, so

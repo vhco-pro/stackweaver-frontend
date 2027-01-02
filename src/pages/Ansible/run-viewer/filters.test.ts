@@ -91,6 +91,23 @@ describe('cellMatches', () => {
     ]);
   });
 
+  it.each([
+    ['a Windows path', String.raw`C:\Temp\artifact.txt`],
+    ['quotes', 'the "blue" pool'],
+  ])('finds %s as the message shows it, in the matrix as in the stream', (_, text) => {
+    const source = DEMO_EVENTS.find((e) => e.event_data?._event === 'v2_runner_on_ok')!;
+    const host = Object.keys(source.event_data?.hosts as object)[0];
+    const event = { ...source, event_data: { ...source.event_data, hosts: { [host]: { msg: `saved ${text}` } } } };
+    const run = buildRunModel(DEMO_EVENTS.map((e) => (e === source ? event : e)));
+    const query = filters([], text);
+    const cells = run.hosts.flatMap((name) => run.tasks.filter((task) => {
+      const result = resultFor(run, name, task.id);
+      return result && cellMatches(query, name, task, result);
+    }));
+    expect(cells).toHaveLength(1);
+    expect(run.streamLines.filter((line) => streamLineMatches(query, line))).toHaveLength(1);
+  });
+
   it('matches nothing for a query no result contains', () => {
     expect(matchingCells(filters([], 'definitely-not-in-this-run'))).toEqual([]);
   });

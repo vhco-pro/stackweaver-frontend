@@ -33,6 +33,8 @@ const TASK_COLUMN_WIDTH = 100;
 const HOST_COLUMN_WIDTH = 140;
 /** The host column's own padding and border, on top of its width. */
 const HOST_COLUMN_PADDING = 25;
+/** Leave room for a task's content and the padding around its header. */
+const TASK_COLUMN_SPACE = TASK_COLUMN_WIDTH + 24;
 const MIN_COLUMN_WIDTH = 56;
 const MAX_COLUMN_WIDTH = 520;
 /** How far one arrow-key press moves a column edge. */
@@ -40,8 +42,8 @@ const KEYBOARD_RESIZE_STEP = 16;
 
 const AGGREGATE_ORDER = ['failed', 'unreachable', 'changed', 'ok', 'skipped'] as const;
 
-function clampWidth(width: number): number {
-  return Math.min(Math.max(width, MIN_COLUMN_WIDTH), MAX_COLUMN_WIDTH);
+function clampWidth(width: number, maxWidth: number): number {
+  return Math.min(Math.max(width, MIN_COLUMN_WIDTH), maxWidth);
 }
 
 /**
@@ -52,11 +54,13 @@ function clampWidth(width: number): number {
 function ColumnResizer({
   label,
   width,
+  maxWidth = MAX_COLUMN_WIDTH,
   onResize,
   onReset,
 }: {
   label: string;
   width: number;
+  maxWidth?: number;
   onResize: (width: number) => void;
   onReset: () => void;
 }) {
@@ -69,7 +73,7 @@ function ColumnResizer({
       aria-label={`Resize the ${label} column`}
       aria-valuenow={width}
       aria-valuemin={MIN_COLUMN_WIDTH}
-      aria-valuemax={MAX_COLUMN_WIDTH}
+      aria-valuemax={maxWidth}
       tabIndex={0}
       onPointerDown={(event) => {
         event.preventDefault();
@@ -78,7 +82,7 @@ function ColumnResizer({
       }}
       onPointerMove={(event) => {
         if (!drag.current) return;
-        onResize(clampWidth(drag.current.startWidth + (event.clientX - drag.current.startX)));
+        onResize(clampWidth(drag.current.startWidth + (event.clientX - drag.current.startX), maxWidth));
       }}
       onPointerUp={(event) => {
         drag.current = null;
@@ -88,10 +92,10 @@ function ColumnResizer({
       onKeyDown={(event) => {
         if (event.key === 'ArrowRight') {
           event.preventDefault();
-          onResize(clampWidth(width + KEYBOARD_RESIZE_STEP));
+          onResize(clampWidth(width + KEYBOARD_RESIZE_STEP, maxWidth));
         } else if (event.key === 'ArrowLeft') {
           event.preventDefault();
-          onResize(clampWidth(width - KEYBOARD_RESIZE_STEP));
+          onResize(clampWidth(width - KEYBOARD_RESIZE_STEP, maxWidth));
         } else if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
           onReset();
@@ -209,7 +213,24 @@ export function MatrixView({
   const rowHeight = usePhoneWidth() ? PHONE_ROW_HEIGHT : ROW_HEIGHT;
   // Per-column overrides; anything not dragged keeps the default width.
   const [taskWidths, setTaskWidths] = useState<Readonly<Record<string, number>>>({});
-  const [hostWidth, setHostWidth] = useState(HOST_COLUMN_WIDTH);
+  const [requestedHostWidth, setHostWidth] = useState(HOST_COLUMN_WIDTH);
+  const [hostMaxWidth, setHostMaxWidth] = useState(MAX_COLUMN_WIDTH);
+  const hostWidth = Math.min(requestedHostWidth, hostMaxWidth);
+
+  const attachScroller = useCallback((element: HTMLDivElement | null) => {
+    scrollRef.current = element;
+    if (!element) return;
+    const measure = () => {
+      setHostMaxWidth(clampWidth(element.clientWidth - HOST_COLUMN_PADDING - TASK_COLUMN_SPACE, MAX_COLUMN_WIDTH));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => {
+      observer.disconnect();
+      scrollRef.current = null;
+    };
+  }, []);
 
   const setTaskWidth = (taskId: string, width: number) => {
     setTaskWidths((previous) => ({ ...previous, [taskId]: width }));
@@ -263,7 +284,7 @@ export function MatrixView({
   return (
     <Surface variant="frosted" asChild>
     <div
-      ref={scrollRef}
+      ref={attachScroller}
       // A result scrolled into view, by the keyboard too, stops beside the pinned host column.
       style={{ scrollPaddingLeft: hostWidth + HOST_COLUMN_PADDING }}
       className={cn(
@@ -287,6 +308,7 @@ export function MatrixView({
                 <ColumnResizer
                   label="host"
                   width={hostWidth}
+                  maxWidth={hostMaxWidth}
                   onResize={setHostWidth}
                   onReset={() => { setHostWidth(HOST_COLUMN_WIDTH); }}
                 />

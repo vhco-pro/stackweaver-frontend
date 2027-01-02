@@ -218,3 +218,12 @@ it('creates a global run task in one request', async () => {
   await waitFor(() => { expect(screen.queryByRole('dialog')).not.toBeInTheDocument(); });
   expect(requestsTo(sent(), 'PATCH /tasks/task-1')).toHaveLength(0);
 });
+
+it('shows the 101st organization task in settings', async () => {
+  const tasks = Array.from({ length: 101 }, (_, index) => ({
+    type: 'tasks', id: `task-${index + 1}`, attributes: { name: `Check ${index + 1}`, enabled: true },
+  }));
+  stubJsonApiFetch({ 'GET /organizations/acme/tasks': pagedRoute(tasks) });
+  renderRunTasks();
+  expect(await screen.findByRole('button', { name: 'Edit Check 101' })).toBeVisible();
+});

@@ -1913,6 +1913,8 @@ export interface ScheduleRun {
   status: ScheduleRunStatus;
   createdAt: string;
   scheduledFor: string | null;
+  /** Null while the run waits in the queue; absent on an API that does not report it. */
+  startedAt?: string | null;
   finishedAt: string | null;
   /** Why the occurrence was skipped; only on a skip. */
   reason?: string;
@@ -2412,6 +2414,8 @@ export const ansibleNotificationsApi = {
 export interface WorkflowRunPermissions {
   'can-cancel': boolean;
   'can-relaunch': boolean;
+  /** Undefined from an API that does not say who may decide an approval. */
+  'can-approve'?: boolean;
 }
 
 /** A run's `permissions`, undefined from an API that cannot queue, cancel or relaunch workflow runs. */
@@ -2437,9 +2441,9 @@ export const ansibleWorkflowsApi = {
       parseExtraVarsDocument
     ),
 
-  listJobs: (id: string) =>
-    apiClient.get<{ data: JsonApiResource[]; meta?: { 'total-count'?: number } }>(
-      `/ansible/workflows/${id}/jobs`,
+  listJobs: (id: string, page: number) =>
+    apiClient.get<JsonApiListResponse>(
+      `/ansible/workflows/${id}/jobs?page[number]=${page}`,
       parseExtraVarsDocument
     ),
 

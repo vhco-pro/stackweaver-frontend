@@ -110,7 +110,7 @@ function OperationRow({ execution, now }: { execution: DashboardOperation; now: 
           {execution.name}
         </span>
         <span className="block truncate text-xs text-muted-foreground">
-          {detailLabel(execution)} · {elapsed(execution.started_at, now)}
+          {detailLabel(execution)} · {execution.queued ? 'waiting for a launcher' : elapsed(execution.started_at, now)}
         </span>
       </span>
       <StatusBadge status={displayStatus(execution)} variant="outline" />
@@ -139,6 +139,8 @@ function detailLabel(execution: DashboardOperation): string {
 
 function displayStatus(execution: DashboardOperation): DisplayStatus {
   if (execution.platform === 'ansible') return execution.status === 'running' ? 'running' : 'pending';
+  // Confirming an apply sets its status before a launcher claims it; until then it counts as queued.
+  if (execution.queued) return 'pending';
   return computeDisplayStatus({ status: execution.status, operation: execution.detail });
 }
 

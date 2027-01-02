@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { getVcsProviderIcon, vcsComparisonReason } from '@/lib/vcs';
 import { Button } from '@/components/ui/button';
+import { Pager } from '@/components/ui/pager';
 import { Page } from '@/components/layout/Page';
 import { PageHeader } from '@/components/layout/PageHeader';
 import { Badge } from '@/components/ui/badge';
@@ -43,6 +44,7 @@ import {
 } from '@/components/ui/table';
 import { apiClient } from '@/api/client';
 import { webhookDeliveryFromJsonApi, type WebhookEventResource } from './webhookDeliveries';
+import type { JsonApiListResponse } from '@/utils/jsonapi';
 import { StatusPill } from '@/components/ui/status-pill';
 
 // Parse workspace names from message like "2 workspace(s) triggered: ws1, ws2"
@@ -112,16 +114,23 @@ export default function Webhooks() {
   const [copied, setCopied] = useState(false);
   const [copiedAdo, setCopiedAdo] = useState(false);
 
-  const { data: recentDeliveries = [], isLoading: loading, isFetching, isLoadingError, isRefetchError, error, refetch: fetchDeliveries } = useQuery({
-    queryKey: ['webhook-deliveries', orgName],
+  const [position, setPosition] = useState({ orgName, page: 1 });
+  const page = position.orgName === orgName ? position.page : 1;
+  const { data: deliveriesPage, isLoading: loading, isFetching, isLoadingError, isRefetchError, error, refetch: fetchDeliveries } = useQuery({
+    queryKey: ['webhook-deliveries', orgName, page],
     queryFn: async () => {
-      const response = await apiClient.get<{ data: WebhookEventResource[] }>(
-        `/organizations/${orgName}/webhook-events?page[size]=20`
+      const response = await apiClient.get<JsonApiListResponse<WebhookEventResource>>(
+        `/organizations/${orgName}/webhook-events?page[size]=20&page[number]=${page}`
       );
-      return (response.data ?? []).map(webhookDeliveryFromJsonApi);
+      return {
+        deliveries: (response.data ?? []).map(webhookDeliveryFromJsonApi),
+        totalPages: response.meta?.pagination?.['total-pages'] ?? 1,
+      };
     },
     enabled: !!orgName,
   });
+
+  const recentDeliveries = deliveriesPage?.deliveries ?? [];
 
   // Construct webhook URLs
   const baseUrl = window.location.origin;
@@ -519,6 +528,11 @@ export default function Webhooks() {
               </TableBody>
             </Table>
           )}
+          <Pager
+            page={page}
+            totalPages={Math.max(page, deliveriesPage?.totalPages ?? 1)}
+            onPageChange={next => { setPosition({ orgName, page: next }); }}
+          />
         </CardContent>
       </Card>
 

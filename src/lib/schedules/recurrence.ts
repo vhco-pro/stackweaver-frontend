@@ -163,7 +163,9 @@ export function describeRecurrence(expression: string): string {
 
   switch (fields.mode) {
     case 'minutes':
-      return fields.every === 1 ? 'Every minute' : `Every ${fields.every} minutes`;
+      if (fields.every === 1) return 'Every minute';
+      // The step counts from the top of each hour, so one that does not divide it leaves a shorter gap.
+      return `Every ${fields.every} minutes${60 % fields.every === 0 ? '' : ', starting over each hour'}`;
     case 'hours': {
       const allDay = fields.from === 0 && fields.to === 23;
       const interval = fields.every === 1 ? 'Every hour' : `Every ${fields.every} hours`;

@@ -120,7 +120,7 @@ export default function Inventories() {
   const selectedOrg = orgName || currentOrg?.name || '';
   const vcsConnectionsHref = useHref(`/app/${selectedOrg}/settings/vcs-connections`);
   const queryClient = useQueryClient();
-  const { canManageInventories } = usePermissions(selectedOrg);
+  const { canManageAnsible, canManageInventories } = usePermissions(selectedOrg);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<InvSortKey>('name');
   const [sortOrder, setSortOrder] = useState<'asc' | 'desc'>('asc');
@@ -314,7 +314,7 @@ export default function Inventories() {
 
   const { data: branches = [], isLoading: loadingBranches, error: branchesError } = useQuery({
     queryKey: ['inv-create-branches', formData.vcs_connection_id, formData.vcs_repository, formData.vcs_repository_id],
-    queryFn: () => vcsConnectionsApi.listBranches(formData.vcs_connection_id, invOwner, invRepo, undefined, undefined, formData.vcs_repository_id || undefined),
+    queryFn: () => vcsConnectionsApi.listBranches(formData.vcs_connection_id, invOwner, invRepo, formData.vcs_repository_id || undefined),
     enabled: createDialogOpen && isVcsType && connectionAvailable && !manualRepository && !!invOwner && !!invRepo,
   });
 
@@ -534,7 +534,7 @@ export default function Inventories() {
 
   // Defined once and handed to both the header and the empty-state card: the header does not
   // render it while there is nothing to list, so the action never appears twice.
-  const createAction = canManageInventories ? (
+  const createAction = canManageAnsible ? (
     <GradientButton ramp="app" onClick={() => setCreateDialogOpen(true)} className="w-auto px-4 py-2">
       <Plus className="h-4 w-4 mr-2" />
       New Inventory
@@ -876,7 +876,7 @@ export default function Inventories() {
                         <SelectTrigger id="inventories-repository">
                           <SelectValue placeholder="Select a repository" />
                         </SelectTrigger>
-                        <SelectContent className="max-h-[300px]">
+                        <SelectContent className="max-h-[min(300px,var(--radix-select-content-available-height,300px))]">
                           <div className="p-2 border-b sticky top-0 bg-background z-10">
                             <Input
                               ref={repositorySearchInputRef}
@@ -976,7 +976,7 @@ export default function Inventories() {
                         <SelectTrigger>
                           <SelectValue placeholder="Select an inventory file" />
                         </SelectTrigger>
-                        <SelectContent className="max-h-[300px]">
+                        <SelectContent className="max-h-[min(300px,var(--radix-select-content-available-height,300px))]">
                           <div className="p-2 border-b sticky top-0 bg-background z-10">
                             <Input
                               ref={inventoryPathSearchInputRef}
@@ -1217,7 +1217,7 @@ export default function Inventories() {
               )}
             </DialogDescription>
           </DialogHeader>
-          {forceDeleteDetail && (
+          {forceDeleteDetail && canManageAnsible && (
             <div className="rounded-md border border-red-500/20 bg-red-500/5 p-3 text-sm text-muted-foreground">
               Force delete removes the inventory <span className="font-medium text-foreground">and everything built on it</span>:
               its job templates (with their jobs, schedules, and notification attachments),
@@ -1230,12 +1230,13 @@ export default function Inventories() {
             <Button variant="outline" onClick={() => { setDeleteDialogOpen(false); setForceDeleteDetail(null); }}>
               Cancel
             </Button>
-            {forceDeleteDetail ? (
+            {forceDeleteDetail && canManageAnsible && (
               <Button variant="destructive" onClick={() => { void handleDelete(true); }} disabled={deleting}>
                 {deleting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                 Force Delete Everything
               </Button>
-            ) : (
+            )}
+            {!forceDeleteDetail && (
               <Button variant="destructive" onClick={() => { void handleDelete(); }} disabled={deleting}>
                 {deleting && <Loader2 className="h-4 w-4 mr-2 animate-spin" />}
                 Delete

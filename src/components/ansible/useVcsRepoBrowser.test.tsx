@@ -98,7 +98,7 @@ describe('useVcsRepoBrowser connection selection', () => {
       connectionId: second.id, repository: repository.full_name, branch: 'release',
     }), { wrapper: wrapperFor(clientWith([first, second])) });
     expect(result.current).toMatchObject({ connectionId: second.id, repository: repository.full_name, branch: 'release' });
-    await waitFor(() => { expect(vcsConnectionsApi.listBranches).toHaveBeenCalledWith(second.id, 'fixture', 'playbooks', undefined, undefined, undefined); });
+    await waitFor(() => { expect(vcsConnectionsApi.listBranches).toHaveBeenCalledWith(second.id, 'fixture', 'playbooks', undefined); });
     await waitFor(() => { expect(ansiblePlaybooksApi.listVcsFiles).toHaveBeenCalledWith('fixture', {
       vcs_connection_id: second.id, repository: repository.full_name, branch: 'release',
     }); });
@@ -216,6 +216,6 @@ describe('useVcsRepoBrowser connection selection', () => {
     await waitFor(() => { expect(result.current.connections).toEqual([second]); });
     expect(result.current).toMatchObject({ connectionId: first.id, vcsProject: '', repository: repository.full_name, branch: 'feature' });
     expect(vcsConnectionsApi.listAllRepositories).not.toHaveBeenCalledWith(second.id, expect.anything());
-    expect(vcsConnectionsApi.listBranches).not.toHaveBeenCalledWith(second.id, 'fixture', 'playbooks', undefined, undefined, undefined);
+    expect(vcsConnectionsApi.listBranches).not.toHaveBeenCalledWith(second.id, 'fixture', 'playbooks', undefined);
   });
 });

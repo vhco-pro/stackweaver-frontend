@@ -28,6 +28,9 @@ const get = vi.hoisted(() => vi.fn());
 vi.mock('@/api/client', () => ({ apiClient: { get: (url: string) => get(url) as unknown } }));
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
+const permissions = vi.hoisted(() => vi.fn(() => ({ canManageSchedules: true, canManageAnsible: true })));
+vi.mock('@/hooks/usePermissions', () => ({ usePermissions: permissions }));
+
 const ALL_TYPES = ['job_template', 'inventory_source', 'playbook_sync', 'workflow', 'inventory_sync'];
 const preview = {
   timezone: 'Europe/Brussels', rule: 'wall-clock', 'clock-changes': [],
@@ -61,6 +64,7 @@ function renderAt(path: string, client = new QueryClient({ defaultOptions: { que
 let meta: Record<string, unknown>;
 
 beforeEach(() => {
+  permissions.mockReturnValue({ canManageSchedules: true, canManageAnsible: true });
   vi.clearAllMocks();
   localStorage.clear();
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -911,4 +915,15 @@ describe('Schedule editor: the limit on a late occurrence', () => {
     expect(screen.queryByText(LIMIT)).not.toBeInTheDocument();
     expect((call.mock.calls[0][1] as { misfire_grace?: number }).misfire_grace).toBeUndefined();
   });
+});
+
+it.each([
+  ['Save schedule', '/app/acme/ansible/schedules/sched-1/edit'],
+  ['Create schedule', '/app/acme/ansible/schedules/new'],
+])('explains why %s is disabled with only the schedule grant', async (action, path) => {
+  permissions.mockReturnValue({ canManageSchedules: true, canManageAnsible: false });
+  renderAt(path);
+  const button = await screen.findByRole('button', { name: action });
+  expect(button).toBeDisabled();
+  expect(button).toHaveAccessibleDescription('Saving a schedule requires Manage Ansible.');
 });

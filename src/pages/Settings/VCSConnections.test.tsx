@@ -233,4 +233,40 @@ describe('project scope', () => {
     expect(screen.getByRole('link', { name: 'prod' })).toHaveAttribute('href', '/app/acme/workspaces/prod');
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
+
+  it('shows the saved scope in the table without a reload', async () => {
+    let allowed: string[] | undefined;
+    vi.mocked(vcsConnectionsApi.listWithSupport).mockImplementation(() => Promise.resolve({
+      connections: [{ ...connection, 'organization-scoped': !allowed, allowedProjectIds: allowed ?? [], allowedProjectCount: allowed?.length ?? 0 }], supportedProviders: [],
+    }));
+    vi.mocked(projectsApi.listAll).mockResolvedValue([
+      { id: 'project', name: 'Infrastructure', organization_id: 'acme', created_at: '', updated_at: '' },
+    ]);
+    vi.mocked(vcsConnectionsApi.updateScope).mockImplementation((_id, _organizationScoped, ids) => {
+      allowed = ids;
+      return Promise.resolve(connection);
+    });
+    const user = userEvent.setup();
+    renderPage();
+
+    expect(await screen.findByText('Whole organization')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Actions for infra-app' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Limit to projects' }));
+    await user.click(await screen.findByRole('combobox', { name: 'Allowed projects' }));
+    await user.click(await screen.findByRole('option', { name: 'Infrastructure' }));
+    await user.click(screen.getByRole('button', { name: 'Save scope' }));
+    expect(await screen.findByText('1 project')).toBeInTheDocument();
+  });
+
+  it('says that the connections could not load, and loads them on a retry', async () => {
+    vi.mocked(vcsConnectionsApi.listWithSupport).mockRejectedValueOnce(new Error('unavailable'));
+    vi.mocked(vcsConnectionsApi.listWithSupport).mockResolvedValue({ connections: [connection], supportedProviders: [] });
+    const user = userEvent.setup();
+    renderPage();
+
+    const failure = await screen.findByText('Could not load the VCS connections');
+    expect(screen.queryByText('No VCS Connections')).not.toBeInTheDocument();
+    await user.click(within(failure.closest<HTMLElement>('[role="alert"]')!).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('infra-app')).toBeInTheDocument();
+  });
 });

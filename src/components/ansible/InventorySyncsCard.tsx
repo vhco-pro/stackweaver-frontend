@@ -161,7 +161,7 @@ export function InventorySyncsCard({ inventoryId }: InventorySyncsCardProps) {
       </CardContent>
 
       <Dialog open={!!selectedSyncId} onOpenChange={(open) => { if (!open) setSelectedSyncId(null); }}>
-        <DialogContent className="max-w-3xl max-h-[85vh] flex flex-col">
+        <DialogContent className="max-w-3xl max-h-[85dvh] flex flex-col">
           <DialogHeader>
             <DialogTitle>Sync output</DialogTitle>
             <DialogDescription>Captured ansible-inventory output of this sync run.</DialogDescription>
@@ -181,7 +181,7 @@ export function InventorySyncsCard({ inventoryId }: InventorySyncsCardProps) {
             <CodeBlock
               language="ansible-inventory"
               label="Sync output"
-              maxHeight="55vh"
+              maxHeight="55dvh"
               code={
                 (selectedSync?.output || (selectedSync?.status === 'running' ? 'Sync is running - waiting for output…' : 'No output captured.')) +
                 (selectedSync?.error ? `\n\nError: ${selectedSync.error}` : '')

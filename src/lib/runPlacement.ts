@@ -86,8 +86,9 @@ export function formatAnnotations(annotations: Record<string, string>): string {
   return Object.entries(annotations).map(([k, v]) => `${k}=${v}`).join('\n');
 }
 
+/** A stored cache size limit as its field shows it: exact, so that saving the shown value keeps it. */
 export function cacheLimitText(bytes: number | undefined): string {
-  return bytes ? String(Math.round((bytes / 1024 ** 3) * 10) / 10) : '';
+  return bytes ? String(bytes / 1024 ** 3) : '';
 }
 
 /** A size entered in GiB as bytes (empty is 0, the platform default), or why it cannot be saved. */

@@ -64,12 +64,12 @@ function addressLines(text: string): string[] {
  * for the workspace's name. The confirmation is the same
  * typed-name step the delete-workspace, delete-organization and delete-inventory dialogs use.
  *
- * When the workspace does not allow destroy plans the choice is disabled with the reason, so the
- * API's refusal of such a run is never reached from here.
+ * The dialog disables Destroy when the workspace's settings disallow it.
  *
  * "Apply even if the plan has no changes" goes with Plan & Apply and Destroy. Such an empty apply
  * always applies without a confirmation, which is how it upgrades a state version. It shows only
- * when the API says it honours the attribute, so an older API never receives an option it ignores.
+ * when the API says it honours the attribute and the caller may apply, because the API drops the
+ * option otherwise.
  */
 export function CreateRunDialog({
   open,
@@ -103,7 +103,6 @@ export function CreateRunDialog({
     }
   }
 
-  // The setting is on unless it was turned off; only an explicit false disables the choice.
   const destroyAllowed = workspace.allow_destroy_plan !== false;
   const offersSavedPlan = !workspace.vcs_repository && offersRunCreateAttribute(runCreateMeta, 'save-plan');
   const offered = {
@@ -143,6 +142,16 @@ export function CreateRunDialog({
 
   const nameMatches = confirmName === workspace.name;
   const narrowPolicy = workspace.auto_apply_policy === 'creates-only' || workspace.auto_apply_policy === 'creates-and-updates';
+  let planAndApplyDescription = planOnlyCaller
+    ? 'Someone with Apply permission must confirm the plan'
+    : 'Plan changes, then confirm to apply';
+  if (!planOnlyCaller && workspace.auto_apply) {
+    planAndApplyDescription = narrowPolicy
+      ? 'Plans that meet the workspace policy can apply automatically'
+      : 'Changes can apply automatically after planning';
+  } else if (!planOnlyCaller && offersEmptyApply && allowEmptyApply) {
+    planAndApplyDescription = 'Confirm plans with changes. Empty plans apply automatically';
+  }
   let destroyDescription = 'The destroy will plan first and wait for your confirmation before it removes anything.';
   if (workspace.auto_apply) {
     destroyDescription = narrowPolicy
@@ -168,6 +177,9 @@ export function CreateRunDialog({
                 Type <strong>{workspace.name}</strong> to confirm.
                 <br /><br />
                 <span>{destroyDescription}</span>
+                {offersEmptyApply && allowEmptyApply && (
+                  <span> If nothing is left to destroy, the run still applies without a confirmation and writes a new state version.</span>
+                )}
               </DialogDescription>
             </DialogHeader>
             <div className="py-2">
@@ -186,7 +198,7 @@ export function CreateRunDialog({
               <Button
                 variant="destructive"
                 onClick={() => { queueRun('destroy'); }}
-                disabled={isCreatingRun || !nameMatches || incompleteVariable || destroyOptionsConflict}
+                disabled={isCreatingRun || !destroyAllowed || !nameMatches || incompleteVariable || destroyOptionsConflict}
               >
                 {isCreatingRun && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Queue destroy run
@@ -207,7 +219,7 @@ export function CreateRunDialog({
             )}
             <div className="grid gap-3 py-4">
               <Button
-                className="w-full h-auto py-3 px-4 justify-start text-left"
+                className="w-full h-auto min-h-11 max-sm:h-auto py-3 px-4 justify-start text-left whitespace-normal"
                 variant="default"
                 onClick={() => { queueRun('plan-and-apply'); }}
                 disabled={isCreatingRun || incompleteVariable}
@@ -215,11 +227,11 @@ export function CreateRunDialog({
                 <PlayCircle className="mr-3 h-5 w-5 shrink-0" />
                 <div className="flex flex-col gap-0.5">
                   <span className="font-medium">Plan & Apply</span>
-                  <span className="text-xs opacity-80 font-normal">Plan changes, then confirm to apply</span>
+                  <span className="text-xs opacity-80 font-normal">{planAndApplyDescription}</span>
                 </div>
               </Button>
               <Button
-                className="w-full h-auto py-3 px-4 justify-start text-left"
+                className="w-full h-auto min-h-11 max-sm:h-auto py-3 px-4 justify-start text-left whitespace-normal"
                 variant="outline"
                 onClick={() => { queueRun('plan-only'); }}
                 disabled={isCreatingRun || incompleteVariable}
@@ -232,7 +244,7 @@ export function CreateRunDialog({
               </Button>
               {offersSavedPlan && (
                 <Button
-                  className="w-full h-auto py-3 px-4 justify-start text-left"
+                  className="w-full h-auto min-h-11 max-sm:h-auto py-3 px-4 justify-start text-left whitespace-normal"
                   variant="outline"
                   onClick={() => { queueRun('save-plan'); }}
                   disabled={isCreatingRun || incompleteVariable}
@@ -240,7 +252,7 @@ export function CreateRunDialog({
                   <Bookmark className="mr-3 h-5 w-5 shrink-0" />
                   <div className="flex flex-col gap-0.5">
                     <span className="font-medium">Save the plan for later</span>
-                    <span className="text-xs text-muted-foreground font-normal">Plan now and keep the workspace free until you confirm</span>
+                    <span className="text-xs text-muted-foreground font-normal">Plan now and keep the workspace free until {planOnlyCaller ? 'someone with Apply permission confirms' : 'you confirm'}</span>
                   </div>
                 </Button>
               )}
@@ -250,7 +262,7 @@ export function CreateRunDialog({
               {!planOnlyCaller && (
               <Button
                 className={cn(
-                  'w-full h-auto py-3 px-4 justify-start text-left whitespace-normal',
+                  'w-full h-auto min-h-11 max-sm:h-auto py-3 px-4 justify-start text-left whitespace-normal',
                   !destroyAllowed && 'text-muted-foreground disabled:opacity-100',
                 )}
                 variant={destroyAllowed ? 'destructive' : 'outline'}

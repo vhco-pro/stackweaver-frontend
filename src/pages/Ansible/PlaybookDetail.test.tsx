@@ -55,9 +55,10 @@ vi.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({ session: { id: 'session-1', user: { id: 'user-1', email: 'user@example.com' } } }),
 }));
 
-vi.mock('@/hooks/usePermissions', () => ({
-  usePermissions: () => ({ canExecuteJobs: true, canManageJobTemplates: true }),
-}));
+const permissions = vi.hoisted(() => vi.fn(() => ({
+  canExecuteJobs: true, canManageJobTemplates: true, canManagePlaybooks: true, canManageAnsible: true,
+})));
+vi.mock('@/hooks/usePermissions', () => ({ usePermissions: permissions }));
 
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
@@ -191,6 +192,7 @@ const follows = (a: Element, b: Element) => (a.compareDocumentPosition(b) & Node
 
 beforeEach(() => {
   vi.clearAllMocks();
+  permissions.mockReturnValue({ canExecuteJobs: true, canManageJobTemplates: true, canManagePlaybooks: true, canManageAnsible: true });
   templatePages = [[template('tpl-1', 'Nightly patch', { 'launch-on-webhook': true })]];
   jobList = [job('job-1', 'tpl-1', 'successful', { 'hosts-ok': 12, 'hosts-changed': 9 })];
   schedules = [];
@@ -212,6 +214,20 @@ describe('landing', () => {
     await user.click(screen.getByRole('button', { name: 'Launch Quick patch' }));
     await user.click(first);
     expect(launch.mock.calls).toEqual([['tpl-1'], ['tpl-2']]);
+  });
+
+  it('explains the playbook deletion conflict with only the playbook grant', async () => {
+    permissions.mockReturnValue({ canExecuteJobs: false, canManageJobTemplates: false, canManagePlaybooks: true, canManageAnsible: false });
+    const detail = 'Cannot delete playbook: it is referenced by 1 job template(s). Remove the playbook from those resources first';
+    vi.mocked(ansiblePlaybooksApi.delete).mockRejectedValueOnce(Object.assign(new Error(detail), { status: 409 }));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'Delete playbook' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete Playbook' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Playbook Is Still in Use' }));
+    expect(ansiblePlaybooksApi.delete).toHaveBeenCalledWith('pb-1', { force: false });
+    expect(dialog.getByText(detail)).toBeVisible();
+    expect(dialog.queryByRole('button', { name: 'Force Delete Everything' })).not.toBeInTheDocument();
   });
 
   it('shows the header, source card, tiles, selector and created line in order', async () => {
@@ -733,6 +749,28 @@ describe('edit dialog', () => {
     await user.type(path, 'patch.yml');
     await user.click(edit.getByRole('button', { name: 'Save Changes' }));
     expect(ansiblePlaybooksApi.update).toHaveBeenCalledWith('pb-1', { playbook_path: 'patch.yml' });
+  });
+
+  it('shows the saved source mode and saves only the other one', async () => {
+    const user = userEvent.setup();
+    serve(playbookResource({ 'source-mode': 'fresh' }));
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: /^Edit$/ }));
+    const edit = within(screen.getByRole('dialog', { name: 'Edit Playbook' }));
+    expect(edit.getByRole('combobox', { name: 'Source' })).toHaveTextContent('Fresh from remote');
+    await user.click(edit.getByRole('combobox', { name: 'Source' }));
+    await user.click(await screen.findByRole('option', { name: /Cached snapshot/ }));
+    await user.click(edit.getByRole('button', { name: 'Save Changes' }));
+    expect(ansiblePlaybooksApi.update).toHaveBeenCalledWith('pb-1', { source_mode: 'cached' });
+  });
+
+  it('offers no source mode for a playbook without a repository', async () => {
+    const user = userEvent.setup();
+    serve(playbookResource({}, false));
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: /^Edit$/ }));
+    const edit = within(screen.getByRole('dialog', { name: 'Edit Playbook' }));
+    expect(edit.queryByRole('combobox', { name: 'Source' })).not.toBeInTheDocument();
   });
 
   it('restores the saved repository after cancelling an Azure project change', async () => {

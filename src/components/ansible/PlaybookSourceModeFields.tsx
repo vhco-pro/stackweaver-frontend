@@ -4,6 +4,7 @@ import { Field, FieldHint } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { SOURCE_MODE_NAMES } from './launch-prompts';
 
 /** The longest cache timeout the API takes, in seconds. */
 const MAX_CACHE_TIMEOUT = 2147483647;
@@ -33,8 +34,8 @@ export function PlaybookSourceModeFields({ value, onChange }: PlaybookSourceMode
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="cached">Cached snapshot (recommended)</SelectItem>
-            <SelectItem value="fresh">Fresh from remote</SelectItem>
+            <SelectItem value="cached">{SOURCE_MODE_NAMES.cached} (recommended)</SelectItem>
+            <SelectItem value="fresh">{SOURCE_MODE_NAMES.fresh}</SelectItem>
           </SelectContent>
         </Select>
         <FieldHint size="sm" id="source_mode-hint">

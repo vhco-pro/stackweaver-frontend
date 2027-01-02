@@ -40,6 +40,8 @@ export function resolveWindow(range: TimeRange, now: Date): ResolvedWindow {
   // API computes - so the label is derived from the window rather than written per preset. Month to
   // date used to claim "vs same span last month", which is a different period entirely and made
   // every MTD delta describe a baseline the server never used.
+  // A month in progress is rarely a whole number of days, so it names none.
+  if (range === 'mtd') return { since, until, comparisonLabel: 'vs the same length of time before it' };
   const days = Math.max(1, Math.round((until.getTime() - since.getTime()) / 86_400_000));
   return { since, until, comparisonLabel: `vs previous ${days} days` };
 }

@@ -258,7 +258,7 @@ function EditWorkspaceFormBody({
   const { data: branches = [], isLoading: loadingBranches, error: branchesError } = useQuery({
     queryKey: ['edit-workspace-branches', vcsConnectionId, branchRepository, orgName, branchRepositoryId],
     queryFn: async () => {
-      const list = await vcsConnectionsApi.listBranches(vcsConnectionId, repoOwner, repoName, undefined, undefined, branchRepositoryId);
+      const list = await vcsConnectionsApi.listBranches(vcsConnectionId, repoOwner, repoName, branchRepositoryId);
       return Array.isArray(list) ? list : [];
     },
     enabled: repoConnectionValid && !manualRepository && !!repoOwner && !!repoName,
@@ -560,7 +560,7 @@ function EditWorkspaceFormBody({
                 <SelectTrigger id="edit-repository">
                   <SelectValue placeholder="Select a repository" />
                 </SelectTrigger>
-                <SelectContent className="max-h-[300px]">
+                <SelectContent className="max-h-[min(300px,var(--radix-select-content-available-height,300px))]">
                   <div className="p-2 border-b sticky top-0 bg-background z-10">
                     <Input
                       ref={repositorySearchInputRef}

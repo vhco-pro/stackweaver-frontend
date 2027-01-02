@@ -131,4 +131,19 @@ describe('Profile', () => {
     expect(await screen.findByText('2025-03-04')).toBeInTheDocument();
     expect(screen.getByText('2026-06-07')).toBeInTheDocument();
   });
+
+  it('shows an unconfirmed address when the page is opened', async () => {
+    stubJsonApiFetch({
+      'GET /account/details': { body: { data: { ...userDocument.data, attributes: { ...userDocument.data.attributes, 'unconfirmed-email': 'ada@new.example' } } } },
+    });
+    render(<MemoryRouter><Profile /></MemoryRouter>);
+    expect(await screen.findByText(/Confirm ada@new.example/)).toBeInTheDocument();
+    expect(screen.getByDisplayValue('ada@example.com')).toBeInTheDocument();
+  });
+
+  it('offers no photo upload, which the product does not have', async () => {
+    render(<MemoryRouter><Profile /></MemoryRouter>);
+    await screen.findByDisplayValue('Ada Lovelace');
+    expect(screen.queryByRole('button', { name: /photo|picture/i })).not.toBeInTheDocument();
+  });
 });

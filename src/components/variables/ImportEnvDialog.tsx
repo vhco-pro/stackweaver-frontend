@@ -176,6 +176,10 @@ export function ImportEnvDialog({
   const selectable = rows.filter((r) => !isBlocked(r));
   const selected = selectable.filter((r) => r.selected);
   const allSelected = selectable.length > 0 && selected.length === selectable.length;
+  // Two rows may share a key after a rename. Both would be written, and either could win.
+  const isRepeated = (row: EnvRow) => row.selected &&
+    selected.some((other) => other.id !== row.id && other.key.trim() === row.key.trim());
+  const hasRepeated = selected.some(isRepeated);
   const conflictCount = selected.filter(isConflict).length;
   // Conflicting rows are only written when the user opts into replacing them.
   const writeCount =
@@ -232,7 +236,7 @@ export function ImportEnvDialog({
 
   const handleImport = async () => {
     const queue = selected.filter((row) => conflictPolicy === 'overwrite' || !isConflict(row));
-    if (queue.length === 0) return;
+    if (queue.length === 0 || hasRepeated) return;
 
     const number = ++sourceNumber.current;
     setImporting(true);
@@ -629,6 +633,8 @@ export function ImportEnvDialog({
                             <TableCell className="px-3 py-2">
                               {row.key.trim() === '' || !isValidVariableKey(row.key.trim()) ? (
                                 <StatusPill tone="fail" icon={XCircle}>Invalid key</StatusPill>
+                              ) : isRepeated(row) ? (
+                                <StatusPill tone="fail" icon={XCircle}>Repeated key</StatusPill>
                               ) : conflict ? (
                                 <Badge variant="outline" className="text-xs">
                                   {conflictPolicy === 'overwrite' ? 'Replaces' : 'Skipped'}
@@ -645,6 +651,11 @@ export function ImportEnvDialog({
                     </TableBody>
                   </Table>
                 </div>
+                {hasRepeated && (
+                  <p role="alert" className="text-sm text-destructive">
+                    Two selected rows have the same key. Rename one of them or clear its checkbox.
+                  </p>
+                )}
                 <FieldHint size="sm">
                   Values are masked while “sensitive” is ticked. Keys that look like secrets are
                   ticked automatically - check them before importing, the guess is not a guarantee.
@@ -663,7 +674,7 @@ export function ImportEnvDialog({
               <Button variant="outline" onClick={() => { handleOpenChange(false); }} disabled={importing}>
                 Cancel
               </Button>
-              <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { void handleImport(); }} disabled={importing || writeCount === 0}>
+              <GradientButton ramp="app" className="w-auto px-4 py-2" onClick={() => { void handleImport(); }} disabled={importing || writeCount === 0 || hasRepeated}>
                 {importing && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
                 {importing
                   ? `Importing ${progress} of ${writeCount}...`

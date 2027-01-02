@@ -12,6 +12,7 @@ import { useRef, useState } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { CalendarRange, CircleDot, Globe, Pencil, Repeat, SlidersHorizontal, Sun, TriangleAlert } from 'lucide-react';
+import { usePermissions } from '@/hooks/usePermissions';
 import { refusalsAt } from '@/lib/attributeRefusal';
 import { fetchAllPages } from '@/lib/pagination';
 import { toast } from '@/lib/toast';
@@ -179,7 +180,7 @@ function runsPerPeriod(b: Builder): string | null {
   const plural = (n: number, unit: string) => `${n} run${n === 1 ? '' : 's'} a ${unit}`;
   switch (b.mode) {
     case 'minutes':
-      return plural(Math.floor(1440 / Math.max(1, b.minutes)), 'day');
+      return plural(24 * Math.ceil(60 / Math.max(1, b.minutes)), 'day');
     case 'hours': {
       const [fh] = hm(b.hoursFrom);
       const [th] = hm(b.hoursTo);
@@ -434,6 +435,8 @@ function targetOfSchedule(s: AnsibleSchedule): string {
 }
 
 function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefillTarget, types, patchesWindow, createsDisabled, takesGrace, catalogue, now, onSaved }: EditorFormProps) {
+  const { canManageAnsible, loading: permissionsLoading } = usePermissions(orgName);
+  const showSavePermission = !permissionsLoading && !canManageAnsible;
   const cfg = initial?.config ?? {};
   const [name, setName] = useState(initial ? (duplicate ? `${initial.name} copy` : initial.name) : '');
   const [description, setDescription] = useState(initial?.description ?? '');
@@ -819,11 +822,22 @@ function EditorForm({ orgName, editing, initial, duplicate, prefillType, prefill
             </section>
           )}
 
-          <div className="flex justify-end gap-2.5 p-[18px]">
+          <div className="flex flex-wrap items-center justify-end gap-2.5 p-[18px]">
+            {showSavePermission && (
+              <p id="schedule-save-permission" className="mr-auto text-sm text-muted-foreground">
+                Saving a schedule requires Manage Ansible.
+              </p>
+            )}
             <Button asChild variant="outline">
               <Link to={editing && initial ? `/app/${orgName}/ansible/schedules/${initial.id}` : `/app/${orgName}/ansible/schedules`}>Cancel</Link>
             </Button>
-            <GradientButton ramp="app" disabled={saving || !!cronLengthError} onClick={() => { void save(); }} className="w-auto px-4 py-2">
+            <GradientButton
+              ramp="app"
+              disabled={!canManageAnsible || saving || !!cronLengthError}
+              aria-describedby={showSavePermission ? 'schedule-save-permission' : undefined}
+              onClick={() => { void save(); }}
+              className="w-auto px-4 py-2"
+            >
               {editing ? 'Save schedule' : 'Create schedule'}
             </GradientButton>
           </div>

@@ -15,7 +15,7 @@ import { CreateModuleDialog } from '@/components/registry/CreateModuleDialog';
 import { Badge } from '@/components/ui/badge';
 import { Loader2 } from 'lucide-react';
 import { Checkbox } from '@/components/ui/checkbox';
-import { formatDate, readDateFormat } from '@/lib/timeFormat';
+import { formatDate, localDay, readDateFormat } from '@/lib/timeFormat';
 import { Label } from '@/components/ui/label';
 import { RadioGroup, RadioOption } from '@/components/ui/radio-group';
 import { SearchField } from '@/components/ui/search-field';
@@ -66,6 +66,12 @@ export default function Registry() {
     
     return matchesSearch && matchesPublishType && matchesTags;
   });
+
+  // The field names both lists, so the search goes along to the other one.
+  const openProviders = () => {
+    const query = searchQuery.trim();
+    void navigate(`/app/${selectedOrg}/registry/providers${query ? `?q=${encodeURIComponent(query)}` : ''}`);
+  };
 
   const filtersActive = searchQuery !== '' || publishTypeFilter !== 'all' || tagsFilter;
   const clearFilters = () => {
@@ -150,7 +156,7 @@ export default function Registry() {
             Modules
           </button>
           <button 
-            onClick={() => { void navigate(`/app/${selectedOrg}/registry/providers`); }}
+            onClick={openProviders}
             className="px-4 py-2 text-sm font-medium text-muted-foreground hover:text-foreground"
           >
             Providers
@@ -161,7 +167,7 @@ export default function Registry() {
           value="modules"
           onValueChange={(value) => {
             if (value === 'providers') {
-              void navigate(`/app/${selectedOrg}/registry/providers`);
+              openProviders();
             }
           }}
         >
@@ -284,7 +290,7 @@ export default function Registry() {
                           <div className="flex items-center gap-1" title="Latest version published">
                             <Clock className="h-3 w-3" aria-hidden="true" />
                             <span className="sr-only">Latest version published</span>
-                            <span>{formatDate(module.published_at.slice(0, 10), readDateFormat())}</span>
+                            <span>{formatDate(localDay(module.published_at), readDateFormat())}</span>
                           </div>
                         )}
                         {module.latest_version && module.downloads != null && (

@@ -35,6 +35,8 @@ describe('describeRecurrence', () => {
 
   it('describes other builder output in the same voice', () => {
     expect(describeRecurrence('* * * * *')).toBe('Every minute');
+    // The step starts again at every hour, so the last gap of the hour is shorter.
+    expect(describeRecurrence('*/45 * * * *')).toBe('Every 45 minutes, starting over each hour');
     expect(describeRecurrence('5 * * * *')).toBe('Every hour at :05');
     expect(describeRecurrence('0 3 * * 1,3')).toBe('Every Monday and Wednesday at 03:00');
     expect(describeRecurrence('0 3 * * 0,6')).toBe('Weekends at 03:00');

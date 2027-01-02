@@ -17,7 +17,15 @@ vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 type Attributes = Record<string, unknown>;
 
 function team(id: string, name: string, attributes: Attributes = {}) {
-  return { id, type: 'teams', attributes: { name, visibility: 'secret', 'sso-team-id': null, 'users-count': 0, ...attributes } };
+  return {
+    id,
+    type: 'teams',
+    attributes: {
+      name, visibility: 'secret', 'sso-team-id': null, 'users-count': 0,
+      permissions: { 'can-update-visibility': true },
+      ...attributes,
+    },
+  };
 }
 
 interface Sent {

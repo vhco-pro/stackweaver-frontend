@@ -75,6 +75,13 @@ export function formatDate(value: string, format: DateFormat): string {
   }
 }
 
+/** The calendar day of an instant in the browser's zone, as "YYYY-MM-DD", which formatDate shows. */
+export function localDay(instant: string): string {
+  const at = new Date(instant);
+  if (Number.isNaN(at.getTime())) return instant;
+  return `${String(at.getFullYear()).padStart(4, '0')}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
+}
+
 function validDate(y: number, mo: number, d: number): string | null {
   if (mo < 1 || mo > 12 || d < 1) return null;
   const days = new Date(Date.UTC(y, mo, 0)).getUTCDate();

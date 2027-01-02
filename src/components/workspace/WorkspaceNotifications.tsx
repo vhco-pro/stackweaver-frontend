@@ -52,9 +52,9 @@ function splitRecipients(value: string) {
 /**
  * WorkspaceNotifications manages notification configurations for a workspace, project or team:
  * webhook and email destinations for workspace and project run events; team configs fire on change_request:created. React Query for data; the token is
- * write-only (sent on create, never displayed).
+ * write-only (sent on create, never displayed). canManage is false for a caller who can read the list only.
  */
-export function WorkspaceNotifications({ scope = 'workspaces', id }: { scope?: NotificationScope; id: string }) {
+export function WorkspaceNotifications({ scope = 'workspaces', id, canManage = true }: { scope?: NotificationScope; id: string; canManage?: boolean }) {
   const queryClient = useQueryClient();
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState('');
@@ -145,9 +145,11 @@ export function WorkspaceNotifications({ scope = 'workspaces', id }: { scope?: N
             </p>
           </div>
         </div>
-        <GradientButton ramp="app" emphasis="secondary" type="button" size="sm" onClick={() => { setShowForm(v => !v); }} className="w-auto gap-1.5">
-          <Plus className="h-4 w-4" /> Add notification
-        </GradientButton>
+        {canManage && (
+          <GradientButton ramp="app" emphasis="secondary" type="button" size="sm" onClick={() => { setShowForm(v => !v); }} className="w-auto gap-1.5">
+            <Plus className="h-4 w-4" /> Add notification
+          </GradientButton>
+        )}
       </div>
 
       {showForm && (
@@ -212,7 +214,7 @@ export function WorkspaceNotifications({ scope = 'workspaces', id }: { scope?: N
       ) : isError ? (
         <ReadError message="Could not load notifications" retry={() => { void refetch(); }} fetching={isFetching} />
       ) : configs.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No notifications yet. Add one to get alerted on run events.</p>
+        <p className="text-sm text-muted-foreground">No notifications yet.{canManage && ' Add one to get alerted on run events.'}</p>
       ) : (
         <div className="space-y-3">
           {configs.map(c => (
@@ -231,28 +233,30 @@ export function WorkspaceNotifications({ scope = 'workspaces', id }: { scope?: N
                   : <div className="text-xs text-muted-foreground mt-1 truncate">{c.url}</div>}
                 <div className="text-xs text-muted-foreground mt-1">{c.triggers.join(', ')}</div>
               </div>
-              <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1">
-                {scope !== 'teams' && c.destination_type === 'email' && (
-                  <Button type="button" variant="ghost" size="sm" aria-label={`Edit recipients for ${c.name}`}
-                    disabled={recipientsMutation.isPending}
-                    onClick={event => {
-                      recipientEditButton.current = event.currentTarget;
-                      setRecipientEdit({ config: c, value: c.email_addresses.join('\n') });
-                    }}>
-                    Edit recipients
+              {canManage && (
+                <div className="flex max-w-full shrink-0 flex-wrap items-center gap-1">
+                  {scope !== 'teams' && c.destination_type === 'email' && (
+                    <Button type="button" variant="ghost" size="sm" aria-label={`Edit recipients for ${c.name}`}
+                      disabled={recipientsMutation.isPending}
+                      onClick={event => {
+                        recipientEditButton.current = event.currentTarget;
+                        setRecipientEdit({ config: c, value: c.email_addresses.join('\n') });
+                      }}>
+                      Edit recipients
+                    </Button>
+                  )}
+                  <Button type="button" variant="ghost" size="sm" onClick={() => { verifyMutation.mutate(c.id); }} disabled={verifyMutation.isPending} className="gap-1.5" aria-label={`Send test for ${c.name}`}>
+                    <Send className="h-4 w-4" /> Test
                   </Button>
-                )}
-                <Button type="button" variant="ghost" size="sm" onClick={() => { verifyMutation.mutate(c.id); }} disabled={verifyMutation.isPending} className="gap-1.5" aria-label={`Send test for ${c.name}`}>
-                  <Send className="h-4 w-4" /> Test
-                </Button>
-                <Button type="button" variant="ghost" size="sm" onClick={() => { toggleMutation.mutate(c); }} disabled={toggleMutation.isPending}>
-                  {c.enabled ? 'Disable' : 'Enable'}
-                </Button>
-                <Button type="button" variant="ghost" size="icon" onClick={() => { setPendingDelete(c); }}
-                  disabled={deleteMutation.isPending} className={dangerGhostIcon} aria-label={`Delete ${c.name}`}>
-                  <Trash2 className="h-4 w-4" />
-                </Button>
-              </div>
+                  <Button type="button" variant="ghost" size="sm" onClick={() => { toggleMutation.mutate(c); }} disabled={toggleMutation.isPending}>
+                    {c.enabled ? 'Disable' : 'Enable'}
+                  </Button>
+                  <Button type="button" variant="ghost" size="icon" onClick={() => { setPendingDelete(c); }}
+                    disabled={deleteMutation.isPending} className={dangerGhostIcon} aria-label={`Delete ${c.name}`}>
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+              )}
             </div>
           ))}
         </div>

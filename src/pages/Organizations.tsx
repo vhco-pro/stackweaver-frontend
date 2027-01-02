@@ -1,8 +1,7 @@
 // Copyright (c) 2025 VH & Co BV. Licensed under the Apache License, Version 2.0. See LICENSE for details.
 
 import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useMountEffect } from '@/hooks/useMountEffect';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from 'react-router-dom';
 import { organizationInvitationsApi, organizationsApi, type Organization } from '@/api/client';
 import { useOrganization } from '@/contexts/OrganizationContext';
@@ -39,9 +38,6 @@ import { cn } from '@/lib/utils';
 import { dangerGhostIcon } from '@/lib/surfaces';
 
 export default function Organizations() {
-  const [organizations, setOrganizations] = useState<Organization[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -52,32 +48,23 @@ export default function Organizations() {
   const [description, setDescription] = useState('');
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { refreshOrganizations, switchOrganization } = useOrganization();
+  const { switchOrganization } = useOrganization();
   // Whether this person may create organizations: TFE's `permissions.can-create-organizations`
   // on the account resource, which reflects the deployment's organization-creation setting.
   const { canCreateOrganizations, loading: permissionLoading } = usePlatformAdmin();
 
-  const fetchOrganizations = () => {
-    setLoading(true);
-    void organizationsApi.list()
-      .then((res) => {
-        setOrganizations(res.data || []);
-        setLoadError(false);
-      })
-      .catch(() => { setLoadError(true); })
-      .finally(() => { setLoading(false); });
-  };
-
-  useMountEffect(() => {
-    fetchOrganizations();
+  const { data: organizations = [], isLoading: loading, isFetching, isError: loadError, refetch } = useQuery({
+    queryKey: ['organizations'],
+    queryFn: async () => (await organizationsApi.list()).data || [],
+    refetchOnMount: 'always',
+    retry: false,
   });
 
   /** After joining, creating, deleting or restoring an organization. */
   const reloadOrganizations = async () => {
     // Whether the dashboard is the welcome page depends on it, so its next visit asks again.
     queryClient.removeQueries({ queryKey: WELCOME_QUERY_KEY });
-    await refreshOrganizations();
-    fetchOrganizations();
+    await refetch();
   };
 
   const invitations = useOrganizationInvitations();
@@ -241,7 +228,7 @@ export default function Organizations() {
         </section>
       )}
 
-      {loadError && <ReadError message="Could not load organizations" retry={fetchOrganizations} fetching={loading} />}
+      {loadError && <ReadError message="Could not load organizations" retry={() => { void refetch(); }} fetching={isFetching} />}
       {/* Organizations Grid */}
       {organizations.length > 0 ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 3xl:grid-cols-5 gap-6">

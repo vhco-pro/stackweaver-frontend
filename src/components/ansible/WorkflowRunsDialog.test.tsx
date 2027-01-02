@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { toast } from '@/lib/toast';
+import { pagedRoute } from '@/test/jsonapi-fetch';
 import { WorkflowRunsDialog } from './WorkflowRunsDialog';
 
 const http = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), patch: vi.fn(), put: vi.fn(), delete: vi.fn() }));
@@ -21,7 +22,8 @@ type Attributes = Record<string, unknown>;
 const ORIGIN = 'aaaaaaaa-1111-4111-8111-111111111111';
 const RUN = 'bbbbbbbb-2222-4222-8222-222222222222';
 const NEW = 'cccccccc-3333-4333-8333-333333333333';
-const may = (cancel: boolean, relaunch: boolean) => ({ 'can-cancel': cancel, 'can-relaunch': relaunch });
+const may = (cancel: boolean, relaunch: boolean, approve?: boolean) =>
+  ({ 'can-cancel': cancel, 'can-relaunch': relaunch, ...(approve === undefined ? {} : { 'can-approve': approve }) });
 
 function run(id: string, attributes: Attributes = {}, relaunchedFrom?: string) {
   return {
@@ -44,17 +46,20 @@ beforeEach(() => {
   runs = [run(RUN, { 'launched-by': 'avery', 'cancel-requested-at': null, permissions: may(true, false) })];
   steps = [step('build', 'running'), step('deploy', 'pending')];
   http.get.mockImplementation((url: string) => {
-    if (url === '/ansible/workflows/wf-1/jobs') return Promise.resolve({ data: runs });
+    const request = new URL(url, 'https://test.invalid');
+    if (request.pathname === '/ansible/workflows/wf-1/jobs') {
+      return Promise.resolve(pagedRoute(runs, 50)(undefined, request.searchParams).body);
+    }
     const found = runs.find((r) => url === `/ansible/workflow-jobs/${r.id}`);
     return found ? Promise.resolve({ data: found, included: steps }) : Promise.reject(new Error('Not Found'));
   });
 });
 
-function open(initialRunId?: string, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+function open(initialRunId?: string, client = new QueryClient({ defaultOptions: { queries: { retry: false } } }), canExecute = true) {
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <WorkflowRunsDialog open onOpenChange={vi.fn()} workflowId="wf-1" workflowName="nightly-flow" orgName="acme" canExecute initialRunId={initialRunId} />
+        <WorkflowRunsDialog open onOpenChange={vi.fn()} workflowId="wf-1" workflowName="nightly-flow" orgName="acme" canExecute={canExecute} initialRunId={initialRunId} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -81,6 +86,51 @@ describe('WorkflowRunsDialog', () => {
       await waitFor(() => expect(toast.error).toHaveBeenCalledWith(reason));
     } else {
       await waitFor(() => { expect(screen.queryByRole('button', { name: decision })).not.toBeInTheDocument(); });
+    }
+  });
+
+  it('opens the steps and relaunch control of the 51st run', async () => {
+    runs = Array.from({ length: 51 }, (_, index) => run(`run-${index + 1}`, {
+      name: `Nightly flow ${index + 1}`, status: 'completed', permissions: may(false, true),
+    }));
+    const user = open();
+    expect(await screen.findByRole('button', { name: /^Nightly flow 1\b/ })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(await screen.findByRole('button', { name: /^Nightly flow 51\b/ }));
+    expect(await screen.findByText('build')).toBeVisible();
+    expect((await header()).getByRole('button', { name: 'Relaunch' })).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Runs of nightly-flow' }));
+    expect(await screen.findByRole('button', { name: /^Nightly flow 51\b/ })).toBeVisible();
+  });
+
+  it.each([
+    { case: 'a project grant alone', canExecute: false, approve: true, offered: true },
+    { case: 'no right on this workflow', canExecute: true, approve: false, offered: false },
+    { case: 'an API that does not say', canExecute: true, approve: undefined, offered: true },
+  ])('offers the decision by what the run allows: $case', async ({ canExecute, approve, offered }) => {
+    runs = [run(RUN, { permissions: may(true, false, approve) })];
+    steps = [step('gate', 'running', { 'node-type': 'approval', 'approval-message': 'Confirm the rollback is ready.' })];
+    open(RUN, undefined, canExecute);
+    const gate = within(await screen.findByTestId('workflow-step-gate'));
+    expect(gate.getByText('Confirm the rollback is ready.')).toBeInTheDocument();
+    expect(gate.getByText('Awaiting approval')).toBeInTheDocument();
+    for (const name of ['Approve', 'Deny']) {
+      expect(gate.queryAllByRole('button', { name })).toHaveLength(offered ? 1 : 0);
+    }
+  });
+
+  it('shows a sync that waits for a launcher as queued, and links its output', async () => {
+    const sync = (identifier: string, status: string, syncStatus: string) => ({
+      ...step(identifier, status, { 'node-type': 'inventory_sync', 'sync-status': syncStatus }),
+      relationships: { inventory: { data: { id: 'inv-1', type: 'ansible-inventories' } } },
+    });
+    steps = [sync('waits', 'running', 'pending'), sync('syncs', 'running', 'running'), sync('broke', 'failed', 'failed')];
+    open(RUN);
+    for (const [identifier, label] of [['waits', 'Queued'], ['syncs', 'Running'], ['broke', 'Failed']]) {
+      const row = within(await screen.findByTestId(`workflow-step-${identifier}`));
+      expect(row.getByText(label)).toBeInTheDocument();
+      expect(row.getByRole('link', { name: 'sync history' })).toHaveAttribute('href', '/app/acme/ansible/inventories/inv-1?tab=syncs');
     }
   });
 
@@ -177,6 +227,26 @@ describe('WorkflowRunsDialog', () => {
     const user = open(RUN);
     await user.click((await header()).getByRole('button', { name: 'Relaunch' }));
     await waitFor(() => { expect(toast.error).toHaveBeenCalledWith('the workflow already has 20 runs waiting'); });
+  });
+
+  it('returns to the newest page after relaunching the 51st run', async () => {
+    runs = Array.from({ length: 50 }, (_, index) => run(`run-${index + 1}`, { name: `Nightly flow ${index + 1}` }));
+    runs.push(run(RUN, { name: 'Old run', status: 'failed', permissions: may(false, true) }));
+    const relaunched = run(NEW, { name: 'Relaunched run', status: 'pending' }, RUN);
+    http.post.mockImplementation(() => {
+      runs.unshift(relaunched);
+      return Promise.resolve({ data: relaunched });
+    });
+
+    const user = open();
+    expect(await screen.findByRole('button', { name: /^Nightly flow 1\b/ })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(await screen.findByRole('button', { name: /^Old run\b/ }));
+    await user.click((await header()).getByRole('button', { name: 'Relaunch' }));
+    await waitFor(() => { expect(screen.getByTestId('workflow-run')).toHaveAttribute('data-run-id', NEW); });
+    await user.click(screen.getByRole('button', { name: 'Runs of nightly-flow' }));
+
+    expect(await screen.findByRole('button', { name: /^Relaunched run\b/ })).toBeVisible();
   });
 
   it('offers neither action to a caller who may not execute', async () => {

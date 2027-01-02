@@ -92,7 +92,10 @@ export function VCSConnectionScopeDialog({
   const save = useMutation({
     mutationFn: () => vcsConnectionsApi.updateScope(connection.id, organizationScoped, projectIds),
     onSuccess: async () => {
-      await queryClient.invalidateQueries({ queryKey: ['vcsConnections', organization] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['vcsConnections', organization] }),
+        queryClient.invalidateQueries({ queryKey: ['vcsConnectionsSettings', organization] }),
+      ]);
       onClose();
     },
   });

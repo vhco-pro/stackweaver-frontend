@@ -4,22 +4,31 @@
 // choice where a team may hold several permissions of a group, so sending an untouched selection
 // would rewrite the stored ones, and the API refuses that for the owners team.
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { organizationMembershipsApi, permissionsApi, teamsApi, type EffectivePermissions, type Team } from '@/api/client';
+import { organizationMembershipsApi, organizationsApi, permissionsApi, teamsApi, type EffectivePermissions, type Organization, type Team } from '@/api/client';
+import { OrganizationSelector } from '@/components/OrganizationSelector';
+import { OrganizationProvider } from '@/contexts/OrganizationContext';
 import { toast } from '@/lib/toast';
 import UsersPage from './Users';
 
 vi.mock('@/api/client', () => ({
   organizationMembershipsApi: { list: vi.fn(), create: vi.fn(), delete: vi.fn() },
+  organizationsApi: { list: vi.fn() },
   teamsApi: { list: vi.fn(), create: vi.fn(), update: vi.fn(), listMembers: vi.fn() },
   permissionsApi: { getEffective: vi.fn() },
 }));
 
 vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock('@/contexts/AuthContext', () => ({
+  useAuth: () => ({ loading: false, session: { id: 'session-1', user: { id: 'session-1', email: 'owner@example.test' } } }),
+}));
+vi.mock('@/hooks/useOrganizationInvitations', () => ({ useOrganizationInvitations: () => ({ data: [] }) }));
+
+afterEach(() => { localStorage.clear(); });
 
 const owners = {
   id: 'team-1',
@@ -27,6 +36,7 @@ const owners = {
   visibility: 'organization',
   'allow-member-token-management': true,
   'sso-team-id': null,
+  permissions: { 'can-update-membership': true, 'can-update-visibility': true },
   'organization-access': {
     'manage-organization-access': true, 'manage-teams': true, 'manage-membership': true,
     'manage-projects': true, 'read-projects': true, 'manage-policies': true,
@@ -37,6 +47,7 @@ const ansibleReaders = {
   ...owners,
   id: 'team-2',
   name: 'ansible-readers',
+  permissions: { ...owners.permissions, 'can-destroy': true },
   'organization-access': { 'read-ansible': true, 'read-ansible-playbooks': true, 'read-ansible-jobs': true },
 } as unknown as Team;
 
@@ -344,4 +355,178 @@ it('shows a retry, not an empty organization, when the members cannot be read', 
   await user.click(screen.getByRole('button', { name: 'Try again' }));
   expect(await screen.findByText('member@example.com')).toBeInTheDocument();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+});
+
+const forbidden = () => Object.assign(new Error('Forbidden'), { status: 403 });
+const self = {
+  id: 'my-membership', organization_id: 'acme', user_id: 'my-user', role: 'member' as const,
+  status: 'active' as const, created_at: '', updated_at: '', teams: [],
+  user: { id: 'my-user', email: 'owner@example.test', name: 'Owner' },
+};
+const teammate = {
+  ...self, id: 'their-membership', user_id: 'their-user',
+  user: { id: 'their-user', email: 'teammate@example.test', name: 'Teammate' },
+};
+const acme: Organization = { id: 'acme', name: 'acme', created_at: '', updated_at: '' };
+const globex: Organization = { ...acme, id: 'globex', name: 'globex' };
+
+function renderWithSwitcher(path = '/app/acme/settings/users') {
+  const user = userEvent.setup();
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 30_000 } } })}>
+      <MemoryRouter initialEntries={[path]}>
+        <OrganizationProvider>
+          <OrganizationSelector />
+          <Routes>
+            <Route path="/app/:orgName/settings/users" element={<UsersPage />} />
+            <Route path="/app/:orgName/settings" element={<h1>Organization settings</h1>} />
+            <Route path="/organizations" element={<h1>Your organizations</h1>} />
+          </Routes>
+        </OrganizationProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return user;
+}
+
+it('opens a visible team roster from a direct link after the organization roster returns 403', async () => {
+  vi.mocked(organizationsApi.list).mockResolvedValue({ data: [acme], total: 1 });
+  vi.mocked(organizationMembershipsApi.list).mockClear().mockRejectedValue(forbidden());
+  vi.mocked(permissionsApi.getEffective).mockResolvedValue({} as EffectivePermissions);
+  vi.mocked(teamsApi.list).mockResolvedValue({ data: [{ ...ansibleReaders, permissions: {} }], meta: undefined });
+  vi.mocked(teamsApi.listMembers).mockResolvedValue({ data: [teammate], withoutMembership: [] });
+
+  const user = renderWithSwitcher();
+  await user.click(await screen.findByRole('button', { name: 'View members of ansible-readers' }));
+  const roster = within(screen.getByRole('dialog', { name: 'Team Members' }));
+  expect(await roster.findByText('teammate@example.test')).toBeVisible();
+  expect(roster.queryByRole('button', { name: 'Save Changes' })).not.toBeInTheDocument();
+  expect(organizationMembershipsApi.list).toHaveBeenCalledTimes(1);
+  await user.keyboard('{Escape}');
+  expect(screen.queryByRole('button', { name: 'Create Team' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Edit team|Delete team/ })).not.toBeInTheDocument();
+});
+
+it('returns to the organization list after removing your own membership', async () => {
+  let present = true;
+  vi.mocked(organizationsApi.list).mockImplementation(() => {
+    const data = present ? [acme, globex] : [globex];
+    return Promise.resolve({ data, total: data.length });
+  });
+  vi.mocked(organizationMembershipsApi.list).mockImplementation(() => {
+    if (!present) return Promise.reject(forbidden());
+    return Promise.resolve({ data: [self, teammate], meta: undefined });
+  });
+  vi.mocked(organizationMembershipsApi.delete).mockImplementation(() => {
+    present = false;
+    return Promise.resolve();
+  });
+
+  const user = renderWithSwitcher();
+  await user.click(await screen.findByRole('button', { name: 'Remove owner@example.test' }));
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove User' }));
+
+  expect(await screen.findByRole('heading', { name: 'Your organizations' })).toBeVisible();
+  expect(organizationMembershipsApi.delete).toHaveBeenLastCalledWith(self.id);
+  await user.click(screen.getByRole('button', { name: 'All organizations' }));
+  expect(await screen.findByRole('menuitemradio', { name: 'globex' })).toBeVisible();
+  expect(screen.queryByRole('menuitemradio', { name: 'acme' })).not.toBeInTheDocument();
+});
+
+it('leaves the organization after removing your own membership even when the list cannot be read again', async () => {
+  let present = true;
+  vi.mocked(organizationsApi.list).mockImplementation(() => present
+    ? Promise.resolve({ data: [acme, globex], total: 2 })
+    : Promise.reject(Object.assign(new Error('Unavailable'), { status: 503 })));
+  vi.mocked(organizationMembershipsApi.list).mockResolvedValue({ data: [self, teammate], meta: undefined });
+  vi.mocked(organizationMembershipsApi.delete).mockImplementation(() => {
+    present = false;
+    return Promise.resolve();
+  });
+
+  const user = renderWithSwitcher();
+  await user.click(await screen.findByRole('button', { name: 'Remove owner@example.test' }));
+  await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove User' }));
+
+  expect(await screen.findByRole('heading', { name: 'Your organizations' })).toBeVisible();
+});
+
+it('refreshes the switcher when organizations change in another session', async () => {
+  vi.mocked(organizationsApi.list).mockResolvedValue({ data: [acme, globex], total: 2 });
+  const user = renderWithSwitcher('/organizations');
+  await user.click(await screen.findByRole('button', { name: 'All organizations' }));
+  expect(await screen.findByRole('menuitemradio', { name: 'acme' })).toBeVisible();
+  await user.keyboard('{Escape}');
+
+  vi.mocked(organizationsApi.list).mockResolvedValue({ data: [{ ...acme, name: 'renamed-acme' }], total: 1 });
+  await user.click(screen.getByRole('button', { name: 'All organizations' }));
+  expect(await screen.findByRole('menuitemradio', { name: 'renamed-acme' })).toBeVisible();
+  expect(screen.queryByRole('menuitemradio', { name: 'acme' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('menuitemradio', { name: 'globex' })).not.toBeInTheDocument();
+});
+
+// The API says on each team what the caller may do with it, so the page offers nothing it would refuse.
+describe('a caller without every team permission', () => {
+  const membershipOnly = {
+    'can-update-membership': true, 'can-destroy': false, 'can-update-organization-access': false,
+    'can-update-api-token': false, 'can-update-visibility': false,
+  };
+  const ownerMember = {
+    id: 'membership-ann', organization_id: 'acme', user_id: 'ann', role: 'viewer' as const, status: 'active' as const,
+    created_at: '', updated_at: '', user: { id: 'ann', email: 'ann@example.com', name: 'Ann' }, teams: [{ id: 'team-1', name: 'owners' }],
+  };
+
+  async function openTeams(permissions: Record<string, boolean>, ofTeam: Record<string, boolean>) {
+    vi.clearAllMocks();
+    vi.mocked(organizationMembershipsApi.list).mockResolvedValue({ data: [ownerMember], meta: undefined });
+    vi.mocked(teamsApi.list).mockResolvedValue({ data: [
+      { ...owners, permissions: { ...membershipOnly, 'can-update-membership': false } }, { ...ansibleReaders, permissions: ofTeam },
+    ] } as never);
+    vi.mocked(teamsApi.listMembers).mockResolvedValue({ data: [ownerMember], withoutMembership: [] });
+    vi.mocked(permissionsApi.getEffective).mockResolvedValue({ 'org:admin': false, ...permissions } as unknown as EffectivePermissions);
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter initialEntries={['/app/acme/settings/users']}>
+          <Routes>
+            <Route path="/app/:orgName/settings/users" element={<UsersPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await waitFor(() => { expect(screen.getByRole('button', { name: 'Remove ann@example.com' })).toBeDisabled(); });
+    await user.click(screen.getByRole('tab', { name: /Teams/ }));
+    await screen.findByRole('button', { name: 'Manage members of ansible-readers' });
+    return user;
+  }
+
+  it('offers a membership manager the roster, and no team to create, edit or delete', async () => {
+    await openTeams({ 'org:manage-membership': true }, membershipOnly);
+    expect(screen.getByRole('button', { name: 'Manage members of ansible-readers' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Edit team ansible-readers' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Delete team ansible-readers' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create Team' })).not.toBeInTheDocument();
+  });
+
+  it('shows a team manager the organization access without letting them change it', async () => {
+    const user = await openTeams({ 'org:manage-membership': true, 'org:manage-teams': true },
+      { ...membershipOnly, 'can-destroy': true, 'can-update-visibility': true });
+    await user.click(screen.getByRole('button', { name: 'Edit team ansible-readers' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByLabelText('Team Name')).toBeEnabled();
+    expect(dialog.getByRole('checkbox', { name: /^Manage policies/i })).toBeDisabled();
+    expect(dialog.getByText(/needs the Manage organization access permission/)).toBeInTheDocument();
+  });
+
+  it('shows the owners roster read-only to someone who is not an owner', async () => {
+    const user = await openTeams({ 'org:manage-membership': true, 'org:manage-teams': true }, membershipOnly);
+    await user.click(screen.getByRole('button', { name: 'View members of owners' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(await dialog.findByText('ann@example.com')).toBeVisible();
+    expect(dialog.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(dialog.queryByRole('button', { name: 'Save Changes' })).not.toBeInTheDocument();
+    expect(dialog.getByText('Only owners can change the members of this team.')).toBeInTheDocument();
+    // The API gives no role, so none is shown.
+    expect(dialog.queryByText(/viewer/)).not.toBeInTheDocument();
+  });
 });

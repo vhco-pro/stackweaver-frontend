@@ -372,10 +372,36 @@ describe('PlatformOrganizations', () => {
     expect(await screen.findByRole('link', { name: 'Open demo' })).toBeInTheDocument();
     await user.type(screen.getByLabelText('Search organizations'), 'missing');
     await waitFor(() => {
-      expect(fetch).toHaveBeenCalledWith(expect.stringMatching(/\/admin\/usage-organizations\?q=missing$/), expect.anything());
-      expect(screen.queryByRole('button', { name: /usage for/i })).not.toBeInTheDocument();
-      expect(screen.queryByRole('heading', { name: 'Recorded usage' })).not.toBeInTheDocument();
+      expect(adminOrganizationsApi.list).toHaveBeenLastCalledWith({ search: 'missing', page: 1, pageSize: 20 });
     });
+    expect(fetch).not.toHaveBeenCalledWith(expect.stringMatching(/\/admin\/usage-organizations\?q=.+/), expect.anything());
+    expect(screen.queryByRole('button', { name: /usage for/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Recorded usage' })).not.toBeInTheDocument();
+  });
+
+  it('says that nothing matches when the recorded-name route answers 404', async () => {
+    vi.mocked(adminOrganizationsApi.list).mockResolvedValue({ data: [] });
+    renderPage();
+
+    await screen.findByText('No organization has been created on this installation yet.');
+    await userEvent.type(screen.getByLabelText('Search organizations'), 'x');
+    expect(await screen.findByText('No organizations match your search.')).toBeVisible();
+    expect(screen.queryByText('Could not load usage.')).not.toBeInTheDocument();
+  });
+
+  it('offers a retry when it cannot tell whether recorded names can be searched', async () => {
+    vi.mocked(adminOrganizationsApi.list).mockResolvedValue({ data: [] });
+    const fetch = vi.mocked(globalThis.fetch);
+    fetch.mockImplementation(() => Promise.resolve(new Response('Server error', { status: 500 })));
+    renderPage();
+
+    await userEvent.type(await screen.findByLabelText('Search organizations'), 'x');
+    expect(await screen.findByText('Could not load usage.')).toBeVisible();
+    expect(screen.queryByText('No organizations match your search.')).not.toBeInTheDocument();
+
+    fetch.mockImplementation(() => Promise.resolve(Response.json({ data: [] })));
+    await userEvent.click(screen.getByRole('button', { name: /retry/i }));
+    expect(await screen.findByText('No organizations match your search.')).toBeVisible();
   });
 });
 

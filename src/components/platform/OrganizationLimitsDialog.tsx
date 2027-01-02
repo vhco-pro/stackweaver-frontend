@@ -62,13 +62,13 @@ export function OrganizationLimitsDialog({ organization, onClose }: { organizati
   const showLimits = showHostedSettings || showQuota;
   const storedQuota = organization.storage_quota;
   const smallQuota = storedQuota != null && storedQuota > 0 && storedQuota < 0.001 * GIB;
-  const initialQuota = storedQuota == null || smallQuota ? '' : formatGiB(storedQuota);
+  const initialQuota = storedQuota == null || smallQuota ? '' : String(storedQuota / GIB);
   const [quotaEdit, setQuotaEdit] = useState<string>();
   const storedRegistry = organization.registry_storage_limit ?? 0;
   const storedCache = organization.cache_size_limit ?? 0;
   const smallCache = storedCache > 0 && storedCache < 0.001 * GIB;
   const initialRegistry = storedRegistry > 0 ? String(storedRegistry / GIB) : '';
-  const initialCache = storedCache > 0 && !smallCache ? formatGiB(storedCache) : '';
+  const initialCache = storedCache > 0 && !smallCache ? String(storedCache / GIB) : '';
   const initialJobs = String(organization.hosted_max_concurrent_jobs ?? '');
   const initialGroup = organization.hosted_placement_group ?? '';
 

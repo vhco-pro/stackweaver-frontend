@@ -165,6 +165,9 @@ class ApiClient {
           (error as Error & { pointer?: string }).pointer = errorData.errors?.[0]?.source?.pointer;
           // Tells answers of one status apart, where the API names a code.
           (error as Error & { code?: string }).code = errorData.errors?.[0]?.code;
+          // The seconds to wait before another attempt, where the API names them.
+          const retryAfter = response.headers.get('Retry-After')?.trim() ?? '';
+          if (/^\d+$/.test(retryAfter)) (error as Error & { retryAfter?: number }).retryAfter = Number(retryAfter);
           // Every error of the document, read by refusalsAt: a request can be refused for several values.
           (error as Error & { refusals?: Refusal[] }).refusals = refusalsFrom(errorData, errorMessage);
           throw error;
@@ -1890,6 +1893,7 @@ export interface TaskResultOutcome {
 export interface TaskResult {
   id: string;
   status: 'pending' | 'running' | 'passed' | 'failed' | 'errored' | 'canceled' | 'unreachable';
+  updated_at: string;
   message: string;
   url: string;
   task_name: string;
@@ -1943,6 +1947,7 @@ function taskResultFromJsonApi(item: JsonApiResource): TaskResult {
   return {
     id: item.id,
     status: (item.attributes?.status as TaskResult['status']) ?? 'pending',
+    updated_at: (item.attributes?.['updated-at'] as string) ?? '',
     message: (item.attributes?.message as string) ?? '',
     url: (item.attributes?.url as string) ?? '',
     task_name: (item.attributes?.['task-name'] as string) ?? '',
@@ -2642,8 +2647,8 @@ export const vcsConnectionsApi = {
   testGit: (id: string, repository: string) => gitConnectionTest(id, 'test', repository),
   activateGitKey: (id: string, repository: string) => gitConnectionTest(id, 'activate-key', repository),
   listGitBranches: (id: string, repository: string) =>
-    apiClient.get<JsonApiListResponse>(`/vcs-connections/${encodeURIComponent(id)}/branches?${new URLSearchParams({ repository })}`)
-      .then(res => (res.data ?? []).map(branchFromResource)),
+    readCollection(`/vcs-connections/${encodeURIComponent(id)}/branches`, new URLSearchParams({ repository }))
+      .then(res => res.data.map(branchFromResource)),
   updateScope: (id: string, organizationScoped: boolean, projectIds: string[]) =>
     apiClient.patch<{ data: VCSConnectionResource }>(`/vcs-connections/${encodeURIComponent(id)}`, {
       data: {
@@ -2735,15 +2740,21 @@ export const vcsConnectionsApi = {
   },
   // Lists projects for a VCS connection. Only Azure DevOps has a project layer;
   // other providers return 501, so callers should guard by provider.
-  listProjects: (id: string) =>
-    apiClient.get<JsonApiListResponse<JsonApiResource<{ name?: string }>>>(`/vcs-connections/${id}/projects`).then(res => (res.data ?? []).map(projectFromResource)),
-  listBranches: (id: string, owner: string, repo: string, page?: number, perPage?: number, repositoryId?: string) => {
-    const params = new URLSearchParams();
-    if (repositoryId) params.set('repository-id', repositoryId);
-    if (page) params.append('page[number]', page.toString());
-    if (perPage) params.append('page[size]', perPage.toString());
-    const query = params.toString() ? `?${params.toString()}` : '';
-    return apiClient.get<JsonApiListResponse<JsonApiResource<VCSBranchAttributes>>>(`/vcs-connections/${id}/repositories/${owner}/${repo}/branches${query}`).then(res => (res.data ?? []).map(branchFromResource));
+  listProjects: async (id: string) => {
+    const { items } = await fetchAllPages((page, pageSize) => {
+      const params = new URLSearchParams({ 'page[number]': String(page), 'page[size]': String(pageSize) });
+      return apiClient.get<JsonApiListResponse<JsonApiResource<{ name?: string }>>>(`/vcs-connections/${id}/projects?${params.toString()}`);
+    });
+    return items.map(projectFromResource);
+  },
+  // Every branch: a form that offers only the first page cannot select the repository's default branch.
+  listBranches: async (id: string, owner: string, repo: string, repositoryId?: string) => {
+    const { items } = await fetchAllPages((page, pageSize) => {
+      const params = new URLSearchParams({ 'page[number]': String(page), 'page[size]': String(pageSize) });
+      if (repositoryId) params.set('repository-id', repositoryId);
+      return apiClient.get<JsonApiListResponse<JsonApiResource<VCSBranchAttributes>>>(`/vcs-connections/${id}/repositories/${owner}/${repo}/branches?${params.toString()}`);
+    });
+    return items.map(branchFromResource);
   },
   getFileContent: (id: string, owner: string, repo: string, path: string, ref?: string, repositoryId?: string) => {
     const params = new URLSearchParams();
@@ -3160,6 +3171,7 @@ export interface StateVersionResource {
   provider?: string;
   module?: string;
   instanceCount: number;
+  stateVersionId?: string;
 }
 
 // A state version is the state-versions resource every state-version endpoint answers with: TFE's
@@ -3209,10 +3221,10 @@ export const stateVersionsApi = {
     ).then(res => ({ data: (res.data ?? []).map(stateVersionFromResource), pagination: res.meta?.pagination })),
   get: (id: string) =>
     apiClient.get<{ data: StateVersionDocument }>(`/state-versions/${id}`).then(res => stateVersionFromResource(res.data)),
-  // Removing a resource writes a new state version, which the server answers with.
-  removeResource: (workspaceId: string, address: string) =>
+  // Answers the state version that the removal wrote. versionId is the one that held the resource; the API refuses another.
+  removeResource: (workspaceId: string, address: string, versionId: string) =>
     apiClient.post<{ data: StateVersionDocument }>(`/workspaces/${workspaceId}/state-versions/remove-resource`, {
-      data: { type: 'state-versions', attributes: { address } },
+      data: { type: 'state-versions', attributes: { address, 'state-version-id': versionId } },
     }).then(res => stateVersionFromResource(res.data)),
   delete: (id: string) =>
     apiClient.delete<void>(`/state-versions/${id}`),
@@ -3231,9 +3243,8 @@ export const stateVersionsApi = {
         type: item.attributes.type,
         sensitive: item.attributes.sensitive ?? false,
       }))).catch(emptyStateIfMissing),
-  // Current (latest) state version resources, from the materialized table. mode filters managed|data.
   currentResources: (workspaceId: string, mode?: 'managed' | 'data') =>
-    apiClient.get<{ data: Array<{ id: string; attributes: { address: string; mode: string; type: string; name: string; provider?: string; module?: string; 'instance-count'?: number } }> }>(
+    apiClient.get<{ data: Array<{ id: string; attributes: { address: string; mode: string; type: string; name: string; provider?: string; module?: string; 'instance-count'?: number; 'state-version-id'?: string } }> }>(
       `/workspaces/${workspaceId}/current-state-version-resources${mode ? `?mode=${mode}` : ''}`,
     ).then(res =>
       res.data.map<StateVersionResource>(item => ({
@@ -3244,6 +3255,7 @@ export const stateVersionsApi = {
         provider: item.attributes.provider,
         module: item.attributes.module,
         instanceCount: item.attributes['instance-count'] ?? 1,
+        stateVersionId: item.attributes['state-version-id'],
       }))).catch(emptyStateIfMissing),
 };
 
@@ -4607,11 +4619,11 @@ export interface DashboardOperation {
   platform: 'terraform' | 'ansible';
   organization_id: string;
   organization_name: string;
-  /** Workspace name for a run, job name for a job. */
-  name: string;
+  name: string; // The workspace's for a run, the job's for a job.
   detail: string;
   status: string;
   started_at: string;
+  queued?: boolean; // A confirmed apply that no launcher claimed yet.
 }
 
 export interface DashboardOperations {

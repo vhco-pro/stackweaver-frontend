@@ -19,7 +19,7 @@ vi.mock('@/lib/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/contexts/AuthContext', () => ({ useAuth: () => ({ session: { user: { id: 'user-1' } } }) }));
 vi.mock('@/hooks/usePermissions', async (original) => ({
   ...(await original<typeof import('@/hooks/usePermissions')>()),
-  usePermissions: () => ({ canManageSchedules: true, canManageInventories: true, permissions: {} }),
+  usePermissions: () => ({ canManageAnsible: true, canManageInventories: true, permissions: {} }),
 }));
 
 afterEach(() => { vi.unstubAllGlobals(); });

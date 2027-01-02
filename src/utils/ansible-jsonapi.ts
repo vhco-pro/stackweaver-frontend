@@ -570,6 +570,7 @@ interface RawScheduleRun {
   status: ScheduleRunStatus;
   'created-at': string;
   'scheduled-for'?: string | null;
+  'started-at'?: string | null;
   'finished-at'?: string | null;
   reason?: string;
 }
@@ -588,6 +589,7 @@ function scheduleRunsOf(resource: JsonApiResource): Pick<AnsibleSchedule, 'recen
     recent_runs: runs.map((r) => ({
       kind: r.kind, id: r.id, status: r.status, createdAt: r['created-at'],
       scheduledFor: r['scheduled-for'] ?? null, finishedAt: r['finished-at'] ?? null,
+      ...(r['started-at'] === undefined ? {} : { startedAt: r['started-at'] }),
       ...(r.reason === undefined ? {} : { reason: r.reason }),
     })),
     recent_runs_truncated: getAttribute<boolean>(resource, 'recent-runs-truncated') ?? false,

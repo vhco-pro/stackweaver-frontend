@@ -214,7 +214,7 @@ function JobTemplatePage({ orgName, templateId }: { orgName?: string; templateId
 
   const [section, setSection] = useState<TemplateSection>('jobs');
   const [attachOpen, setAttachOpen] = useState(false);
-  const { canManageJobTemplates } = usePermissions(orgName || '');
+  const { canManageAnsible, canManageJobTemplates } = usePermissions(orgName || '');
 
   // Edit state
   const [editDialogOpen, setEditDialogOpen] = useState(false);
@@ -767,13 +767,13 @@ function JobTemplatePage({ orgName, templateId }: { orgName?: string; templateId
                     Add variable
                   </GradientButton>
                 )}
-                {section === 'notifications' && canManageJobTemplates && (
+                {section === 'notifications' && canManageAnsible && (
                   <GradientButton ramp="app" emphasis="secondary" size="sm" className="min-h-11 w-auto sm:min-h-8" onClick={() => { setAttachOpen(true); }}>
                     <Plus className="h-4 w-4 mr-2" />
                     Attach
                   </GradientButton>
                 )}
-                {section === 'schedules' && canManageJobTemplates && (
+                {section === 'schedules' && canManageAnsible && (
                   <GradientButton ramp="app" emphasis="secondary" size="sm" className="min-h-11 w-auto sm:min-h-8" asChild>
                     <Link to={`/app/${orgName}/ansible/schedules/new?type=job_template&target=${template.id}`}>
                       <Plus className="h-4 w-4 mr-2" />
@@ -901,7 +901,7 @@ function JobTemplatePage({ orgName, templateId }: { orgName?: string; templateId
             <TemplateNotificationsCard
               templateId={template.id}
               orgName={orgName ?? ''}
-              canManage={canManageJobTemplates}
+              canManage={canManageAnsible}
               attachOpen={attachOpen}
               onAttachOpenChange={setAttachOpen}
             />

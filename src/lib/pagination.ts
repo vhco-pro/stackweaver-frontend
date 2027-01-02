@@ -34,6 +34,10 @@ import type { JsonApiListResponse, JsonApiResource } from '@/utils/jsonapi';
  * A response without a block is read as one page, and a `next-page` that does not move past the
  * page just read ends the walk rather than looping on it.
  *
+ * A row deleted during the walk moves the rows behind it forward, past a page that was already
+ * read. A `total-count` below that of an earlier page shows it, and the walk then starts over at
+ * once, one time. A collection that shrinks again keeps what the second walk found.
+ *
  * `onMeta`, when given, receives each page's `meta`, for a caller that reads more of it than the
  * pagination block (the schedule list's `schedule-types`, #1112).
  */
@@ -44,15 +48,29 @@ export async function fetchAllPages<T extends JsonApiResource>(
   const pageSize = 100;
   const items = new Map<string, T>();
   let total: number | null = null;
+  let largest = 0;
+  let restarted = false;
   let page: number | null = 1;
   while (page !== null) {
     const res = await fetchPage(page, pageSize);
-    for (const item of res.data ?? []) items.set(`${item.type}:${item.id}`, item);
     onMeta?.(res.meta);
     const block = res.meta?.pagination;
-    if (page === 1) total = block?.['total-count'] ?? null;
+    const stated = block?.['total-count'] ?? null;
+    if (stated !== null && stated < largest && !restarted) {
+      restarted = true;
+      items.clear();
+      page = 1;
+      continue;
+    }
+    const rows = res.data ?? [];
+    const before = items.size;
+    for (const item of rows) items.set(`${item.type}:${item.id}`, item);
+    if (page === 1) total = stated;
+    largest = Math.max(largest, stated ?? 0);
     const next = block?.['next-page'] ?? null;
-    page = next !== null && next > page ? next : null;
+    // A page with only rows already read is the last: the server repeats itself.
+    const repeated = rows.length > 0 && items.size === before;
+    page = next !== null && next > page && !repeated ? next : null;
   }
   return { items: [...items.values()], total: total ?? items.size };
 }

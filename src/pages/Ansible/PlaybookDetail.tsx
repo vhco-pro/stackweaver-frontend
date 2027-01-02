@@ -126,7 +126,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
   const vcsConnectionsHref = useHref(`/app/${selectedOrg}/settings/vcs-connections`);
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const { canExecuteJobs } = usePermissions(selectedOrg);
+  const { canExecuteJobs, canManageAnsible } = usePermissions(selectedOrg);
   const { session } = useAuth();
   const [dismissedFailure, dismissFailure] = useFailureDismissal(session?.user.id ?? 'anonymous', playbookId ?? '');
 
@@ -412,7 +412,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
 
   const { data: branches = [], isLoading: loadingBranches, error: branchesError } = useQuery({
     queryKey: ['pb-edit-branches', editForm.vcs_connection_id, browseRepository, browseRepositoryId],
-    queryFn: () => vcsConnectionsApi.listBranches(editForm.vcs_connection_id, pbOwner, pbRepo, undefined, undefined, browseRepositoryId),
+    queryFn: () => vcsConnectionsApi.listBranches(editForm.vcs_connection_id, pbOwner, pbRepo, browseRepositoryId),
     enabled: editDialogOpen && connectionAvailable && !manualRepository && !!pbOwner && !!pbRepo,
   });
 
@@ -978,7 +978,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
                     <SelectTrigger id="playbookdetail-repository">
                       <SelectValue placeholder="Select a repository" />
                     </SelectTrigger>
-                    <SelectContent className="max-h-[300px]">
+                    <SelectContent className="max-h-[min(300px,var(--radix-select-content-available-height,300px))]">
                       <div className="p-2 border-b sticky top-0 bg-background z-10">
                         <Input
                           ref={repositorySearchInputRef}
@@ -1078,7 +1078,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
                     <SelectTrigger id="playbook_path">
                       <SelectValue placeholder="Select a playbook file" />
                     </SelectTrigger>
-                    <SelectContent className="max-h-[300px]">
+                    <SelectContent className="max-h-[min(300px,var(--radix-select-content-available-height,300px))]">
                       <div className="p-2 border-b sticky top-0 bg-background z-10">
                         <Input
                           ref={playbookPathSearchInputRef}
@@ -1167,7 +1167,7 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
               )}
             </DialogDescription>
           </DialogHeader>
-          {forceDeleteDetail && (
+          {forceDeleteDetail && canManageAnsible && (
             <div className="rounded-md border border-red-500/20 bg-red-500/5 p-3 text-sm text-muted-foreground">
               Force delete removes the playbook <span className="font-medium text-foreground">and everything built on it</span>:
               its job templates (with their jobs, schedules, and notification attachments),
@@ -1180,12 +1180,13 @@ function PlaybookPage({ orgName, playbookId }: { orgName?: string; playbookId?: 
             <Button variant="outline" onClick={() => { setDeleteDialogOpen(false); setForceDeleteDetail(null); }}>
               Cancel
             </Button>
-            {forceDeleteDetail ? (
+            {forceDeleteDetail && canManageAnsible && (
               <Button variant="destructive" onClick={() => { void handleDelete(true); }} disabled={deleting}>
                 {deleting && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
                 Force Delete Everything
               </Button>
-            ) : (
+            )}
+            {!forceDeleteDetail && (
               <Button variant="destructive" onClick={() => { void handleDelete(); }} disabled={deleting}>
                 {deleting && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
                 Delete Playbook
